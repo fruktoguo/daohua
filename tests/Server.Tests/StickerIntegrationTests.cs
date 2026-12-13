@@ -142,6 +142,56 @@ public sealed class StickerIntegrationTests
         var json = await getRes.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(100, json.GetProperty("maxStickers").GetInt32());
         Assert.Empty(json.GetProperty("stickers").EnumerateArray());
+
+        // 会员图床能力端点在开源未配置密钥口径下返回 enabled=false, eligible=false
+        var capReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/chat/image-upload/capability");
+        capReq.Headers.Add("x-test-player", playerId.ToString("D"));
+        var capRes = await http.SendAsync(capReq);
+        capRes.EnsureSuccessStatusCode();
+        var capJson = await capRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(capJson.GetProperty("enabled").GetBoolean());
+        Assert.False(capJson.GetProperty("eligible").GetBoolean());
+        Assert.Equal(1024 * 1024, capJson.GetProperty("maxFileBytes").GetInt32());
+    }
+
+    [Fact]
+    public async Task ChatImageUpload_PostgresRepository_VerifiesMonthlyCardRateLimitAndFifoEviction()
+    {
+        await using var fixture = await StickerFixture.CreateAsync();
+        var nonMember = await fixture.CreatePlayerAsync("散修甲");
+        var member = await fixture.CreatePlayerAsync("月卡乙");
+        await fixture.ActivateMonthlyCardAsync(member, DateTimeOffset.UtcNow.AddDays(30));
+
+        var repo = new PostgresChatImageRepository(fixture.Source);
+        var now = DateTimeOffset.UtcNow;
+        Assert.False(await repo.IsMonthlyCardActiveAsync(nonMember, now));
+        Assert.True(await repo.IsMonthlyCardActiveAsync(member, now));
+
+        // 5/分限流真库验证
+        for (var i = 0; i < 5; i++)
+        {
+            var d = await repo.TryConsumeRateLimitAsync(member, now.AddSeconds(i), 5, 60, 120);
+            Assert.True(d.Allowed);
+        }
+        var blocked = await repo.TryConsumeRateLimitAsync(member, now.AddSeconds(10), 5, 60, 120);
+        Assert.False(blocked.Allowed);
+        Assert.Equal("minute", blocked.ExceededWindow);
+
+        // 写入 3 条记录并按上传时间升序挑选淘汰批次
+        var sha1 = new string('1', 64);
+        var sha2 = new string('2', 64);
+        var sha3 = new string('3', 64);
+        await repo.UpsertUploadAsync(new ChatImageUploadRecord(sha1, 101, "https://cdn.invalid/1.webp", 100_000, "image/webp", member, now.AddMinutes(-3)));
+        await repo.UpsertUploadAsync(new ChatImageUploadRecord(sha2, 102, "https://cdn.invalid/2.webp", 100_000, "image/webp", member, now.AddMinutes(-2)));
+        await repo.UpsertUploadAsync(new ChatImageUploadRecord(sha3, 103, "https://cdn.invalid/3.webp", 100_000, "image/webp", member, now.AddMinutes(-1)));
+
+        var toEvict = await repo.SelectEvictionBatchAsync(quotaBytes: 250_000, targetBytes: 150_000, excludeSha256: sha3, maxBatchSize: 10);
+        Assert.Equal([sha1, sha2], toEvict.Select(x => x.Sha256).ToArray());
+
+        await repo.DeleteBySha256sAsync(toEvict.Select(x => x.Sha256).ToArray());
+        var usage = await repo.GetUsageAsync();
+        Assert.Equal(100_000, usage.TotalBytes);
+        Assert.Equal(1, usage.TotalCount);
     }
 
     private sealed class StickerFixture : IAsyncDisposable
@@ -153,7 +203,7 @@ public sealed class StickerIntegrationTests
         {
             var source = PostgresTestSchema.GetSharedDataSource(PostgresTestSchema.RequireConnectionString("表情包同步集成测试"));
             await PostgresTestSchema.EnsureAsync(source);
-            await using (var cmd = source.CreateCommand("TRUNCATE social.player_stickers RESTART IDENTITY CASCADE"))
+            await using (var cmd = source.CreateCommand("TRUNCATE social.player_stickers, social.chat_image_uploads, social.chat_image_upload_events RESTART IDENTITY CASCADE"))
                 await cmd.ExecuteNonQueryAsync();
             return new StickerFixture
             {
@@ -203,6 +253,25 @@ public sealed class StickerIntegrationTests
             return id;
         }
 
+        public async Task ActivateMonthlyCardAsync(Guid playerId, DateTimeOffset expiresAt)
+        {
+            var now = DateTimeOffset.UtcNow;
+            await using var conn = await Source.OpenConnectionAsync();
+            await using var cmd = new NpgsqlCommand("""
+                INSERT INTO game.player_monthly_cards(
+                    player_id, expires_at, first_activated_at, free_avatar_unlock_available,
+                    daily_mail_grant_end_day_index, daily_mail_last_accrued_day_index,
+                    daily_mail_unclaimed_days, daily_mail_first_unclaimed_day_index,
+                    daily_mail_last_accrued_at, daily_mail_is_read, daily_mail_claim_seq, updated_at)
+                VALUES ($1, $2, $3, false, 0, 0, 0, NULL, $3, false, 0, $3)
+                ON CONFLICT (player_id) DO UPDATE SET expires_at = EXCLUDED.expires_at, updated_at = EXCLUDED.updated_at;
+                """, conn);
+            cmd.Parameters.AddWithValue(playerId);
+            cmd.Parameters.AddWithValue(expiresAt);
+            cmd.Parameters.AddWithValue(now);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
@@ -215,6 +284,10 @@ public sealed class StickerIntegrationTests
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton(fixture.Repository);
+            builder.Services.AddSingleton(new BeeImgOptions());
+            builder.Services.AddSingleton<IChatImageUploadStore>(new PostgresChatImageRepository(fixture.Source));
+            builder.Services.AddSingleton<IBeeImgClient, BeeImgClient>();
+            builder.Services.AddSingleton<ChatImageUploadService>();
             builder.Services.AddAuthentication("TestAuth")
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("TestAuth", _ => { });
             builder.Services.AddAuthorization();

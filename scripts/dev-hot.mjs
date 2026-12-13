@@ -25,7 +25,7 @@
 
 import { spawn } from "node:child_process";
 
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -188,6 +188,31 @@ function stopServer(onStopped, reason) {
   }
 }
 
+/** 可选加载本地被 .gitignore 忽略的 .env.beeimg.local（不覆盖已显式设置的环境变量），供本地联调月卡会员传音图床。 */
+function loadOptionalLocalBeeImgEnv() {
+  const envFile = path.join(rootDir, ".env.beeimg.local");
+  if (!existsSync(envFile)) return {};
+  const loaded = {};
+  try {
+    for (const rawLine of readFileSync(envFile, "utf8").split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eq = line.indexOf("=");
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim();
+      if (!key || process.env[key]) continue;
+      let value = line.slice(eq + 1).trim();
+      if ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1);
+      }
+      loaded[key] = value;
+    }
+  } catch {
+    return {};
+  }
+  return loaded;
+}
+
 function startServer() {
   if (shuttingDown) return;
   log("启动服务端进程...");
@@ -198,7 +223,7 @@ function startServer() {
     project,
   ], {
     cwd: rootDir,
-    env: { ...process.env, ASPNETCORE_ENVIRONMENT: "Development" },
+    env: { ...loadOptionalLocalBeeImgEnv(), ...process.env, ASPNETCORE_ENVIRONMENT: "Development" },
     stdio: ["ignore", "inherit", "inherit"],
   });
   serverProcess = child;

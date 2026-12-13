@@ -2152,7 +2152,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.zhuji-pill': {
     itemId: 'item.zhuji-pill',
     name: '筑基丹',
-    description: '丹蕴厚土，道基自坚。\n直接使用每枚获得 500 万底蕴；凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。',
+    description: '丹蕴厚土，道基自坚。\n直接使用每枚获得 500 万底蕴；凝练根基时最多抵扣 80% 修为消耗（每枚抵扣 1000 万，向上取整）。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -2252,6 +2252,18 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
     level: 1,
     sellPrice: 50,
     isTradable: true,
+  },
+  'item.ganwu': {
+    itemId: 'item.ganwu',
+    name: '感悟',
+    description: '百艺精进间凝就的道途灵光，系于己身，不可易手亦不可弃置。\n炼制逆命丹、筑基丹须消耗对应数值的感悟；亦可直接使用，按 1:1 转化为底蕴。',
+    kind: 'material',
+    category: 'currency',
+    subCategory: 'currency',
+    tier: 5,
+    level: 1,
+    sellPrice: 0,
+    isTradable: false,
   },
 }
 

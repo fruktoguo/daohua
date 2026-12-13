@@ -39,7 +39,6 @@ internal struct CombatSkillCast(CombatEncounterState encounter, CombatantState c
     internal double ThreatGain;
     internal double ThreatPoints;
     internal double HealOutput;
-    internal double? ConvertedHealPower;
     internal double MaxHpDamageRatio;
     internal double ShieldDamageRatio;
     internal bool HasDamage;

@@ -21,7 +21,7 @@ const failures = []
 /** 递归列出目录下指定后缀的文件 */
 function walk(dir, exts, out = []) {
   for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name === 'dist' || name === 'private-impl') continue
+    if (name === 'node_modules' || name === 'dist' || name === 'private-impl' || name === 'private-cdn') continue
     const path = join(dir, name)
     try {
       const stat = statSync(path)

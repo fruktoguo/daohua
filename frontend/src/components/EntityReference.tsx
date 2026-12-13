@@ -662,6 +662,7 @@ export function resolveBuffCard(
   items: readonly ItemDefinition[],
   actions: readonly ActionDefinition[],
   t: TFunction,
+  equipment: readonly CombatEquipmentDefinition[] = [],
 ): ResolvedBuffCard | null {
   const buffId = stripPerCasterBuffSuffix(rawBuffId)
 
@@ -925,6 +926,33 @@ export function resolveBuffCard(
     }
   }
 
+  // 6. 检索装备隐式合成状态（ability-buff:equipment.<id>[:<casterId>]）
+  if (buffId.startsWith('ability-buff:equipment.')) {
+    const rawEqId = buffId.slice('ability-buff:'.length)
+    const colonIdx = rawEqId.indexOf(':')
+    const eqId = colonIdx > 0 ? rawEqId.slice(0, colonIdx) : rawEqId
+    const eqDef = equipment.find(entry => entry.equipmentId === eqId)
+    const passiveCard = resolveEquipmentPassiveAsideCards(eqId)[0]
+    const eqDescKey = `game.item.${eqId}.description`
+    const rawEqDesc = t(eqDescKey)
+    const hasDictDesc = rawEqDesc !== eqDescKey
+    if (passiveCard || eqDef || hasDictDesc) {
+      const localizedEqName = resolveLocalizedEntityName(t, 'equipment', eqId, eqDef?.name)
+      const localizedEqDesc = isExternalLocaleActive() && hasDictDesc
+        ? rawEqDesc
+        : (eqDef?.description ?? (hasDictDesc ? rawEqDesc : undefined))
+      return {
+        title: resolveLocalizedEntityName(t, 'buff', buffId, localizedEqName, passiveCard?.title),
+        badge: passiveCard?.mark ?? t('app.changelog.ref.buffBadge'),
+        tone: passiveCard?.tone ?? 'purple',
+        subtitle: t('app.changelog.ref.buffSourceEquipment', { name: localizedEqName }),
+        content: passiveCard?.content,
+        cardLines: passiveCard?.lines,
+        description: !passiveCard ? localizedEqDesc : undefined,
+      }
+    }
+  }
+
   return null
 }
 
@@ -942,10 +970,11 @@ export const BuffReference = memo(function BuffReference({
   const abilities = useGameStore(state => state.abilities)
   const items = useGameStore(state => state.items)
   const actions = useGameStore(state => state.actions)
+  const equipment = useGameStore(state => state.equipment)
 
   const resolved = useMemo(
-    () => resolveBuffCard(buffId, abilities, items, actions, t),
-    [abilities, items, actions, buffId, t],
+    () => resolveBuffCard(buffId, abilities, items, actions, t, equipment),
+    [abilities, actions, buffId, equipment, items, t],
   )
   const fallbackName = resolveTriggerBuffName(buffId)
   const displayLabel = resolveLocalizedEntityName(t, 'buff', buffId, label, resolved?.title, fallbackName)
@@ -1129,10 +1158,14 @@ export const LocationReference = memo(function LocationReference({
     resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
   )
   const currentWorldNodeId = useGameStore(state => state.world?.nodeId ?? null)
-  const target = useMemo(() => resolveMapOrNodeTarget(maps, locationId), [maps, locationId])
-  const isPerceived = target?.node
-    ? isWorldNodePerceived(target.node, consciousnessLevel, currentWorldNodeId)
-    : true
+  const target = useMemo(
+    () =>
+      resolveMapOrNodeTarget(maps, locationId, n =>
+        isWorldNodePerceived(n, consciousnessLevel, currentWorldNodeId),
+      ),
+    [consciousnessLevel, currentWorldNodeId, locationId, maps],
+  )
+  const isPerceived = target ? target.isPerceived : true
   const candidateLabel = isDefaultZongmenResidenceLabel(label)
     ? t('social.zongmen.residenceLabel')
     : label

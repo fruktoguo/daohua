@@ -53,6 +53,7 @@ internal sealed class SimultaneousCombatWave
     private readonly List<CombatBuffWrite> _buffWrites = [];
     private readonly Dictionary<UnitBuffKey, PreviewBuffEntry> _previewBuffStacks = new(UnitBuffKeyComparer.Instance);
     private readonly HashSet<CombatantState> _xuyiConsumed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<CombatantState, double> _shengjizhanfangGains = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<CombatantState> _downedRecorded = new(ReferenceEqualityComparer.Instance);
     private readonly int _eventsStartIndex;
 
@@ -240,6 +241,13 @@ internal sealed class SimultaneousCombatWave
 
     /// <summary>同一单位在同刻波次内至多消费一次「蓄意」爆发，防止多段连击重复触发。</summary>
     public bool TryConsumeXuyi(CombatantState attacker) => _xuyiConsumed.Add(attacker);
+
+    /// <summary>登记本波次直接治疗为施法者产生的「生机绽放」新增层数，波末统一落给仍存活者。</summary>
+    public void AddShengjiZhanfangGain(CombatantState caster, double stacks)
+    {
+        if (!double.IsFinite(stacks) || stacks <= 0) return;
+        _shengjizhanfangGains[caster] = _shengjizhanfangGains.GetValueOrDefault(caster) + stacks;
+    }
 
     /// <summary>波末原子提交：先落全部伤害 → 再对存活者落治疗/吸血 → 落灵力/威胁/Buff → 刷新派生层数与事件尾帧。</summary>
     public void Commit(CombatEncounterState encounter, ref List<CombatEvent>? events)
@@ -454,12 +462,17 @@ internal sealed class SimultaneousCombatWave
                 }
             }
         }
-        // 本波受击直接走 TriggerSink 落账的蓄意与坚决叠层置于 _buffWrites 两遍结算之后，
-        // 避免同波自身施放蓄意爆发（Remove("buff.xuyi")）或吞噬把本波新挨打积累的受击层数误清。
+        // 本波受击直接走 TriggerSink 落账的蓄意、坚决与直接治疗产生的生机绽放叠层置于 _buffWrites 两遍结算之后，
+        // 避免同波自身施放蓄意/生机绽放爆发（Remove）或吞噬把本波新积累的层数误清。
         foreach (var (unit, gain) in xuyiGains)
         {
             if (!unit.IsAlive || gain <= 0) continue;
             CombatTraitReactions.AddXuyiStacks(encounter, unit, gain);
+        }
+        foreach (var (unit, gain) in _shengjizhanfangGains)
+        {
+            if (!unit.IsAlive || gain <= 0) continue;
+            CombatTraitReactions.ApplyShengjiZhanfangStacks(encounter, unit, gain);
         }
         foreach (var (unit, hits) in jianjueHits)
         {
@@ -474,7 +487,11 @@ internal sealed class SimultaneousCombatWave
             u.SyncDerivedStacks();
             if (wasAliveBefore.TryGetValue(u, out var beforeAlive) && beforeAlive != u.IsAlive)
             {
-                if (!u.IsAlive) CombatQingtianRules.ClearStacks(encounter, u);
+                if (!u.IsAlive)
+                {
+                    CombatQingtianRules.ClearStacks(encounter, u);
+                    CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, u);
+                }
                 aliveChanged = true;
             }
         }
@@ -484,7 +501,11 @@ internal sealed class SimultaneousCombatWave
             u.SyncDerivedStacks();
             if (wasAliveBefore.TryGetValue(u, out var beforeAlive) && beforeAlive != u.IsAlive)
             {
-                if (!u.IsAlive) CombatQingtianRules.ClearStacks(encounter, u);
+                if (!u.IsAlive)
+                {
+                    CombatQingtianRules.ClearStacks(encounter, u);
+                    CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, u);
+                }
                 aliveChanged = true;
             }
         }

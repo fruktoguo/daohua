@@ -5,8 +5,17 @@
 
 import type { CombatTrigger } from '../../types/config';
 import { useConfigContext } from '../../context/ConfigContext';
-import { TRIGGER_DEPENDENCIES, TRIGGER_CONDITIONS, TRIGGER_COMPARATORS,
-  TRIGGER_SET_DEPENDENCIES, TRIGGER_SET_CONDITIONS, TRIGGER_BOOL_CONDITIONS } from '../../types/enums';
+import {
+  TRIGGER_DEPENDENCIES,
+  TRIGGER_CONDITIONS,
+  TRIGGER_COMPARATORS,
+  TRIGGER_BATTLE_DEPENDENCIES,
+  TRIGGER_BATTLE_CONDITIONS,
+  TRIGGER_SET_DEPENDENCIES,
+  TRIGGER_SET_CONDITIONS,
+  TRIGGER_UNIT_CONDITIONS,
+  TRIGGER_BOOL_CONDITIONS
+} from '../../types/enums';
 import { EnumSelect } from './EnumSelect';
 import { NumberInput } from './NumberInput';
 
@@ -37,6 +46,83 @@ export function CombatTriggerEditor({
   const canHold = (dependency: string) => allowBasicAttackHold && canReadCasting(dependency) && dependency !== 'self';
   const isBooleanComparator = (value: string) => value.startsWith('is-');
 
+  const resolveAllowedConditions = (dependency: string) => {
+    if (TRIGGER_BATTLE_DEPENDENCIES.has(dependency)) {
+      return TRIGGER_CONDITIONS.filter(option => TRIGGER_BATTLE_CONDITIONS.has(option.value));
+    }
+    if (TRIGGER_SET_DEPENDENCIES.has(dependency)) {
+      return TRIGGER_CONDITIONS.filter(option => TRIGGER_SET_CONDITIONS.has(option.value));
+    }
+    return TRIGGER_CONDITIONS.filter(
+      option =>
+        TRIGGER_UNIT_CONDITIONS.has(option.value) &&
+        (option.value !== 'casting-ability' || (canReadCasting(dependency) && castingOptions.length > 0))
+    );
+  };
+
+  const resolveFallbackCondition = (dependency: string): string => {
+    if (TRIGGER_BATTLE_DEPENDENCIES.has(dependency)) return 'elapsed-seconds';
+    if (TRIGGER_SET_DEPENDENCIES.has(dependency)) return 'alive-count';
+    return 'current-hp';
+  };
+
+  const normalizeTrigger = (
+    prev: CombatTrigger,
+    dependency: string,
+    requestedCondition?: string
+  ): CombatTrigger => {
+    const allowedOptions = resolveAllowedConditions(dependency);
+    const candidateCondition = requestedCondition ?? prev.condition;
+    const condition = allowedOptions.some(option => option.value === candidateCondition)
+      ? candidateCondition
+      : resolveFallbackCondition(dependency);
+    const isBool = TRIGGER_BOOL_CONDITIONS.has(condition);
+
+    let comparator = prev.comparator;
+    if (isBool) {
+      if (comparator === 'is-inactive-hold-basic') {
+        comparator =
+          condition === 'casting-ability' && canHold(dependency)
+            ? 'is-inactive-hold-basic'
+            : 'is-inactive';
+      } else if (comparator !== 'is-active' && comparator !== 'is-inactive') {
+        comparator = 'is-active';
+      }
+    } else if (!comparator || isBooleanComparator(comparator)) {
+      comparator = 'greater-than-equal';
+    }
+
+    const value = isBool
+      ? 0
+      : TRIGGER_BOOL_CONDITIONS.has(prev.condition) && prev.value === 0
+        ? 1
+        : prev.value;
+
+    const normalized: CombatTrigger = {
+      dependency,
+      condition,
+      comparator,
+      value
+    };
+    if (condition === 'casting-ability') {
+      const nextAbilityId =
+        prev.abilityId && castingOptions.some(option => option.value === prev.abilityId)
+          ? prev.abilityId
+          : castingOptions[0]?.value;
+      if (nextAbilityId) normalized.abilityId = nextAbilityId;
+    }
+    if (condition === 'buff-stacks' && prev.buffId) {
+      normalized.buffId = prev.buffId;
+    }
+    return normalized;
+  };
+
+  const replaceTrigger = (index: number, nextItem: CombatTrigger) => {
+    const next = [...currentTriggers];
+    next[index] = nextItem;
+    onChange(next);
+  };
+
   const handleAdd = () => {
     const next: CombatTrigger[] = [
       ...currentTriggers,
@@ -52,7 +138,10 @@ export function CombatTriggerEditor({
 
   const handleUpdate = (index: number, patch: Partial<CombatTrigger>) => {
     const next = [...currentTriggers];
-    next[index] = { ...next[index], ...patch };
+    const merged: CombatTrigger = { ...next[index], ...patch };
+    if (merged.condition !== 'buff-stacks' || !merged.buffId) delete merged.buffId;
+    if (merged.condition !== 'casting-ability' || !merged.abilityId) delete merged.abilityId;
+    next[index] = merged;
     onChange(next);
   };
 
@@ -100,22 +189,7 @@ export function CombatTriggerEditor({
                 options={TRIGGER_DEPENDENCIES}
                 onChange={v => {
                   const dependency = v || 'self';
-                  if (trig.condition === 'casting-ability') {
-                    if (canReadCasting(dependency)) {
-                      handleUpdate(idx, { dependency, comparator: trig.comparator === 'is-inactive-hold-basic'
-                        && !canHold(dependency) ? 'is-inactive' : trig.comparator });
-                    } else {
-                      handleUpdate(idx, { dependency, condition: TRIGGER_SET_DEPENDENCIES.has(dependency) ? 'alive-count' : 'current-hp',
-                        comparator: 'greater-than-equal', value: 1, abilityId: undefined });
-                    }
-                    return;
-                  }
-                  // 对象-类型矩阵联动：切到集合对象时条件重置为存活数量，切回单体时还原当前气血。
-                  const isSet = TRIGGER_SET_DEPENDENCIES.has(dependency);
-                  const condition = isSet
-                    ? (TRIGGER_SET_CONDITIONS.has(trig.condition) ? trig.condition : 'alive-count')
-                    : (TRIGGER_SET_CONDITIONS.has(trig.condition) ? 'current-hp' : trig.condition);
-                  handleUpdate(idx, { dependency, condition });
+                  replaceTrigger(idx, normalizeTrigger(trig, dependency));
                 }}
                 allowClear={false}
               />
@@ -123,29 +197,10 @@ export function CombatTriggerEditor({
               <EnumSelect
                 label="条件字段 (Condition)"
                 value={trig.condition}
-                options={TRIGGER_SET_DEPENDENCIES.has(trig.dependency)
-                  ? TRIGGER_CONDITIONS.filter(option => TRIGGER_SET_CONDITIONS.has(option.value))
-                  : TRIGGER_CONDITIONS.filter(option => !TRIGGER_SET_CONDITIONS.has(option.value)
-                    && (option.value !== 'casting-ability' || (canReadCasting(trig.dependency) && castingOptions.length > 0)))}
+                options={resolveAllowedConditions(trig.dependency)}
                 onChange={v => {
-                  const condition = v || 'current-hp';
-                  // 类型-比对矩阵联动：Boolean 条件仅是否比对，数值条件仅大小等于比对。
-                  const isBool = TRIGGER_BOOL_CONDITIONS.has(condition);
-                  let comparator = trig.comparator;
-                  if (isBool) {
-                    if (trig.comparator === 'is-inactive-hold-basic') {
-                      comparator =
-                        condition === 'casting-ability' && canHold(trig.dependency)
-                          ? 'is-inactive-hold-basic'
-                          : 'is-inactive';
-                    } else if (trig.comparator !== 'is-active' && trig.comparator !== 'is-inactive') {
-                      comparator = 'is-active';
-                    }
-                  } else if (isBooleanComparator(trig.comparator)) {
-                    comparator = 'greater-than-equal';
-                  }
-                  handleUpdate(idx, { condition, comparator, abilityId: condition === 'casting-ability' ? castingOptions[0]?.value : undefined,
-                    value: condition === 'casting-ability' ? 0 : trig.value });
+                  const condition = v || resolveFallbackCondition(trig.dependency);
+                  replaceTrigger(idx, normalizeTrigger(trig, trig.dependency, condition));
                 }}
                 allowClear={false}
               />
@@ -185,7 +240,7 @@ export function CombatTriggerEditor({
                 <input
                   type="text"
                   value={trig.buffId || ''}
-                  onChange={e => handleUpdate(idx, { buffId: e.target.value || null })}
+                  onChange={e => handleUpdate(idx, { buffId: e.target.value || undefined })}
                   placeholder="例如 buff.pozhen-melody"
                   className="bg-zinc-950 border border-zinc-800 focus:border-indigo-500 rounded-md px-2.5 py-1 text-xs text-zinc-100 font-mono outline-none"
                 />

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Modal } from '../Modal'
+import { isImeComposingKeyEvent, Modal } from '../Modal'
 import { Icon } from '../Icon'
 import {
   FloatingInfoCard,
@@ -89,33 +89,61 @@ export function normalizeRosterRespawnTargets(
 const SIMULATOR_ENTITY_ID_IN_ERROR_RE =
   /\b(?:ability-buff:[a-z0-9._:-]+|(?:item\.tome|item\.fragment|item|equipment\.tool|equipment|ability|buff|trait|building|dungeon|encounter|enemy|monster|node|map)\.[a-z0-9._-]+)\b/gi
 
+const SIMULATOR_UNKNOWN_NAME_KEY_BY_KIND = {
+  ability: 'common.unknownName.ability',
+  buff: 'common.unknownName.buff',
+  building: 'common.unknownName.building',
+  dungeon: 'common.unknownName.location',
+  encounter: 'common.unknownName.location',
+  enemy: 'common.unknownName.enemy',
+  equipment: 'common.unknownName.equipment',
+  item: 'common.unknownName.item',
+  location: 'common.unknownName.location',
+  trait: 'common.unknownName.trait',
+} as const
+
+function resolveKnownOrHumanizedEntityName(
+  t: TFunction,
+  kind: keyof typeof SIMULATOR_UNKNOWN_NAME_KEY_BY_KIND,
+  id: string,
+): string {
+  const resolved = kind === 'item' || kind === 'equipment'
+    ? resolveAssetName(t, id)
+    : resolveLocalizedEntityName(t, kind, id)
+  const unknownLabel = t(SIMULATOR_UNKNOWN_NAME_KEY_BY_KIND[kind])
+  if (!resolved || resolved === unknownLabel || resolved === id) {
+    return humanizeEntityId(id, id)
+  }
+  return resolved
+}
+
 function localizeEmbeddedEntityIds(text: string, t: TFunction): string {
   return text.replace(SIMULATOR_ENTITY_ID_IN_ERROR_RE, id => {
     if (id.startsWith('node.') || id.startsWith('map.')) {
-      return resolveLocalizedEntityName(t, 'location', id, humanizeEntityId(id, id))
+      return resolveKnownOrHumanizedEntityName(t, 'location', id)
     }
     if (id.startsWith('dungeon.')) {
-      return resolveLocalizedEntityName(t, 'dungeon', id, humanizeEntityId(id, id))
+      return resolveKnownOrHumanizedEntityName(t, 'dungeon', id)
     }
     if (id.startsWith('encounter.')) {
-      return resolveLocalizedEntityName(t, 'encounter', id, humanizeEntityId(id, id))
+      return resolveKnownOrHumanizedEntityName(t, 'encounter', id)
     }
     if (id.startsWith('enemy.') || id.startsWith('monster.')) {
-      return resolveLocalizedEntityName(t, 'enemy', id, humanizeEntityId(id, id))
+      return resolveKnownOrHumanizedEntityName(t, 'enemy', id)
     }
     if (id.startsWith('trait.')) {
-      return resolveLocalizedEntityName(t, 'trait', id, humanizeEntityId(id, id))
+      return resolveKnownOrHumanizedEntityName(t, 'trait', id)
     }
     if (id.startsWith('buff.') || id.startsWith('ability-buff:')) {
-      return resolveLocalizedEntityName(t, 'buff', id, humanizeEntityId(id, id))
+      return resolveKnownOrHumanizedEntityName(t, 'buff', id)
     }
     if (id.startsWith('building.')) {
-      return resolveLocalizedEntityName(t, 'building', id, humanizeEntityId(id, id))
+      return resolveKnownOrHumanizedEntityName(t, 'building', id)
     }
     if (id.startsWith('ability.')) {
-      return resolveLocalizedEntityName(t, 'ability', id, humanizeEntityId(id, id))
+      return resolveKnownOrHumanizedEntityName(t, 'ability', id)
     }
-    return resolveAssetName(t, id, humanizeEntityId(id, id))
+    return resolveKnownOrHumanizedEntityName(t, id.startsWith('equipment.') ? 'equipment' : 'item', id)
   })
 }
 
@@ -208,7 +236,7 @@ function localizeTraitToken(token: string, t: TFunction): string {
   const trimmed = token.trim()
   const traitId = trimmed.startsWith('trait.') ? trimmed : TRAIT_ID_BY_ZH_NAME.get(trimmed)
   if (traitId) {
-    return resolveLocalizedEntityName(t, 'trait', traitId, humanizeEntityId(traitId, traitId))
+    return resolveKnownOrHumanizedEntityName(t, 'trait', traitId)
   }
   return localizeEmbeddedEntityIds(trimmed, t)
 }
@@ -220,7 +248,7 @@ export function formatSimulatorWorkerError(err: unknown, t: TFunction = getT()):
   const raw = (err instanceof Error ? err.message : String(err))
     .replace(/^SimulatorValidationError:\s*/, '')
     .trim()
-  if (!isExternalLocaleActive()) return raw
+  if (!isExternalLocaleActive()) return localizeEmbeddedEntityIds(raw, t)
   const exact = SIMULATOR_WORKER_EXACT_EN[raw]
   if (exact) return exact
   const dungeonMissing = raw.match(/^目标追忆副本不存在：(.+?)。?$/)
@@ -1427,6 +1455,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                       className={`sim-party-tab-btn ${index === safeMemberIndex ? 'is-active' : ''}`}
                       onClick={() => setSelectedMemberIndex(index)}
                       onKeyDown={e => {
+                        if (e.target !== e.currentTarget || isImeComposingKeyEvent(e.nativeEvent)) return
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault()
                           setSelectedMemberIndex(index)
@@ -1442,6 +1471,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                       )}
                       {!running && members.length > 1 && (
                         <button
+                          aria-label={`${t('combat.simulator.remove')} ${member.displayName || `${t('combat.simulator.customMember')} ${index + 1}`}`}
                           type="button"
                           className="sim-tab-close"
                           title={t('combat.simulator.remove')}

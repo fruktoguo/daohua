@@ -6,7 +6,12 @@ import {
   MAX_STICKER_URL_LENGTH,
   type CustomStickerItem,
 } from '../game/chatStickerService'
-import { computeBlobSha256, uploadChatImage } from '../game/chatImageUploadService'
+import {
+  computeBlobSha256,
+  formatChatImageRateLimitMessage,
+  resolveChatImageUploadErrorMessage,
+  uploadChatImage,
+} from '../game/chatImageUploadService'
 import { ChatSticker } from './ChatSticker'
 import { QqEmoji } from './QqEmoji'
 import { FloatingMenuGroup, FloatingMenuItem, FloatingPopover } from './FloatingPopover'
@@ -195,11 +200,22 @@ function SessionChatEmojiPicker({
     if (!stillCurrent() || stickerActionCtxRef.current.busyId) return
     setBusyId(item.stickerId)
     try {
-      const ready = await chatStickerService.ensureStickerReadyForSend(item.url, blob => uploadChatImage(blob))
+      const ready = await chatStickerService.ensureStickerReadyForSend(
+        item.url,
+        blob => uploadChatImage(blob, { mode: 'sticker', forceReupload: true }),
+      )
       if (!stillCurrent()) return
       const latest = stickerActionCtxRef.current
+      if (ready.rateLimited) {
+        useGameStore.getState().setNotice(formatChatImageRateLimitMessage(latest.t, ready.rateLimitMeta))
+        return
+      }
       if (ready.missingLocalBlob) {
         useGameStore.getState().setNotice(latest.t('combat.chat.stickerMissingLocalBlob'))
+        return
+      }
+      if (ready.healFailed) {
+        useGameStore.getState().setNotice(latest.t('combat.chat.uploadFailed'))
         return
       }
       if (ready.healed) {
@@ -276,6 +292,10 @@ function SessionChatEmojiPicker({
         useGameStore.getState().setNotice(t('combat.chat.stickerLimitReached', { max: MAX_CUSTOM_STICKERS }))
       } else if (result.reason === 'duplicate') {
         useGameStore.getState().setNotice(t('combat.chat.stickerAlreadyAdded'))
+      } else if (result.reason === 'rate_limited') {
+        useGameStore.getState().setNotice(
+          formatChatImageRateLimitMessage(t, result.rateLimitMeta ?? { detail: result.errorDetail }),
+        )
       } else {
         useGameStore.getState().setNotice(t('combat.chat.stickerInvalidImage'))
       }
@@ -321,11 +341,20 @@ function SessionChatEmojiPicker({
         if (!isCurrentSession()) return
         const existing = preSha ? chatStickerService.findSticker(preSha) : undefined
         if (existing) {
-          const ready = await chatStickerService.ensureStickerReadyForSend(existing.url, blob => uploadChatImage(blob))
+          const ready = await chatStickerService.ensureStickerReadyForSend(
+            existing.url,
+            blob => uploadChatImage(blob, { mode: 'sticker', forceReupload: true }),
+          )
           if (!isCurrentSession()) return
-          lastSelectedUrl = ready.url
-          await chatStickerService.saveImageBlob(ready.url, file, preSha)
-          if (!isCurrentSession()) return
+          if (ready.rateLimited) {
+            useGameStore.getState().setNotice(formatChatImageRateLimitMessage(t, ready.rateLimitMeta))
+            return
+          }
+          if (!ready.healFailed && !ready.missingLocalBlob) {
+            lastSelectedUrl = ready.url
+            await chatStickerService.saveImageBlob(ready.url, file, preSha)
+            if (!isCurrentSession()) return
+          }
           continue
         }
 
@@ -334,7 +363,7 @@ function SessionChatEmojiPicker({
           break
         }
 
-        const uploaded = await uploadChatImage(file)
+        const uploaded = await uploadChatImage(file, { mode: 'sticker' })
         if (!isCurrentSession()) return
         if (uploaded.transcodedFromGif) convertedGif = true
         const addRes = chatStickerService.addCustomStickerDetailed(uploaded.url, {
@@ -375,10 +404,7 @@ function SessionChatEmojiPicker({
       }
     } catch (err: unknown) {
       if (!isCurrentSession()) return
-      const errMsg = err instanceof Error ? err.message : t('combat.chat.uploadFailed')
-      useGameStore.getState().setNotice(
-        errMsg === 'IMAGE_TOO_LARGE' ? t('combat.chat.uploadImageTooLarge') : t('combat.chat.uploadFailed')
-      )
+      useGameStore.getState().setNotice(resolveChatImageUploadErrorMessage(err, t))
     } finally {
       if (isCurrentSession()) setIsUploading(false)
     }

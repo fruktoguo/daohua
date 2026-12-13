@@ -18,7 +18,7 @@ import {
 } from '../game/combatConstants'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
-import { resolvePresetCandidateEquipment } from '../game/loadoutPresets'
+import { mergeWornAndQueueOccupiedCounts, resolvePresetCandidateEquipment } from '../game/loadoutPresets'
 import {
   resolveEffectiveConsumableSpeedBonuses,
   resolveEffectiveEnhancementSuccessBonuses,
@@ -136,10 +136,15 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
   const presets = useGameStoreWhenVisible(hidden, state => state.combat?.presets)
-  const techniqueExperiences = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1) ?? 1
-  const queueEntries = useGameStoreWhenVisible(hidden, state => state.queue?.entries)
-  const enhancementTechExp = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences?.enhancement ?? 0)
+  const queueLockedCounts = useGameStoreWhenVisible(
+    hidden,
+    state => getOccupiedEquipmentCounts(undefined, state.queue?.entries),
+  )
+  const techniqueLevel = useGameStoreWhenVisible(
+    hidden,
+    state => calculateTechniqueProgress(state.combat?.techniqueExperiences?.enhancement ?? 0).level,
+  )
   const buildingEnhancementSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
   const activeEnhanceEntryId = useGameStoreWhenVisible(
     hidden,
@@ -166,6 +171,26 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     () => (loadout.id ? (presets?.find(p => p.id === loadout.id) ?? null) : null),
     [loadout.id, presets],
   )
+  const presetTechLevelsSig = useGameStoreWhenVisible(hidden, state => {
+    if (!selectedPreset) return ''
+    const exps = state.combat?.techniqueExperiences
+    if (!exps) return ''
+    return Object.keys(exps)
+      .sort()
+      .map(k => `${k}:${calculateTechniqueProgress(exps[k] ?? 0).level}`)
+      .join('|')
+  })
+  const presetTechniqueLevels = useMemo(() => {
+    if (!presetTechLevelsSig) return undefined
+    const levels: Record<string, number> = {}
+    for (const part of presetTechLevelsSig.split('|')) {
+      const idx = part.indexOf(':')
+      if (idx > 0) {
+        levels[part.slice(0, idx)] = Number(part.slice(idx + 1)) || 0
+      }
+    }
+    return levels
+  }, [presetTechLevelsSig])
   const wornAtSelection = useMemo(
     () =>
       selectedPreset && equipmentCatalog
@@ -174,12 +199,12 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
             currentEquipment: combatEquipment,
             equipmentCatalog,
             inventory,
-            queueEntries,
+            queueLockedCounts,
             realmLevel,
-            techniqueExperiences,
+            techniqueLevels: presetTechniqueLevels,
           })
         : combatEquipment,
-    [combatEquipment, equipmentCatalog, inventory, queueEntries, realmLevel, selectedPreset, techniqueExperiences],
+    [combatEquipment, equipmentCatalog, inventory, presetTechniqueLevels, queueLockedCounts, realmLevel, selectedPreset],
   )
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
 
@@ -188,8 +213,11 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   }, [hidden])
 
   const occupiedCounts = useMemo(
-    () => (hidden ? new Map<string, number>() : getOccupiedEquipmentCounts(wornAtSelection, queueEntries)),
-    [hidden, queueEntries, wornAtSelection],
+    () =>
+      hidden
+        ? new Map<string, number>()
+        : mergeWornAndQueueOccupiedCounts(wornAtSelection, queueLockedCounts),
+    [hidden, queueLockedCounts, wornAtSelection],
   )
   const candidates = useMemo(
     () => (hidden ? [] : collectEquipmentCandidates(inventory, occupiedCounts, equipmentCatalog, items, t)),
@@ -252,8 +280,6 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   useEffect(() => {
     setUserProtectLevel(prev => Math.min(Math.max(ENHANCE_MIN_PROTECT_LEVEL, prev), Math.max(ENHANCE_MIN_PROTECT_LEVEL, userTargetLevel)))
   }, [userTargetLevel])
-  const techniqueProgress = calculateTechniqueProgress(enhancementTechExp)
-  const techniqueLevel = techniqueProgress.level
 
   const spiritOwned = getItemAmount(inventory, SPIRIT_STONE_ITEM_ID)
 

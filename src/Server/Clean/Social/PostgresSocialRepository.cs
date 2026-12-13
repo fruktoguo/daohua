@@ -11,7 +11,9 @@ namespace Server.Clean.Social;
 /// 3. 每名玩家最多一条待处理队伍邀请：social.party_invitations 以 invitee_id 为主键；
 /// 4. 所有写入都在显式事务内完成，避免出现「申请已接受但只有单向好友」的中间态。
 /// </summary>
-public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISocialRepository
+public sealed class PostgresSocialRepository(
+    NpgsqlDataSource dataSource,
+    IParticipationAssetBoundary? participationAssets = null) : ISocialRepository
 {
     /// <summary>按道号归一化精确查找玩家。</summary>
     public async ValueTask<Guid?> FindPlayerByNameAsync(string displayName, CancellationToken cancellationToken = default)
@@ -610,6 +612,14 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     public async ValueTask<DouDiZhuCreateGameResult> TryCreateDouDiZhuGameAsync(DouDiZhuGameState state, CancellationToken cancellationToken = default)
     {
         var requiredEscrow = DouDiZhuRules.GetRequiredStones(state.Tier);
+        var assetKeys = state.PlayerIds
+            .Distinct()
+            .Order()
+            .Select(pid => new ParticipationAssetKey(pid, "currency.spirit-stone", string.Empty))
+            .ToArray();
+        using var assetScope = participationAssets is not null
+            ? await participationAssets.AcquireAsync(assetKeys, cancellationToken).ConfigureAwait(false)
+            : null;
         var stripes = PlayerCommitGates.StripesFor(state.PlayerIds);
         await PlayerCommitGates.AcquireAllAsync(stripes, cancellationToken);
         try
@@ -890,6 +900,14 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     /// <summary>在同一 Serializable 事务内确认牌局版本、退还十倍托管担保并按有效余额计算零和净输赢，写经济流水与终局检查点。</summary>
     public async ValueTask<bool> TryCommitDouDiZhuGameAsync(DouDiZhuGameState state, long expectedVersion, CancellationToken cancellationToken = default)
     {
+        var assetKeys = state.PlayerIds
+            .Distinct()
+            .Order()
+            .Select(pid => new ParticipationAssetKey(pid, "currency.spirit-stone", string.Empty))
+            .ToArray();
+        using var assetScope = participationAssets is not null
+            ? await participationAssets.AcquireAsync(assetKeys, cancellationToken).ConfigureAwait(false)
+            : null;
         var stripes = PlayerCommitGates.StripesFor(state.PlayerIds);
         await PlayerCommitGates.AcquireAllAsync(stripes, cancellationToken);
         try

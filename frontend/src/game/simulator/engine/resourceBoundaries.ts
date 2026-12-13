@@ -6,6 +6,7 @@ import { resolveDungeonMonster, type GameDataCatalog } from './catalog.ts'
 import { resolveSoloWaveSkills, tryGetCombatSustainedSlot } from './combatActionRules.ts'
 import {
   addRanhunStacks,
+  addShengjiZhanfangStacks,
   applyCombatDamage,
   applyRanhun,
   grantAbilityBuff,
@@ -26,6 +27,7 @@ import {
   CombatEncounterState,
   CombatOutcome,
   CombatantState,
+  normalizeBuffStacks,
   scaleWaveMonsterStats,
   syncDerivedBuffStacks,
   type CombatBuffState,
@@ -39,7 +41,9 @@ import {
 } from './math.ts'
 import {
   AutoUseBar,
+  BATTLE_LIFETIME_SECONDS,
   BuffEffectChannel,
+  BuffIds,
   CombatElement,
   PercentCurveMode,
   TECHNIQUE_SUBCATEGORY_TALISMAN,
@@ -51,6 +55,7 @@ import {
   parseBuffEffects,
   percentMultiplier,
   resolveDamageElement,
+  traitLevelScale,
   trueFightBonusPoints,
   type CombatantStats,
 } from './rules.ts'
@@ -733,6 +738,42 @@ export function completeResourceRegeneration(
   return true
 }
 
+function mergeShengjiZhanfangSnapshotBuff(
+  buffs: readonly CombatBuffState[] | null,
+  unit: CombatantState,
+  nominalHealAmount: number,
+): CombatBuffState[] | null {
+  if (
+    !Number.isFinite(nominalHealAmount) ||
+    nominalHealAmount <= 1e-9 ||
+    !unit.isAlive ||
+    !containsTrait(unit.stats.traits, TraitIds.Shengjizhanfang)
+  ) {
+    return buffs ? [...buffs] : null
+  }
+  const gain = normalizeBuffStacks(
+    nominalHealAmount * traitLevelScale(unit.stats.traitLevels, TraitIds.Shengjizhanfang),
+  )
+  if (gain <= 0) return buffs as CombatBuffState[] | null
+  const merged = buffs ? buffs.map((b) => ({ ...b })) : []
+  const idx = merged.findIndex((b) => b.buffId === BuffIds.Shengjizhanfang)
+  const nextStacks = (idx >= 0 ? merged[idx].stacks : 0) + gain
+  const state: CombatBuffState = {
+    buffId: BuffIds.Shengjizhanfang,
+    expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+    stacks: nextStacks,
+    name: '生机绽放',
+    resetOnWave: false,
+    missingHitpointsPerStack: 0,
+    effects: null,
+    statRatios: null,
+    sourceUnitId: null,
+  }
+  if (idx >= 0) merged[idx] = state
+  else merged.push(state)
+  return merged
+}
+
 function syncLiveBattleToEvalDocs(player: SimPlayerRuntime, battle: CombatEncounterState): void {
   player.state.hitpoints = battle.player.hitpoints
   player.state.manapoints = battle.player.manapoints
@@ -934,10 +975,16 @@ function applyStrikeDamageToBattle(
   let nextPlayerState = snap.playerState
   if (allDead && snap.playerState) {
     const ps = snap.playerState
-    const healMult = percentMultiplier(attacker.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear)
+    // 血气化盾波末回血不再吃治疗增幅，按剩余护盾 1:1 转化并按额定盾值叠加生机绽放层数。
+    const shieldValue =
+      (ps.shield ?? 0) > 1e-9 &&
+      ps.hitpoints > 1e-12 &&
+      containsTrait(attacker.stats.traits, TraitIds.Xueqihuadun)
+        ? (ps.shield ?? 0)
+        : 0
     const capped =
-      (ps.shield ?? 0) > 0 && containsTrait(attacker.stats.traits, TraitIds.Xueqihuadun)
-        ? Math.min(attacker.stats.maxHitpoints, ps.hitpoints + (ps.shield ?? 0) * healMult)
+      shieldValue > 0
+        ? Math.min(attacker.stats.maxHitpoints, ps.hitpoints + shieldValue)
         : ps.hitpoints
     const shieldHeal = Math.max(0, capped - ps.hitpoints)
     if (shieldHeal > 0 && player.report) {
@@ -947,12 +994,16 @@ function applyStrikeDamageToBattle(
     if (clamped > player.state.hitpoints) {
       player.state.hitpoints = clamped
     }
+    let nextBuffs = syncDerivedBuffStacks(ps.buffs, attacker.stats.maxHitpoints, capped)
+    if (shieldValue > 1e-9) {
+      nextBuffs = mergeShengjiZhanfangSnapshotBuff(nextBuffs, attacker, shieldValue)
+    }
     nextPlayerHitpoints = capped
     nextPlayerState = {
       ...ps,
       hitpoints: capped,
       shield: 0,
-      buffs: syncDerivedBuffStacks(ps.buffs, attacker.stats.maxHitpoints, capped),
+      buffs: nextBuffs,
     }
   }
   action.expedition = {
@@ -1206,7 +1257,11 @@ export function activateInstantConsumables(
         definition.strike !== null && definition.strike.hitpointCostRatio > 0
           ? unionWakeMask(withMana, { ...EMPTY_WAKE_MASK, self: UnitChannel.Hp })
           : withMana
-      const mask = unionWakeMask(withHp, { ...EMPTY_WAKE_MASK, facts: BattleFact.External })
+      const mask = unionWakeMask(withHp, {
+        ...EMPTY_WAKE_MASK,
+        self: UnitChannel.Alive,
+        facts: BattleFact.External,
+      })
       const selfIdx = liveBattle?.selfIndex ?? 0
       if (!wakeMaskWakesOn(mask, wakeDelta, selfIdx)) continue
     }
@@ -1544,6 +1599,29 @@ export function activateInstantConsumables(
       targetCombatUnit?.stats.maxHitpoints,
       targetCombatUnit?.stats.maxManapoints,
     )
+    if (totalHpRestore > 1e-9 && targetCombatUnit) {
+      if (liveBattle && liveBattle.outcome === CombatOutcome.Running) {
+        addShengjiZhanfangStacks(liveBattle, liveBattle.player, totalHpRestore)
+      } else if (
+        !liveBattle &&
+        head.expedition?.phase === CombatExpeditionPhase.Combat &&
+        head.expedition.outcome === CombatOutcome.Running &&
+        head.expedition.playerState
+      ) {
+        const mergedBuffs = mergeShengjiZhanfangSnapshotBuff(
+          head.expedition.playerState.buffs,
+          targetCombatUnit,
+          totalHpRestore,
+        )
+        if (mergedBuffs !== head.expedition.playerState.buffs) {
+          head.expedition = {
+            ...head.expedition,
+            playerState: { ...head.expedition.playerState, buffs: mergedBuffs },
+          }
+          player.markDirty(PlayerSectionKind.ActionQueue)
+        }
+      }
+    }
     const shieldGain =
       shieldMaxHpRatio > 0 && postHealCaster !== null ? postHealCaster.stats.maxHitpoints * shieldMaxHpRatio : 0
     if (shieldGain > 0) {

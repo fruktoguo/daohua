@@ -254,3 +254,50 @@ test('Blob URL 按字节预算回收：切会话后旧租约不撤销新图', as
   assert.equal(revoked.has(fresh.src), false)
   fresh.release()
 })
+
+
+test('chatStickerService: 右键添加到表情包时月卡玩家自动转存会员图床，触发限流明确拒绝', async () => {
+  chatStickerService._resetForTest()
+  const originalFetch = globalThis.fetch
+  const tempUrl = 'https://temp.example.invalid/paste-1.png'
+  const memberUrl = 'https://member.example.invalid/saved-1.webp'
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x55])
+  let rateLimited = false
+
+  globalThis.fetch = async (input) => {
+    const u = String(input)
+    if (u === tempUrl) {
+      return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } })
+    }
+    if (u.includes('/api/v1/chat/image-upload/capability')) {
+      return Response.json({ enabled: true, eligible: true, monthlyCardActive: true, maxFileBytes: 1024 * 1024, limits: { perMinute: 5, perHour: 60, perDay: 120 } })
+    }
+    if (u.includes('/api/v1/chat/image-upload')) {
+      if (rateLimited) {
+        return Response.json({ code: 'CHAT_IMAGE_RATE_LIMITED', detail: '每分钟最多上传 5 次', window: 'minute', limit: 5, retryAfterSeconds: 20 }, { status: 429 })
+      }
+      return Response.json({ url: memberUrl, sha256: await computeBlobSha256(new Blob([pngBytes])), mime: 'image/png', sizeBytes: pngBytes.byteLength, storage: 'member' })
+    }
+    if (u.includes('/api/v1/chat/stickers/sync')) {
+      return Response.json({ maxStickers: 100, serverTimeMs: Date.now(), stickers: [], tombstones: [] })
+    }
+    throw new Error(`unexpected fetch: ${u}`)
+  }
+
+  try {
+    // 1. 触发限流时返回 rate_limited，不把临时链接误写入会员表情包
+    rateLimited = true
+    const limitedRes = await chatStickerService.saveStickerFromUrl(tempUrl)
+    assert.equal(limitedRes.ok, false)
+    assert.equal(limitedRes.reason, 'rate_limited')
+
+    // 2. 放行后自动转存会员图床并写入新会员直链
+    rateLimited = false
+    const savedRes = await chatStickerService.saveStickerFromUrl(tempUrl)
+    assert.equal(savedRes.ok, true)
+    assert.equal(savedRes.item?.url, memberUrl)
+  } finally {
+    globalThis.fetch = originalFetch
+    chatStickerService._resetForTest()
+  }
+})

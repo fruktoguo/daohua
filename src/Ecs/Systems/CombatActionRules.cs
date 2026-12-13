@@ -22,6 +22,8 @@ internal static class CombatActionRules
     private const long DungeonRareRollSalt = unchecked((long)0xE7037ED1A0B428DBUL);
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DungeonDefinition, CombatEncounterDefinition> s_dungeonEncounterCache = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameDataCatalog, SustainedCombatCatalogCache> s_sustainedCombatCatalogCache = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameDataCatalog, SustainedCombatCatalogCache>.CreateValueCallback s_buildSustainedCombatCatalogCache = BuildSustainedCombatCatalogCache;
 
     /// <summary>
     /// 统一解析战斗遭遇或秘境副本的遭遇壳定义：野外遭遇直查 CombatEncounters，秘境副本按只读缓存派生。
@@ -1349,7 +1351,17 @@ internal static class CombatActionRules
                     entryUnix + battle.ElapsedSeconds);
             player.Combat.Skills.ApplyTo(battle.Player);
             CombatBuffTags.ImportCarry(battle, battle.Player, AttackConversionRules.WithoutConversion(player.Combat.Buffs), entryOwner);
-            CombatBuffTags.ImportCarry(battle, battle.Player, completedSearch.SoloConversionCarry, entryOwner);
+            var soloCarry = completedSearch.SoloConversionCarry;
+            if (soloCarry is not null
+                && !CombatTraitRules.ContainsTrait(soloStats!.Traits, CombatTraitRules.ShengjiZhanfangTraitId)
+                && soloCarry.Buffs.Any(static b => b.BuffId == CombatTraitRules.ShengjiZhanfangBuffId))
+            {
+                var remainingCarry = soloCarry.Buffs
+                    .Where(static b => b.BuffId != CombatTraitRules.ShengjiZhanfangBuffId)
+                    .ToArray();
+                soloCarry = remainingCarry.Length > 0 ? new PlayerCombatBuffState(remainingCarry) : null;
+            }
+            CombatBuffTags.ImportCarry(battle, battle.Player, soloCarry, entryOwner);
             InjectCombatOnlyActiveBuffs(player, battle, entryUnix, entryOwner);
         }
         for (var i = 0; i < wave.Count; i++) battle.Enemies[i].DefinitionId = wave[i].Id;
@@ -2713,41 +2725,192 @@ internal static class CombatActionRules
         }
     }
 
-    /// <summary>将持续消耗品的生效 Buff 注入本次遭遇：时长对齐槽位剩余时长，耗尽即自然过期。
-    /// 阵法类（subCategory=formation）Buff 全队生效，注入己方全部在场单位；其余仅加使用者。</summary>
-    internal static void InjectSustainedCombatBuffs(IPlayerResourceContext player, GameDataCatalog gameData,
-        CombatEncounterState battle, YuoEntity? entryOwner)
+    private readonly record struct SustainedCombatBuffSpec(
+        string BuffId,
+        bool BaseTeamWide,
+        bool? ExplicitTeamWide,
+        string Name,
+        IReadOnlyList<BuffEffect>? Effects)
     {
-        for (var index = 0; index < player.Settings.AutoUseSlots.Count; index++)
+        public bool IsTeamWide => BaseTeamWide && (ExplicitTeamWide ?? true);
+    }
+
+    private sealed class SustainedCombatCatalogCache
+    {
+        public readonly HashSet<string> AllBuffIds = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, SustainedCombatBuffSpec[]> ByItemId = new(StringComparer.Ordinal);
+    }
+
+    private static SustainedCombatCatalogCache BuildSustainedCombatCatalogCache(GameDataCatalog gameData)
+    {
+        var cache = new SustainedCombatCatalogCache();
+        foreach (var item in gameData.Items.Values)
         {
-            if (!TryGetCombatSustainedSlot(player, gameData, index, out var slot, out var item, out _)) continue;
-            if (slot.RemainingDurationSeconds <= 0
+            // 与 TryGetCombatSustainedSlot 准入条件严格对齐，兼容仅填写子类型到 Category 的合成测试配表
+            if (item.Consumable is not { IsContinuous: true, DurationSeconds: > 0, Durable: false } consumable
+                || !consumable.UsableInBars.Contains(Domain.GameData.AutoUseBar.Combat)
                 || !gameData.RawItems.TryGetValue(item.Id.Value, out var rawItem)
                 || !rawItem.TryGetProperty("consumable", out var raw)
-                || !raw.TryGetProperty("buffs", out var buffs) || buffs.ValueKind != JsonValueKind.Array)
+                || !raw.TryGetProperty("buffs", out var buffs)
+                || buffs.ValueKind != JsonValueKind.Array)
+            {
                 continue;
-            var baseTeamWide = string.Equals(item.SubCategory, Domain.GameData.AutoUseBar.Formation, StringComparison.Ordinal);
+            }
+
+            var baseTeamWide = string.Equals(item.DisplaySubCategory, Domain.GameData.AutoUseBar.Formation, StringComparison.Ordinal);
+            List<SustainedCombatBuffSpec>? list = null;
             foreach (var buff in buffs.EnumerateArray())
             {
-                var teamWide = baseTeamWide && (!buff.TryGetProperty("teamWide", out var tw) || tw.GetBoolean());
-                var buffId = buff.GetProperty("buffId").GetString()!;
-                // 效果键按注册表解析（与组队定格同键集；持续消耗品无等级成长，乘区恒 1）。
+                if (!buff.TryGetProperty("buffId", out var buffIdElem) || buffIdElem.ValueKind != JsonValueKind.String)
+                    continue;
+                var buffId = buffIdElem.GetString();
+                if (string.IsNullOrWhiteSpace(buffId)) continue;
+                bool? explicitTeamWide = buff.TryGetProperty("teamWide", out var tw)
+                    && tw.ValueKind is JsonValueKind.True or JsonValueKind.False
+                        ? tw.GetBoolean()
+                        : null;
+                var name = JsonRead.Text(buff, "name") ?? buffId;
                 var effects = BuffEffectParser.Parse(buff, 1.0);
-                for (var unitIndex = 0; unitIndex < battle.PlayerAllies.Count; unitIndex++)
+                cache.AllBuffIds.Add(buffId);
+                (list ??= []).Add(new SustainedCombatBuffSpec(buffId, baseTeamWide, explicitTeamWide, name, effects));
+            }
+
+            if (list is { Count: > 0 })
+                cache.ByItemId[item.Id.Value] = list.ToArray();
+        }
+        return cache;
+    }
+
+    /// <summary>
+    /// 按玩家当前有效的战斗持续消耗品槽（<c>Enabled &amp;&amp; RemainingDurationSeconds &gt; 0</c>）与战态单位上的 <c>ResetOnWave</c> 持续消耗品 Buff 双向对账：
+    /// 停用、卸空、耗尽或替换出槽的持续消耗品 Buff 立即摘除，剩余时长缩短的同步下调，仍在槽有效的保高刷新（仅挂载于存活单位）。
+    /// </summary>
+    internal static void ReconcileSustainedCombatBuffs(IPlayerResourceContext player, GameDataCatalog gameData,
+        CombatEncounterState battle, YuoEntity? entryOwner = null)
+    {
+        var cache = s_sustainedCombatCatalogCache.GetValue(gameData, s_buildSustainedCombatCatalogCache);
+        if (cache.AllBuffIds.Count == 0) return;
+
+        var slots = player.Settings.AutoUseSlots;
+        var hasActiveSlot = false;
+        for (var i = 0; i < slots.Count; i++)
+        {
+            if (TryGetCombatSustainedSlot(player, gameData, i, out var slot, out var item, out _)
+                && slot.RemainingDurationSeconds > 0
+                && cache.ByItemId.ContainsKey(item.Id.Value))
+            {
+                hasActiveSlot = true;
+                break;
+            }
+        }
+
+        var allies = battle.PlayerAllies;
+        var hasExistingSustainedBuff = false;
+        for (var u = 0; u < allies.Count && !hasExistingSustainedBuff; u++)
+        {
+            var unitBuffs = allies[u].Buffs;
+            for (var b = 0; b < unitBuffs.Count; b++)
+            {
+                var buff = unitBuffs[b];
+                if (buff.ResetOnWave && cache.AllBuffIds.Contains(buff.BuffId))
                 {
-                    var unit = battle.PlayerAllies[unitIndex];
-                    if (!teamWide && !ReferenceEquals(unit, battle.Player)) continue;
-                    var expiresAt = battle.ElapsedSeconds + slot.RemainingDurationSeconds;
-                    var existing = unit.Buffs.FirstOrDefault(current => current.BuffId == buffId);
-                    if (existing is not null && existing.ExpiresAtSeconds >= expiresAt) continue;
-                    CombatBuffTags.Set(battle, unit, new CombatBuffState(buffId,
-                        expiresAt, 1,
-                        JsonRead.Text(buff, "name") ?? buffId, ResetOnWave: true,
-                        Effects: effects), entryOwner);
+                    hasExistingSustainedBuff = true;
+                    break;
                 }
             }
         }
+
+        if (!hasActiveSlot && !hasExistingSustainedBuff)
+            return;
+
+        if (!hasActiveSlot)
+        {
+            for (var u = 0; u < allies.Count; u++)
+            {
+                var unit = allies[u];
+                for (var b = unit.Buffs.Count - 1; b >= 0; b--)
+                {
+                    var existing = unit.Buffs[b];
+                    if (existing.ResetOnWave && cache.AllBuffIds.Contains(existing.BuffId))
+                        CombatBuffTags.Remove(battle, unit, existing.BuffId, entryOwner);
+                }
+            }
+            return;
+        }
+
+        var desired = new Dictionary<(int UnitIndex, string BuffId), (SustainedCombatBuffSpec Spec, double ExpiresAt)>(slots.Count);
+        for (var index = 0; index < slots.Count; index++)
+        {
+            if (!TryGetCombatSustainedSlot(player, gameData, index, out var slot, out var item, out _)
+                || slot.RemainingDurationSeconds <= 0
+                || !cache.ByItemId.TryGetValue(item.Id.Value, out var specs))
+            {
+                continue;
+            }
+
+            var expiresAt = battle.ElapsedSeconds + slot.RemainingDurationSeconds;
+            for (var k = 0; k < specs.Length; k++)
+            {
+                var spec = specs[k];
+                var teamWide = spec.IsTeamWide;
+                for (var u = 0; u < allies.Count; u++)
+                {
+                    var unit = allies[u];
+                    if (!unit.IsAlive) continue;
+                    if (!teamWide && !ReferenceEquals(unit, battle.Player)) continue;
+                    var key = (u, spec.BuffId);
+                    if (!desired.TryGetValue(key, out var prev) || expiresAt >= prev.ExpiresAt)
+                        desired[key] = (spec, prev.Spec.BuffId is null ? expiresAt : Math.Max(prev.ExpiresAt, expiresAt));
+                }
+            }
+        }
+
+        for (var u = 0; u < allies.Count; u++)
+        {
+            var unit = allies[u];
+            for (var b = unit.Buffs.Count - 1; b >= 0; b--)
+            {
+                var existing = unit.Buffs[b];
+                if (!existing.ResetOnWave || !cache.AllBuffIds.Contains(existing.BuffId))
+                    continue;
+                if (!unit.IsAlive || !desired.TryGetValue((u, existing.BuffId), out var target))
+                {
+                    CombatBuffTags.Remove(battle, unit, existing.BuffId, entryOwner);
+                }
+                else if (Math.Abs(existing.ExpiresAtSeconds - target.ExpiresAt) > 1e-9)
+                {
+                    CombatBuffTags.Set(battle, unit, new CombatBuffState(target.Spec.BuffId,
+                        target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.Effects), entryOwner);
+                }
+            }
+        }
+
+        foreach (var (key, target) in desired)
+        {
+            var unit = allies[key.UnitIndex];
+            if (!unit.IsAlive) continue;
+            CombatBuffState? existing = null;
+            for (var b = 0; b < unit.Buffs.Count; b++)
+            {
+                if (string.Equals(unit.Buffs[b].BuffId, key.BuffId, StringComparison.Ordinal))
+                {
+                    existing = unit.Buffs[b];
+                    break;
+                }
+            }
+
+            if (existing is null || (!existing.ResetOnWave && target.ExpiresAt > existing.ExpiresAtSeconds))
+            {
+                CombatBuffTags.Set(battle, unit, new CombatBuffState(key.BuffId,
+                    target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.Effects), entryOwner);
+            }
+        }
     }
+
+    /// <summary>将持续消耗品的生效 Buff 注入并同步对账至本次遭遇：时长对齐槽位剩余时长，停用/卸空即刻摘除。</summary>
+    internal static void InjectSustainedCombatBuffs(IPlayerResourceContext player, GameDataCatalog gameData,
+        CombatEncounterState battle, YuoEntity? entryOwner)
+        => ReconcileSustainedCombatBuffs(player, gameData, battle, entryOwner);
 
     /// <summary>战斗存活时钟扣减：仅对本场实际推进的战斗秒数生效。</summary>
     internal static void DrainCombatSustainedSlots(IPlayerResourceContext player, GameDataCatalog gameData,

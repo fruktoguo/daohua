@@ -399,11 +399,11 @@ public sealed partial class PlayerAggregate
     /// 为已习得技能注入参悟经验；秘籍复读与残卷研读的点数由宿主按配表决定。
     /// 适用于单本结算；批量研读必须走 <see cref="GrantAbilityExperienceTotal"/>，不得按本数循环调用。
     /// </summary>
-    public void GrantAbilityExperience(AbilityId abilityId, double experience)
+    public void GrantAbilityExperience(AbilityId abilityId, double experience, DateTimeOffset? occurredAt = null)
     {
         if (!double.IsFinite(experience) || experience <= 0 || experience > MaxSingleGrantExperience)
             throw new DomainException(DomainErrorCode.InvalidArgument, "技能经验无效。");
-        GrantAbilityExperienceTotal(abilityId, experience);
+        GrantAbilityExperienceTotal(abilityId, experience, occurredAt);
     }
 
     /// <summary>
@@ -414,7 +414,8 @@ public sealed partial class PlayerAggregate
     /// </summary>
     /// <param name="abilityId">已习得功法 ID。</param>
     /// <param name="totalExperience">本批合计经验点数（本数 × 单本经验）。</param>
-    public void GrantAbilityExperienceTotal(AbilityId abilityId, double totalExperience)
+    /// <param name="occurredAt">显式业务发生时刻；缺省按 <see cref="LastSimulatedAt"/> 记账。</param>
+    public void GrantAbilityExperienceTotal(AbilityId abilityId, double totalExperience, DateTimeOffset? occurredAt = null)
     {
         if (!abilityId.IsValid || !Loadout.LearnedAbilities.Contains(abilityId))
             throw new DomainException(DomainErrorCode.InvalidArgument, "尚未习得该功法，无法参悟。");
@@ -439,7 +440,10 @@ public sealed partial class PlayerAggregate
         // 功法经验与参悟升级计入行动统计账本（ability 级 LevelUp，TargetId 为功法 ID）。
         var headId = _actions.Count > 0 ? _actions[0].Id : (Guid?)null;
         var abilityIdValue = abilityId.Value;
-        RecordStats(headId, LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d, new PlayerStatsDelta
+        var recordedAtUnix = Math.Max(
+            LastSimulatedAt.ToUnixTimeMilliseconds(),
+            (occurredAt ?? LastSimulatedAt).ToUnixTimeMilliseconds()) / 1000d;
+        RecordStats(headId, recordedAtUnix, new PlayerStatsDelta
         {
             AbilityId = abilityIdValue,
             AbilityExperience = totalExperience,

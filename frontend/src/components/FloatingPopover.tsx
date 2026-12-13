@@ -13,6 +13,7 @@ import React, {
   type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { applyCdnImageFallback, isCdnAssetUrl } from '../game/cdnAssets'
 
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
 import { getT } from '../i18n'
@@ -1344,7 +1345,16 @@ export function FloatingInfoCard({
         <div className="daohua-floating-card-title-row">
           <span className="daohua-floating-card-title-group">
             {titleIcon && (
-              <img decoding="async" alt="" aria-hidden="true" className="daohua-floating-card-title-icon" draggable={false} src={titleIcon} />
+              <img
+                alt=""
+                aria-hidden="true"
+                className="daohua-floating-card-title-icon"
+                data-hd-cdn={isCdnAssetUrl(titleIcon) ? 'true' : undefined}
+                decoding="async"
+                draggable={false}
+                onError={isCdnAssetUrl(titleIcon) ? (e => applyCdnImageFallback(e.currentTarget)) : undefined}
+                src={titleIcon}
+              />
             )}
             <strong className="daohua-floating-card-title">{title}</strong>
           </span>

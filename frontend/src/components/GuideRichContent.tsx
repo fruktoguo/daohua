@@ -80,10 +80,14 @@ const GuideLocationReference = memo(function GuideLocationReference({
     resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
   )
   const currentWorldNodeId = useGameStore(state => state.world?.nodeId ?? null)
-  const target = useMemo(() => resolveMapOrNodeTarget(maps, nodeId), [maps, nodeId])
-  const isPerceived = target?.node
-    ? isWorldNodePerceived(target.node, consciousnessLevel, currentWorldNodeId)
-    : true
+  const target = useMemo(
+    () =>
+      resolveMapOrNodeTarget(maps, nodeId, n =>
+        isWorldNodePerceived(n, consciousnessLevel, currentWorldNodeId),
+      ),
+    [consciousnessLevel, currentWorldNodeId, maps, nodeId],
+  )
+  const isPerceived = target ? target.isPerceived : true
 
   const candidateName = isDefaultZongmenResidenceLabel(name)
     ? t('social.zongmen.residenceLabel')

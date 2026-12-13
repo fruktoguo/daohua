@@ -116,6 +116,17 @@ services:
       TapTap__ClientId: "${TAPTAP_CLIENT_ID:-}"
       TapTap__ClientSecret: "${TAPTAP_CLIENT_SECRET:-}"
       TapTap__RedirectUri: "${TAPTAP_REDIRECT_URI:-https://daohua.yuohira.com/api/v1/auth/taptap/callback}"
+      # 月卡会员传音表情包托管（可选；开源部署留空自动退回临时游客图床，不依赖官方密钥）。
+      BeeImg__ApiToken: "${BEEIMG_API_TOKEN:-}"
+      BeeImg__StorageId: "${BEEIMG_STORAGE_ID:-18}"
+      BeeImg__ChatAlbumId: "${BEEIMG_CHAT_ALBUM_ID:-}"
+      BeeImg__ChatAlbumName: "${BEEIMG_CHAT_ALBUM_NAME:-daohua-chat}"
+      BeeImg__ChatQuotaBytes: "${BEEIMG_CHAT_QUOTA_BYTES:-209715200}"
+      BeeImg__ChatQuotaTargetBytes: "${BEEIMG_CHAT_QUOTA_TARGET_BYTES:-199229440}"
+      BeeImg__MaxSingleFileBytes: "${BEEIMG_MAX_SINGLE_FILE_BYTES:-1048576}"
+      BeeImg__MaxUploadsPerMinute: "${BEEIMG_MAX_UPLOADS_PER_MINUTE:-5}"
+      BeeImg__MaxUploadsPerHour: "${BEEIMG_MAX_UPLOADS_PER_HOUR:-60}"
+      BeeImg__MaxUploadsPerDay: "${BEEIMG_MAX_UPLOADS_PER_DAY:-120}"
       # 宿主机只读静态热更覆盖层（/opt/daohua/static/web 软链激活时优先直出，镜像发版时自动清理对齐）。
       Server__HotWebRootPath: "/app/host-static/web"
     volumes:

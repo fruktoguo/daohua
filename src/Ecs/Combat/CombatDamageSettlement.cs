@@ -51,6 +51,7 @@ internal static class CombatDamageSettlement
         if (!target.IsAlive)
         {
             CombatQingtianRules.ClearStacks(encounter, target);
+            CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, target);
             encounter?.NotifyAliveCountsChanged();
         }
         return (totalDealt, actual);

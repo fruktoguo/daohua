@@ -211,8 +211,8 @@ function buildEntitySegment(
     let fallbackLabel: string | undefined
     if (baseDefId.startsWith('ability-buff:')) {
       const raw = baseDefId.slice(13)
-      fallbackLabel = raw.startsWith('item.')
-        ? resolveAssetName(t, raw, catalog.items.find(i => i.itemId === raw)?.name)
+      fallbackLabel = (raw.startsWith('item.') || raw.startsWith('equipment.'))
+        ? resolveAssetName(t, raw, catalog.items.find(i => i.itemId === raw)?.name, catalog.equipment?.find(eq => eq.equipmentId === raw)?.name)
         : resolveLocalizedEntityName(t, 'ability', raw, catalog.abilities.find(a => a.abilityId === raw)?.name)
     }
     return {

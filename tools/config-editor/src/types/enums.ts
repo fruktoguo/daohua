@@ -217,27 +217,45 @@ export const TRIGGER_DEPENDENCIES: EnumOption[] = [
   { value: 'battle', label: '战场全局 (Battle)', en: 'Battle' }
 ];
 
-/** 触发条件字段词表：数值条件（气血/灵力及其百分比、buff 层数、存活/阵亡数）与 Boolean 状态条件（眩晕/致盲/沉默）全量枚举。 */
+/** 触发条件字段词表：覆盖单体、集合与战场三域全部数值与 Boolean 条件，与 SkillTriggerEvaluator.ValidateTrigger 完全同源。 */
 export const TRIGGER_CONDITIONS: EnumOption[] = [
+  // 单体数值条件
   { value: 'current-hp', label: '当前气血 (CurrentHp)', en: 'CurrentHp' },
   { value: 'missing-hp', label: '已损气血 (MissingHp)', en: 'MissingHp' },
   { value: 'current-hp-percentage', label: '当前气血百分比 (CurrentHp%)', en: 'CurrentHp%' },
   { value: 'missing-hp-percentage', label: '已损气血百分比 (MissingHp%)', en: 'MissingHp%' },
-  { value: 'lowest-hp-percentage', label: '最低气血百分比 (LowestHp%)', en: 'LowestHp%' },
   { value: 'current-mana', label: '当前灵力 (CurrentMana)', en: 'CurrentMana' },
   { value: 'missing-mana', label: '已损灵力 (MissingMana)', en: 'MissingMana' },
   { value: 'current-mana-percentage', label: '当前灵力百分比 (CurrentMana%)', en: 'CurrentMana%' },
   { value: 'missing-mana-percentage', label: '已损灵力百分比 (MissingMana%)', en: 'MissingMana%' },
   { value: 'buff-stacks', label: 'Buff 层数 (BuffStacks)', en: 'BuffStacks' },
-  { value: 'casting-ability', label: '施放技能', en: 'Casting' },
+  // 单体 Boolean 条件（身份、控制状态与读条观察）
+  { value: 'casting-ability', label: '施放技能 (CastingAbility)', en: 'Casting' },
   { value: 'stun-status', label: '眩晕状态 (Stun)', en: 'Stun' },
   { value: 'blind-status', label: '致盲状态 (Blind)', en: 'Blind' },
   { value: 'silence-status', label: '沉默状态 (Silence)', en: 'Silence' },
+  { value: 'is-player', label: '是玩家单位 (IsPlayer)', en: 'IsPlayer' },
+  { value: 'is-elite', label: '是精英单位 (IsElite)', en: 'IsElite' },
+  { value: 'is-boss', label: '是首领单位 (IsBoss)', en: 'IsBoss' },
+  { value: 'is-summon', label: '是召唤单位 (IsSummon)', en: 'IsSummon' },
+  // 集合数值聚合条件
   { value: 'alive-count', label: '剩余存活数量 (AliveCount)', en: 'AliveCount' },
-  { value: 'dead-count', label: '已阵亡数量 (DeadCount)', en: 'DeadCount' }
+  { value: 'dead-count', label: '已阵亡数量 (DeadCount)', en: 'DeadCount' },
+  { value: 'total-count', label: '总单位数量 (TotalCount)', en: 'TotalCount' },
+  { value: 'total-hp-percentage', label: '总气血百分比 (TotalHp%)', en: 'TotalHp%' },
+  { value: 'total-mana-percentage', label: '总灵力百分比 (TotalMana%)', en: 'TotalMana%' },
+  { value: 'lowest-hp-percentage', label: '最低气血百分比 (LowestHp%)', en: 'LowestHp%' },
+  { value: 'highest-hp-percentage', label: '最高气血百分比 (HighestHp%)', en: 'HighestHp%' },
+  // 集合 Boolean 存在性条件
+  { value: 'has-player', label: '存在存活玩家 (HasPlayer)', en: 'HasPlayer' },
+  { value: 'has-elite', label: '存在存活精英 (HasElite)', en: 'HasElite' },
+  { value: 'has-boss', label: '存在存活首领 (HasBoss)', en: 'HasBoss' },
+  { value: 'has-summon', label: '存在存活召唤物 (HasSummon)', en: 'HasSummon' },
+  // 战场全局时钟条件
+  { value: 'elapsed-seconds', label: '开战已耗时秒数 (ElapsedSeconds)', en: 'ElapsedSec' }
 ];
 
-/** 触发比较方式词表：数值条件用大小/等于比对，Boolean 状态条件仅可用 is-active/is-inactive。 */
+/** 触发比较方式词表：数值条件用大小/等于比对，Boolean 状态条件仅可用 is-active/is-inactive（及停普攻扩展）。 */
 export const TRIGGER_COMPARATORS: EnumOption[] = [
   { value: 'greater-than-equal', label: '大于等于 (>=)', en: '>=' },
   { value: 'less-than-equal', label: '小于等于 (<=)', en: '<=' },
@@ -249,12 +267,61 @@ export const TRIGGER_COMPARATORS: EnumOption[] = [
   { value: 'is-inactive-hold-basic', label: '未施放（停普攻）', en: 'HoldBasic' }
 ];
 
-/** 集合对象依赖：仅可用群体聚合条件（alive-count/dead-count）。 */
+/** 战场全局对象依赖：仅可用战场时钟条件（elapsed-seconds）。 */
+export const TRIGGER_BATTLE_DEPENDENCIES = new Set(['battle']);
+/** 集合对象依赖：仅可用群体聚合与存在性条件。 */
 export const TRIGGER_SET_DEPENDENCIES = new Set(['ally', 'allies', 'enemy', 'enemies']);
+/** 战场全局可选条件词表。 */
+export const TRIGGER_BATTLE_CONDITIONS = new Set(['elapsed-seconds']);
 /** 集合对象可选条件词表。 */
-export const TRIGGER_SET_CONDITIONS = new Set(['alive-count', 'dead-count', 'lowest-hp-percentage']);
-/** Boolean 条件词表：仅可配 is-active/is-inactive 比对。 */
-export const TRIGGER_BOOL_CONDITIONS = new Set(['stun-status', 'blind-status', 'silence-status', 'casting-ability']);
+export const TRIGGER_SET_CONDITIONS = new Set([
+  'alive-count',
+  'dead-count',
+  'total-count',
+  'total-hp-percentage',
+  'total-mana-percentage',
+  'lowest-hp-percentage',
+  'highest-hp-percentage',
+  'has-player',
+  'has-elite',
+  'has-boss',
+  'has-summon'
+]);
+/** 单体对象可选条件词表。 */
+export const TRIGGER_UNIT_CONDITIONS = new Set([
+  'current-hp',
+  'missing-hp',
+  'current-hp-percentage',
+  'missing-hp-percentage',
+  'current-mana',
+  'missing-mana',
+  'current-mana-percentage',
+  'missing-mana-percentage',
+  'buff-stacks',
+  'casting-ability',
+  'stun-status',
+  'blind-status',
+  'silence-status',
+  'is-player',
+  'is-elite',
+  'is-boss',
+  'is-summon'
+]);
+/** Boolean 条件词表：仅可配 is-active/is-inactive（及施放技能专属 is-inactive-hold-basic）比对。 */
+export const TRIGGER_BOOL_CONDITIONS = new Set([
+  'stun-status',
+  'blind-status',
+  'silence-status',
+  'casting-ability',
+  'is-player',
+  'is-elite',
+  'is-boss',
+  'is-summon',
+  'has-player',
+  'has-elite',
+  'has-boss',
+  'has-summon'
+]);
 
 // 13b. 功法类别 (discipline)：internal=内功心法（0 号槽位），spell=神通术法（缺省）
 /** 功法类别词表：internal 内功心法占 0 号内功槽位，spell 神通术法为缺省类别。 */

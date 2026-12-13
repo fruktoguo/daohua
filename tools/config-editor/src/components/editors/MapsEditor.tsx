@@ -33,13 +33,47 @@ export function MapsEditor() {
 
   const handleUpdateMap = (patch: Partial<WorldMapDefinition>) => {
     if (!currentMap) return;
+    const targetMapId = currentMap.id;
     updateConfig('maps.json', prev =>
-      prev.map(m => (m.id === currentMap.id ? { ...m, ...patch } : m))
+      prev.map(m => (m.id === targetMapId ? { ...m, ...patch } : m))
     );
+    if (patch.id !== undefined && patch.id !== targetMapId) {
+      setSelectedMapId(patch.id);
+    }
+  };
+
+  const handleRenameNode = (oldId: string, nextId: string) => {
+    if (!currentMap || nextId === oldId) return;
+    const targetMapId = currentMap.id;
+    updateConfig('maps.json', prev =>
+      prev.map(m => {
+        const nextNodes =
+          m.id === targetMapId
+            ? m.nodes.map(n => (n.id === oldId ? { ...n, id: nextId } : n))
+            : m.nodes;
+        const hasEdgeRef = (m.edges || []).some(
+          e => e.fromNodeId === oldId || e.toNodeId === oldId
+        );
+        const nextEdges = hasEdgeRef
+          ? (m.edges || []).map(e => ({
+              ...e,
+              fromNodeId: e.fromNodeId === oldId ? nextId : e.fromNodeId,
+              toNodeId: e.toNodeId === oldId ? nextId : e.toNodeId
+            }))
+          : m.edges;
+        if (nextNodes === m.nodes && nextEdges === m.edges) return m;
+        return { ...m, nodes: nextNodes, edges: nextEdges };
+      })
+    );
+    setSelectedNodeId(nextId);
   };
 
   const handleUpdateNode = (nodeId: string, patch: Partial<WorldMapNodeDefinition>) => {
     if (!currentMap) return;
+    if (patch.id !== undefined && patch.id !== nodeId) {
+      handleRenameNode(nodeId, patch.id);
+      return;
+    }
     const nextNodes = currentMap.nodes.map(n => (n.id === nodeId ? { ...n, ...patch } : n));
     handleUpdateMap({ nodes: nextNodes });
   };
@@ -62,13 +96,28 @@ export function MapsEditor() {
   const handleDeleteNode = (nodeId: string) => {
     if (!currentMap) return;
     if (!confirm(`确定要删除地图节点 [${nodeId}] 吗？相关的路径连线也将一并清理。`)) return;
-    // 删除节点必须同步删除引用它的边：残留悬空边会被 DataTool 判为「边端点不是已登记节点」而校验失败。
-    const nextNodes = currentMap.nodes.filter(n => n.id !== nodeId);
-    const nextEdges = (currentMap.edges || []).filter(
-      e => e.fromNodeId !== nodeId && e.toNodeId !== nodeId
+    // 删除节点必须同步清理全图（含其他地图跨图界门边）引用它的边：残留悬空边会被 DataTool 判为「边端点不是已登记节点」而校验失败。
+    const targetMapId = currentMap.id;
+    const remainingNodes = currentMap.nodes.filter(n => n.id !== nodeId);
+    updateConfig('maps.json', prev =>
+      prev.map(m => {
+        const hasDanglingEdge = (m.edges || []).some(
+          e => e.fromNodeId === nodeId || e.toNodeId === nodeId
+        );
+        const cleanedEdges = hasDanglingEdge
+          ? (m.edges || []).filter(e => e.fromNodeId !== nodeId && e.toNodeId !== nodeId)
+          : m.edges;
+        if (m.id === targetMapId) {
+          return {
+            ...m,
+            nodes: m.nodes.filter(n => n.id !== nodeId),
+            edges: cleanedEdges
+          };
+        }
+        return hasDanglingEdge ? { ...m, edges: cleanedEdges } : m;
+      })
     );
-    handleUpdateMap({ nodes: nextNodes, edges: nextEdges });
-    if (nextNodes.length > 0) setSelectedNodeId(nextNodes[0].id);
+    setSelectedNodeId(remainingNodes[0]?.id || '');
   };
 
   const handleAddEdge = () => {

@@ -147,7 +147,7 @@ test('机制特质：等级成长只提升收益，固定惩罚与持续时间�
   assert.match(formatTraitDescription('trait.cangfeng', 3), /技能增幅提升 11%/)
   assert.equal(TRAIT_DEFINITIONS['trait.xueqihuadun'].quality, 6)
   assert.equal(TRAIT_DEFINITIONS['trait.xueqihuadun'].cost, 20)
-  assert.match(formatTraitDescription('trait.xueqihuadun', 3), /超出 20% 最大生命.*按 110% 转化为战内永久护盾/)
+  assert.match(formatTraitDescription('trait.xueqihuadun', 3), /超出 20% 最大生命.*按 110% 转化为战内永久护盾.*不受治疗增幅加成/)
   assert.equal(TRAIT_DEFINITIONS['trait.shanshenbu'].quality, 5)
   assert.equal(TRAIT_DEFINITIONS['trait.shanshenbu'].cost, 15)
   assert.match(formatTraitDescription('trait.shanshenbu', 1), /每 3 秒最多触发一次/)
@@ -160,6 +160,8 @@ test('特质描述：机制特质的 Buff 元数据保持完整（副卡渲染�
   assert.equal(TRAIT_DEFINITIONS['trait.shanshenbu'].buff?.buffId, 'buff.yixing')
   assert.equal(TRAIT_DEFINITIONS['trait.yangjianshu'].buff?.attackPowerPostRatio, 0.3)
   assert.equal(TRAIT_DEFINITIONS['trait.ranhun'].buff?.fireSpellDamagePerSecond, 1)
+  assert.equal(TRAIT_DEFINITIONS['trait.shengjizhanfang'].buff?.buffId, 'buff.shengjizhanfang')
+  assert.match(formatTraitDescription('trait.shengjizhanfang', 3), /按 110% 积为「生机绽放」层数.*每秒消耗全部层数/)
 })
 
 test('技艺特质：16 项成长、互斥与万机之神的赐福 A2 锁定口径一致', () => {

@@ -30,6 +30,7 @@ import {
 } from './partySessionEngine.ts'
 import {
   AutoUseBar,
+  BuffIds,
   DUNGEON_MAX_DIFFICULTY,
   DUNGEON_MIN_DIFFICULTY,
   DUNGEON_WAVE_TIMEOUT_SECONDS,
@@ -297,6 +298,9 @@ function runSolo(
     request.environment.capturedAtUnixSeconds,
   )
   state.lastSimulatedAtTicks = startTicks
+  if (state.hitpoints <= 0) {
+    state.hitpoints = Math.max(0, Math.min(1, state.maxHitpoints))
+  }
   const player = createSimPlayerRuntime(state)
   const wallet = buildWalletMap(profile.assets)
 
@@ -631,6 +635,7 @@ function runDungeonSolo(
   state.lastSimulatedAtTicks = startTicks
   state.hitpoints = state.maxHitpoints
   state.manapoints = state.maxManapoints
+  state.combatBuffCarry = state.combatBuffCarry.filter(b => b.buffId !== BuffIds.Shengjizhanfang)
   const player = createSimPlayerRuntime(state)
   const wallet = buildWalletMap(profile.assets)
   const dungeonEncounter = resolveEncounterOrDungeon(catalog, dungeon.id)!

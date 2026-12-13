@@ -209,8 +209,8 @@ public sealed class ActionParticipationSessionEngine
                 if (consumable.Strike is { HitpointCostRatio: > 0 })
                     mask = mask.Union(new SlotWakeMask { Self = UnitChannel.Hp });
             }
-            // 词表外物品或未注册依赖一律退化为全量订阅；外部视图兜底覆盖钱包脏/面板刷新。
-            masks[s] = mask.Union(new SlotWakeMask { Facts = BattleFact.External });
+            // 词表外物品或未注册依赖一律退化为全量订阅；外部视图兜底覆盖钱包脏/面板刷新；全体消耗品均依赖施放者存活态（复活即刻唤醒）。
+            masks[s] = mask.Union(new SlotWakeMask { Self = UnitChannel.Alive, Facts = BattleFact.External });
         }
         _wakeMasks = masks;
     }
@@ -794,6 +794,12 @@ public sealed class ActionParticipationSessionEngine
         if (_scheduleMode == ConsumableScheduleMode.EventDriven && _battle is null) return 0;
         var activated = 0;
         var now = ToUnix(at);
+        if (_battle is { Outcome: CombatOutcome.Running }
+            && (wakeDelta is null || (wakeDelta.Value.AllyUnion & UnitChannel.Alive) != 0)
+            && HasActiveSustainedConsumable(now))
+        {
+            OverlaySessionSustained(now);
+        }
         for (var s = 0; s < _consumables.Length; s++)
         {
             var row = _consumables[s];
@@ -1000,6 +1006,8 @@ public sealed class ActionParticipationSessionEngine
         if (caster is not null)
         {
             (healed, _) = CombatItemTags.RestoreMedicine(_battle, caster, null, totalHpRestore, mp);
+            if (totalHpRestore > 1e-9 && _battle is { Outcome: CombatOutcome.Running })
+                CombatTraitReactions.AddShengjiZhanfangStacks(_battle, caster, totalHpRestore);
             if (shieldMaxHpRatio > 0 && caster.IsAlive && _battle is { Outcome: CombatOutcome.Running })
             {
                 shieldGain = caster.Stats.MaxHitpoints * shieldMaxHpRatio;
@@ -1152,6 +1160,17 @@ public sealed class ActionParticipationSessionEngine
             if (remaining <= 1e-9) return;
         }
         throw new DomainException(DomainErrorCode.InvariantViolation, "会话消耗品共享余额不足。");
+    }
+
+    private bool HasActiveSustainedConsumable(double nowUnix)
+    {
+        if (_consumables is null) return false;
+        for (var i = 0; i < _consumables.Length; i++)
+        {
+            if (_consumables[i].SustainedExpiresAtUnixSeconds > nowUnix)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -1441,7 +1460,15 @@ public sealed class ActionParticipationSessionEngine
         }
         else
         {
-            result = CombatEventAdvanceSystem.AdvanceTo(_battle, _battle.ElapsedSeconds + remaining, dispatcher, host);
+            var battleFrom = _battle.ElapsedSeconds;
+            result = CombatEventAdvanceSystem.AdvanceTo(_battle, battleFrom + remaining, dispatcher, host);
+            if (_battle.Outcome == CombatOutcome.Running
+                && ((result.PlayerRespawnTimestamps is { Count: > 0 }) || (result.AllyRespawnMarks is { Count: > 0 })))
+            {
+                var nowUnix = ToUnix(from.AddSecondsExact(Math.Max(0, _battle.ElapsedSeconds - battleFrom)));
+                if (HasActiveSustainedConsumable(nowUnix))
+                    OverlaySessionSustained(nowUnix);
+            }
         }
         CombatAdvanceCount++;
         var settlement = new ParticipationSettlement(from, target, remaining, before, completedRepeatsBefore, result,

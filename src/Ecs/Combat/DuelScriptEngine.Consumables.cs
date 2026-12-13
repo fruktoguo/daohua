@@ -372,6 +372,8 @@ public static partial class DuelScriptEngine
                             if (potion.ManaCost > 0) encounter.ActionRecorder?.RecordUpkeep(potion.Caster, potion.ManaCost, itemId);
                             if (healed > 0) encounter.ActionRecorder?.RecordHeal(potion.Caster, potion.Caster, DuelRecordEffectKind.Heal, healed, itemId);
                             if (mpRestored > 0) encounter.ActionRecorder?.RecordMana(potion.Caster, potion.Caster, DuelRecordEffectKind.ManaRestore, mpRestored, itemId);
+                            if (potion.HpRestore > 1e-9)
+                                CombatTraitReactions.AddShengjiZhanfangStacks(encounter, potion.Caster, potion.HpRestore);
                             if (potion.HasBuffs)
                             {
                                 foreach (var buff in potion.BuffsEl.EnumerateArray())

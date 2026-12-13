@@ -635,15 +635,16 @@ internal static partial class ActionExecutionRules
             var triggers = abilitySlotIdx >= 0 && frozenAbilities is not null
                 ? frozenAbilities[abilitySlotIdx].Triggers ?? definition.Triggers ?? []
                 : Domain.Combat.ConsumableTriggerResolver.Resolve(id.Value, definition, player.Loadout.ConsumableTriggers);
-            // 订阅索引门控：边界增量未翻转本槽订阅事实时跳过——含「外部视图」兜底位与
-            // 符箓灵力门槛通道，保证钱包脏/面板刷新/蓝量跨越仍能唤醒。
+            // 订阅索引门控：边界增量未翻转本槽订阅事实时跳过——含「外部视图」兜底位、
+            // 自身存活翻转与符箓灵力/气血门槛通道，保证战内复活/钱包脏/面板刷新/资源跨越仍能唤醒。
             if (wakeDelta is { } wd)
             {
                 var mask = Domain.Combat.TriggerWakePlanner.ResolveMask(triggers, selfInEnemies: false)
                     .Union(new Domain.Combat.SlotWakeMask
                     {
                         Facts = Domain.Combat.BattleFact.External,
-                        Self = ((definition.Strike is not null || definition.ManaCostRatio > 0)
+                        Self = Domain.Combat.UnitChannel.Alive
+                            | ((definition.Strike is not null || definition.ManaCostRatio > 0)
                                 ? Domain.Combat.UnitChannel.Mana : 0)
                             | (definition.Strike is { HitpointCostRatio: > 0 }
                                 ? Domain.Combat.UnitChannel.Hp : 0),
@@ -893,6 +894,28 @@ internal static partial class ActionExecutionRules
             SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle,
                 (targetCombatUnit ?? evalCaster)?.Stats.MaxHitpoints,
                 (targetCombatUnit ?? evalCaster)?.Stats.MaxManapoints);
+            // 战斗中服用瞬间回血丹药：按额定瞬回量（含满血溢出）为「生机绽放」叠加层数。
+            if (totalHpRestore > 1e-9 && targetCombatUnit is not null)
+            {
+                if (liveBattle is { Outcome: CombatOutcome.Running } healLiveBattle)
+                {
+                    CombatTraitReactions.AddShengjiZhanfangStacks(healLiveBattle, healLiveBattle.Player, totalHpRestore);
+                }
+                else if (liveBattle is null
+                    && player.Actions[0] is QueuedAction healSnapAction
+                    && healSnapAction.Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running, PlayerState: { } healSnapState } healSnapExp)
+                {
+                    var mergedBuffs = MergeShengjiZhanfangSnapshotBuff(healSnapState.Buffs, targetCombatUnit, totalHpRestore);
+                    if (!ReferenceEquals(mergedBuffs, healSnapState.Buffs))
+                    {
+                        healSnapAction.Expedition = healSnapExp with
+                        {
+                            PlayerState = healSnapState with { Buffs = mergedBuffs }
+                        };
+                        player.MarkDirty(PlayerSectionKind.ActionQueue);
+                    }
+                }
+            }
             var shieldGain = shieldMaxHpRatio > 0 && evalCaster is not null
                 ? evalCaster.Stats.MaxHitpoints * shieldMaxHpRatio
                 : 0;
@@ -1167,6 +1190,28 @@ internal static partial class ActionExecutionRules
         };
     }
 
+    /// <summary>向战斗快照的 Buff 列表叠加「生机绽放」层数（用于离线/快照态瞬回丹药与符箓清尾血气化盾结算）。</summary>
+    private static IReadOnlyList<CombatBuffState>? MergeShengjiZhanfangSnapshotBuff(
+        IReadOnlyList<CombatBuffState>? buffs,
+        CombatantState unit,
+        double nominalHealAmount)
+    {
+        if (!double.IsFinite(nominalHealAmount) || nominalHealAmount <= 1e-9 || !unit.IsAlive
+            || !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
+            return buffs;
+        var gain = CombatBuffState.NormalizeStacks(
+            nominalHealAmount * CombatTraitRules.LevelScale(unit, CombatTraitRules.ShengjiZhanfangTraitId));
+        if (gain <= 0) return buffs;
+        var merged = buffs is { Count: > 0 } existing ? existing.ToList() : [];
+        var existingIdx = merged.FindIndex(b => b.BuffId == CombatTraitRules.ShengjiZhanfangBuffId);
+        var nextStacks = (existingIdx >= 0 ? merged[existingIdx].Stacks : 0) + gain;
+        var state = new CombatBuffState(CombatTraitRules.ShengjiZhanfangBuffId, CombatTraitRules.BattleLifetimeSeconds,
+            nextStacks, "生机绽放", ResetOnWave: false);
+        if (existingIdx >= 0) merged[existingIdx] = state;
+        else merged.Add(state);
+        return merged;
+    }
+
     /// <summary>按最新气血上限与当前气血重算快照中依赖损血量（MissingHitpointsPerStack）的派生 Buff 层数。</summary>
     internal static IReadOnlyList<CombatBuffState>? SyncDerivedBuffStacks(
         IReadOnlyList<CombatBuffState>? buffs,
@@ -1230,9 +1275,12 @@ internal static partial class ActionExecutionRules
         var nextPlayerState = snap.PlayerState;
         if (allDead && snap.PlayerState is { } ps)
         {
-            var healMult = PercentValue.Multiplier(attacker.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
-            var capped = ps.Shield > 0 && CombatTraitRules.ContainsTrait(attacker.Stats.Traits, CombatTraitRules.XueqihuadunTraitId)
-                ? Math.Min(attacker.Stats.MaxHitpoints, ps.Hitpoints + ps.Shield * healMult)
+            // 血气化盾波末回血不再吃治疗增幅，按剩余护盾 1:1 转化，并按额定盾值叠加生机绽放层数。
+            var shieldValue = ps.Shield > 1e-9 && ps.Hitpoints > 1e-12
+                && CombatTraitRules.ContainsTrait(attacker.Stats.Traits, CombatTraitRules.XueqihuadunTraitId)
+                ? ps.Shield : 0;
+            var capped = shieldValue > 0
+                ? Math.Min(attacker.Stats.MaxHitpoints, ps.Hitpoints + shieldValue)
                 : ps.Hitpoints;
             var shieldHeal = Math.Max(0, capped - ps.Hitpoints);
             if (shieldHeal > 0 && player.Duel.ReportFor(action.Id) is { } rpt)
@@ -1243,12 +1291,15 @@ internal static partial class ActionExecutionRules
             var clamped = Math.Clamp(capped, 0, player.Resources.MaxHitpoints);
             if (clamped > player.Resources.Hitpoints)
                 player.Resources.Hitpoints = clamped;
+            var nextBuffs = SyncDerivedBuffStacks(ps.Buffs, attacker.Stats.MaxHitpoints, capped);
+            if (shieldValue > 1e-9)
+                nextBuffs = MergeShengjiZhanfangSnapshotBuff(nextBuffs, attacker, shieldValue);
             nextPlayerHitpoints = capped;
             nextPlayerState = ps with
             {
                 Hitpoints = capped,
                 Shield = 0,
-                Buffs = SyncDerivedBuffStacks(ps.Buffs, attacker.Stats.MaxHitpoints, capped)
+                Buffs = nextBuffs
             };
         }
         action.Expedition = snap with

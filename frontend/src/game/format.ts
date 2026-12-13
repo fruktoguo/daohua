@@ -761,7 +761,7 @@ export function resolveTriggerBuffName(buffId: string | null | undefined): strin
   const cleanId = stripPerCasterBuffSuffix(buffId)
   if (cleanId.startsWith('ability-buff:')) {
     const raw = cleanId.slice(13)
-    const targetKey = raw.startsWith('item.') ? `game.item.${raw}.label` : `game.ability.${raw}.name`
+    const targetKey = (raw.startsWith('item.') || raw.startsWith('equipment.')) ? `game.item.${raw}.label` : `game.ability.${raw}.name`
     const resolved = t(targetKey)
     if (resolved && resolved !== targetKey) return resolved
   }

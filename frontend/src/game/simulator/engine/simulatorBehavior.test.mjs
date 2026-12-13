@@ -4560,3 +4560,294 @@ test('GA-FIX-20261213-22/23: combatEngine BuffTick 倒地团灭打断读条与 s
   assert.equal(wipeEnc.player.respawnAtSeconds, 6.0)
   assert.equal(wipeEnc.enemies[0].pendingSkillIndex, -1, 'BuffTick 全灭倒地后应立即打断敌方未完成吟唱')
 })
+
+// ── 第 43 轮前端模拟器同构回归（GA-FIX-20261213-37 / 38）──
+const {
+  ActionParticipationSessionEngine: R43PartySessionEngine,
+  buildActionParticipantSnapshot: r43BuildParticipantSnapshot,
+  createActionParticipationSpec: r43CreateParticipationSpec,
+} = await import('./partySessionEngine.ts')
+const { restoreToState: r43RestoreToState } = await import('./attributeResolver.ts')
+
+test('GA-FIX-20261213-38: hitpoints=0 进入单人或组队推演时兜底抬至 1 HP 存活进场', () => {
+  const targetNodeId = parityCases.runCases[0].request.nodeId
+  const env = {
+    formatVersion: 1,
+    gameDataFingerprint: catalog.fingerprint,
+    capturedAtUnixSeconds: 1000,
+    nodes: Array.from(catalog.worldNodes.keys()).map((nodeId) => ({
+      nodeId,
+      buildings: [],
+      effects: {},
+      usages: [],
+    })),
+  }
+  const makeZeroHpMember = (id, name) => {
+    const p = createDefaultProfile(catalog)
+    p.sourcePlayerId = id
+    p.displayName = name
+    p.realmLevel = 30
+    p.hitpoints = 0
+    return p
+  }
+
+  const soloRes = runSimulation(
+    {
+      formatVersion: 1,
+      environment: env,
+      members: [makeZeroHpMember('51530000-0000-0000-0000-000000004301', '残血独行')],
+      nodeId: targetNodeId,
+      difficulty: 0,
+      durationSeconds: 60,
+      seed: '2026121338',
+    },
+    catalog,
+  )
+  assert.equal(soloRes.members[0].deaths, 0, '单人 0 血进场应兜底 1 HP 存活开战而非首帧判负')
+  assert.ok(soloRes.members[0].normalKills > 0, '单人 0 血进场兜底后应正常击杀怪物')
+
+  const partyRes = runSimulation(
+    {
+      formatVersion: 1,
+      environment: env,
+      members: [
+        makeZeroHpMember('51530000-0000-0000-0000-000000004302', '残血甲'),
+        makeZeroHpMember('51530000-0000-0000-0000-000000004303', '残血乙'),
+      ],
+      nodeId: targetNodeId,
+      difficulty: 0,
+      durationSeconds: 60,
+      seed: '2026121338',
+    },
+    catalog,
+  )
+  assert.equal(partyRes.members[0].deaths, 0, '组队成员甲 0 血快照应兜底 1 HP 存活进场')
+  assert.equal(partyRes.members[1].deaths, 0, '组队成员乙 0 血快照应兜底 1 HP 存活进场')
+  assert.ok(
+    partyRes.members[0].normalKills + partyRes.members[1].normalKills > 0,
+    '组队全员 0 血快照兜底 1 HP 后应正常协同击杀怪物',
+  )
+})
+
+test('GA-FIX-20261213-37: 组队战中复活即时重获在效 300s 阵盘增益，且倒地期间过期的无条件阵盘在复活刻即时唤醒续杯', () => {
+  const firstAction = Array.from(catalog.actions.values()).find((a) => a.executionKind !== 'dungeon')
+  const targetNodeId = listCombatNodeIds(catalog)[0]
+  const customRaw = {
+    ...catalogJson,
+    rawItems: {
+      ...catalogJson.rawItems,
+      'item.r43-formation-300': {
+        id: 'item.r43-formation-300',
+        name: '太初护阵盘',
+        category: 'consumable',
+        subCategory: 'formation',
+        consumable: {
+          usableInActionTypes: ['combat'],
+          isContinuous: true,
+          durationSeconds: 300,
+          cooldownSeconds: 0,
+          buffs: [
+            {
+              buffId: 'buff.r43-formation-300',
+              name: '太初护阵',
+              teamWide: true,
+              attackPower: 25,
+            },
+          ],
+        },
+      },
+      'item.r43-formation-short': {
+        id: 'item.r43-formation-short',
+        name: '瞬息阵盘',
+        category: 'consumable',
+        subCategory: 'formation',
+        consumable: {
+          usableInActionTypes: ['combat'],
+          isContinuous: true,
+          durationSeconds: 2,
+          cooldownSeconds: 0,
+          buffs: [
+            {
+              buffId: 'buff.r43-formation-short',
+              name: '瞬息护阵',
+              teamWide: true,
+              attackPower: 15,
+            },
+          ],
+        },
+      },
+    },
+    monsters: {
+      ...catalogJson.monsters,
+      'monster.r43-dummy': {
+        id: 'monster.r43-dummy',
+        name: '木桩傀儡',
+        level: 1,
+        rank: 'minion',
+        budgetCost: 1,
+        attackIntervalMilliseconds: 10000,
+        weights: { hp: 5000, ad: 0.01 },
+      },
+    },
+    encounters: [
+      ...catalogJson.encounters,
+      {
+        id: 'encounter.r43-dummy',
+        name: '木桩试炼',
+        minBudget: 1,
+        maxBudget: 1,
+        maxTotalStrength: 1,
+        searchMilliseconds: 1000,
+        respawnMilliseconds: 5000,
+        playerRespawnMilliseconds: 5000,
+        randomSpawns: [{ enemyId: 'monster.r43-dummy', weight: 1, strength: 1 }],
+      },
+    ],
+  }
+  const cat = buildGameDataCatalog(customRaw)
+  const envNode = { nodeId: targetNodeId, buildings: [], effects: {}, usages: [] }
+
+  // 场景 A：队友甲开战激活 300s 组队阵盘（仅 1 枚库存），队友乙战中阵亡清空 Buff 后复活，立即重获在效阵盘 Buff
+  {
+    const p0 = createDefaultProfile(cat)
+    p0.sourcePlayerId = '51530000-0000-0000-0000-000000004304'
+    p0.displayName = '阵师甲'
+    p0.realmLevel = 20
+    p0.combatAutoUseSlots = [
+      {
+        actionType: 'combat',
+        group: 'general',
+        slotIndex: 0,
+        itemId: 'item.r43-formation-300',
+        quantity: 1,
+        enabled: true,
+        remainingDurationSeconds: 0,
+        cooldownUntilUnixSeconds: 0,
+        conditions: [],
+      },
+    ]
+    const p1 = createDefaultProfile(cat)
+    p1.sourcePlayerId = '51530000-0000-0000-0000-000000004305'
+    p1.displayName = '前锋乙'
+    p1.realmLevel = 20
+    p1.respawnPolicy = CombatRespawnPolicy.Immediate
+
+    const s0 = r43RestoreToState(p0, 0, targetNodeId, envNode, cat, 1000)
+    const s1 = r43RestoreToState(p1, 1, targetNodeId, envNode, cat, 1000)
+    const specA = r43CreateParticipationSpec(
+      'action:r43-session-a',
+      'encounter.r43-dummy',
+      targetNodeId,
+      2026121337n,
+      1000,
+      [r43BuildParticipantSnapshot(s0, cat, 1000), r43BuildParticipantSnapshot(s1, cat, 1000)],
+      firstAction.id,
+      0,
+      0,
+    )
+    const engineA = R43PartySessionEngine.create(specA, cat, [
+      { memberIndex: 0, itemId: 'item.r43-formation-300', variant: '', quantity: 1 },
+    ])
+
+    // 跨过 1.0s 寻敌进入战斗：甲消耗唯一 1 枚 300s 阵盘，甲乙同时获得太初护阵
+    engineA.advanceTo(ticksFromUnixSeconds(1001.5))
+    assert.ok(engineA._battle, '应已进入组队战斗阶段')
+    assert.equal(
+      engineA._battle.playerAllies[1].buffs.some((b) => b.buffId === 'buff.r43-formation-300'),
+      true,
+      '开战时队友乙应获得 300s 组队阵盘增益',
+    )
+
+    // 令队友乙战中燃魂倒地（死亡清空个人 Buff 列表）
+    engineA._battle.playerAllies[1].hitpoints = 1
+    r42AddRanhunStacks(engineA._battle.enemies[0], engineA._battle.playerAllies[1], 10, 0.5, engineA._battle)
+    engineA.advanceTo(ticksFromUnixSeconds(1002.6))
+    assert.equal(engineA._battle.playerAllies[1].isAlive, false, '队友乙应在战中倒地')
+    assert.equal(
+      engineA._battle.playerAllies[1].buffs.some((b) => b.buffId === 'buff.r43-formation-300'),
+      false,
+      '倒地瞬间应移除队友乙身上的在效阵盘 Buff',
+    )
+    const respawnBattleSec = engineA._battle.playerAllies[1].respawnAtSeconds
+    assert.ok(respawnBattleSec > 0, '队友乙应登记战中复活时刻')
+
+    // 推进至队友乙复活后 0.1s（战斗仍在继续且 300s 阵盘远未到期）
+    engineA.advanceTo(ticksFromUnixSeconds(1001.0 + respawnBattleSec + 0.1))
+    assert.equal(engineA._battle.playerAllies[1].isAlive, true, '队友乙应已完成战中复活')
+    assert.equal(
+      engineA._battle.playerAllies[1].buffs.some((b) => b.buffId === 'buff.r43-formation-300'),
+      true,
+      '队友乙战中复活当刻应通过 overlaySessionSustained 立即重获仍在生效的 300s 组队阵盘增益',
+    )
+    const deltasA = engineA.takeAssetDeltas()
+    assert.equal(deltasA.length, 1)
+    assert.equal(deltasA[0].quantityDelta, -1, '重铺在效阵盘不应额外扣减第 2 枚阵盘')
+  }
+
+  // 场景 B：队友乙自身携带无条件短效阵盘（2s），倒地期间旧阵盘到期，复活当刻应由 UnitChannel.Alive 唤醒立即续杯第 2 枚
+  {
+    const p0 = createDefaultProfile(cat)
+    p0.sourcePlayerId = '51530000-0000-0000-0000-000000004306'
+    p0.displayName = '护法甲'
+    p0.realmLevel = 20
+
+    const p1 = createDefaultProfile(cat)
+    p1.sourcePlayerId = '51530000-0000-0000-0000-000000004307'
+    p1.displayName = '阵修乙'
+    p1.realmLevel = 20
+    p1.respawnPolicy = CombatRespawnPolicy.Immediate
+    p1.combatAutoUseSlots = [
+      {
+        actionType: 'combat',
+        group: 'general',
+        slotIndex: 0,
+        itemId: 'item.r43-formation-short',
+        quantity: 2,
+        enabled: true,
+        remainingDurationSeconds: 0,
+        cooldownUntilUnixSeconds: 0,
+        conditions: [],
+      },
+    ]
+
+    const s0 = r43RestoreToState(p0, 0, targetNodeId, envNode, cat, 2000)
+    const s1 = r43RestoreToState(p1, 1, targetNodeId, envNode, cat, 2000)
+    const specB = r43CreateParticipationSpec(
+      'action:r43-session-b',
+      'encounter.r43-dummy',
+      targetNodeId,
+      202612133702n,
+      2000,
+      [r43BuildParticipantSnapshot(s0, cat, 2000), r43BuildParticipantSnapshot(s1, cat, 2000)],
+      firstAction.id,
+      0,
+      0,
+    )
+    const engineB = R43PartySessionEngine.create(specB, cat, [
+      { memberIndex: 1, itemId: 'item.r43-formation-short', variant: '', quantity: 2 },
+    ])
+
+    // 2001.0s 开战，乙消耗第 1 枚瞬息阵盘（2003.0s 到期）
+    engineB.advanceTo(ticksFromUnixSeconds(2001.2))
+    assert.ok(engineB._battle)
+    engineB._battle.playerAllies[1].hitpoints = 1
+    r42AddRanhunStacks(engineB._battle.enemies[0], engineB._battle.playerAllies[1], 10, 0.2, engineB._battle)
+
+    // 2002.3s 乙倒地（复活时间约 +5s = 2007.3s），2003.0s 阵盘在乙倒地期间过期
+    engineB.advanceTo(ticksFromUnixSeconds(2004.0))
+    assert.equal(engineB._battle.playerAllies[1].isAlive, false, '2004.0s 乙仍处于倒地读秒，无法在 2003.0s 到期时续杯')
+    const respawnBattleSecB = engineB._battle.playerAllies[1].respawnAtSeconds
+
+    // 推进至乙复活后 0.1s：Alive 唤醒掩码必须立即唤醒乙的无条件阵盘槽补吃第 2 枚
+    engineB.advanceTo(ticksFromUnixSeconds(2001.0 + respawnBattleSecB + 0.1))
+    assert.equal(engineB._battle.playerAllies[1].isAlive, true)
+    const deltasB = engineB.takeAssetDeltas()
+    assert.equal(deltasB.length, 1)
+    assert.equal(deltasB[0].quantityDelta, -2, '乙复活当刻应由 UnitChannel.Alive 唤醒无条件槽位立即续杯第 2 枚阵盘')
+    assert.equal(
+      engineB._battle.playerAllies[0].buffs.some((b) => b.buffId === 'buff.r43-formation-short'),
+      true,
+      '续杯后全队应重新获得瞬息护阵增益',
+    )
+  }
+})

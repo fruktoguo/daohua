@@ -29,7 +29,7 @@ public enum DomainErrorCode
 /// <summary>
 /// 领域异常基类，携带强类型领域错误码，用于上层捕获并映射为业务协议或日志。
 /// </summary>
-public sealed class DomainException : Exception
+public class DomainException : Exception
 {
     /// <summary>以错误码与描述创建领域异常。</summary>
     /// <param name="code">领域错误码。</param>

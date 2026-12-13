@@ -11,6 +11,7 @@ import {
 import {
   CombatBoundaryHookDispatcher,
   addRanhunStacks,
+  addShengjiZhanfangStacks,
   advanceCombatTo,
   applyRanhun,
   applyCombatDamage,
@@ -57,6 +58,7 @@ import {
 import {
   AutoUseBar,
   BuffEffectChannel,
+  BuffIds,
   CombatElement,
   PercentCurveMode,
   SlotGroupAbility,
@@ -368,13 +370,16 @@ export function buildActionParticipantSnapshot(
           castCount: state.combatSkills.castCount,
         }
 
+  const effectiveHitpoints =
+    state.hitpoints <= 0 ? Math.min(1, attributes.maxHitpoints) : state.hitpoints
+
   return {
     playerId: state.playerId,
     displayName: state.displayName,
     realmLevel: state.realmLevel,
     stats: combatantStats,
     skills,
-    initialHitpoints: Math.max(0, Math.min(attributes.maxHitpoints, state.hitpoints)),
+    initialHitpoints: Math.max(0, Math.min(attributes.maxHitpoints, effectiveHitpoints)),
     initialManapoints: Math.max(0, Math.min(attributes.maxManapoints, state.manapoints)),
     searchSpeedPoints: attributes.searchSpeedPoints,
     dropBonusPoints: attributes.dropBonusPoints,
@@ -382,7 +387,9 @@ export function buildActionParticipantSnapshot(
     externalBuffs: hasExternal ? externalBuffs : null,
     sustainedBuffs: captureSustainedBuffs(state.autoUseSlots, catalog),
     combatSkills,
-    combatBuffs: state.combatBuffCarry.filter(b => !isAttackConversionBuff(b.buffId)).map(b => ({ ...b })),
+    combatBuffs: state.combatBuffCarry
+      .filter(b => !isAttackConversionBuff(b.buffId) && b.buffId !== BuffIds.Shengjizhanfang)
+      .map(b => ({ ...b })),
     respawnPolicy: state.respawnPolicy as CombatRespawnPolicy,
     respawnTargetPlayerId: state.respawnTargetPlayerId,
     regenCarrySeconds: state.regenCarrySeconds,
@@ -667,7 +674,11 @@ export class ActionParticipationSessionEngine {
           mask = unionWakeMask(mask, { ...EMPTY_WAKE_MASK, self: UnitChannel.Hp })
         }
       }
-      masks[s] = unionWakeMask(mask, { ...EMPTY_WAKE_MASK, facts: BattleFact.External })
+      masks[s] = unionWakeMask(mask, {
+        ...EMPTY_WAKE_MASK,
+        self: UnitChannel.Alive,
+        facts: BattleFact.External,
+      })
     }
     this._wakeMasks = masks
   }
@@ -970,6 +981,14 @@ export class ActionParticipationSessionEngine {
     if (this._scheduleMode === ConsumableScheduleMode.EventDriven && this._battle === null) return 0
     let activated = 0
     const now = ticksToUnixSeconds(atTicks)
+    if (
+      this._battle !== null &&
+      this._battle.outcome === CombatOutcome.Running &&
+      (wakeDelta === null || (wakeDelta.allyUnion & UnitChannel.Alive) !== 0) &&
+      this._consumables.some((row) => row.sustainedExpiresAtUnixSeconds > now)
+    ) {
+      this.overlaySessionSustained(now)
+    }
     for (let s = 0; s < this._consumables.length; s++) {
       const row = this._consumables[s]
       if (
@@ -1316,6 +1335,9 @@ export class ActionParticipationSessionEngine {
       caster.manapoints = Math.min(caster.stats.maxManapoints, caster.manapoints + mp)
       healed = caster.hitpoints - before
       if (healed > 0) caster.syncDerivedStacks()
+      if (totalHpRestore > 1e-9 && this._battle?.outcome === CombatOutcome.Running) {
+        addShengjiZhanfangStacks(this._battle, caster, totalHpRestore)
+      }
       if (shieldMaxHpRatio > 0 && caster.isAlive && this._battle?.outcome === CombatOutcome.Running) {
         shieldGain = caster.stats.maxHitpoints * shieldMaxHpRatio
         caster.shield += shieldGain

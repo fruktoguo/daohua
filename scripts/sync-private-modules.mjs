@@ -25,14 +25,44 @@ const privateFrontend = resolve(repoRoot, '..', 'DaoHua-Private', 'frontend', 'a
 const mountPoint = resolve(repoRoot, 'frontend', 'src', 'private-impl')
 const mountEntry = resolve(mountPoint, 'index.ts')
 
+const privateCdnDir = resolve(repoRoot, '..', 'DaoHua-Private', 'frontend', 'cdn')
+const cdnMountPoint = resolve(repoRoot, 'frontend', 'src', 'private-cdn')
+const cdnManifestEntry = resolve(cdnMountPoint, 'manifest.json')
+
 function lstatSafe(path) {
   try { return lstatSync(path) } catch { return null }
 }
 
-/** 挂载点是否已能解析到私有实现入口（跨环境唯一可用性判据）。 */
-function mountResolves() {
-  try { return existsSync(mountEntry) } catch { return false }
+/** 挂载点是否已能解析到目标入口文件（跨环境唯一可用性判据）。 */
+function mountResolves(entryPath) {
+  try { return existsSync(entryPath) } catch { return false }
 }
+
+/** 同步可选的私有游戏资源 CDN 清单目录（缺失时静默清理，确保开源口径纯走同源）。 */
+function syncPrivateCdnMount() {
+  const cdnStat = lstatSafe(cdnMountPoint)
+  if (cdnStat && !cdnStat.isSymbolicLink() && cdnStat.isDirectory()) {
+    return
+  }
+  if (!existsSync(privateCdnDir)) {
+    if (cdnStat?.isSymbolicLink()) rmSync(cdnMountPoint, { recursive: true, force: true })
+    return
+  }
+  if (cdnStat?.isSymbolicLink() && mountResolves(cdnManifestEntry)) {
+    return
+  }
+  if (cdnStat?.isSymbolicLink()) rmSync(cdnMountPoint, { recursive: true, force: true })
+  try {
+    symlinkSync(privateCdnDir, cdnMountPoint, 'junction')
+    if (mountResolves(cdnManifestEntry)) {
+      console.log('[private-modules] 已挂载私有游戏资源 CDN 清单 -> frontend/src/private-cdn（junction）')
+    }
+  } catch (error) {
+    console.warn(`[private-modules] 挂载私有 CDN 清单跳过：${error.message}`)
+  }
+}
+
+syncPrivateCdnMount()
 
 const stat = lstatSafe(mountPoint)
 // 真实目录（生产 staging 复制产物）由其创建方管理生命周期，不在此处替换。
@@ -48,7 +78,7 @@ if (!existsSync(privateFrontend)) {
 }
 
 // 已可解析到入口：保留既有挂载（可能由另一套工具链创建，重建会破坏对端可见性）。
-if (stat?.isSymbolicLink() && mountResolves()) {
+if (stat?.isSymbolicLink() && mountResolves(mountEntry)) {
   console.log('[private-modules] 挂载已生效，保持现状')
   process.exit(0)
 }
@@ -57,7 +87,7 @@ if (stat?.isSymbolicLink()) rmSync(mountPoint, { recursive: true, force: true })
 
 try {
   symlinkSync(privateFrontend, mountPoint, 'junction')
-  if (!mountResolves()) {
+  if (!mountResolves(mountEntry)) {
     console.error('[private-modules] 挂载创建后仍无法解析到 index.ts，请检查私有仓库结构')
     process.exit(1)
   }

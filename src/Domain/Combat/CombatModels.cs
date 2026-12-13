@@ -104,7 +104,7 @@ public sealed record CombatantStats(
     public double MaxManapoints { get; init; }
     /// <summary>法术抗性点数（Spell 伤害的主抗性池）。</summary>
     public double MagicResistance { get; init; }
-    /// <summary>抗性缩放倍率（等于等阶 Tier，放大全部抗性点数的效果）。</summary>
+    /// <summary>抗性缩放倍率（等于等阶的平方 Tier²，放大全部抗性点数的效果）。</summary>
     public double ResistanceScale { get; init; } = 1;
     /// <summary>暴击点数（与目标暴击抗性对抗决定暴击概率）。</summary>
     public double Critical { get; init; }
@@ -564,6 +564,8 @@ public sealed class CombatantState
         for (var i = 0; i < buffs.Count; i++)
         {
             var buff = buffs[i];
+            if (buff.Stacks > 0 && buff.BuffId == CombatTraitRules.ShengjiZhanfangBuffId)
+                tick1sPending = true;
             var effects = buff.Effects;
             if (effects is null) continue;
             for (var j = 0; j < effects.Count; j++)

@@ -793,6 +793,7 @@ public sealed class GameDataCatalog
         Add("buff.woyaodashige", "我要打十个");
         Add("buff.dantiaowang", "单挑王");
         Add(Combat.CombatTraitRules.XuyiBuffId, "蓄意");
+        Add(Combat.CombatTraitRules.ShengjiZhanfangBuffId, "生机绽放");
         Add(Combat.CombatTraitRules.RanhunBuffId, "燃烧");
         Add(Combat.CombatTraitRules.YixingBuffId, "移形");
         Add(Combat.CombatTraitRules.JianyiBuffId, "剑意");
@@ -1587,7 +1588,7 @@ public sealed class GameDataCatalog
             SpellAttack = ap,
             MaxManapoints = anchor.Mp * attrMultiplier * Weight("mp") * post18Multiplier,
             MagicResistance = anchor.Mr * attrMultiplier * Weight("mres") * post18Multiplier,
-            ResistanceScale = tier,
+            ResistanceScale = CombatGrowthCurve.ResistanceScaleForTier(tier),
             Critical = anchor.Crit * attrMultiplier * Weight("crit") * post18Multiplier,
             CriticalResistance = anchor.Cavoid * attrMultiplier * Weight("cavoid") * 0.5 * post18Multiplier,
             // 暴击伤害 = 基础 50 点 + 境界成长 + 配表加点，与玩家同池（倍率 = 1+点数/100）。

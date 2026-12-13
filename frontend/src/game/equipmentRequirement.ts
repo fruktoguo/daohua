@@ -45,11 +45,16 @@ export function resolveEquipmentRequiredLevel(def: EquipmentRequirementDef | und
 export function meetsEquipmentRequirement(
   def: EquipmentRequirementDef | undefined,
   realmLevel: number,
-  techniqueExperiences?: Record<string, number>,
+  techniqueExperiences?: Readonly<Record<string, number>>,
+  techniqueLevels?: Readonly<Record<string, number>>,
 ): boolean {
   const requiredLevel = resolveEquipmentRequiredLevel(def)
   if (realmLevel >= requiredLevel) return true
   const technique = resolveEquipmentTechnique(def)
   if (!technique) return false
-  return calculateTechniqueProgress(techniqueExperiences?.[technique] ?? 0).level >= requiredLevel
+  const techLevel =
+    techniqueLevels && typeof techniqueLevels[technique] === 'number'
+      ? techniqueLevels[technique]
+      : calculateTechniqueProgress(techniqueExperiences?.[technique] ?? 0).level
+  return techLevel >= requiredLevel
 }

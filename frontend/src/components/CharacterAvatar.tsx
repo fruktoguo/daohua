@@ -1,5 +1,6 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { getAvatarCandidateUrls } from '../game/avatarStore'
+import { isCdnAssetUrl, reportCdnAssetLoadFailure, reportCdnAssetLoadSuccess } from '../game/cdnAssets'
 import type { CharacterVisual } from '../game/types'
 import { resolveCharacterKind, VectorCharacter } from './VectorCharacter'
 
@@ -70,13 +71,13 @@ export const CharacterAvatar = memo(function CharacterAvatar({
     return list
   }, [actorId, role, visual?.poster, visual?.renderer, visual?.source])
 
-  // 当前尝试加载的候选索引
-  const [candidateIndex, setCandidateIndex] = useState(0)
-
-  // 候选列表变化（切换角色/敌人）时重置回退索引，避免从已耗尽的索引直接降级到错误立绘。
-  useEffect(() => {
-    setCandidateIndex(0)
-  }, [candidates])
+  // 渲染期按候选队列签名同步派生索引，切换角色/敌人时首帧即归零，杜绝跨帧旧索引泄漏
+  const candidatesKey = candidates.join('\n')
+  const [attempt, setAttempt] = useState<{ key: string; index: number }>(() => ({
+    key: candidatesKey,
+    index: 0,
+  }))
+  const candidateIndex = attempt.key === candidatesKey ? attempt.index : 0
 
   const currentSrc = candidates[candidateIndex] ?? null
   const hasExhaustedCandidates = candidateIndex >= candidates.length
@@ -85,15 +86,25 @@ export const CharacterAvatar = memo(function CharacterAvatar({
   const deadClass = isDead ? ' is-dead' : ''
   const combinedClass = `character-avatar character-avatar--${role}${flipClass}${deadClass} ${className}`.trim()
 
-  // 1. 若仍有候选图片可用，尝试渲染 <img>
+  // 1. 若仍有候选图片可用，尝试渲染 <img>（CDN 正常自动采用 HD，异常无缝切回下一候选同源标清图）
   if (currentSrc && !hasExhaustedCandidates) {
+    const isHdCdn = isCdnAssetUrl(currentSrc)
     return (
-      <img decoding="async"
+      <img
         alt={name ?? ''}
         className={combinedClass}
+        data-hd-cdn={isHdCdn ? 'true' : undefined}
+        decoding="async"
         draggable={false}
         onError={() => {
-          setCandidateIndex(prev => prev + 1)
+          if (isHdCdn) reportCdnAssetLoadFailure(currentSrc)
+          setAttempt(prev => ({
+            key: candidatesKey,
+            index: (prev.key === candidatesKey ? prev.index : 0) + 1,
+          }))
+        }}
+        onLoad={() => {
+          if (isHdCdn) reportCdnAssetLoadSuccess(currentSrc)
         }}
         src={currentSrc}
         style={style}

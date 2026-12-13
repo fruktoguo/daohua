@@ -254,6 +254,11 @@ export function growthSkillBonusPoints(tier: number): number {
   return 30 * (tier - 1)
 }
 
+/** 动态抗性缩放倍率（总纲 §7.7.1）：等于等阶的平方 Tier²（T1=1、T2=4 …… T12=144）。 */
+export function resistanceScaleForTier(tier: number): number {
+  return tier * tier
+}
+
 export function growthCriticalDamagePoints(level: number): number {
   return CRITICAL_DAMAGE_BASE_POINTS + 350 * growthProgress(level)
 }
@@ -747,6 +752,7 @@ export function xueqihuadunConversionRatio(
 
 export const BuffIds = {
   Xuyi: 'buff.xuyi',
+  Shengjizhanfang: 'buff.shengjizhanfang',
   Ranhun: 'buff.ranhun',
   Yixing: 'buff.yixing',
   Unseen: 'buff.yinshen',

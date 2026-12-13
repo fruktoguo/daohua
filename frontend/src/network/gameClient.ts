@@ -1434,6 +1434,7 @@ export const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   REQUEST_ID_CONFLICT: 'common.net.invalidCommand',
   STATE_VERSION_CONFLICT: 'common.net.cmdError.stateVersionConflict',
   PLAYER_OWNERSHIP_LOST: 'common.net.serverUnavailable',
+  LOADOUT_PRESET_TOO_LARGE: 'common.net.cmdSuccess.loadoutPresetTooLarge',
 }
 
 export const COMMAND_SUCCESS_I18N_KEYS: Readonly<Record<string, string>> = {
@@ -1456,6 +1457,7 @@ export const COMMAND_SUCCESS_I18N_KEYS: Readonly<Record<string, string>> = {
   'trait.awaken': 'common.net.cmdSuccess.traitAwakened',
   'loadout.preset.apply': 'common.net.cmdSuccess.loadoutPresetApply',
   'loadout.preset.delete': 'common.net.cmdSuccess.loadoutPresetDelete',
+  'loadout.preset.save': 'common.net.cmdSuccess.loadoutPresetSave',
   'shop.buy': 'common.net.cmdSuccess.shopBuy',
 }
 
@@ -1575,6 +1577,17 @@ export function resolveCommandResultNotice(
     }
   }
   if (!result.succeeded && (isExternalLocaleActive() || !result.message)) {
+    if (result.data && typeof result.data === 'object') {
+      const payload = result.data as Record<string, unknown>
+      if (Array.isArray(payload.loadoutPresetRejected) && payload.loadoutPresetRejected.length > 0) {
+        const items = payload.loadoutPresetRejected
+          .filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+          .map(entry => localizeLoadoutPresetSkippedEntry(t, entry))
+        if (items.length > 0) {
+          return t('common.net.cmdSuccess.loadoutPresetRejected', { items: items.join(localeListSep()) })
+        }
+      }
+    }
     const mappedKey = COMMAND_ERROR_I18N_KEYS[result.code] ?? WS_ERROR_I18N_KEYS[result.code]
     if (mappedKey) return t(mappedKey)
     if (isExternalLocaleActive()) return t('common.net.invalidCommand')

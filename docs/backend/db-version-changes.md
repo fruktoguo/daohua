@@ -1093,3 +1093,33 @@
   - 按官方回复标识与处理说明回填历史 `adopted` 与 `fixed` 反馈帖及 `resolved_at`；
   - 写入 `platform.schema_version = 87`。
 - 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v87 -> v88
+
+- **变更日期**：2026-12-13 16:05:00
+- **关联任务**：月卡会员传音表情包托管、单张 1 MB 压缩、200 MB FIFO 淘汰与三层上传频控
+- **数据库版本**：`PostgresSchema.Version` 87 -> 88
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 未变（保持 `60`）；`MinReadableSchemaVersion` 保持 `56`
+- **迁移脚本状态**：已完成 `migrations/0088_v87_to_v88.sql`（支持目标版本幂等重试）
+- **存量处理结论**：纯新增旁路表与索引，无需修改或回填任何存量业务数据
+
+### 1. 变了什么
+- 【库结构/权限】新增两张 `social` 旁路表及索引：
+  - `social.chat_image_uploads`（主键 `sha256`，记录 `beeimg_photo_id`、`public_url`、`size_bytes <= 1048576`、`mime`、`uploader_player_id`、`uploaded_at` 及 `ix_chat_image_uploads_uploaded_at` 升序索引），用于月卡传音表情包全服去重与超出 200 MB 按上传时间顺序 FIFO 淘汰；
+  - `social.chat_image_upload_events`（自增 `event_id`、`player_id`、`uploaded_at` 及查询/清理索引），持久化单玩家 5/分、60/时、120/天 滑动窗口限流计数；
+  - 同步更新 `deploy/postgres-local-roles.sql` 为 `daohua_api` 授予两表 DML 与 `social` 序列权限，并从 `daohua_worker` 显式撤销。
+- 【存档载荷】无。
+- 【配表/持久化语义】无。
+
+### 2. 是否需要处理存量数据
+- **无需处理存量数据**：纯新增旁路表，不影响既有账号、玩家八分段存档与 `social.player_stickers` 已收藏表情包。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0088_v87_to_v88.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `87`（或重试时 `88`）；
+  - 幂等创建 `social.chat_image_uploads` 与 `social.chat_image_upload_events` 及索引；
+  - 对 `daohua_bootstrap` / `daohua_api` / `daohua_worker` 对齐最小权限；
+  - 写入 `platform.schema_version = 88`。
+- 【离线脚本 / 人工步骤】：若生产启用会员传音图床托管，需在宿主机环境文件（如 `/opt/daohua/daohua.env`）配置 `BEEIMG_API_TOKEN`（推荐仅授予 `basic`、`upload:write`、`user:album:read/write`、`user:photo:read/write`）及可选 `BEEIMG_STORAGE_ID=18`、`BEEIMG_CHAT_ALBUM_ID`；未配置时自动以开源/临时图床口径运行。

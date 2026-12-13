@@ -375,9 +375,9 @@
 }
 
 :root[data-theme="light"] .qlp-node-current-tag {
-  border-color: rgba(34, 134, 98, 0.32);
+  border-color: rgba(20, 90, 64, 0.36);
   background: rgba(34, 134, 98, 0.1);
-  color: #1d7a58;
+  color: #145a40;
 }
 
 /* 移动端竖屏紧凑适配 */

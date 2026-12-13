@@ -1,10 +1,13 @@
+import { resolveCdnAssetUrl } from './cdnAssets.ts'
+
 /**
  * 经典 QQ 风格官方动态表情定义与双源分发映射 (qqEmojis)
  *
  * 物理隔离与双源梯级分发设计：
  * 1. 纯 TypeScript 数据契约，不包含 JSX 语法，确保 Node.js ESM 单测与构建工具链零障碍原生加载；
- * 2. 一级优先源：随前端发布的同源静态资源 (/emotes/s{qsid}.gif)，由实际展示按需加载；
- * 3. 二级保底源：同源缺图时使用外部图床 (https://img.yuohira.com/emotes/s{qsid}.gif)；
+ * 2. 官方私有 CDN 优先源：仅当官方部署挂载私有 CDN 清单且未熔断时优先使用对应 CDN 外链；
+ * 3. 同源保底源：开源部署（无私有 CDN 清单）或 CDN 加载失败时直接走随前端发布的同源静态资源 (`/emotes/s{qsid}.gif`)，
+ *    绝不在开源仓库中硬编码任何个人 CDN 域名；
  * 4. 离线缓存层：结合客户端 IndexedDB (daohua_chat_stickers)，缓存已使用图片，不在启动时全量预取。
  */
 
@@ -17,8 +20,7 @@ export interface QqEmojiMeta {
   id: string
 }
 
-/** 官方 CDN / 自建图床基础地址 */
-export const CF_EMOTE_BASE_URL = 'https://img.yuohira.com/emotes'
+/** 同源静态内置表情基础地址 */
 export const LOCAL_EMOTE_BASE_URL = '/emotes'
 
 /** 精选 205 个经典常用 QQ 官方动态表情列表 */
@@ -1059,11 +1061,16 @@ export function isQqEmoji(name: string): boolean {
 }
 
 /**
- * 获取指定表情的双源分发地址
+ * 获取指定表情的双源分发地址：
+ * - `cdnUrl`（同时兼容别名 `cfUrl`）：仅当私有 CDN 清单存在对应条目且未熔断时非空；开源部署恒为 `null`；
+ * - `localUrl`：随前端发布的同源静态资源路径，作为开源默认源与 CDN 故障兜底源。
  */
-export function getQqEmojiUrls(qsid: string): { cfUrl: string; localUrl: string } {
+export function getQqEmojiUrls(qsid: string): { cdnUrl: string | null; cfUrl: string | null; localUrl: string } {
+  const localUrl = `${LOCAL_EMOTE_BASE_URL}/s${qsid}.gif`
+  const cdnUrl = resolveCdnAssetUrl(`emote:${qsid}`, localUrl) ?? null
   return {
-    cfUrl: `${CF_EMOTE_BASE_URL}/s${qsid}.gif`,
-    localUrl: `${LOCAL_EMOTE_BASE_URL}/s${qsid}.gif`,
+    cdnUrl,
+    cfUrl: cdnUrl,
+    localUrl,
   }
 }

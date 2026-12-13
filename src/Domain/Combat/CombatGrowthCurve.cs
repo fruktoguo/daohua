@@ -32,6 +32,10 @@ public static class CombatGrowthCurve
     /// <summary>技能增幅基准点数：30·(Tier-1)，满阶 +330（等效技能威力 ×4.3）。</summary>
     public static double SkillBonusPoints(double tier) => 30 * (tier - 1);
 
+    /// <summary>动态抗性缩放倍率（总纲 §7.7.1）：等于等阶的平方 Tier²（T1=1、T2=4、T3=9 …… T12=144）。</summary>
+    /// <param name="tier">由 <see cref="GameData.BaseAttributeCatalog.TierAt"/> 推导的等阶（1~12）。</param>
+    public static double ResistanceScaleForTier(int tier) => (double)tier * tier;
+
     /// <summary>暴击伤害点数（含基础 50 点）：50 + 350·x²，满级 400（倍率 ×5）。</summary>
     public static double CriticalDamagePoints(double level)
         => CriticalDamageBasePoints + 350 * Progress(level);

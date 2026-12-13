@@ -12,6 +12,7 @@ import {
   parseSingleChatMarkupToken,
 } from './chatMarkup.ts'
 import { getQqEmojiUrls, QQ_EMOJI_LIST } from './qqEmojis.ts'
+import { _setCdnManifestForTest } from './cdnAssets.ts'
 
 test('chatMarkup: 纯文本不含标记时解析为单个 text 段', () => {
   const result = parseChatMarkup('道友请留步，一起下副本吗？')
@@ -275,13 +276,26 @@ test('chatMarkup: 205 个经典内置动态表情名称与 QSid 唯一且支持�
   assert.equal(new Set(QQ_EMOJI_LIST.map((emoji) => emoji.qsid)).size, 205)
   assert.equal(new Set(QQ_EMOJI_LIST.map((emoji) => emoji.id)).size, 205)
 
+  _setCdnManifestForTest(null)
   for (const emoji of QQ_EMOJI_LIST) {
     const [segment] = parseChatMarkup(`[${emoji.name}]`)
     assert.equal(segment?.type, 'qqEmoji', `[${emoji.name}] 应识别为内置表情`)
     assert.equal(segment?.name, emoji.name)
     const urls = getQqEmojiUrls(emoji.qsid)
-    assert.ok(urls.cfUrl.startsWith('https://img.yuohira.com/emotes/s'))
+    assert.equal(urls.cdnUrl, null, '开源默认无私有 CDN 清单时必须走同源，不得硬编码外部 CDN 域名')
+    assert.equal(urls.cfUrl, null)
     assert.ok(urls.localUrl.startsWith('/emotes/s'))
+  }
+
+  // 注入私有 CDN 清单后应优先解析对应 CDN 外链，同时保留同源 localUrl 兜底
+  const sampleQsid = QQ_EMOJI_LIST[0].qsid
+  _setCdnManifestForTest({ version: 1, entries: { [`emote:${sampleQsid}`]: `https://cdn.example.invalid/s${sampleQsid}.gif` } })
+  try {
+    const withCdn = getQqEmojiUrls(sampleQsid)
+    assert.equal(withCdn.cdnUrl, `https://cdn.example.invalid/s${sampleQsid}.gif`)
+    assert.equal(withCdn.localUrl, `/emotes/s${sampleQsid}.gif`)
+  } finally {
+    _setCdnManifestForTest(null)
   }
 })
 

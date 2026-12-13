@@ -13,7 +13,7 @@ export function TraitSelectionList({ choices, empty, onToggle }: {
     <div className="wasm-sim-trait-popover-list">
       {choices.length === 0 && empty}
       {choices.map(choice => <TraitBarItem key={choice.def.id} {...choice} mode="insight"
-        onClick={() => { if (!choice.disabled) onToggle(choice.def.id) }} />)}
+        onToggleTrait={onToggle} />)}
     </div>
   )
 }

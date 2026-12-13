@@ -213,33 +213,37 @@ internal static class CombatTraitReactions
                 if (remainingShield <= 1e-9 || !unit.IsAlive
                     || !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XueqihuadunTraitId))
                     continue;
-                var rawHeal = remainingShield * PercentValue.Multiplier(unit.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
+                var rawHeal = remainingShield;
                 var healed = Math.Min(unit.Stats.MaxHitpoints - unit.Hitpoints, Math.Max(0, rawHeal));
-                if (healed <= 1e-9) continue;
-                unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + healed);
-                unit.SyncDerivedStacks();
-                enc.StatsBook?.RecordHealing(unit, autoRegen: false, healed, CombatTraitRules.XueqihuadunTraitId);
-                if (enc.ActionRecorder is { } recorder)
+                if (healed > 1e-9)
                 {
-                    recorder.BeginAction(enc.ElapsedSeconds, unit, DuelRecordActionKind.Trait, CombatTraitRules.XueqihuadunTraitId);
-                    try
+                    unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + healed);
+                    unit.SyncDerivedStacks();
+                    enc.StatsBook?.RecordHealing(unit, autoRegen: false, healed, CombatTraitRules.XueqihuadunTraitId);
+                    if (enc.ActionRecorder is { } recorder)
                     {
-                        recorder.RecordHeal(unit, unit, DuelRecordEffectKind.Heal, healed, CombatTraitRules.XueqihuadunTraitId);
+                        recorder.BeginAction(enc.ElapsedSeconds, unit, DuelRecordActionKind.Trait, CombatTraitRules.XueqihuadunTraitId);
+                        try
+                        {
+                            recorder.RecordHeal(unit, unit, DuelRecordEffectKind.Heal, healed, CombatTraitRules.XueqihuadunTraitId);
+                        }
+                        finally
+                        {
+                            recorder.EndAction();
+                        }
                     }
-                    finally
+                    (ev ??= []).Add(new CombatEvent(enc.ElapsedSeconds, unit.Id, unit.Id, 0, true, CombatDamageKind.Physical, unit.Hitpoints)
                     {
-                        recorder.EndAction();
-                    }
+                        AbilityId = CombatTraitRules.XueqihuadunTraitId,
+                        Healing = healed,
+                        AttackerManapointsAfter = unit.Manapoints,
+                        TargetManapointsAfter = unit.Manapoints,
+                        AttackerShieldAfter = 0,
+                        TargetShieldAfter = 0
+                    });
                 }
-                (ev ??= []).Add(new CombatEvent(enc.ElapsedSeconds, unit.Id, unit.Id, 0, true, CombatDamageKind.Physical, unit.Hitpoints)
-                {
-                    AbilityId = CombatTraitRules.XueqihuadunTraitId,
-                    Healing = healed,
-                    AttackerManapointsAfter = unit.Manapoints,
-                    TargetManapointsAfter = unit.Manapoints,
-                    AttackerShieldAfter = 0,
-                    TargetShieldAfter = 0
-                });
+                // 血气化盾波末治疗为直接治疗，按额定盾值（含满血溢出，不吃治疗增幅）叠加生机绽放层数并跨波保留。
+                AddShengjiZhanfangStacks(enc, unit, rawHeal);
             }
         }
     }
@@ -285,6 +289,116 @@ internal static class CombatTraitReactions
             });
             // 受击积蓄意可能修改目标 Buff 列表；燃烧当前仅单条生效，落账后立即跳出以防枚举器失效。
             break;
+        }
+    }
+
+    /// <summary>
+    /// 生机绽放直接治疗叠层入口：按额定直接治疗量（含满血溢出）乘以特质等级成长向下取整累积整数层数；
+    /// 对称同刻波次内暂存至波末落账，确保阵亡者不残留层数且与同波释放严格解耦。
+    /// </summary>
+    internal static void AddShengjiZhanfangStacks(CombatEncounterState? encounter, CombatantState caster, double nominalHealAmount)
+    {
+        if (!double.IsFinite(nominalHealAmount) || nominalHealAmount <= 1e-9
+            || !CombatDamageSettlement.IsTargetAlive(encounter, caster)
+            || !CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
+            return;
+        var gain = CombatBuffState.NormalizeStacks(
+            nominalHealAmount * CombatTraitRules.LevelScale(caster, CombatTraitRules.ShengjiZhanfangTraitId));
+        if (gain <= 0) return;
+        if (encounter?.ActiveWave is SimultaneousCombatWave wave)
+        {
+            wave.AddShengjiZhanfangGain(caster, gain);
+            return;
+        }
+        ApplyShengjiZhanfangStacks(encounter, caster, gain);
+    }
+
+    /// <summary>向存活单位提交「生机绽放」跨波层数并同步写入战报记录。</summary>
+    internal static void ApplyShengjiZhanfangStacks(CombatEncounterState? encounter, CombatantState caster, double gain)
+    {
+        if (gain <= 0 || !caster.IsAlive) return;
+        var existing = caster.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.ShengjiZhanfangBuffId);
+        var nextStacks = (existing?.Stacks ?? 0) + gain;
+        var state = new CombatBuffState(CombatTraitRules.ShengjiZhanfangBuffId, CombatTraitRules.BattleLifetimeSeconds,
+            nextStacks, "生机绽放", ResetOnWave: false);
+        if (encounter is not null)
+            CombatBuffTags.Commit(encounter, new(CombatBuffWriteKind.Set, caster, Buff: state));
+        else
+            caster.SetBuff(state);
+        encounter?.ActionRecorder?.RecordBuff(caster, caster, CombatTraitRules.ShengjiZhanfangBuffId, nextStacks,
+            DuelRecordActionKind.Trait, encounter.ElapsedSeconds, CombatTraitRules.ShengjiZhanfangTraitId);
+    }
+
+    /// <summary>单位阵亡时清空「生机绽放」层数，防止倒地起身或同波阵亡残留旧蓄能。</summary>
+    internal static void ClearShengjiZhanfangStacks(CombatEncounterState? encounter, CombatantState unit)
+    {
+        if (unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId) <= 0) return;
+        if (encounter is not null)
+            CombatBuffTags.Commit(encounter, new(CombatBuffWriteKind.Remove, unit, CombatTraitRules.ShengjiZhanfangBuffId));
+        else
+            unit.RemoveBuffsWhere(buff => buff.BuffId == CombatTraitRules.ShengjiZhanfangBuffId);
+    }
+
+    /// <summary>
+    /// 整秒自然边界结算「生机绽放」爆发：消费全部层数，对全体存活敌方造成等额术法威力伤害
+    /// （走「其他伤害」链路：不暴击、不吃技能/普攻/吟唱增幅，正常吃术法/元素/总增减伤与火神转火并联动燃魂）。
+    /// 无存活敌方时不消耗层数。
+    /// </summary>
+    internal static void TickShengjiZhanfang(CombatEncounterState encounter, CombatantState caster,
+        double at, ref List<CombatEvent>? events)
+    {
+        if (!caster.IsAlive) return;
+        if (!CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
+        {
+            ClearShengjiZhanfangStacks(encounter, caster);
+            return;
+        }
+        var stacks = caster.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId);
+        if (stacks <= 0) return;
+        var opponents = encounter.OpponentsOf(caster);
+        var hasAliveOpponent = false;
+        for (var i = 0; i < opponents.Count; i++)
+            if (CombatDamageSettlement.IsTargetAlive(encounter, opponents[i])) { hasAliveOpponent = true; break; }
+        if (!hasAliveOpponent) return;
+
+        var wave = encounter.ActiveWave as SimultaneousCombatWave;
+        CombatBuffTags.Remove(encounter, caster, CombatTraitRules.ShengjiZhanfangBuffId);
+        var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, CombatElement.None);
+        var strikeStats = CombatDamageSettlement.StrikeStats(caster, stacks, CombatDamageKind.Spell, strikeElement);
+        var recorder = encounter.ActionRecorder;
+        recorder?.BeginAction(at, caster, DuelRecordActionKind.Trait, CombatTraitRules.ShengjiZhanfangTraitId);
+        try
+        {
+            for (var i = 0; i < opponents.Count; i++)
+            {
+                var foe = opponents[i];
+                if (!CombatDamageSettlement.IsTargetAlive(encounter, foe)) continue;
+                var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe));
+                var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
+                var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
+                ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
+                if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
+                else caster.Threat += settled.Damage;
+                encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Spell,
+                    settled.Damage, Math.Max(0, stacks - settled.Damage), CombatTraitRules.ShengjiZhanfangTraitId);
+                recorder?.RecordDamage(caster, foe, DuelRecordEffectKind.TraitBurst,
+                    CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
+                    CombatTraitRules.ShengjiZhanfangTraitId,
+                    targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, foe));
+                (events ??= []).Add(new CombatEvent(at, caster.Id, foe.Id,
+                    settled.Damage, true, CombatDamageKind.Spell, foe.Hitpoints)
+                {
+                    AbilityId = CombatTraitRules.ShengjiZhanfangTraitId,
+                    AttackerManapointsAfter = caster.Manapoints,
+                    TargetManapointsAfter = foe.Manapoints,
+                    AttackerShieldAfter = caster.Shield,
+                    TargetShieldAfter = foe.Shield
+                });
+            }
+        }
+        finally
+        {
+            recorder?.EndAction();
         }
     }
 

@@ -793,6 +793,8 @@ public static partial class SimulationEngine
             battleState = RestoreCombatBattle(player, action, encounter, gameData);
             live?.Adopt(action, battleState, expedition, player.AttributeInputRevision);
         }
+        if (action.Participation?.Spec is null)
+            Systems.CombatActionRules.ReconcileSustainedCombatBuffs(player, gameData, battleState);
         var battleFrom = battleState.ElapsedSeconds;
         // 事件驱动：入场/窗口起点同刻复查一次，此后每个自然边界结算落地后携存活战态复查，
         // 级联扫描直到整轮无激活；无钱包时无用品可扣，直接走基线推进。

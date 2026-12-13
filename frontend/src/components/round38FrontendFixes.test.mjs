@@ -158,11 +158,11 @@ test('GA-FIX-20261212-16: SimultaneousCombatWave.commit 先执行 _buffRemoveOps
   assert.equal(jianjueAfter?.stacks, 1, '本波新受击获得的剑诀层数不得被同波 _buffRemoveOps 误清空')
 })
 
-test('GA-FIX-20261212-21: combatEngine !convertedHeal 冷却归零守卫、catalog 打击 damageKind 解析与 SimulatorResults 消耗守恒/符法天命无限槽展示', () => {
+test('GA-FIX-20261212-21: combatEngine 移形击杀冷却归零守卫、catalog 打击 damageKind 解析与 SimulatorResults 消耗守恒/符法天命无限槽展示', () => {
   const engineSrc = readFileSync(path.join(FRONTEND_ROOT, 'src/game/simulator/engine/combatEngine.ts'), 'utf8')
   assert.match(
     engineSrc,
-    /if\s*\(\s*!convertedHeal\s*&&\s*hasYixing\s*&&\s*killedAnyTarget\s*&&\s*abilityFlag\(ability,\s*'resetCooldownOnYixingKill'\)/,
+    /if\s*\(\s*hasYixing\s*&&\s*killedAnyTarget\s*&&\s*abilityFlag\(ability,\s*'resetCooldownOnYixingKill'\)/,
   )
 
   const rawCatalogJson = JSON.parse(
@@ -384,8 +384,8 @@ test('GA-FIX-20261212-26 & 27: ChatPanel 粘贴图片 flushSync 解锁、ChatRic
   const chatPanelSrc = readFileSync(path.join(FRONTEND_ROOT, 'src/components/ChatPanel.tsx'), 'utf8')
   assert.equal(
     (chatPanelSrc.match(/flushSync\(\(\) => setUploading\(false\)\)\s*handleInsertToken\(/g) ?? []).length,
-    2,
-    'ChatPanel 复用分支与新上传分支均须在 handleInsertToken 前通过 flushSync 同步解除 uploading 禁用态',
+    1,
+    'ChatPanel 粘贴临时图片上传分支须在 handleInsertToken 前通过 flushSync 同步解除 uploading 禁用态',
   )
 
   const richInputSrc = readFileSync(path.join(FRONTEND_ROOT, 'src/components/ChatRichInput.tsx'), 'utf8')

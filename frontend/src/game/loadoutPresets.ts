@@ -235,8 +235,36 @@ export interface ResolvePresetCandidateEquipmentOptions {
   /** 提供时校验背包持存减去强化锁定后的可用件数；模拟器离线档案不传则跳过库存检查。 */
   inventory?: readonly InventoryItem[]
   queueEntries?: readonly QueueEntry[]
+  /** 引用稳定的队列强化锁定件数快照；提供时优先于 `queueEntries` 避免常规进度帧重复扫描。 */
+  queueLockedCounts?: ReadonlyMap<string, number>
   realmLevel?: number
   techniqueExperiences?: Record<string, number>
+  /** 已折算的整数技艺等级映射；提供时免去订阅高频 `techniqueExperiences` 原始经验表。 */
+  techniqueLevels?: Readonly<Record<string, number>>
+}
+
+/**
+ * 合并预设解析后的穿戴装备与队列强化锁定件数，返回完整占用计数表（对齐 `collectOccupiedEquipmentCounts` 键格式 `itemId#level`）。
+ */
+export function mergeWornAndQueueOccupiedCounts(
+  wornEquipment?: readonly EquippedItem[],
+  queueLockedCounts?: ReadonlyMap<string, number>,
+): Map<string, number> {
+  const counts = new Map<string, number>()
+  if (queueLockedCounts) {
+    for (const [key, count] of queueLockedCounts) {
+      if (count > 0) counts.set(key, count)
+    }
+  }
+  for (const eq of wornEquipment ?? []) {
+    if (!eq?.itemId) continue
+    const lvl = Number.isFinite(eq.enhancementLevel)
+      ? Math.max(0, Math.floor(eq.enhancementLevel))
+      : 0
+    const key = `${eq.itemId}#${lvl}`
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
 }
 
 /**
@@ -273,7 +301,7 @@ export function resolvePresetCandidateEquipment(
     }
   }
   const enhanceLocked = hasInventoryCheck
-    ? collectOccupiedEquipmentCounts(undefined, options.queueEntries)
+    ? (options.queueLockedCounts ?? collectOccupiedEquipmentCounts(undefined, options.queueEntries))
     : null
 
   const resolved: Array<{ slot: string; itemId: string; enhancementLevel: number }> = []
@@ -299,7 +327,13 @@ export function resolvePresetCandidateEquipment(
     if (
       def?.slot === slot &&
       stockAvailable &&
-      (alreadyWorn || meetsEquipmentRequirement(def, realmLevel, options.techniqueExperiences))
+      (alreadyWorn ||
+        meetsEquipmentRequirement(
+          def,
+          realmLevel,
+          options.techniqueExperiences,
+          options.techniqueLevels,
+        ))
     ) {
       resolved.push({ slot, itemId: wanted.itemId, enhancementLevel: wantedLevel })
       continue

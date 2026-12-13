@@ -14,6 +14,7 @@ public static class StickerEndpoints
 {
     private const int MaxRelayImageBytes = 5 * 1024 * 1024;
     private const int MaxRedirects = 2;
+    private const long MultipartEnvelopeAllowanceBytes = 64 * 1024;
 
     private static readonly HttpClient RelayHttpClient = CreateSsrfSafeHttpClient();
 
@@ -74,6 +75,158 @@ public static class StickerEndpoints
 
             return await FetchExternalStickerAsync(url, ct).ConfigureAwait(false);
         }).RequireAuthorization().RequireRateLimiting("upload");
+
+        // 月卡会员传音表情包托管能力探测：返回当前角色是否具备会员图床资格与限流参数
+        endpoints.MapGet("/api/v1/chat/image-upload/capability", async (
+            ClaimsPrincipal user,
+            [Microsoft.AspNetCore.Mvc.FromServices] ChatImageUploadService uploadService,
+            CancellationToken ct) =>
+        {
+            if (user.Identity?.IsAuthenticated != true || !TryGetPlayerId(user, out var playerId))
+                return Results.Unauthorized();
+
+            return Results.Ok(await uploadService.GetCapabilityAsync(playerId, ct).ConfigureAwait(false));
+        }).RequireAuthorization().RequireRateLimiting("command");
+
+        // 月卡会员传音表情包代传端点：强制校验有效月卡、≤1MB、光栅图魔数与 5/分 60/时 120/天 限流，并在超 200MB 时按上传时间 FIFO 淘汰旧图
+        endpoints.MapPost("/api/v1/chat/image-upload", async (
+            HttpContext httpContext,
+            ClaimsPrincipal user,
+            [Microsoft.AspNetCore.Mvc.FromServices] ChatImageUploadService uploadService,
+            [Microsoft.AspNetCore.Mvc.FromServices] BeeImgOptions beeImgOptions,
+            CancellationToken ct) =>
+        {
+            if (user.Identity?.IsAuthenticated != true || !TryGetPlayerId(user, out var playerId))
+                return Results.Unauthorized();
+
+            if (!httpContext.Request.HasFormContentType)
+            {
+                return Results.BadRequest(new
+                {
+                    code = "INVALID_MULTIPART",
+                    title = "INVALID_MULTIPART",
+                    detail = "请使用 multipart/form-data 上传图片文件。"
+                });
+            }
+
+            var maxBytes = Math.Max(1, beeImgOptions.MaxSingleFileBytes);
+            var maxSizeLabel = ChatImageUploadService.FormatMaxSizeLabel(maxBytes);
+            var maxRequestBodyBytes = (long)maxBytes + MultipartEnvelopeAllowanceBytes;
+            var maxBodySizeFeature = httpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (maxBodySizeFeature is { IsReadOnly: false })
+            {
+                maxBodySizeFeature.MaxRequestBodySize = maxRequestBodyBytes;
+            }
+
+            var formOptions = new Microsoft.AspNetCore.Http.Features.FormOptions
+            {
+                MultipartBodyLengthLimit = maxRequestBodyBytes
+            };
+            httpContext.Features.Set<Microsoft.AspNetCore.Http.Features.IFormFeature>(
+                new Microsoft.AspNetCore.Http.Features.FormFeature(httpContext.Request, formOptions));
+
+            IFormCollection form;
+            try
+            {
+                form = await httpContext.Request.ReadFormAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or Microsoft.AspNetCore.Http.BadHttpRequestException)
+            {
+                return Results.Json(
+                    new { code = "IMAGE_TOO_LARGE", title = "IMAGE_TOO_LARGE", detail = $"单张图片压缩后不得超过 {maxSizeLabel}。" },
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+
+            var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
+            if (file is null || file.Length <= 0)
+            {
+                return Results.BadRequest(new
+                {
+                    code = "EMPTY_IMAGE",
+                    title = "EMPTY_IMAGE",
+                    detail = "未检测到有效的图片文件。"
+                });
+            }
+
+            if (file.Length > maxBytes)
+            {
+                return Results.Json(
+                    new { code = "IMAGE_TOO_LARGE", title = "IMAGE_TOO_LARGE", detail = $"单张图片压缩后不得超过 {maxSizeLabel}。" },
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+
+            await using var stream = file.OpenReadStream();
+            using var buffer = new MemoryStream((int)Math.Min(file.Length, maxBytes));
+            var chunk = new byte[16 * 1024];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+            {
+                if (buffer.Length + read > maxBytes)
+                {
+                    return Results.Json(
+                        new { code = "IMAGE_TOO_LARGE", title = "IMAGE_TOO_LARGE", detail = $"单张图片压缩后不得超过 {maxSizeLabel}。" },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+                buffer.Write(chunk, 0, read);
+            }
+
+            var forceRaw = form["forceReupload"].ToString();
+            if (string.IsNullOrWhiteSpace(forceRaw))
+                forceRaw = httpContext.Request.Query["forceReupload"].ToString();
+            var forceReupload = string.Equals(forceRaw, "1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(forceRaw, "true", StringComparison.OrdinalIgnoreCase);
+
+            var outcome = await uploadService.UploadAsync(
+                playerId,
+                buffer.GetBuffer().AsMemory(0, (int)buffer.Length),
+                file.FileName,
+                forceReupload,
+                ct).ConfigureAwait(false);
+
+            return MapUploadOutcome(httpContext, outcome);
+        }).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery();
+    }
+
+    internal static IResult MapUploadOutcome(HttpContext? httpContext, ChatImageUploadOutcome outcome)
+    {
+        if (outcome.Kind == ChatImageUploadOutcomeKind.Succeeded)
+        {
+            return Results.Ok(new
+            {
+                url = outcome.Url,
+                sha256 = outcome.Sha256,
+                mime = outcome.Mime,
+                sizeBytes = outcome.SizeBytes,
+                storage = "member",
+                deduplicated = outcome.Deduplicated
+            });
+        }
+
+        if (outcome.Kind == ChatImageUploadOutcomeKind.RateLimited && httpContext is not null && outcome.RetryAfterSeconds > 0)
+        {
+            httpContext.Response.Headers.RetryAfter = outcome.RetryAfterSeconds.ToString();
+        }
+
+        var statusCode = outcome.Kind switch
+        {
+            ChatImageUploadOutcomeKind.HostDisabled => StatusCodes.Status503ServiceUnavailable,
+            ChatImageUploadOutcomeKind.MonthlyCardRequired => StatusCodes.Status403Forbidden,
+            ChatImageUploadOutcomeKind.EmptyImage => StatusCodes.Status400BadRequest,
+            ChatImageUploadOutcomeKind.TooLarge => StatusCodes.Status413PayloadTooLarge,
+            ChatImageUploadOutcomeKind.UnsupportedFormat => StatusCodes.Status415UnsupportedMediaType,
+            ChatImageUploadOutcomeKind.RateLimited => StatusCodes.Status429TooManyRequests,
+            _ => StatusCodes.Status502BadGateway
+        };
+
+        return Results.Json(new
+        {
+            code = outcome.ErrorCode ?? "UPLOAD_HOST_ERROR",
+            title = outcome.ErrorCode ?? "UPLOAD_HOST_ERROR",
+            detail = outcome.ErrorDetail ?? "图片上传失败。",
+            window = outcome.RateLimitWindow,
+            limit = outcome.RateLimitLimit > 0 ? outcome.RateLimitLimit : (int?)null,
+            retryAfterSeconds = outcome.RetryAfterSeconds > 0 ? outcome.RetryAfterSeconds : (int?)null
+        }, statusCode: statusCode);
     }
 
     internal static async Task<IResult> FetchExternalStickerAsync(

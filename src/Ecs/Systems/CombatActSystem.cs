@@ -374,14 +374,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             var tracking = encounter.WakeTracking
                 && !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.CangfengTraitId);
             var conversionActive = unit.Buffs.Count > 0 && AttackConversionRules.IsActive(unit);
-            var convertsHealing = CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId);
             for (var i = 0; i < skills.Count; i++)
             {
                 var slot = skills[i];
                 if (cooldowns[i] > encounter.ElapsedSeconds + 1e-12) continue;
                 if (conversionActive && AttackConversionRules.Read(slot.Ability).HasValue) continue;
-                if (convertsHealing && target is null && CombatBuffSpec.IsDirectHeal(slot.Ability)
-                    && !opponents.Any(foe => foe.IsAlive)) continue;
                 // 施放条件仍保留三态；双极状态锁不会被手动条件绕过。
                 if (slot.Triggers is { Count: > 0 } triggers)
                 {
@@ -593,23 +590,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         work.HealOutput = work.AttackBase * work.SkillBonusMult
             * AbilityNumber(ability, "healingRatio") * work.LevelGrowth
             + AbilityNumber(ability, "flatHealing") * work.LevelGrowth;
-        if (CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId)
-            && CombatBuffSpec.IsDirectHeal(ability))
-        {
-            var recipients = 1;
-            if (work.TargetType == "allAllies")
-            {
-                recipients = 0;
-                foreach (var ally in allies)
-                    if (ally.IsAlive) recipients++;
-            }
-            work.ConvertedHealPower = Math.Max(0, work.HealOutput)
-                * PercentValue.Multiplier(caster.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
-                * recipients * CombatTraitRules.LevelScale(caster, CombatTraitRules.ShengjiZhanfangTraitId);
-            work.HasDamage = work.ConvertedHealPower > 0;
-            CombatSkillTags.Cast<ICombatSkillStrike>(ref work);
-        }
-        else if (AbilityText(ability, "effectType") == "heal" || work.HealOutput > 0)
+        if (AbilityText(ability, "effectType") == "heal" || work.HealOutput > 0)
         {
             CombatSkillTags.Cast<ICombatSkillHeal>(ref work);
         }
@@ -695,19 +676,28 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 TargetShieldAfter = ally.Shield
             });
         }
+        var recipients = 0;
         if (targetType == "self")
         {
             ApplyHeal(caster, ref events);
+            recipients = 1;
         }
         else if (targetType == "allAllies")
         {
             for (var i = 0; i < allies.Count; i++)
-                if (allies[i].IsAlive) ApplyHeal(allies[i], ref events);
+            {
+                if (!allies[i].IsAlive) continue;
+                ApplyHeal(allies[i], ref events);
+                recipients++;
+            }
         }
         else if (LowestHitpointsRatioAlly(allies) is { } weakest)
         {
             ApplyHeal(weakest, ref events);
+            recipients = 1;
         }
+        if (recipients > 0 && output > 1e-9)
+            CombatTraitReactions.AddShengjiZhanfangStacks(encounter, caster, output * recipients);
     }
 
     /// <summary>结算零伤害支援技能（护盾赋予及面向自身、最低血友方或全队的战内增益 Buff）。</summary>
@@ -827,9 +817,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             (work.SlotIndex, work.Side, work.AttackBase, work.MaxHpDamageRatio, work.ShieldDamageRatio, work.HasDamage,
             work.RanhunBase, work.RanhunRatio, work.OnHitBuffSpecs, work.SelfBuffSpecs);
         ref var events = ref work.Events;
-        var healConverted = work.ConvertedHealPower.HasValue;
-        var finalSkillPower = healConverted || work.UsesConvertedAttack;
-        var consumeAllShield = !healConverted && AbilityFlag(ability, "consumeAllShield");
+        var finalSkillPower = work.UsesConvertedAttack;
+        var consumeAllShield = AbilityFlag(ability, "consumeAllShield");
         var currentShield = caster.Shield;
         if (consumeAllShield && currentShield > 0)
         {
@@ -848,11 +837,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
         var stats = caster.Stats with
         {
-            AttackPower = work.ConvertedHealPower ?? skillPower,
+            AttackPower = skillPower,
             DamageKind = spell ? CombatDamageKind.Spell : CombatDamageKind.Physical,
             Element = AbilityElement(ability)
         };
-        var consumeBuffId = healConverted ? null : AbilityText(ability, "consumeBuffId");
+        var consumeBuffId = AbilityText(ability, "consumeBuffId");
         var consumeBuffExtraPerStack = AbilityNumber(ability, "consumeBuffExtraDamagePerStack");
         var consumedBuffStacks = !string.IsNullOrEmpty(consumeBuffId) ? caster.BuffStacks(consumeBuffId) : 0;
         var postFinalDamageMultiplier = consumedBuffStacks > 0 && consumeBuffExtraPerStack > 0
@@ -864,13 +853,12 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var count = caster.SkillCastCount + 1;
         var hasYixing = caster.BuffStacks(CombatTraitRules.YixingBuffId) > 0;
         var abilityNameOverride = hasYixing ? AbilityText(ability, "yixingMorphName") : null;
-        var effectiveTargetType = healConverted ? "allEnemies"
-            : hasYixing ? (AbilityText(ability, "yixingMorphTargetType") ?? targetType) : targetType;
+        var effectiveTargetType = hasYixing ? (AbilityText(ability, "yixingMorphTargetType") ?? targetType) : targetType;
         var ignorePrimaryThreat = hasYixing && CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.JianyuxinTraitId);
         var extraRanhunStacks = ranhunBase > 0 || ranhunRatio > 0
             ? Math.Max(1, Math.Floor((Math.Max(0, attackBase) * skillBonusMult * ranhunRatio + ranhunBase) * levelGrowth + 1e-9))
             : 0;
-        var maxTargets = !healConverted && ability.TryGetProperty("maxTargets", out var maxTargetsProperty)
+        var maxTargets = ability.TryGetProperty("maxTargets", out var maxTargetsProperty)
             && maxTargetsProperty.TryGetInt32(out var parsed) ? parsed : 0;
         var zeroDirectDamage = !hasDamage;
         var killedAnyTarget = false;
@@ -953,7 +941,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         if (hasYixing)
             CombatBuffTags.ConsumeOne(encounter, caster, CombatTraitRules.YixingBuffId);
         // 先导移形击杀刷新：起手已持有「移形」且本次进攻击杀至少一名目标时，立即清零当前技能冷却。
-        if (!healConverted && hasYixing && killedAnyTarget && AbilityFlag(ability, "resetCooldownOnYixingKill")
+        if (hasYixing && killedAnyTarget && AbilityFlag(ability, "resetCooldownOnYixingKill")
             && caster.SkillCooldownUntil is { } cooldowns && (uint)slotIndex < (uint)cooldowns.Length)
             cooldowns[slotIndex] = 0;
         // 进攻技能附加自我增益（如瞬闪仅在起手无移形时获 1 层移形；破军恒获 1 层移形与 5 层势不可挡）。

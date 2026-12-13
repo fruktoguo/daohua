@@ -175,7 +175,7 @@ test('GA-FIX-20261213-26: 非装备市场挂单禁强化标签与地点胶囊 ma
 
   const chatSrc = fs.readFileSync(new URL('./ChatMessageContent.tsx', import.meta.url), 'utf8')
   assert.match(chatSrc, /const effectiveEnhancementLevel = isEquip \? Math\.max\(0, Math\.floor\(order\.enhancementLevel \?\? 0\)\) : 0/)
-  assert.match(chatSrc, /resolveMapOrNodeTarget\(maps, location\.nodeId\)/)
+  assert.match(chatSrc, /resolveMapOrNodeTarget\(maps, location\.nodeId[,)]/)
 })
 
 test('GA-FIX-20261213-27: 图鉴与实体引用功法主卡隐藏重复加成且附属卡语言依赖完整', () => {

@@ -1399,8 +1399,8 @@
 
 :root[data-theme="light"] .building-corner-badge.is-constructing {
   background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.6);
-  color: #b45309;
+  border-color: rgba(133, 61, 5, 0.45);
+  color: #853d05;
 }
 
 :root[data-theme="light"] .building-corner-badge.is-upgrading {

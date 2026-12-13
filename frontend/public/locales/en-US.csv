@@ -1679,6 +1679,7 @@ combat.chat.partyLeave,离开队伍,Leave Party
 combat.chat.partyLeaveFirst,你已在其他队伍中，需先离开当前队伍。,Leave your current party first.
 combat.chat.partyMembersHeading,队伍成员,Party Members
 combat.chat.partyUnavailable,尚未加入队伍，无法使用队伍频道。,Join a party to use Party chat.
+combat.chat.pasteTempUploaded,"图片已压缩并插入（临时有效 1 小时，右键可添加到表情包）","Image compressed and inserted (temporary 1h link; right-click to save as sticker)"
 combat.chat.placeholder,输入传音内容…,Transmit a message…
 combat.chat.quoteAuthor,引用 · {name},Quote · {name}
 combat.chat.quoteImage,[图片],[Image]
@@ -1737,8 +1738,12 @@ combat.chat.tabSystem,系统,System
 combat.chat.tabWorld,世界,World
 combat.chat.tooLong,正文长度超出上限,Message exceeds length limit
 combat.chat.uploadFailed,图片上传失败,Image upload failed
-combat.chat.uploadImageTooLarge,图片体积过大，请压缩后重试,Image too large; compress and retry
+combat.chat.uploadImageTooLarge,"图片压缩后仍超过 1 MB 上限，请换用更小图片重试","Image still exceeds the 1 MB limit after compression; please try a smaller image"
 combat.chat.uploadImageTooltip,上传本地图片为表情包,Upload local image as sticker
+combat.chat.uploadRateLimited,"表情包上传过于频繁（每分钟 5 次 / 每小时 60 次 / 每天 120 次），请稍后再试","Too many sticker uploads (limit: 5/min, 60/hr, 120/day). Please try again later"
+combat.chat.uploadRateLimitedDay,"表情包上传过于频繁（每天最多上传 {limit} 次），请 {seconds} 秒后再试","Too many sticker uploads (max {limit}/day). Please retry in {seconds}s"
+combat.chat.uploadRateLimitedHour,"表情包上传过于频繁（每小时最多上传 {limit} 次），请 {seconds} 秒后再试","Too many sticker uploads (max {limit}/hr). Please retry in {seconds}s"
+combat.chat.uploadRateLimitedMinute,"表情包上传过于频繁（每分钟最多上传 {limit} 次），请 {seconds} 秒后再试","Too many sticker uploads (max {limit}/min). Please retry in {seconds}s"
 combat.chat.uploadReused,已复用相同图片直链,Reused existing image link
 combat.chat.uploadSuccess,图片上传成功,Image uploaded
 combat.chat.uploadingImage,正在上传图片…,Uploading image…
@@ -2500,6 +2505,7 @@ combat.trigger.buff.buff.qingtian-zhinu,擎天之怒,Skyward Fury
 combat.trigger.buff.buff.ranhun,燃烧,Burning
 combat.trigger.buff.buff.shanqing,山倾,Toppling Peak
 combat.trigger.buff.buff.shengji,生肌,Flesh Regeneration
+combat.trigger.buff.buff.shengjizhanfang,生机绽放,Vital Bloom
 combat.trigger.buff.buff.shenxing,神行,Swift Stride
 combat.trigger.buff.buff.shibukedang,势不可挡,Unstoppable
 combat.trigger.buff.buff.shuangji-yang,双极·阳,Polar Conversion: Yang
@@ -2555,6 +2561,7 @@ combat.trigger.buff.ranhun,燃烧,Burning
 combat.trigger.buff.sha-li,煞力,Fiendish Might
 combat.trigger.buff.shanqing,山倾,Toppling Peak
 combat.trigger.buff.shengji,生肌,Flesh Regeneration
+combat.trigger.buff.shengjizhanfang,生机绽放,Vital Bloom
 combat.trigger.buff.shenxing,神行,Swift Stride
 combat.trigger.buff.shibukedang,势不可挡,Unstoppable
 combat.trigger.buff.shuangji-yang,双极·阳,Polar Conversion: Yang
@@ -2748,9 +2755,12 @@ common.net.cmdSuccess.itemSell,物品已售出。,Item sold.
 common.net.cmdSuccess.loadoutPresetApply,已应用配装。,Loadout preset applied.
 common.net.cmdSuccess.loadoutPresetApplyPartial,已应用配装，以下条目已跳过：{items}。,"Loadout preset applied; skipped: {items}."
 common.net.cmdSuccess.loadoutPresetDelete,已删除配装。,Loadout preset deleted.
+common.net.cmdSuccess.loadoutPresetRejected,配装中含有不可选或互斥的条目：{items}。,Loadout contains unavailable or mutually exclusive entries: {items}.
+common.net.cmdSuccess.loadoutPresetSave,配装方案已保存。,Loadout preset saved.
 common.net.cmdSuccess.loadoutPresetSkipReasonInvalidTraits,未觉醒或重复的特质,Unawakened or duplicate traits
 common.net.cmdSuccess.loadoutPresetSkipReasonTraitCapacity,特质容量,Trait capacity
 common.net.cmdSuccess.loadoutPresetSkipReasonWeaponCombo,武器组合,Weapon combination
+common.net.cmdSuccess.loadoutPresetTooLarge,配装配置过大，请减少自定义释放条件。,Loadout preset is too large. Please reduce custom trigger conditions.
 common.net.cmdSuccess.marketClaim,结算领取已提交。,Market settlement claim submitted.
 common.net.cmdSuccess.monthlyCardActivated,已开启太初月令（+{days} 天），首日 100 流通功德已通过传书送达，并获赠 1 次免费解锁形象机会！,"Activated Primordial Monthly Pass (+{days}d)! Day-1 100 Tradable Merit sent via mail, plus 1 free avatar unlock granted!"
 common.net.cmdSuccess.monthlyCardRenewed,太初月令已续期 +{days} 天，有效期内每日将自动发放 100 流通功德。,Primordial Monthly Pass renewed (+{days}d). 100 Tradable Merit will be delivered daily while active.
@@ -2958,6 +2968,7 @@ game.abilityAside.internalRootExpTitle,六维倾向说明,Six-Dimension Affinity
 game.abilityAside.perExtraEnemyStack,按敌方额外存活数叠层,Stacks per extra living enemy
 game.abilityAside.permanentInCombat,战内常驻,Permanent in combat
 game.abilityAside.radarAria,六维资质雷达图,Six-Dimension Aptitude Radar
+game.abilityAside.shengjizhanfangSubtitle,直疗叠层 · 跨波保留 · 阵亡清除,Stacks on direct heal · Carries across waves · Clears on death
 game.abilityAside.stateMark,状态,State
 game.abilityAside.xuyiSubtitle,受击叠层 · 跨波清除,Stacks on hit · Cleared between waves
 game.abilityAside.yixingMorphMark,变招,Morph
@@ -5286,7 +5297,7 @@ game.traitMechanics.daoguanzhiwang,每秒原始吟唱使本次直伤提升 {pct}
 game.traitMechanics.qingtianGuard,敌伤叠层 · 上限 50 · 换波或阵亡清空,Stacks from enemy damage · Max 50 · Clears on death or a new wave
 game.traitMechanics.qingtianRage,擎天满层开启 · 普攻每层附加双抗之和 10% 的物理威力 · 上限 10,Unlocks at full Guard · Basic attacks gain 10% of combined armor and magic resistance as physical power per stack · Max 10
 game.traitMechanics.qingtianzhinu,每段敌伤实际扣盾或扣血：叠 1 层擎天，每层双抗提升 1%，最多 50 层。叠满开启 1 层怒；每次普攻再加 1 层，最多 10 层。每层使命中附加双抗之和 10% 的物理威力。换波或阵亡清空,"Each enemy damage segment that reduces HP or shield grants 1 Skyward Guard stack: +1% to both defenses, max 50. At 50, gain 1 Skyward Fury stack. Basic attacks grant another, max 10; each stack adds 10% of combined armor and magic resistance as physical power on hit. Both clear on death or a new wave."
-game.traitMechanics.shengjizhanfang,主动功法不再直接回血。将原目标的总直接治疗量按 {pct}% 转为伤害威力，分别打给每个敌人。持续治疗和汲取不变,Active arts no longer heal directly. Deal {pct}% of the original targets’ total direct healing as damage power to each enemy. Healing over time and lifedrain are unchanged.
+game.traitMechanics.shengjizhanfang,"保留原有治疗。造成的全部直接治疗（主动直疗功法、战斗瞬回丹药、血气化盾波末治疗，含满血溢出）按 {pct}% 积为「生机绽放」层数（同场跨波保留，阵亡或结束行动清空）；开战后每秒消耗全部层数，对全体敌人造成等额术法威力伤害（不暴击、不吃技能增幅，可被火神转火）。持续治疗与汲取不计入","Retains original healing. Accumulates {pct}% of all direct healing you deal (active healing arts, combat instant healing pills, and Blood-to-Shield wave-end healing, including overheal) as Vital Bloom stacks (carries across waves; cleared on death or action end). Every second after combat starts, consumes all stacks to deal equal spell power damage to all living enemies (cannot crit, unaffected by Skill Bonus, converted to Fire by Flame Sovereign). Healing over time and lifedrain do not stack."
 game.traitMechanics.wobudaole,有基础冷却的功法行动速度提升 {pct}%，冷却速度降低 100 点。与「别停止引导」互斥,Arts with a base cooldown gain {pct}% action speed and lose 100 cooldown speed points. Incompatible with Never Stop Channeling.
 game.traitMechanics.zhenzhengdezhandou,单人对妖兽时，敌方气血变为 4 倍，击杀这些妖兽所得修为提升 {pct}%。掉落和额外通关奖励不变,"In solo PvE, enemies have 4× HP and grant {pct}% more combat cultivation when killed. Drops and bonus clear rewards are unchanged."
 game.trigger.comparator.equal,等于,equals
@@ -5432,12 +5443,12 @@ insight.combat.actionSpeedTooltip,"缩短所有读条与吟唱时间
 Formula: Cast Time × 100 / (100 + Action Speed)"
 insight.combat.armor,护甲,Armor
 insight.combat.armorTooltip,"抵御物理伤害
-有效抗性 = max(护甲 × 等阶 + 1, 2 × √(原始伤害 × (护甲 × 等阶 + 1)))
+有效抗性 = max(护甲 × 等阶² + 1, 2 × √(原始伤害 × (护甲 × 等阶² + 1)))
 实际伤害 = 原始伤害 ×(原始伤害 / (原始伤害 + 有效抗性))
-等阶 = 当前境界对应的 T1~T12 抗性系数","Mitigates physical damage.
-Effective RES = max(Armor × Tier + 1, 2 × √(Raw DMG × (Armor × Tier + 1)))
+等阶 = 当前境界对应的 T1~T12，抗性倍率 = 等阶²（1~144）","Mitigates physical damage.
+Effective RES = max(Armor × Tier² + 1, 2 × √(Raw DMG × (Armor × Tier² + 1)))
 Actual DMG = Raw DMG × (Raw DMG / (Raw DMG + Effective RES))
-Tier = T1–T12 resistance coefficient for your current realm."
+Tier = T1–T12 for your current realm; resistance multiplier = Tier² (1–144)."
 insight.combat.attackSpeed,攻击速度,Attack Speed
 insight.combat.attackSpeedTooltip,"缩短普通攻击的出手读条
 公式：普攻读条 ×100/(100+攻击速度)","Shortens basic attack wind-up time.
@@ -5530,12 +5541,12 @@ insight.combat.loadoutEquipment,装备,Equipment
 insight.combat.loadoutTraits,特质,Traits
 insight.combat.magicRes,法抗,Magic RES
 insight.combat.magicResTooltip,"抵御术法与五行伤害
-有效抗性 = max(法抗 × 等阶 + 1, 2 × √(原始伤害 × (法抗 × 等阶 + 1)))
+有效抗性 = max(法抗 × 等阶² + 1, 2 × √(原始伤害 × (法抗 × 等阶² + 1)))
 实际伤害 = 原始伤害 ×(原始伤害 / (原始伤害 + 有效抗性))
-等阶 = 当前境界对应的 T1~T12 抗性系数","Mitigates Spell and Five-Element damage.
-Effective RES = max(Magic RES × Tier + 1, 2 × √(Raw DMG × (Magic RES × Tier + 1)))
+等阶 = 当前境界对应的 T1~T12，抗性倍率 = 等阶²（1~144）","Mitigates Spell and Five-Element damage.
+Effective RES = max(Magic RES × Tier² + 1, 2 × √(Raw DMG × (Magic RES × Tier² + 1)))
 Actual DMG = Raw DMG × (Raw DMG / (Raw DMG + Effective RES))
-Tier = T1–T12 resistance coefficient for your current realm."
+Tier = T1–T12 for your current realm; resistance multiplier = Tier² (1–144)."
 insight.combat.metalBoostReduce,金,Metal
 insight.combat.metalBoostReduceTooltip,"增加自身造成的金系伤害
 减少自身受到的金系伤害","Increases Metal damage dealt.
@@ -6301,6 +6312,9 @@ market.effect.restoreHp,即时恢复气血,Instant HP Restore
 market.effect.restoreHpRegenRatioHint,按当前战时有效每5秒生命自动回复倍率瞬间恢复气血，受治疗加成增幅,"Instantly restores HP equal to a multiple of current effective 5s HP Regen, amplified by Healing Bonus."
 market.effect.restoreHpRegenRatioValue,{percent}% 自动回血,{percent}% HP Regen
 market.effect.restoreMp,即时恢复灵力,Instant MP Restore
+market.effect.shengjizhanfangBurstDamageValue,全体敌方等额术法威力（不暴击/不吃技能增幅）,Equal spell power to all enemies (no crit / Skill Bonus)
+market.effect.shengjizhanfangBurstTriggerValue,开战后每秒消耗全部层数,Consumes all stacks every 1s after battle starts
+market.effect.shengjizhanfangStackSourceValue,直接治疗（含溢出）,Direct healing (including overheal)
 market.effect.shieldMaxHp,战内护盾,Battle Shield
 market.effect.shieldMaxHpValue,+{percent}% 最大气血,+{percent}% Max HP
 market.effect.strikeCost,祭出消耗灵力,Cast MP Cost

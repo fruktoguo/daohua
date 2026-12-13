@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { getT } from '../i18n'
 import { claimDailyCheckin, fetchCheckinStatus, resolveApiErrorMessage } from '../network/apiClient'
 import type { CheckinClaimResponseDto, CheckinStatusDto, CheckinSummaryDto } from '../network/protocol'
+import { invalidateMemberUploadCapability } from './chatImageUploadService'
 import { useGameStore } from './gameStore'
 
 /** UTC+8 偏移秒数（与服务端 ShopDailyWindow / DailyCheckinRules 一致） */
@@ -216,7 +217,11 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
   dismissedDayIndex: null,
 
   applySummary: summary => {
+    const prevSummary = get().summary
     const prevStatus = get().status
+    if ((prevSummary?.monthlyCardExpiresAtUnixSeconds ?? null) !== (summary.monthlyCardExpiresAtUnixSeconds ?? null)) {
+      invalidateMemberUploadCapability()
+    }
     const rolledDay = prevStatus !== null && prevStatus.dayIndex !== summary.dayIndex
     set({
       summary,

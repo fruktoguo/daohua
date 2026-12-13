@@ -107,6 +107,10 @@ services:
       Ops__Enabled: "${OPS_ENABLED:-true}"
       Ops__Path: "${OPS_PATH:-}"
       Ops__Token: "${OPS_TOKEN:-}"
+      BeeImg__ApiToken: "${BEEIMG_API_TOKEN:-}"
+      BeeImg__StorageId: "${BEEIMG_STORAGE_ID:-18}"
+      BeeImg__ChatAlbumId: "${BEEIMG_CHAT_ALBUM_ID:-}"
+      BeeImg__ChatAlbumName: "${BEEIMG_CHAT_ALBUM_NAME:-daohua-chat}"
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

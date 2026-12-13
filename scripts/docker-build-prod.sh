@@ -101,6 +101,10 @@ if [[ "$BUILD" == "1" ]]; then
   git -C "$ROOT_DIR/vendor/YuoCore" archive "$yuo_revision" | tar -x -C "$STAGING_DIR/vendor/YuoCore"
   git -C "$private_root" archive "$private_revision" server | tar -x -C "$STAGING_DIR/src/Private"
   git -C "$private_root" archive "$private_revision" frontend/antiMulti | tar -x --strip-components=2 -C "$STAGING_DIR/frontend/src/private-impl"
+  if git -C "$private_root" cat-file -e "$private_revision:frontend/cdn/manifest.json" 2>/dev/null; then
+    mkdir -p "$STAGING_DIR/frontend/src/private-cdn"
+    git -C "$private_root" archive "$private_revision" frontend/cdn | tar -x --strip-components=2 -C "$STAGING_DIR/frontend/src/private-cdn"
+  fi
   NODE_IMAGE_REF="${NODE_IMAGE:-ccr.ccs.tencentyun.com/yuohira/node:22-alpine}"
   common_args=(
     --platform "$PLATFORM"

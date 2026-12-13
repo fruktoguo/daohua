@@ -463,7 +463,11 @@ public static class PlayerActionQueueRules
                 if (actions.Count > 0)
                 {
                     if (ReferenceEquals(actions[0], previousHead))
+                    {
+                        if (actions[0].Participation is null && actions[0].Expedition is { Duel: null } demotedExp)
+                            actions[0].Expedition = StripActionSwitchCarry(demotedExp);
                         ReviveDemotedExpeditionIfDowned(actions[0]);
+                    }
                     if (actions[0].Status == ActionQueueStatus.Running)
                         actions[0].Status = ActionQueueStatus.Pending;
                 }
@@ -476,8 +480,12 @@ public static class PlayerActionQueueRules
                 actions.RemoveAt(work.Index);
                 break;
             case PlayerActionQueueMutationKind.Move:
-                if (work.Index == 0 || work.TargetIndex == 0)
+                if ((work.Index == 0 || work.TargetIndex == 0) && work.Index != work.TargetIndex)
+                {
+                    if (actions[0].Participation is null && actions[0].Expedition is { Duel: null } movedHeadExp)
+                        actions[0].Expedition = StripActionSwitchCarry(movedHeadExp);
                     ReviveDemotedExpeditionIfDowned(actions[0]);
+                }
                 (actions[work.Index], actions[work.TargetIndex]) = (actions[work.TargetIndex], actions[work.Index]);
                 for (var i = 1; i < actions.Count; i++)
                     if (actions[i].Status == ActionQueueStatus.Running) actions[i].Status = ActionQueueStatus.Pending;
@@ -523,21 +531,7 @@ public static class PlayerActionQueueRules
                 action.Intent = action.Intent with { AnchorNodeId = work.Mutation.AnchorNodeId!.Trim() };
                 if (work.Changed && action.Expedition is { } exp)
                 {
-                    var nextPlayerState = exp.PlayerState;
-                    if (nextPlayerState is { Buffs.Count: > 0 })
-                    {
-                        var filtered = Combat.AttackConversionRules.WithoutConversion(nextPlayerState.Buffs);
-                        if (!ReferenceEquals(filtered, nextPlayerState.Buffs))
-                            nextPlayerState = nextPlayerState with { Buffs = filtered ?? [] };
-                    }
-                    if (exp.SoloConversionCarry is not null || !ReferenceEquals(nextPlayerState, exp.PlayerState))
-                    {
-                        action.Expedition = exp with
-                        {
-                            SoloConversionCarry = null,
-                            PlayerState = nextPlayerState
-                        };
-                    }
+                    action.Expedition = StripSingleActionCarry(exp);
                 }
                 if (work.Changed && work.Index == 0 && work.Player.Combat.Buffs is { IsEmpty: false })
                 {
@@ -596,6 +590,53 @@ public static class PlayerActionQueueRules
             PlayerRespawnAtSeconds = null,
             PlayerState = playerState
         };
+    }
+
+    /// <summary>
+    /// 插队/换位切离队首行动时，按总纲 §7.12「换行动清空生机绽放」剥离远征快照与私有携带态中的 <c>buff.shengjizhanfang</c>
+    /// （保留同行动冻结的双极携带与挂起波次普通战内状态）。
+    /// </summary>
+    private static Combat.CombatExpeditionState StripActionSwitchCarry(Combat.CombatExpeditionState exp)
+    {
+        var nextPlayerState = exp.PlayerState;
+        if (nextPlayerState is { Buffs.Count: > 0 }
+            && nextPlayerState.Buffs.Any(static b => b.BuffId == Combat.CombatTraitRules.ShengjiZhanfangBuffId))
+        {
+            nextPlayerState = nextPlayerState with
+            {
+                Buffs = nextPlayerState.Buffs
+                    .Where(static b => b.BuffId != Combat.CombatTraitRules.ShengjiZhanfangBuffId)
+                    .ToArray()
+            };
+        }
+
+        var nextSoloCarry = exp.SoloConversionCarry;
+        if (nextSoloCarry is { Buffs.Count: > 0 }
+            && nextSoloCarry.Buffs.Any(static b => b.BuffId == Combat.CombatTraitRules.ShengjiZhanfangBuffId))
+        {
+            var remaining = nextSoloCarry.Buffs
+                .Where(static b => b.BuffId != Combat.CombatTraitRules.ShengjiZhanfangBuffId)
+                .ToArray();
+            nextSoloCarry = remaining.Length > 0 ? new Combat.PlayerCombatBuffState(remaining) : null;
+        }
+
+        return !ReferenceEquals(nextSoloCarry, exp.SoloConversionCarry) || !ReferenceEquals(nextPlayerState, exp.PlayerState)
+            ? exp with { SoloConversionCarry = nextSoloCarry, PlayerState = nextPlayerState }
+            : exp;
+    }
+
+    private static Combat.CombatExpeditionState StripSingleActionCarry(Combat.CombatExpeditionState exp)
+    {
+        var nextPlayerState = exp.PlayerState;
+        if (nextPlayerState is { Buffs.Count: > 0 })
+        {
+            var filtered = Combat.AttackConversionRules.WithoutConversion(nextPlayerState.Buffs);
+            if (!ReferenceEquals(filtered, nextPlayerState.Buffs))
+                nextPlayerState = nextPlayerState with { Buffs = filtered ?? [] };
+        }
+        return exp.SoloConversionCarry is not null || !ReferenceEquals(nextPlayerState, exp.PlayerState)
+            ? exp with { SoloConversionCarry = null, PlayerState = nextPlayerState }
+            : exp;
     }
 
     private static Combat.CombatExpeditionState ClearCrossCombatCarry(Combat.CombatExpeditionState exp)

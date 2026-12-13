@@ -812,7 +812,7 @@ export const gameZh = {
       'trait.qingtianzhinu': { name: '擎天之怒', flavor: '万刃不移，掣天反击' },
     },
     traitMechanics: {
-      shengjizhanfang: '主动功法不再直接回血。将原目标的总直接治疗量按 {pct}% 转为伤害威力，分别打给每个敌人。持续治疗和汲取不变',
+      shengjizhanfang: '保留原有治疗。造成的全部直接治疗（主动直疗功法、战斗瞬回丹药、血气化盾波末治疗，含满血溢出）按 {pct}% 积为「生机绽放」层数（同场跨波保留，阵亡或结束行动清空）；开战后每秒消耗全部层数，对全体敌人造成等额术法威力伤害（不暴击、不吃技能增幅，可被火神转火）。持续治疗与汲取不计入',
       wobudaole: '有基础冷却的功法行动速度提升 {pct}%，冷却速度降低 100 点。与「别停止引导」互斥',
       bietingzhiyindao: '战斗行动速度降低 {pct}%，主动功法冷却速度提升 {pct}%。与「我不导了」互斥',
       daoguanzhiwang: '每秒原始吟唱使本次直伤提升 {pct}%；引导按原始整段，每跳等额增伤',
@@ -951,6 +951,7 @@ export const gameZh = {
       perExtraEnemyStack: '按敌方额外存活数叠层',
       duelCondition: '双方各剩 1 人时生效',
       xuyiSubtitle: '受击叠层 · 跨波清除',
+      shengjizhanfangSubtitle: '直疗叠层 · 跨波保留 · 阵亡清除',
     },
     itemSources: {
       mark: '来源',

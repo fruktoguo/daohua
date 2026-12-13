@@ -223,10 +223,14 @@ const ChatLocationReference = memo(function ChatLocationReference({
     resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
   )
   const currentWorldNodeId = useGameStore((state) => state.world?.nodeId ?? null)
-  const target = useMemo(() => resolveMapOrNodeTarget(maps, location.nodeId), [maps, location.nodeId])
-  const isPerceived = target?.node
-    ? isWorldNodePerceived(target.node, consciousnessLevel, currentWorldNodeId)
-    : true
+  const target = useMemo(
+    () =>
+      resolveMapOrNodeTarget(maps, location.nodeId, (n) =>
+        isWorldNodePerceived(n, consciousnessLevel, currentWorldNodeId),
+      ),
+    [consciousnessLevel, currentWorldNodeId, location.nodeId, maps],
+  )
+  const isPerceived = target ? target.isPerceived : true
 
   const candidateName = isDefaultZongmenResidenceLabel(location.name)
     ? t('social.zongmen.residenceLabel')

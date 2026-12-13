@@ -8926,6 +8926,17 @@ input[type="checkbox"] {
   user-select: none;
 }
 
+/* 当加载来自 HD CDN 的高分辨率资源（≥128px 缩至小尺寸槽位）时改用平滑插值，避免最近邻缩小锯齿；回退同源 48px 时自动恢复 pixelated */
+img[data-hd-cdn="true"],
+img.item-tile-icon[src^="https://"],
+img.item-reference-icon[src^="https://"],
+img.daohua-floating-card-title-icon[src^="https://"],
+img.action-card-thumb-img[src^="https://"],
+img.arena-life-icon-img[src^="https://"],
+img.badge-item-icon[src^="https://"] {
+  image-rendering: auto !important;
+}
+
 .item-tooltip {
   position: fixed;
   z-index: 100;

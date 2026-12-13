@@ -156,7 +156,7 @@
     - 装备特殊机制提取为独立的 `[特殊机制]` 副卡片窗口；
     - 数量副气泡并排联动（标题为「数量」，内容为中文四位分段「具体数值」）。
 - **组件源码**：[`frontend/src/components/ItemDisplay.tsx`](../../frontend/src/components/ItemDisplay.tsx)
-- **图标注册表**：[`frontend/src/game/itemIcons.ts`](../../frontend/src/game/itemIcons.ts)（构建期 `import.meta.glob` 扫描 `frontend/src/assets/items/` 的 `*.png` 与 `*.webp`，去扩展名的文件名即资源 ID）
+- **图标注册表**：[`frontend/src/game/itemIcons.ts`](../../frontend/src/game/itemIcons.ts)（构建期 `import.meta.glob` 扫描 `frontend/src/assets/items/` 的 `*.png` 与 `*.webp`，去扩展名的文件名即资源 ID；官方完整部署经 [`cdnAssets.ts`](../../frontend/src/game/cdnAssets.ts) 优先加载私有 HD CDN 资源并启用 `data-hd-cdn` 平滑抗锯齿，单图失败或 CDN 熔断自动无重渲染回退同源 48px 标清图；开源部署默认纯走同源。新增/修改图片后须运行 `node scripts/sync-cdn-assets.mjs --prune`，完整流程见 [`cdn-assets.md`](./cdn-assets.md)）
 - **构建约定**：[`frontend/vite.config.ts`](../../frontend/vite.config.ts) 的 `assetsInlineLimit` 对 `assets/items/` 下的资源返回 `false`（禁止内联成 base64）。原因：注册表是 eager 全量引用，默认 4KB 内联会让入口 JS 随图标数量线性膨胀（实测 64 张约 +240KB base64）。
 - **样式文件**：[`frontend/src/styles.css`](../../frontend/src/styles.css) (搜索 `.item-tile`, `.item-reference-icon`, `.item-corner`), [`frontend/src/styles/selection-grid.css`](../../frontend/src/styles/selection-grid.css) (搜索 `.item-tile-icon`), [`frontend/src/styles/floating-popover.css`](../../frontend/src/styles/floating-popover.css) (搜索 `.daohua-floating-aside-*`, `.daohua-floating-card-title-icon`)
 

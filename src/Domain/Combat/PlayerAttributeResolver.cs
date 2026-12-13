@@ -87,7 +87,7 @@ public sealed record PlayerAttributes(
     /// <summary>战斗修为获取增幅点数（Linear：仅战斗怪物击杀等战斗渠道生效；100 点 = 100%，总纲 §5.3.1）。</summary>
     public double CombatExpBonusPoints { get; init; }
 
-    /// <summary>抗性缩放倍率（等于当前等阶 Tier）。</summary>
+    /// <summary>抗性缩放倍率（等于当前等阶的平方 Tier²）。</summary>
     public double ResistanceScale { get; init; } = 1;
     /// <summary>反应效果参数包：装备特殊机制（汲取/反弹）汇总结果（点数）。</summary>
     public CombatEffectProfile Effects { get; init; } = CombatEffectProfile.Empty;
@@ -500,7 +500,7 @@ public static class PlayerAttributeResolver
         double hpRegen = (Stat("hitpointRegen", a.HpRegen) * hpRegenLadder + hpRegenFlat) * (1 + hpRegenPost);
         double mpRegen = (Stat("manapointRegen", a.MpRegen) + mpRegenFlat) * (1 + mpRegenPost);
         // 玩家特殊属性为获取型——境界不保送成长点数（装备/内功/特质/Buff 等渠道见上方汇总），
-        // 仅保留暴击伤害通道基础 50 点（总纲 §7.7.5）；等阶仅作动态抗性系数 ResistanceScale。
+        // 仅保留暴击伤害通道基础 50 点（总纲 §7.7.5）；等阶平方（Tier²）作动态抗性系数 ResistanceScale。
         var tier = catalog.BaseAttributes.TierAt(level);
         AddPoint("criticalDamageBonusPoints", CombatGrowthCurve.CriticalDamageBasePoints);
         var physical = Stat("physicalAttack", a.Ad);
@@ -548,7 +548,7 @@ public static class PlayerAttributeResolver
             DropBonusPoints = P("dropBonusPoints"),
             CultivationExpBonusPoints = P("cultivationExpBonusPoints"),
             CombatExpBonusPoints = P("combatExpBonusPoints"),
-            ResistanceScale = tier,
+            ResistanceScale = CombatGrowthCurve.ResistanceScaleForTier(tier),
             Traits = traits,
             TraitLevels = traitLevels,
             EquipmentPassives = equipmentPassives,

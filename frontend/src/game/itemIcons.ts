@@ -1,3 +1,5 @@
+import { resolveCdnAssetUrl } from './cdnAssets.ts'
+
 /**
  * 图标资源注册表。
  *
@@ -9,9 +11,9 @@
  * - 装备：`equipment.qingfeng-sword`
  * - 功法战技：`ability.heavy-slash`
  *
- * 运行时统一采用 48px `.webp` 格式（见 AGENTS.md §2，由 `art/` 母模降采样产出）。
- *
- * 因此新增图标只需要丢一个文件，无需在任何地方维护清单。
+ * 双源分发：
+ * - 官方构建挂载私有 HD CDN 清单且 CDN 正常时，自动优先返回高清 CDN 地址并登记同源回退映射；
+ * - 开源构建或 CDN 故障/单图加载失败时，自动无缝回退至随前端发布的同源 48px `.webp`。
  */
 const webpModules = typeof import.meta.env?.MODE === 'string'
   ? (import.meta.glob('../assets/items/*.webp', {
@@ -34,16 +36,27 @@ function registerIconModules(modules: Record<string, string>): void {
 registerIconModules(webpModules)
 
 /**
- * 解析资源图标地址。
+ * 解析资源图标同源标清兜底地址（不经过 CDN）。
+ */
+export function resolveItemIconFallbackUrl(itemId?: string | null): string | undefined {
+  if (!itemId) return undefined
+  return ICONS_BY_ITEM_ID.get(itemId.trim())
+}
+
+/**
+ * 解析资源图标地址（CDN 正常时自动采用 HD 高清图，异常或开源部署时返回同源标清图）。
  * @param itemId 资源唯一 ID（物品 / 装备 / 功法，如 `item.qi-gathering-pill`、`ability.heavy-slash`）
  * @returns 图标 URL；该资源没有配备图片时返回 `undefined`，调用方需回退到文本渲染。
  */
 export function resolveItemIconUrl(itemId?: string | null): string | undefined {
   if (!itemId) return undefined
-  return ICONS_BY_ITEM_ID.get(itemId.trim())
+  const key = itemId.trim()
+  const localUrl = ICONS_BY_ITEM_ID.get(key)
+  if (!localUrl) return undefined
+  return resolveCdnAssetUrl(`item:${key}`, localUrl) ?? localUrl
 }
 
 /** 该资源是否配有专用图标。 */
 export function hasItemIcon(itemId?: string | null): boolean {
-  return resolveItemIconUrl(itemId) !== undefined
+  return resolveItemIconFallbackUrl(itemId) !== undefined
 }

@@ -38,12 +38,12 @@ const close = (actual, expected) => assert.ok(
 const mitigated = (power, resistance = 0) =>
   power * (power / (power + Math.max(resistance + 1, 2 * Math.sqrt(power * (resistance + 1)))))
 
-test('生机绽放从斗法 B 方换默认条件：单疗、群疗均对每敌结算，不继承旧物攻加成', () => {
+test('生机绽放保留原有直接治疗、按额定治疗叠层并在整秒消耗爆发（吃术法增伤与火神转火，不暴击不吃技能增幅）', () => {
   const id = TraitIds.Shengjizhanfang
   for (const targetType of ['lowestHitpointsAlly', 'allAllies']) {
     const heal = {
       id: 'ability.test-heal', effectType: 'heal', category: 'spell', element: 'water', targetType,
-      healingRatio: 0.5, flatHealing: 25, castMilliseconds: 1000, cooldownMilliseconds: 8000, maxTargets: 1,
+      healingRatio: 0.5, flatHealing: 25, castMilliseconds: 500, cooldownMilliseconds: 8000, maxTargets: 1,
     }
     const abilities = new Map([[heal.id, heal]])
     const normal = buildSkillSlotsFromAbilitySlots([slot(heal, 6)], abilities)
@@ -56,28 +56,176 @@ test('生机绽放从斗法 B 方换默认条件：单疗、群疗均对每敌�
     assert.deepEqual(customized[0].triggers, [])
     const caster = fixture({
       spellAttack: 100, skillBonusPoints: 50,
+      critical: 1_000_000, criticalDamagePoints: 200,
+      spellDamageBonusPoints: 50,
       effects: { ...stats.effects, healingBonusPoints: 100 },
       traits: [id], traitLevels: { [id]: 11 },
     }, converted)
     const battle = CombatEncounterState.createSymmetric('shengji', 1n,
       [fixture(), fixture()], [caster, fixture(), fixture()])
     const unit = battle.sideB[0]
+    unit.hitpoints = 999_900
+    battle.sideB[1].hitpoints = battle.sideB[1].stats.maxHitpoints
     battle.sideB[2].hitpoints = 0
-    unit.setBuff(buff('buff.test-legacy', BuffEffectChannel.AttackPower, 1000))
     decideInitialActions(battle)
-    const casts = advanceCombatTo(battle, 1).events.filter(e => e.abilityId === heal.id)
-    assert.deepEqual(casts.map(e => e.targetId).sort(), ['sideA:0', 'sideA:1'])
-    for (const e of casts) {
-      const recipients = targetType === 'allAllies' ? 2 : 1
-      close(e.damage, mitigated(220 * recipients * 1.5))
-      assert.equal(e.healing, 0)
+
+    // t=0.5s：保留正常治疗，按额定总治疗 ×1.5（Lv11）叠加生机绽放层数（含溢出）
+    const healStep = advanceCombatTo(battle, 0.5 + 1e-9)
+    const healEvents = healStep.events.filter(e => e.abilityId === heal.id)
+    const recipients = targetType === 'allAllies' ? 2 : 1
+    assert.equal(healEvents.length, recipients)
+    close(healEvents.reduce((s, e) => s + e.healing, 0), 100)
+    close(unit.hitpoints, 1_000_000)
+    const expectedStacks = Math.floor(220 * recipients * 1.5 + 1e-9)
+    assert.equal(unit.buffStacks(BuffIds.Shengjizhanfang), expectedStacks)
+    assert.equal(battle.sideB[2].hitpoints, 0)
+
+    // t=1.0s：消耗全部层数，对全体存活敌方造成等额术法威力伤害（吃 +50% 术法增伤，不暴击，不二次吃技能增幅）
+    const burstStep = advanceCombatTo(battle, 1.0 + 1e-9)
+    assert.equal(unit.buffStacks(BuffIds.Shengjizhanfang), 0)
+    const bursts = burstStep.events.filter(e => e.abilityId === id)
+    assert.deepEqual(bursts.map(e => e.targetId).sort(), ['sideA:0', 'sideA:1'])
+    for (const e of bursts) {
+      assert.equal(e.damageKind, CombatDamageKind.Spell)
+      assert.equal(e.critical, false)
+      close(e.damage, mitigated(expectedStacks) * 1.5)
     }
-    const noEnemies = CombatEncounterState.create('shengji-empty', 1n,
-      { ...caster, skills: customized }, [fixture()])
-    noEnemies.enemies[0].hitpoints = 0
-    decideNextAction(noEnemies, noEnemies.player, noEnemies.playerAllies, noEnemies.enemies, null)
-    assert.equal(noEnemies.player.pendingSkillIndex, -1)
   }
+})
+
+test('生机绽放联动血气化盾波末无增幅治疗跨波引爆、火神转火燃魂、阵亡清空与对称同刻互杀判平', () => {
+  // 1. 血气化盾波末治疗不再吃治疗增幅，并按额定剩余护盾叠层且跨波保留至下波第 1 秒爆发
+  const hero = fixture({
+    maxHitpoints: 1000, attackPower: 500, attackIntervalSeconds: 0.5,
+    effects: { ...stats.effects, healingBonusPoints: 100 },
+    traits: [TraitIds.Xueqihuadun, TraitIds.Shengjizhanfang],
+    traitLevels: { [TraitIds.Xueqihuadun]: 1, [TraitIds.Shengjizhanfang]: 3 },
+  })
+  const weakFoe = fixture({ maxHitpoints: 100, attackPower: 0, attackIntervalSeconds: 10 })
+  const w1 = CombatEncounterState.create('xueqi-bloom-w1', 1n, hero, [weakFoe])
+  decideInitialActions(w1)
+  close(w1.player.hitpoints, 200)
+  close(w1.player.shield, 800)
+  w1.player.shield = 500
+  const w1Res = advanceCombatTo(w1, 2.0)
+  assert.equal(w1Res.outcome, 1) // PlayerWon
+  close(w1.player.hitpoints, 700) // 1:1 转化，不吃 +100 治疗增幅
+  close(w1.player.shield, 0)
+  assert.equal(w1.player.buffStacks(BuffIds.Shengjizhanfang), 550)
+
+  const carried = combatBuffsFromCombatant(w1.player, w1.elapsedSeconds)
+  assert.ok(carried.some(b => b.buffId === BuffIds.Shengjizhanfang && b.stacks === 550))
+
+  const w2Foe = fixture({ maxHitpoints: 5000, attackPower: 0, attackIntervalSeconds: 10 })
+  const w2 = CombatEncounterState.create(
+    'xueqi-bloom-w2', 2n,
+    fixture({ ...hero.stats, attackPower: 0, attackIntervalSeconds: 10 }),
+    [w2Foe, w2Foe],
+  )
+  applyCombatBuffsToCombatant(carried, w2.player, 0)
+  const w2Res = advanceCombatTo(w2, 1.0 + 1e-9)
+  assert.equal(w2.player.buffStacks(BuffIds.Shengjizhanfang), 0)
+  const w2Bursts = w2Res.events.filter(e => e.abilityId === TraitIds.Shengjizhanfang)
+  assert.equal(w2Bursts.length, 2)
+  for (const e of w2Bursts) close(e.damage, mitigated(550))
+
+  // 1.5 甘露持续治疗、自然回复与气血汲取不叠加生机绽放层数
+  const nonDirectHero = fixture({
+    maxHitpoints: 1000, hpRegen: 200, attackPower: 100, attackIntervalSeconds: 0.4,
+    effects: { ...stats.effects, hpDrainPoints: 50 },
+    traits: [TraitIds.Shengjizhanfang],
+  })
+  const nonDirectBattle = CombatEncounterState.create('bloom-non-direct', 4n, nonDirectHero, [w2Foe])
+  nonDirectBattle.player.hitpoints = 500
+  nonDirectBattle.player.setBuff({
+    buffId: 'buff.ganlu', expiresAtSeconds: 10, stacks: 50, name: '甘露',
+    resetOnWave: false, missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.HpRegenPerSecond, value: 1 }],
+    statRatios: null, sourceUnitId: null,
+  })
+  decideInitialActions(nonDirectBattle)
+  advanceCombatTo(nonDirectBattle, 5.1)
+  assert.equal(nonDirectBattle.player.buffStacks(BuffIds.Shengjizhanfang), 0)
+
+  // 1.6 战斗中瞬间回血丹药按额定瞬回量（含溢出）叠层并在整秒引爆（配合藏锋禁用普攻，确保全部伤害均来自丹药叠层）
+  const pillItem = [...catalog.items.values()].find(i => i.category === 'consumable' && (i.consumable?.hitpointRestoreRegenRatio ?? 0) > 0)
+  assert.ok(pillItem)
+  const pillMember = {
+    ...createDefaultProfile(catalog),
+    realmLevel: 40,
+    traitIds: [TraitIds.Shengjizhanfang, TraitIds.Cangfeng],
+    unlockedTraits: [
+      { id: TraitIds.Shengjizhanfang, level: 1, exp: 0 },
+      { id: TraitIds.Cangfeng, level: 1, exp: 0 },
+    ],
+    combatAutoUseSlots: [
+      { actionType: 'combat', slotIndex: 0, itemId: pillItem.id, quantity: 5, enabled: true, remainingDurationSeconds: 0, cooldownUntilUnixSeconds: 0, group: 'general' },
+    ],
+    consumableTriggers: {
+      [pillItem.id]: [{ dependency: 'target-enemy', condition: 'current-hp', comparator: 'greater-than', value: 0 }],
+    },
+    assets: [{ itemId: pillItem.id, variant: '', quantity: 5 }],
+  }
+  const pillSim = runSimulation({
+    formatVersion: 1,
+    nodeId: 'node.yunxi-village',
+    actionId: 'combat.hunt-qi-beast',
+    difficulty: 0,
+    durationSeconds: 30,
+    seed: '20261213',
+    environment: {
+      formatVersion: 1,
+      gameDataFingerprint: catalog.fingerprint,
+      capturedAtUnixSeconds: 1_700_000_000,
+      nodes: [{ nodeId: 'node.yunxi-village', buildings: [], effects: { monsterWeakenRatio: 0 }, usages: [] }],
+    },
+    members: [pillMember],
+  }, catalog)
+  assert.ok(
+    pillSim.members[0].combatStats.some(u =>
+      u.damageSources?.some(s =>
+        s.sourceKey === TraitIds.Shengjizhanfang && s.spell > 0 && s.physical === 0 && s.trueDamage === 0)),
+    '战斗中服用瞬间回血丹药应触发「生机绽放」并产出归属 trait.shengjizhanfang 的术法伤害统计',
+  )
+
+  // 2. 火神转火吃火增伤并触发燃魂
+  const fireHero = fixture({
+    fireDamageBonusPoints: 30, attackPower: 0, attackIntervalSeconds: 10,
+    traits: [TraitIds.Shengjizhanfang, TraitIds.Huoshen, TraitIds.Ranhun],
+  })
+  const fireBattle = CombatEncounterState.create('bloom-fire', 3n, fireHero, [w2Foe])
+  fireBattle.player.setBuff({
+    buffId: BuffIds.Shengjizhanfang, expiresAtSeconds: BATTLE_LIFETIME_SECONDS, stacks: 1000,
+    name: '生机绽放', resetOnWave: false, missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null,
+  })
+  const fireRes = advanceCombatTo(fireBattle, 1.0 + 1e-9)
+  const fireBurst = fireRes.events.find(e => e.abilityId === TraitIds.Shengjizhanfang)
+  assert.ok(fireBurst)
+  const expectedFireDmg = mitigated(1000) * 1.3
+  close(fireBurst.damage, expectedFireDmg)
+  assert.equal(fireBattle.enemies[0].buffStacks(BuffIds.Ranhun), Math.floor(expectedFireDmg * 0.02))
+
+  // 3. 阵亡立即清空生机绽放层数
+  applyCombatDamage(fireBattle, fireBattle.enemies[0], fireBattle.player, 10_000_000)
+  assert.equal(fireBattle.player.isAlive, false)
+  assert.equal(fireBattle.player.buffStacks(BuffIds.Shengjizhanfang), 0)
+
+  // 4. 对称同刻爆发互杀判平
+  const glass = fixture({
+    maxHitpoints: 500, attackPower: 0, attackIntervalSeconds: 10,
+    traits: [TraitIds.Shengjizhanfang],
+  })
+  const sym = CombatEncounterState.createSymmetric('bloom-sym', 1n, [glass], [glass])
+  for (const u of [sym.sideA[0], sym.sideB[0]]) {
+    u.setBuff({
+      buffId: BuffIds.Shengjizhanfang, expiresAtSeconds: BATTLE_LIFETIME_SECONDS, stacks: 2000,
+      name: '生机绽放', resetOnWave: false, missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null,
+    })
+  }
+  const symRes = advanceCombatTo(sym, 1.0 + 1e-9)
+  assert.equal(symRes.outcome, 3) // Draw
+  assert.equal(sym.sideA[0].isAlive, false)
+  assert.equal(sym.sideB[0].isAlive, false)
 })
 
 test('引导快慢用原始 CD 资格、覆盖续跳；导管之王用完整原始时长且先于固定伤害', () => {

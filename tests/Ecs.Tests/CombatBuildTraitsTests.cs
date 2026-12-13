@@ -22,12 +22,12 @@ public sealed class CombatBuildTraitsTests
     [Theory]
     [InlineData("lowestHitpointsAlly", 1)]
     [InlineData("allAllies", 2)]
-    public void VitalBloomReplacesOnlyDefaultAndTurnsNominalHealIntoDamageForEveryEnemy(string targetType, int recipients)
+    public void VitalBloomRetainsDirectHealingStacksNominalAndBurstsEverySecondAsSpellOtherDamage(string targetType, int recipients)
     {
         const string id = "ability.test-heal", trait = CombatTraitRules.ShengjiZhanfangTraitId;
         var heal = Ability($$"""
             {"id":"{{id}}","effectType":"heal","category":"spell","element":"water","targetType":"{{targetType}}",
-             "healingRatio":0.5,"flatHealing":25,"castMilliseconds":1000,"cooldownMilliseconds":8000,"maxTargets":1}
+             "healingRatio":0.5,"flatHealing":25,"castMilliseconds":500,"cooldownMilliseconds":8000,"maxTargets":1}
             """);
         var abilities = new Dictionary<string, JsonElement> { [id] = heal };
         PlayerAbilitySlot[] slots = [new(id, 6)];
@@ -36,29 +36,176 @@ public sealed class CombatBuildTraitsTests
         Assert.Equal("current-hp", skills[0].Triggers[0].GetProperty("condition").GetString());
         Assert.Empty(SkillSlot.FromAbilitySlots(slots, abilities, new Dictionary<string, JsonElement[]> { [id] = [] }, [trait])[0].Triggers);
 
+        // 技能增幅 +50%、治疗增幅 +100%、暴击拉满验证爆发不暴击且不再二次吃技能增幅，但吃术法增伤 +50%。
         var caster = new CombatantTemplate(Panel with
         {
             SpellAttack = 100,
             SkillBonusPoints = 50,
+            Critical = 1_000_000,
+            CriticalDamagePoints = 200,
+            SpellDamageBonusPoints = 50,
             Effects = new(HealingBonusPoints: 100),
             Traits = [trait],
             TraitLevels = new Dictionary<string, int> { [trait] = 11 }
         }, skills);
-        // 用 B 方施放，覆盖斗法双方选敌；倒地友方不计入群疗，满血友方照算额定治疗。
         var battle = CombatEncounterState.CreateSymmetric("shengji", 1, [Foe, Foe], [caster, Foe, Foe]);
         var unit = battle.SideB[0];
-        battle.SideB[2].Hitpoints = 0;
-        unit.SetBuff(new("buff.test-legacy", 100, Effects: [new(BuffEffectChannel.AttackPower, 1000)]));
+        unit.Hitpoints = 999_900; // 缺血 100，验证仍正常治疗并按额定治疗（含溢出）叠层
+        battle.SideB[1].Hitpoints = battle.SideB[1].Stats.MaxHitpoints; // 满血友方在群疗中仍计入额定治疗
+        battle.SideB[2].Hitpoints = 0; // 倒地友方不计入群疗人数
         CombatActSystem.DecideInitialActions(battle);
-        var events = DeterministicCombatEngine.AdvanceTo(battle, 1).Events.Where(e => e.AbilityId == id).ToArray();
-        Assert.Equal(battle.SideA.Select(foe => foe.Id).Order(), events.Select(e => e.TargetId).Order());
-        Assert.All(events, e =>
-        {
-            Assert.Equal(0, e.Healing);
-            // (100 × 1.5 × 0.5 + 25) × 1.1 × 2 = 220；特质 Lv.11 转伤 ×1.5。
-            Assert.Equal(Mitigated(220 * recipients * 1.5), e.Damage, 8);
-        });
+
+        // t=0.5s 施放直疗技能：保留原本治疗并按 (100×1.5×0.5 + 25)×1.1×2 = 220 × recipients × 1.5(Lv11) 叠层。
+        var healStep = DeterministicCombatEngine.AdvanceTo(battle, 0.5 + 1e-9);
+        var healEvents = healStep.Events.Where(e => e.AbilityId == id).ToArray();
+        Assert.Equal(recipients, healEvents.Length);
+        Assert.Equal(100, healEvents.Sum(e => e.Healing), 8);
+        Assert.Equal(1_000_000, unit.Hitpoints, 8);
+        var expectedStacks = Math.Floor(220.0 * recipients * 1.5 + 1e-9);
+        Assert.Equal(expectedStacks, unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId), 8);
         Assert.Equal(0, battle.SideB[2].Hitpoints);
+
+        // t=1.0s 触发整秒爆发：清空全部层数，对全体存活敌方造成等额术法威力伤害（吃 +50% 术法增伤，不吃技能增幅和暴击）。
+        var burstStep = DeterministicCombatEngine.AdvanceTo(battle, 1.0 + 1e-9);
+        Assert.Equal(0, unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId), 8);
+        var bursts = burstStep.Events.Where(e => e.AbilityId == trait).ToArray();
+        Assert.Equal(battle.SideA.Select(foe => foe.Id).Order(), bursts.Select(e => e.TargetId).Order());
+        Assert.All(bursts, e =>
+        {
+            Assert.Equal(CombatDamageKind.Spell, e.DamageKind);
+            Assert.False(e.Critical);
+            Assert.Equal(Mitigated(expectedStacks) * 1.5, e.Damage, 8);
+        });
+    }
+
+    [Fact]
+    public void VitalBloomConvertsToFireWithHuoshenTriggersRanhunAndSymmetricBurstDraws()
+    {
+        var casterStats = Panel with
+        {
+            SpellDamageBonusPoints = 0,
+            FireDamageBonusPoints = 30,
+            Traits = [CombatTraitRules.ShengjiZhanfangTraitId, CombatTraitRules.HuoshenTraitId, CombatTraitRules.RanhunTraitId]
+        };
+        var foeStats = Panel with { MaxHitpoints = 10_000, AttackPower = 0, AttackIntervalSeconds = 10 };
+        var battle = DeterministicCombatEngine.Start("shengji-fire", 1, new CombatantTemplate(casterStats), [new CombatantTemplate(foeStats)]);
+        battle.Player.SetBuff(new CombatBuffState(CombatTraitRules.ShengjiZhanfangBuffId, CombatTraitRules.BattleLifetimeSeconds, 1000, "生机绽放", ResetOnWave: false));
+
+        var step = DeterministicCombatEngine.AdvanceTo(battle, 1.0 + 1e-9);
+        var burst = Assert.Single(step.Events, e => e.AbilityId == CombatTraitRules.ShengjiZhanfangTraitId);
+        // 携带火神转为火属性，吃 +30% 火增伤（不含玩家面板自动汇入的 10%，这里直构 CombatantStats 固定 30），并触发燃魂 2% 向下取整。
+        var expectedDmg = Mitigated(1000) * 1.3;
+        Assert.Equal(expectedDmg, burst.Damage, 8);
+        Assert.Equal(Math.Floor(expectedDmg * 0.02), battle.Enemies[0].BuffStacks(CombatTraitRules.RanhunBuffId), 8);
+
+        // 对称斗法双方同刻爆发生机绽放：互杀判平，无先手偏向。
+        var glassStats = Panel with
+        {
+            MaxHitpoints = 500, AttackPower = 0, AttackIntervalSeconds = 10,
+            Traits = [CombatTraitRules.ShengjiZhanfangTraitId]
+        };
+        var sym = CombatEncounterState.CreateSymmetric("shengji-sym", 1, [new CombatantTemplate(glassStats)], [new CombatantTemplate(glassStats)]);
+        sym.SideA[0].SetBuff(new CombatBuffState(CombatTraitRules.ShengjiZhanfangBuffId, CombatTraitRules.BattleLifetimeSeconds, 2000, "生机绽放", ResetOnWave: false));
+        sym.SideB[0].SetBuff(new CombatBuffState(CombatTraitRules.ShengjiZhanfangBuffId, CombatTraitRules.BattleLifetimeSeconds, 2000, "生机绽放", ResetOnWave: false));
+        var symRes = DeterministicCombatEngine.AdvanceTo(sym, 1.0 + 1e-9);
+        Assert.Equal(CombatOutcome.Draw, symRes.Outcome);
+        Assert.False(sym.SideA[0].IsAlive);
+        Assert.False(sym.SideB[0].IsAlive);
+    }
+
+    [Fact]
+    public void VitalBloomStacksFromXueqihuadunWithoutHealingBonusCarriesAcrossWavesAndClearsOnDeath()
+    {
+        var heroStats = Panel with
+        {
+            MaxHitpoints = 1000,
+            AttackPower = 500,
+            AttackIntervalSeconds = 0.5,
+            Effects = new(HealingBonusPoints: 100), // +100 治疗增幅：血气化盾波末治疗不得吃任何治疗增幅
+            Traits = [CombatTraitRules.XueqihuadunTraitId, CombatTraitRules.ShengjiZhanfangTraitId],
+            TraitLevels = new Dictionary<string, int>
+            {
+                [CombatTraitRules.XueqihuadunTraitId] = 1,
+                [CombatTraitRules.ShengjiZhanfangTraitId] = 3 // 110% 获层倍率
+            }
+        };
+        var weakFoe = Panel with { MaxHitpoints = 100, AttackPower = 0, AttackIntervalSeconds = 10 };
+        var wave1 = DeterministicCombatEngine.Start("xueqi-bloom-w1", 1, new CombatantTemplate(heroStats), [new CombatantTemplate(weakFoe)]);
+        // 开战第 0 秒将 800 血转为 800 护盾，手扣 300 护盾模拟承伤，剩 500 护盾。
+        Assert.Equal(200, wave1.Player.Hitpoints, 8);
+        Assert.Equal(800, wave1.Player.Shield, 8);
+        wave1.Player.Shield = 500;
+
+        var w1Res = DeterministicCombatEngine.AdvanceTo(wave1, 2.0);
+        Assert.Equal(CombatOutcome.PlayerWon, w1Res.Outcome);
+        // 波末剩余 500 护盾 1:1 转为治疗（不吃 +100 治疗增幅，因此血量从 200 -> 700 而非 1000），并按额定 500 × 1.1 = 550 叠入生机绽放。
+        Assert.Equal(700, wave1.Player.Hitpoints, 8);
+        Assert.Equal(0, wave1.Player.Shield, 8);
+        Assert.Equal(550, wave1.Player.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId), 8);
+
+        // 跨波携带至第二波：第 1 秒自动消耗全部 550 层打全体敌方。
+        var carried = PlayerCombatBuffState.FromCombatant(wave1.Player, wave1.ElapsedSeconds);
+        Assert.Contains(carried.Buffs, b => b.BuffId == CombatTraitRules.ShengjiZhanfangBuffId && b.Stacks == 550);
+
+        var wave2Foe = Panel with { MaxHitpoints = 5000, AttackPower = 0, AttackIntervalSeconds = 10 };
+        var wave2 = DeterministicCombatEngine.Start("xueqi-bloom-w2", 2,
+            new CombatantTemplate(heroStats with { AttackPower = 0, AttackIntervalSeconds = 10 }),
+            [new CombatantTemplate(wave2Foe), new CombatantTemplate(wave2Foe)]);
+        carried.ApplyTo(wave2.Player, 0);
+        Assert.Equal(550, wave2.Player.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId), 8);
+        var w2Res = DeterministicCombatEngine.AdvanceTo(wave2, 1.0 + 1e-9);
+        Assert.Equal(0, wave2.Player.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId), 8);
+        var w2Bursts = w2Res.Events.Where(e => e.AbilityId == CombatTraitRules.ShengjiZhanfangTraitId).ToArray();
+        Assert.Equal(2, w2Bursts.Length);
+        Assert.All(w2Bursts, e => Assert.Equal(Mitigated(550), e.Damage, 8));
+
+        // 阵亡立即清空生机绽放层数；甘露持续回血、自然回复与吸血不叠层。
+        var nonDirectStats = Panel with
+        {
+            MaxHitpoints = 1000, HpRegen = 200, AttackPower = 100, AttackIntervalSeconds = 0.4,
+            Effects = new(HpDrainPoints: 50),
+            Traits = [CombatTraitRules.ShengjiZhanfangTraitId]
+        };
+        var nonDirectBattle = DeterministicCombatEngine.Start("non-direct", 3,
+            new CombatantTemplate(nonDirectStats), [new CombatantTemplate(wave2Foe)]);
+        nonDirectBattle.Player.Hitpoints = 500;
+        nonDirectBattle.Player.SetBuff(new CombatBuffState("buff.ganlu", 10, 50, "甘露",
+            Effects: [new(BuffEffectChannel.HpRegenPerSecond, 1)]));
+        DeterministicCombatEngine.AdvanceTo(nonDirectBattle, 5.1);
+        Assert.Equal(0, nonDirectBattle.Player.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId), 8);
+
+        nonDirectBattle.Player.SetBuff(new CombatBuffState(CombatTraitRules.ShengjiZhanfangBuffId,
+            CombatTraitRules.BattleLifetimeSeconds, 300, "生机绽放", ResetOnWave: false));
+        CombatDamageSettlement.Apply(nonDirectBattle, nonDirectBattle.Enemies[0], nonDirectBattle.Player, 10_000);
+        Assert.False(nonDirectBattle.Player.IsAlive);
+        Assert.Equal(0, nonDirectBattle.Player.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId), 8);
+    }
+
+    [Fact]
+    public void VitalBloomStacksFromCombatInstantHealPillInDuel()
+    {
+        var pillItem = Catalog.Items.Values.First(i => i.Category == "consumable" && i.Consumable is { HitpointRestoreRegenRatio: > 0 });
+        var stats = Panel with
+        {
+            MaxHitpoints = 1000, HpRegen = 50, AttackPower = 0, AttackIntervalSeconds = 10,
+            Effects = new(HealingBonusPoints: 100), // 丹药瞬回吃治疗增幅：50 * ratio * 2
+            Traits = [CombatTraitRules.ShengjiZhanfangTraitId]
+        };
+        var dummy = Panel with { MaxHitpoints = 50_000, AttackPower = 0, AttackIntervalSeconds = 10 };
+        var pillSlot = new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupGeneral, pillItem.Id.Value, 0, 0);
+        var triggers = new Dictionary<string, JsonElement[]> { [pillItem.Id.Value] = [] }; // 满血也可服用，验证含溢出叠层
+        var balances = new Dictionary<string, double> { [pillItem.Id.Value] = 1 };
+        var a = new DuelCombatant(PlayerId.New(), "丹修", 1, stats, [], [], [],
+            ConsumableSlots: [pillSlot], ConsumableTriggers: triggers, ItemBalances: balances);
+        var b = new DuelCombatant(PlayerId.New(), "木桩", 1, dummy, [], [], []);
+        var shortSettings = Catalog.Duel with { MaxDuelSeconds = 2 };
+        var script = DuelScriptEngine.Resolve(a, b, 7, shortSettings, Catalog);
+
+        var expectedNominal = 50.0 * pillItem.Consumable!.HitpointRestoreRegenRatio * 2.0;
+        var expectedStacks = Math.Floor(expectedNominal + 1e-9);
+        var burst = Assert.Single(script.Events, e => e.AbilityId == CombatTraitRules.ShengjiZhanfangTraitId);
+        Assert.Equal(1.0, burst.AtSeconds, 8);
+        Assert.Equal(Mitigated(expectedStacks), burst.Damage, 8);
     }
 
     [Theory]
@@ -103,9 +250,9 @@ public sealed class CombatBuildTraitsTests
         string[] pair = [CombatTraitRules.WoBuDaoLeTraitId, CombatTraitRules.BieTingzhiYindaoTraitId];
         var player = DungeonPlayer(DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
         foreach (var id in pair) player.Progression.AwakenTrait(id);
-        Assert.Contains("互斥", Assert.Throws<DomainException>(() => player.Progression.SetTraits(pair)).Message);
+        Assert.Contains("互斥", Assert.ThrowsAny<DomainException>(() => player.Progression.SetTraits(pair)).Message);
         var preset = new PlayerLoadoutPresetConfig([], [], pair, []);
-        Assert.Contains("互斥", Assert.Throws<DomainException>(() =>
+        Assert.Contains("互斥", Assert.ThrowsAny<DomainException>(() =>
             PlayerLoadoutPresets.ValidateForSave(player, preset, Catalog, _ => 0)).Message);
     }
 

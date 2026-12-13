@@ -5,7 +5,7 @@
 > 2. 每轮自动审查前，Gemini 会先检查本台账：
 >    - 已存在于本台账且尚未批注的条目，**绝不重复提报**；
 >    - 你可以在任意条目的「**用户裁定批注**」栏填写指令（例如：`同意修复`、`按方案A改`、`不是问题`、`暂不处理`），或在对话中直接告知编号；下一轮自动任务会立即按你的批注执行或排除，并将该条归档移入 [`docs/audits/gemini-audit-resolved.md`](./gemini-audit-resolved.md)。
-> 3. **累计待裁定统计**（截至 2026-12-12 第 40 轮）：当前共 **53** 项活跃待裁定（`GA-PEND-001` ~ `GA-PEND-054`，其中 `GA-PEND-039` 已按方案 A 裁定落地并归档至 `gemini-audit-resolved.md`，其余保留原编号不重编；本轮新增 `GA-PEND-054`）。
+> 3. **累计待裁定统计**（截至 2026-12-13 第 43 轮）：当前共 **54** 项活跃待裁定（`GA-PEND-001` ~ `GA-PEND-055`，其中 `GA-PEND-039` 已按方案 A 裁定落地并归档至 `gemini-audit-resolved.md`，其余保留原编号不重编；本轮新增 `GA-PEND-055`）。
 
 ---
 
@@ -1002,4 +1002,24 @@
   - 引入斗法待回放消耗品锁定或缺件违约判负会改变斗法进行中的坊市/店售可用库存规则与胜负判定契约，需你拍板边界。
 - **唯一推荐方案**：
   - 在 `ActiveDuelId != null` 斗法回放期间按本场剧本待回放消耗品数量施加背包可用余额托管锁定（与强化锁定 `CountEnhanceLocked` 同构，坊市挂单/店售/邮寄/捐献不可动用待回放锁定份额），若极端路径下回放帧扣件仍不足则直接触发本方违约弃战判负。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 55. `[GA-PEND-055]` `[待决定]` 修行指南（`app.help.chapters.craft.sections.consumables.body` 与 `foundation.body`）双语词条将个人生效的 `聚灵阵盘` 误述为「全队回蓝 / restores MP for the whole party」且未同步 `v0.3.29` 生活伴生 `感悟` 机制
+
+- **首次检出轮次**：2026-12-13 第 43 轮
+- **类别**：修行指南帮助文案与配表/版本机制对齐裁定
+- **精确位置**：
+  - `frontend/src/i18n/domains/app.zh.ts`
+  - `frontend/public/locales/template.csv`
+  - `frontend/public/locales/en-US.csv`
+  - `config/game-data/items/materials.json`
+- **现象与量化影响**：
+  - 配表中 `item.juling-formation-disk`（聚灵阵盘）配置为仅个人生效（`teamWide: false`），但修行指南 `app.help.chapters.craft.sections.consumables.body` 中英文词条仍将其描述为「全队回蓝 / restores MP for the whole party」，与实际战斗结算语义相悖；
+  - 同时 `app.help.chapters.craft.sections.foundation.body` 生活底蕴小节仍停留在旧版描述，未同步 `v0.3.29` 上线的百艺精进伴生 `60%` `{{item:item.ganwu|感悟}}` 机制。
+- **需二次确认原因**：
+  - 涉及确认 `聚灵阵盘` 是维持现行「仅个人回蓝」配表设计并修正指南文案，还是调整阵盘 `teamWide` 机制，同时涉及玩家向帮助长文案与双语词条改写。
+- **唯一推荐方案**：
+  - 就地将 `consumables.body` 中英文「全队回蓝 / restores MP for the whole party」修正为「持续回蓝 / provides sustained MP recovery」，并在 `foundation.body` 双语词条补入百艺精进等量伴生 `60%` `{{item:item.ganwu|感悟}}` 说明，同步刷新 `template.csv` 与 `en-US.csv`。
 - **用户裁定批注**：`[待决定]`

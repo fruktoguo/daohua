@@ -151,14 +151,14 @@ export const ForumPostEditorModal = memo(function ForumPostEditorModal({
     setUploading(true)
     setFormError(null)
     try {
-      const uploaded = await uploadChatImage(file)
+      const uploaded = await uploadChatImage(file, { mode: 'temp' })
       if (!mountedRef.current || editorSeq !== editorSessionRef.current || sessionGen !== getSessionGeneration()) return
       const imgAlt = t('social.guide.toolImage')
       setBody(prev => (prev.trim().length > 0 ? `${prev.trimEnd()}\n![${imgAlt}](${uploaded.url})\n` : `![${imgAlt}](${uploaded.url})\n`))
     } catch (err) {
       if (!mountedRef.current || editorSeq !== editorSessionRef.current || sessionGen !== getSessionGeneration()) return
       if ((err as { name?: string } | null)?.name === 'AbortError') return
-      if (err instanceof Error && err.message === 'IMAGE_TOO_LARGE') {
+      if ((err as { code?: string } | null)?.code === 'IMAGE_TOO_LARGE' || (err instanceof Error && err.message === 'IMAGE_TOO_LARGE')) {
         setFormError(t('combat.chat.uploadImageTooLarge'))
       } else {
         setFormError(t('social.guide.uploadFailed'))

@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   _resetImageUploadStateForTest,
+  ChatImageUploadError,
   computeBlobSha256,
   detectRasterImageMime,
   inferImageExtension,
   fetchImageBlobForCaching,
+  MAX_CHAT_IMAGE_UPLOAD_BYTES,
   uploadChatImage,
 } from './chatImageUploadService.ts'
 import { setSessionAccount } from '../network/sessionState.ts'
@@ -144,4 +146,104 @@ test('会话切换作废已排队上传，以及发出后迟到且需要重传�
   await Promise.all([first, queued])
   assert.equal(uploads, 1)
   assert.equal(strategyLoads, 1, '旧任务不再刷新图床策略并重传')
+})
+
+
+test('chatImageUploadService: 超过 1 MB 单张硬上限时明确抛出 IMAGE_TOO_LARGE', async () => {
+  _resetImageUploadStateForTest()
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes('/api/v2/group')) {
+      return Response.json({ status: 'success', data: { storages: [{ id: 4 }], group: { options: { max_upload_size: 5120, allow_file_types: ['png'] } } } })
+    }
+    throw new Error(`unexpected fetch: ${url}`)
+  }
+  try {
+    const oversize = new Uint8Array(MAX_CHAT_IMAGE_UPLOAD_BYTES + 16)
+    oversize.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    await assert.rejects(
+      uploadChatImage(new Blob([oversize], { type: 'image/png' }), { mode: 'temp' }),
+      err => err instanceof ChatImageUploadError && err.code === 'IMAGE_TOO_LARGE',
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+    _resetImageUploadStateForTest()
+  }
+})
+
+test('chatImageUploadService: sticker 模式月卡走会员代传、429 限流不绕过、403/503 自动回退临时图床', async () => {
+  _resetImageUploadStateForTest()
+  const originalFetch = globalThis.fetch
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x42])
+  const pngBlob = new Blob([pngBytes], { type: 'image/png' })
+  let uploadMode = 'ok'
+  let capturedForceReupload = null
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    if (url.includes('/api/v1/chat/image-upload/capability')) {
+      return Response.json({
+        enabled: true,
+        eligible: true,
+        monthlyCardActive: true,
+        maxFileBytes: MAX_CHAT_IMAGE_UPLOAD_BYTES,
+        limits: { perMinute: 5, perHour: 60, perDay: 120 },
+      })
+    }
+    if (url.includes('/api/v1/chat/image-upload')) {
+      const fd = init?.body
+      capturedForceReupload = fd && typeof fd.get === 'function' ? fd.get('forceReupload') : null
+      if (uploadMode === 'ok') {
+        return Response.json({
+          url: 'https://member.example.invalid/sticker-1.webp',
+          sha256: 'a'.repeat(64),
+          mime: 'image/png',
+          sizeBytes: pngBytes.byteLength,
+          storage: 'member',
+          deduplicated: false,
+        })
+      }
+      if (uploadMode === 'rate_limited') {
+        return Response.json(
+          { code: 'CHAT_IMAGE_RATE_LIMITED', detail: '每分钟最多上传 5 次', window: 'minute', limit: 5, retryAfterSeconds: 30 },
+          { status: 429 },
+        )
+      }
+      if (uploadMode === 'expired_card') {
+        return Response.json({ code: 'MONTHLY_CARD_REQUIRED', detail: '月卡已过期' }, { status: 403 })
+      }
+    }
+    if (url.includes('/api/v2/group')) {
+      return Response.json({ status: 'success', data: { storages: [{ id: 4 }], group: { options: { allow_file_types: ['png'] } } } })
+    }
+    if (url.includes('/api/v2/upload')) {
+      return Response.json({ status: 'success', data: { public_url: 'https://temp.example.invalid/fallback.png' } })
+    }
+    throw new Error(`unexpected fetch: ${url}`)
+  }
+
+  try {
+    // 1. 有效月卡走会员代传并透传 forceReupload=1
+    const memberRes = await uploadChatImage(pngBlob, { mode: 'sticker', forceReupload: true })
+    assert.equal(memberRes.storage, 'member')
+    assert.equal(memberRes.url, 'https://member.example.invalid/sticker-1.webp')
+    assert.equal(capturedForceReupload, '1')
+
+    // 2. 429 限流必须直接报错提示，不得偷走临时游客图床绕过限流
+    uploadMode = 'rate_limited'
+    await assert.rejects(
+      uploadChatImage(pngBlob, { mode: 'sticker' }),
+      err => err instanceof ChatImageUploadError && err.code === 'CHAT_IMAGE_RATE_LIMITED' && err.limit === 5,
+    )
+
+    // 3. 403 月卡失效自动平滑回退临时游客图床
+    uploadMode = 'expired_card'
+    const fallbackRes = await uploadChatImage(pngBlob, { mode: 'sticker' })
+    assert.equal(fallbackRes.storage, 'temp')
+    assert.equal(fallbackRes.url, 'https://temp.example.invalid/fallback.png')
+  } finally {
+    globalThis.fetch = originalFetch
+    _resetImageUploadStateForTest()
+  }
 })

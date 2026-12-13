@@ -23,6 +23,8 @@ internal interface ICombatBurnTickPhase : ISystemTag;
 internal interface ICombatYangjianshuTickPhase : ISystemTag;
 /// <summary>战内 Buff 逐秒自然减层相位。</summary>
 internal interface ICombatBuffDecayPhase : ISystemTag;
+/// <summary>「生机绽放」特质整秒消耗叠层术法群伤相位。</summary>
+internal interface ICombatShengjizhanfangTickPhase : ISystemTag;
 /// <summary>「星陨」装备定时触发相位。</summary>
 internal interface ICombatXingyunTickPhase : ISystemTag;
 /// <summary>战内 Buff 到期移除相位。</summary>
@@ -83,6 +85,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                 {
                     DecaySide(firstSide, host, context, dispatcher);
                     DecaySide(secondSide, host, context, dispatcher);
+                    AdvanceShengjiZhanfang(firstSide, secondSide, host, context, dispatcher);
                 }
                 // 两侧的回复、燃烧与减层先完成；新阵盘保留独立的同刻阵法波，仍在星陨和到期之前。
                 if (regenTick)
@@ -152,6 +155,63 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
             dispatcher.Dispatch<ICombatBuffDecayPhase>(host, context);
         }
         context.BuffTick = default;
+    }
+
+    private static void AdvanceShengjiZhanfang(IReadOnlyList<CombatantState> firstSide,
+        IReadOnlyList<CombatantState> secondSide, CombatEncounterComponent? host,
+        CombatPhaseContext context, ICombatPhaseDispatcher dispatcher)
+    {
+        var encounter = context.Encounter;
+        List<CombatantState>? casters = null;
+        CollectShengjiCasters(encounter, firstSide, ref casters);
+        CollectShengjiCasters(encounter, secondSide, ref casters);
+        if (casters is null) return;
+
+        // 对称斗法多名施放者同刻引爆生机绽放时开启同刻波次，保证互杀判平且无阵营先手偏向。
+        if (encounter.IsSymmetric && casters.Count > 1 && encounter.ActiveWave is null)
+        {
+            var wave = new SimultaneousCombatWave(context.Events?.Count ?? 0);
+            encounter.ActiveWave = wave;
+            try
+            {
+                for (var i = 0; i < casters.Count; i++)
+                {
+                    wave.BeginActor();
+                    context.BuffTick = new(casters[i]);
+                    dispatcher.Dispatch<ICombatShengjizhanfangTickPhase>(host, context);
+                }
+            }
+            finally
+            {
+                encounter.ActiveWave = null;
+            }
+            wave.Commit(encounter, ref context.Events);
+            context.BuffTick = default;
+            return;
+        }
+
+        for (var i = 0; i < casters.Count; i++)
+        {
+            context.BuffTick = new(casters[i]);
+            dispatcher.Dispatch<ICombatShengjizhanfangTickPhase>(host, context);
+        }
+        context.BuffTick = default;
+    }
+
+    private static void CollectShengjiCasters(CombatEncounterState encounter, IReadOnlyList<CombatantState> units,
+        ref List<CombatantState>? casters)
+    {
+        for (var i = 0; i < units.Count; i++)
+        {
+            var unit = units[i];
+            if (!unit.IsAlive || unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId) <= 0) continue;
+            if (!CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
+            {
+                CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, unit);
+                continue;
+            }
+            (casters ??= new List<CombatantState>(2)).Add(unit);
+        }
     }
 
     private static void RecordPeriodic(ICombatActionRecorder? recorder, double at, in CombatBuffTickWork tick)
@@ -261,6 +321,7 @@ internal static class CombatBuffTickResources
         {
             unit.Shield = 0;
             CombatQingtianRules.ClearStacks(context.Encounter, unit);
+            CombatTraitReactions.ClearShengjiZhanfangStacks(context.Encounter, unit);
         }
         // 负回复扣血，不计为自动治疗。
         if (unit.Hitpoints > before)
@@ -353,6 +414,15 @@ internal sealed class CombatBuffDecaySystem : CombatBuffEffectSystem, ICombatBuf
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context) => context.BuffTick.Unit.DecayBuffStacksPerSecond();
+}
+
+/// <summary>整秒结算「生机绽放」全部蓄能层数，对全体存活敌方造成等额术法威力伤害。</summary>
+internal sealed class CombatShengjizhanfangTickSystem : CombatBuffEffectSystem, ICombatShengjizhanfangTickPhase
+{
+    protected override void Consume(CombatPhaseContext context) => Apply(context);
+
+    internal static void Apply(CombatPhaseContext context)
+        => CombatTraitReactions.TickShengjiZhanfang(context.Encounter, context.BuffTick.Unit, context.EffectAt, ref context.Events);
 }
 
 /// <summary>星陨独立的定时装备反应，读取本时刻已完成的单位周期效果。</summary>

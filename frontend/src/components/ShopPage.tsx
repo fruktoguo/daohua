@@ -279,7 +279,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
  * 价格、限购额度与发货全部由服务端裁决：本页只拉取货架状态、展示可购量与提交 `shop.buy`，
  * 购买成功后以服务端返回的当日已购件数为准重拉，不在本地自增限购计数。
  */
-export function ShopPage(): React.JSX.Element {
+export const ShopPage = memo(function ShopPage(): React.JSX.Element {
   const t = useT()
   const playerId = useGameStore(state => state.playerId)
   const catalogItems = useGameStore(state => state.items)
@@ -291,6 +291,8 @@ export function ShopPage(): React.JSX.Element {
   const pendingRef = useRef<string | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
   const fallbackTimerRef = useRef<number | null>(null)
+  const loadSeqRef = useRef(0)
+  const lastPlayerIdRef = useRef(playerId)
 
   const clearFallbackTimer = useCallback(() => {
     if (fallbackTimerRef.current !== null) {
@@ -320,32 +322,46 @@ export function ShopPage(): React.JSX.Element {
   }, [catalogItems])
 
   const load = useCallback(async () => {
-    if (!playerId) return
-    const sessionGen = getSessionGeneration()
+    const seq = ++loadSeqRef.current
     controllerRef.current?.abort()
+    if (!playerId) {
+      controllerRef.current = null
+      setLoading(false)
+      return
+    }
+    const sessionGen = getSessionGeneration()
     const controller = new AbortController()
     controllerRef.current = controller
     setLoading(true)
     try {
       const next = await fetchShopState(playerId, controller.signal)
-      if (controller.signal.aborted || getSessionGeneration() !== sessionGen) return
+      if (controller.signal.aborted || seq !== loadSeqRef.current || getSessionGeneration() !== sessionGen) return
       setState(next)
       setError(null)
     } catch (loadError) {
-      if (controller.signal.aborted || getSessionGeneration() !== sessionGen) return
+      if (controller.signal.aborted || seq !== loadSeqRef.current || getSessionGeneration() !== sessionGen) return
       setError(resolveApiErrorMessage(loadError, undefined, 'shop.loadFailed'))
     } finally {
-      if (!controller.signal.aborted && getSessionGeneration() === sessionGen) setLoading(false)
+      if (seq === loadSeqRef.current) setLoading(false)
     }
   }, [playerId])
 
   useEffect(() => {
+    if (lastPlayerIdRef.current !== playerId) {
+      lastPlayerIdRef.current = playerId
+      clearFallbackTimer()
+      pendingRef.current = null
+      setState(null)
+      setActiveOffer(null)
+      setPendingOfferId(null)
+      setError(null)
+    }
     void load()
     return () => {
       controllerRef.current?.abort()
       clearFallbackTimer()
     }
-  }, [clearFallbackTimer, load])
+  }, [clearFallbackTimer, load, playerId])
 
   // 购买已发出后，功德余额变动落地即视为服务端已提交，立即重拉限购进度并关闭弹窗；
   // 失败（余额不足等）不会改变余额，由兜底定时器清理等待态并再对账一次。
@@ -419,7 +435,7 @@ export function ShopPage(): React.JSX.Element {
         </span>
         <div className="shop-header-actions">
           {error ? (
-            <span className="shop-header-status is-error" role="status" title={error}>{t('shop.loadFailed')}</span>
+            <span className="shop-header-status is-error" role="alert" title={error}>{error}</span>
           ) : loading ? (
             <span className="shop-header-status is-loading" role="status">{t('shop.syncing')}</span>
           ) : null}
@@ -474,4 +490,4 @@ export function ShopPage(): React.JSX.Element {
       />
     </section>
   )
-}
+})

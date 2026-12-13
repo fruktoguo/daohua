@@ -9,9 +9,11 @@ import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } f
 import { useGameStore } from '../game/gameStore'
 import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEnhancedAssetDisplayLabel, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
+import { applyCdnImageFallback, isCdnAssetUrl } from '../game/cdnAssets'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { getT, useT } from '../i18n'
 import { BUFF_CHANNELS, formatBuffChannelValue, isBuffEffectChannel, specToBuffEffects, type BuffEffectEntry } from '../game/buffChannels'
+export { specToBuffEffects }
 import { marketStatsKey } from '../network/apiClient'
 import type { Buff, CombatAbilityDefinition, CombatEquipmentDefinition, InventoryItem, ItemDefinition, MonsterDropDefinition } from '../game/types'
 import { type FloatingAsideCard, FloatingInfoCard, FloatingPopover, type FloatingTone } from './FloatingPopover'
@@ -1567,6 +1569,29 @@ export function extractBuffBonusItems(buff: {
     )
   }
 
+  if (buff.buffId === 'buff.shengjizhanfang') {
+    items.push(
+      {
+        glyph: 'hp-regen',
+        label: t('market.effect.badgeXuyiStackSource'),
+        tone: 'emerald',
+        value: t('market.effect.shengjizhanfangStackSourceValue'),
+      },
+      {
+        glyph: 'action-speed',
+        label: t('market.effect.badgeXuyiBurstTrigger'),
+        tone: 'purple',
+        value: t('market.effect.shengjizhanfangBurstTriggerValue'),
+      },
+      {
+        glyph: 'spell-damage',
+        label: t('market.effect.badgeXuyiBurstDamage'),
+        tone: 'cyan',
+        value: t('market.effect.shengjizhanfangBurstDamageValue'),
+      }
+    )
+  }
+
   if (buff.buffId === 'buff.cantian-jueyi') {
     items.push(
       {
@@ -2753,6 +2778,7 @@ export function ItemTile({
     ? resolveAssetName(t, itemId, name)
     : (readableEntityName('', name) ?? resolveEntityName(t, 'item', ''))
   const iconUrl = resolveItemIconUrl(itemId)
+  const isHdCdn = isCdnAssetUrl(iconUrl)
   const bottomRight =
     bottomRightLabel ??
     (amount === undefined ? null : <UnitNumber disableTooltip prefix="×" value={amount} />)
@@ -2767,7 +2793,17 @@ export function ItemTile({
         </span>
       )}
       {iconUrl
-        ? <img alt={displayName} className="item-tile-icon" decoding="async" draggable={false} src={iconUrl} />
+        ? (
+            <img
+              alt={displayName}
+              className="item-tile-icon"
+              data-hd-cdn={isHdCdn ? 'true' : undefined}
+              decoding="async"
+              draggable={false}
+              onError={isHdCdn ? (e => applyCdnImageFallback(e.currentTarget)) : undefined}
+              src={iconUrl}
+            />
+          )
         : <strong className="item-tile-name">{displayName}</strong>}
       {enhancementLevel > 0 && (
         <span className="item-corner item-corner--bottom-left">+{Math.floor(enhancementLevel)}</span>

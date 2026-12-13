@@ -153,6 +153,7 @@ export class SimultaneousCombatWave {
   private readonly _buffRemoveOps: Array<() => void> = []
   private readonly _buffOps: Array<() => void> = []
   private readonly _xuyiConsumed = new Set<CombatantState>()
+  private readonly _shengjizhanfangGains = new Map<CombatantState, number>()
   private readonly _eventsStartIndex: number
 
   constructor(eventsStartIndex: number) {
@@ -272,6 +273,12 @@ export class SimultaneousCombatWave {
     if (this._xuyiConsumed.has(attacker)) return false
     this._xuyiConsumed.add(attacker)
     return true
+  }
+
+  /** 登记本波次直接治疗为施法者产生的「生机绽放」新增层数，波末统一落给仍存活者。 */
+  addShengjiZhanfangGain(caster: CombatantState, stacks: number): void {
+    if (!Number.isFinite(stacks) || stacks <= 0) return
+    this._shengjizhanfangGains.set(caster, (this._shengjizhanfangGains.get(caster) ?? 0) + stacks)
   }
 
   /** 波末原子提交全部同刻状态变更并回填事件资源快照。 */
@@ -441,6 +448,21 @@ export class SimultaneousCombatWave {
         sourceUnitId: null,
       })
     }
+    for (const [unit, gain] of this._shengjizhanfangGains.entries()) {
+      if (!unit.isAlive || gain <= 0) continue
+      const existing = unit.buffs.find((b) => b.buffId === BuffIds.Shengjizhanfang)
+      unit.setBuff({
+        buffId: BuffIds.Shengjizhanfang,
+        expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+        stacks: (existing ? existing.stacks : 0) + gain,
+        name: '生机绽放',
+        resetOnWave: false,
+        missingHitpointsPerStack: 0,
+        effects: null,
+        statRatios: null,
+        sourceUnitId: null,
+      })
+    }
     for (const [unit, hits] of jianjueHits.entries()) {
       if (unit.isAlive && hits > 0) {
         addJianjueStacks(unit, hits)
@@ -451,13 +473,17 @@ export class SimultaneousCombatWave {
     let aliveChanged = false
     for (let i = 0; i < encounter.sideA.length; i++) {
       const u = encounter.sideA[i]
-      if (!u.isAlive) u.removeBuffsWhere((b) => isQingtianBuff(b.buffId))
+      if (!u.isAlive) {
+        u.removeBuffsWhere((b) => isQingtianBuff(b.buffId) || b.buffId === BuffIds.Shengjizhanfang)
+      }
       u.syncDerivedStacks()
       if (wasAliveBefore.get(u) !== u.isAlive) aliveChanged = true
     }
     for (let i = 0; i < encounter.sideB.length; i++) {
       const u = encounter.sideB[i]
-      if (!u.isAlive) u.removeBuffsWhere((b) => isQingtianBuff(b.buffId))
+      if (!u.isAlive) {
+        u.removeBuffsWhere((b) => isQingtianBuff(b.buffId) || b.buffId === BuffIds.Shengjizhanfang)
+      }
       u.syncDerivedStacks()
       if (wasAliveBefore.get(u) !== u.isAlive) aliveChanged = true
     }

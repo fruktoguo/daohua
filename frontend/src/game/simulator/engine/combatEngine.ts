@@ -2,7 +2,7 @@
 // 严格对应 DaoHua.Ecs.Combat.DeterministicCombatEngine / CombatActSystem / CombatPhaseSystems / CombatEventAdvanceSystem / CombatTriggerMath
 
 import { deterministicRollNext } from './deterministicRoll.ts'
-import { abilityAttackConversion, abilityBuffSpecs, abilityChannel, convertsDirectHealing, usesSupportBranch } from './buffSpecs.ts'
+import { abilityAttackConversion, abilityBuffSpecs, abilityChannel, usesSupportBranch } from './buffSpecs.ts'
 import {
   CombatEncounterState,
   CombatOutcome,
@@ -415,7 +415,7 @@ export function resolveHit(context: CombatHitContext): void {
     abilityId === null
       ? attackEffective.attackPower *
         percentMultiplier(attackEffective.basicAttackBonusPoints, PercentCurveMode.Linear)
-      : context.usesDirectHealingPower || hasActiveAttackConversion(context.attacker)
+      : hasActiveAttackConversion(context.attacker)
         ? attack.attackPower
         : attack.attackPower + context.attacker.buffTotal(BuffEffectChannel.AttackPower)
   context.rawDamage = rawDamage
@@ -775,7 +775,7 @@ export function applyCombatDamage(
     else addQingtianStacks(target, 1)
   }
   if (!target.isAlive) {
-    target.removeBuffsWhere((b) => isQingtianBuff(b.buffId))
+    target.removeBuffsWhere((b) => isQingtianBuff(b.buffId) || b.buffId === BuffIds.Shengjizhanfang)
     if (encounter) encounter.notifyAliveCountsChanged()
   }
   return { damage: totalDealt, actual }
@@ -910,6 +910,43 @@ export function applyBattleStartReactions(encounter: CombatEncounterState): void
   }
 }
 
+export function addShengjiZhanfangStacks(
+  encounter: CombatEncounterState | null,
+  caster: CombatantState,
+  nominalHealAmount: number,
+): void {
+  if (
+    !Number.isFinite(nominalHealAmount) ||
+    nominalHealAmount <= 1e-9 ||
+    !isTargetAlive(encounter, caster) ||
+    !containsTrait(caster.stats.traits, TraitIds.Shengjizhanfang)
+  ) {
+    return
+  }
+  const gain = normalizeBuffStacks(
+    nominalHealAmount * traitLevelScale(caster.stats.traitLevels, TraitIds.Shengjizhanfang),
+  )
+  if (gain <= 0) return
+  const wave = getActiveWave(encounter)
+  if (wave) {
+    wave.addShengjiZhanfangGain(caster, gain)
+    return
+  }
+  if (!caster.isAlive) return
+  const existing = caster.buffs.find((b) => b.buffId === BuffIds.Shengjizhanfang)
+  caster.setBuff({
+    buffId: BuffIds.Shengjizhanfang,
+    expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+    stacks: (existing ? existing.stacks : 0) + gain,
+    name: '生机绽放',
+    resetOnWave: false,
+    missingHitpointsPerStack: 0,
+    effects: null,
+    statRatios: null,
+    sourceUnitId: null,
+  })
+}
+
 export function settleWaveEndShields(
   encounter: CombatEncounterState,
   events: CombatEvent[] | null = null,
@@ -930,32 +967,33 @@ export function settleWaveEndShields(
       ) {
         continue
       }
-      const rawHeal =
-        remainingShield *
-        percentMultiplier(unit.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear)
+      // 血气化盾波末回血不再吃治疗增幅，1:1 转化并按额定盾值（含满血溢出）叠加生机绽放层数。
+      const rawHeal = remainingShield
       const healed = Math.min(unit.stats.maxHitpoints - unit.hitpoints, Math.max(0, rawHeal))
-      if (healed <= 1e-9) continue
-      unit.hitpoints += healed
-      unit.syncDerivedStacks()
-      encounter.statsBook?.recordHealingUnit(unit, false, healed, TraitIds.Xueqihuadun)
-      events?.push({
-        atSeconds: encounter.elapsedSeconds,
-        attackerId: unit.id,
-        targetId: unit.id,
-        damage: 0,
-        hit: true,
-        damageKind: CombatDamageKind.Physical,
-        targetHitpointsAfter: unit.hitpoints,
-        critical: false,
-        break: false,
-        parried: false,
-        abilityId: TraitIds.Xueqihuadun,
-        healing: healed,
-        attackerManapointsAfter: unit.manapoints,
-        targetManapointsAfter: unit.manapoints,
-        attackerShieldAfter: 0,
-        targetShieldAfter: 0,
-      })
+      if (healed > 1e-9) {
+        unit.hitpoints += healed
+        unit.syncDerivedStacks()
+        encounter.statsBook?.recordHealingUnit(unit, false, healed, TraitIds.Xueqihuadun)
+        events?.push({
+          atSeconds: encounter.elapsedSeconds,
+          attackerId: unit.id,
+          targetId: unit.id,
+          damage: 0,
+          hit: true,
+          damageKind: CombatDamageKind.Physical,
+          targetHitpointsAfter: unit.hitpoints,
+          critical: false,
+          break: false,
+          parried: false,
+          abilityId: TraitIds.Xueqihuadun,
+          healing: healed,
+          attackerManapointsAfter: unit.manapoints,
+          targetManapointsAfter: unit.manapoints,
+          attackerShieldAfter: 0,
+          targetShieldAfter: 0,
+        })
+      }
+      addShengjiZhanfangStacks(encounter, unit, rawHeal)
     }
   }
   settleSide(encounter.playerAllies)
@@ -2013,7 +2051,6 @@ function resolveAttack(
   levelGrowth = 1,
   postFinalDamageMultiplier = 1.0,
   friendlyFire = false,
-  usesDirectHealingPower = false,
 ): boolean {
   if (!attacker.isAlive || !isTargetAlive(encounter, target)) return false
   const wave = getActiveWave(encounter)
@@ -2031,7 +2068,6 @@ function resolveAttack(
     abilityId,
     doubleAccuracy,
     zeroDirectDamage,
-    usesDirectHealingPower,
     postFinalDamageMultiplier: abilityId === null
       ? chantDamageMultiplier(attacker, attacker.stats.attackIntervalSeconds)
       : postFinalDamageMultiplier,
@@ -2275,12 +2311,11 @@ function castSkill(
       levelGrowth +
     abilityNumber(ability, 'flatHealing') * levelGrowth
 
-  const convertedHeal = convertsDirectHealing(ability, caster.traits)
-  const healing = abilityText(ability, 'effectType') === 'heal' || healOutput > 0 || convertedHeal
+  const healing = abilityText(ability, 'effectType') === 'heal' || healOutput > 0
   const healWithBonus = healing
     ? healOutput * percentMultiplier(caster.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear)
     : 0
-  if (healing && !convertedHeal) {
+  if (healing) {
     const output = healWithBonus
     const applyHeal = (ally: CombatantState) => {
       if (wave) {
@@ -2330,34 +2365,45 @@ function castSkill(
         targetShieldAfter: ally.shield,
       })
     }
+    let recipients = 0
     if (targetType === 'self') {
       applyHeal(caster)
+      recipients = 1
     } else if (targetType === 'allAllies') {
       for (let i = 0; i < allies.length; i++) {
-        if (allies[i].isAlive) applyHeal(allies[i])
+        if (allies[i].isAlive) {
+          applyHeal(allies[i])
+          recipients++
+        }
       }
     } else {
       const weakest = lowestHitpointsRatioAlly(allies)
-      if (weakest) applyHeal(weakest)
+      if (weakest) {
+        applyHeal(weakest)
+        recipients = 1
+      }
+    }
+    if (recipients > 0 && output > 1e-9) {
+      addShengjiZhanfangStacks(encounter, caster, output * recipients)
     }
     return
   }
 
-  const maxHpDamageRatio = convertedHeal ? 0 : abilityNumber(ability, 'maxHpDamageRatio')
-  const shieldDamageRatio = convertedHeal ? 0 : abilityNumber(ability, 'shieldDamageRatio')
+  const maxHpDamageRatio = abilityNumber(ability, 'maxHpDamageRatio')
+  const shieldDamageRatio = abilityNumber(ability, 'shieldDamageRatio')
   const hasDamage =
     abilityNumber(ability, 'damageRatio') +
       abilityNumber(ability, 'flatDamage') +
       maxHpDamageRatio +
       shieldDamageRatio >
     0
-  const ranhunBase = convertedHeal ? 0 : abilityNumber(ability, 'ranhunBaseStacks')
-  const ranhunRatio = convertedHeal ? 0 : abilityNumber(ability, 'ranhunSpellAttackRatio')
-  const onHitBuffSpecs = convertedHeal ? [] : abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs')
-  const selfBuffSpecs = convertedHeal ? [] : abilityBuffSpecs(ability, 'selfBuff', 'selfBuffs')
+  const ranhunBase = abilityNumber(ability, 'ranhunBaseStacks')
+  const ranhunRatio = abilityNumber(ability, 'ranhunSpellAttackRatio')
+  const onHitBuffSpecs = abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs')
+  const selfBuffSpecs = abilityBuffSpecs(ability, 'selfBuff', 'selfBuffs')
   const hasOffensivePayload =
     hasDamage || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffSpecs.length > 0
-  if (!convertedHeal && usesSupportBranch(targetType, hasOffensivePayload)) {
+  if (usesSupportBranch(targetType, hasOffensivePayload)) {
     const conversion = abilityAttackConversion(ability)
     if (conversion) applyAttackConversion(encounter, caster, conversion)
     const shieldMaxHpRatio = abilityNumber(ability, 'shieldMaxHpRatio')
@@ -2435,7 +2481,7 @@ function castSkill(
     return
   }
 
-  const consumeAllShield = !convertedHeal && abilityFlag(ability, 'consumeAllShield')
+  const consumeAllShield = abilityFlag(ability, 'consumeAllShield')
   const currentShield = caster.shield
   if (consumeAllShield && currentShield > 0) {
     if (wave) wave.consumeAllShield(caster)
@@ -2454,14 +2500,6 @@ function castSkill(
       skillBonusMult *
       levelGrowth
   }
-  if (convertedHeal) {
-    let recipients = 1
-    if (targetType === 'allAllies') {
-      recipients = 0
-      for (const ally of allies) if (ally.isAlive) recipients++
-    }
-    skillPower = Math.max(0, healWithBonus) * recipients * traitLevelScale(caster.traitLevels, TraitIds.Shengjizhanfang)
-  }
 
   const stats: CombatantStats = {
     ...caster.stats,
@@ -2470,7 +2508,7 @@ function castSkill(
     element: abilityElement(ability),
   }
 
-  const consumeBuffId = convertedHeal ? null : abilityText(ability, 'consumeBuffId')
+  const consumeBuffId = abilityText(ability, 'consumeBuffId')
   const consumeBuffExtraPerStack = abilityNumber(ability, 'consumeBuffExtraDamagePerStack')
   const consumedBuffStacks = consumeBuffId ? caster.buffStacks(consumeBuffId) : 0
   const postFinalDamageMultiplier = (
@@ -2483,7 +2521,7 @@ function castSkill(
   const count = caster.skillCastCount + 1
   const hasYixing = caster.buffStacks(BuffIds.Yixing) > 0
   const abilityNameOverride = hasYixing ? abilityText(ability, 'yixingMorphName') : null
-  const effectiveTargetType = convertedHeal ? 'allEnemies' : hasYixing
+  const effectiveTargetType = hasYixing
     ? (abilityText(ability, 'yixingMorphTargetType') ?? targetType)
     : targetType
   const ignorePrimaryThreat =
@@ -2500,10 +2538,10 @@ function castSkill(
       : 0
   const rawMaxTargets = ability.maxTargets
   const maxTargets =
-    !convertedHeal && typeof rawMaxTargets === 'number' && Number.isFinite(rawMaxTargets)
+    typeof rawMaxTargets === 'number' && Number.isFinite(rawMaxTargets)
       ? Math.trunc(rawMaxTargets)
       : 0
-  const zeroDirectDamage = convertedHeal ? skillPower <= 0 : !hasDamage
+  const zeroDirectDamage = !hasDamage
   let killedAnyTarget = false
   let dealtAnyDirectDamage = false
   const attackedTargets: CombatantState[] = []
@@ -2530,7 +2568,6 @@ function castSkill(
       levelGrowth,
       friendly ? postFinalDamageMultiplier * friendlyDamageRatio : postFinalDamageMultiplier,
       friendly,
-      convertedHeal,
     )
     if (dealt) dealtAnyDirectDamage = true
     if (wasAlive && !isTargetAlive(encounter, foe)) killedAnyTarget = true
@@ -2600,7 +2637,6 @@ function castSkill(
     else caster.consumeOneBuffStack(BuffIds.Yixing)
   }
   if (
-    !convertedHeal &&
     hasYixing &&
     killedAnyTarget &&
     abilityFlag(ability, 'resetCooldownOnYixingKill') &&
@@ -2893,7 +2929,6 @@ export function decideNextAction(
       const slot = skills[i]
       if (cooldowns[i] > encounter.elapsedSeconds + 1e-12) continue
       if (abilityAttackConversion(slot.ability) && hasActiveAttackConversion(unit)) continue
-      if (convertsDirectHealing(slot.ability, unit.traits) && !opponents.some((enemy) => enemy.isAlive)) continue
       const triggers = slot.triggers
       if (triggers && triggers.length > 0) {
         const cached = verdicts[i]
@@ -3142,7 +3177,10 @@ function tickUnitBuffEffects(
       if (unit.hitpoints > hpBefore) {
         statsBook?.recordHealingUnit(unit, true, unit.hitpoints - hpBefore)
       }
-      if (!unit.isAlive) unit.shield = 0
+      if (!unit.isAlive) {
+        unit.shield = 0
+        unit.removeBuffsWhere((b) => isQingtianBuff(b.buffId) || b.buffId === BuffIds.Shengjizhanfang)
+      }
       unit.syncDerivedStacks()
     }
   }
@@ -3171,7 +3209,10 @@ function tickUnitBuffEffects(
     if (unit.hitpoints > hpBefore) {
       statsBook?.recordHealingUnit(unit, true, unit.hitpoints - hpBefore)
     }
-    if (!unit.isAlive) unit.shield = 0
+    if (!unit.isAlive) {
+      unit.shield = 0
+      unit.removeBuffsWhere((b) => isQingtianBuff(b.buffId) || b.buffId === BuffIds.Shengjizhanfang)
+    }
     unit.syncDerivedStacks()
   }
   if (mp !== 0) {
@@ -3312,6 +3353,129 @@ function tickXingyun(
   }
 }
 
+function executeSingleShengjiZhanfang(
+  encounter: CombatEncounterState,
+  caster: CombatantState,
+  at: number,
+  events: CombatEvent[],
+): void {
+  if (!caster.isAlive) return
+  const stacks = caster.buffStacks(BuffIds.Shengjizhanfang)
+  if (stacks <= 0) return
+  const wave = getActiveWave(encounter)
+  if (!containsTrait(caster.stats.traits, TraitIds.Shengjizhanfang)) {
+    if (wave) {
+      wave.deferBuffOp(() => caster.removeBuffsWhere((b) => b.buffId === BuffIds.Shengjizhanfang), 'remove')
+    } else {
+      caster.removeBuffsWhere((b) => b.buffId === BuffIds.Shengjizhanfang)
+    }
+    return
+  }
+  const opponents = encounter.opponentsOf(caster)
+  let hasAliveOpponent = false
+  for (let i = 0; i < opponents.length; i++) {
+    if (isTargetAlive(encounter, opponents[i])) {
+      hasAliveOpponent = true
+      break
+    }
+  }
+  if (!hasAliveOpponent) return
+
+  if (wave) {
+    wave.deferBuffOp(() => caster.removeBuffsWhere((b) => b.buffId === BuffIds.Shengjizhanfang), 'remove')
+  } else {
+    caster.removeBuffsWhere((b) => b.buffId === BuffIds.Shengjizhanfang)
+  }
+  const strikeElement = resolveDamageElement(caster.stats.traits, CombatElement.None)
+  const strikeStats = buildStrikeStats(caster, stacks, CombatDamageKind.Spell, strikeElement)
+  for (let i = 0; i < opponents.length; i++) {
+    const foe = opponents[i]
+    if (!isTargetAlive(encounter, foe)) continue
+    const damage = Math.max(0, resolveStrikeDamage(strikeStats, foe))
+    const settled = applyCombatDamage(encounter, caster, foe, damage)
+    applyRanhun(caster, foe, strikeElement, settled.actual, at, encounter)
+    if (wave) wave.addThreatDelta(caster, settled.damage)
+    else caster.threat += settled.damage
+    encounter.statsBook?.recordHitUnit(
+      caster,
+      foe,
+      CombatDamageKind.Spell,
+      settled.damage,
+      Math.max(0, stacks - settled.damage),
+      strikeElement,
+      TraitIds.Shengjizhanfang,
+    )
+    events.push({
+      atSeconds: at,
+      attackerId: caster.id,
+      targetId: foe.id,
+      damage: settled.damage,
+      hit: true,
+      damageKind: CombatDamageKind.Spell,
+      targetHitpointsAfter: foe.hitpoints,
+      critical: false,
+      break: false,
+      parried: false,
+      abilityId: TraitIds.Shengjizhanfang,
+      healing: 0,
+      attackerManapointsAfter: caster.manapoints,
+      targetManapointsAfter: foe.manapoints,
+      attackerShieldAfter: caster.shield,
+      targetShieldAfter: foe.shield,
+    })
+  }
+}
+
+function tickShengjiZhanfang(
+  encounter: CombatEncounterState,
+  firstSide: readonly CombatantState[],
+  secondSide: readonly CombatantState[],
+  at: number,
+  events: CombatEvent[],
+): void {
+  const casters: CombatantState[] = []
+  for (let i = 0; i < firstSide.length; i++) {
+    const unit = firstSide[i]
+    if (unit.isAlive && unit.buffStacks(BuffIds.Shengjizhanfang) > 0) {
+      if (!containsTrait(unit.stats.traits, TraitIds.Shengjizhanfang)) {
+        unit.removeBuffsWhere((b) => b.buffId === BuffIds.Shengjizhanfang)
+        continue
+      }
+      casters.push(unit)
+    }
+  }
+  for (let i = 0; i < secondSide.length; i++) {
+    const unit = secondSide[i]
+    if (unit.isAlive && unit.buffStacks(BuffIds.Shengjizhanfang) > 0) {
+      if (!containsTrait(unit.stats.traits, TraitIds.Shengjizhanfang)) {
+        unit.removeBuffsWhere((b) => b.buffId === BuffIds.Shengjizhanfang)
+        continue
+      }
+      casters.push(unit)
+    }
+  }
+  if (casters.length === 0) return
+
+  if (encounter.isSymmetric && casters.length > 1 && encounter.activeWave === null) {
+    const wave = new SimultaneousCombatWave(events.length)
+    encounter.activeWave = wave
+    try {
+      for (let i = 0; i < casters.length; i++) {
+        wave.beginActor()
+        executeSingleShengjiZhanfang(encounter, casters[i], at, events)
+      }
+    } finally {
+      encounter.activeWave = null
+    }
+    wave.commit(encounter, events)
+    return
+  }
+
+  for (let i = 0; i < casters.length; i++) {
+    executeSingleShengjiZhanfang(encounter, casters[i], at, events)
+  }
+}
+
 function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, events: CombatEvent[]): void {
   const regenTick =
     effectAt > 1e-9 && Math.abs(effectAt / BUFF_TICK_SECONDS - Math.round(effectAt / BUFF_TICK_SECONDS)) <= 1e-9
@@ -3346,6 +3510,7 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
         for (let i = 0; i < secondSide.length; i++) {
           if (secondSide[i].buffs.length > 0) secondSide[i].decayBuffStacksPerSecond()
         }
+        tickShengjiZhanfang(encounter, firstSide, secondSide, effectAt, events)
       }
       if (regenTick) {
         tickPeriodicFormations(encounter, effectAt, events)

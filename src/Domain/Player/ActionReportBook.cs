@@ -16,21 +16,25 @@ public static class ActionReportBook
             && player.Duel.ActionReports.TryGetValue(instanceId, out var actionReport))
         {
             delta.ApplyTo(actionReport);
-            actionReport.EndedAtUnixSeconds = atUnixSeconds;
+            actionReport.EndedAtUnixSeconds = Math.Max(actionReport.EndedAtUnixSeconds, atUnixSeconds);
             actionReport.MarkExportDirty();
         }
         if (player.Presence == PresenceState.Offline)
         {
             delta.ApplyTo(player.Duel.OfflineReport);
-            player.Duel.OfflineReport.EndedAtUnixSeconds = atUnixSeconds;
+            player.Duel.OfflineReport.EndedAtUnixSeconds = Math.Max(player.Duel.OfflineReport.EndedAtUnixSeconds, atUnixSeconds);
             player.Duel.OfflineReport.MarkExportDirty();
         }
+        var daily = player.Duel.DailyReport;
         var dayIndex = (long)Math.Floor((atUnixSeconds + 28800) / 86400);
-        if (player.Duel.DailyReport.DayIndex != dayIndex)
-            player.Duel.DailyReport.ResetBucket(dayIndex, atUnixSeconds);
-        delta.ApplyTo(player.Duel.DailyReport);
-        player.Duel.DailyReport.EndedAtUnixSeconds = atUnixSeconds;
-        player.Duel.DailyReport.MarkExportDirty();
+        if (dayIndex > daily.DayIndex)
+            daily.ResetBucket(dayIndex, atUnixSeconds);
+        if (dayIndex == daily.DayIndex)
+        {
+            delta.ApplyTo(daily);
+            daily.EndedAtUnixSeconds = Math.Max(daily.EndedAtUnixSeconds, atUnixSeconds);
+            daily.MarkExportDirty();
+        }
         player.MarkDirty(PlayerSectionKind.Duel);
     }
 

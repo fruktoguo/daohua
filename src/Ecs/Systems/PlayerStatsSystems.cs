@@ -14,7 +14,7 @@ public sealed class ActionStatsSystem : YuoSystem<PlayerStatsInboxComponent, Pla
         if (inbox.ActionInstanceId is not { } instanceId
             || !duel.Duel.ActionReports.TryGetValue(instanceId, out var report)) return;
         inbox.Delta.ApplyTo(report);
-        report.EndedAtUnixSeconds = inbox.AtUnixSeconds;
+        report.EndedAtUnixSeconds = Math.Max(report.EndedAtUnixSeconds, inbox.AtUnixSeconds);
         report.MarkExportDirty();
     }
 }
@@ -29,24 +29,27 @@ public sealed class OfflineStatsSystem : YuoSystem<PlayerStatsInboxComponent, Pl
         if (inbox.Player!.Presence != PresenceState.Offline) return;
         var report = duel.Duel.OfflineReport;
         inbox.Delta.ApplyTo(report);
-        report.EndedAtUnixSeconds = inbox.AtUnixSeconds;
+        report.EndedAtUnixSeconds = Math.Max(report.EndedAtUnixSeconds, inbox.AtUnixSeconds);
         report.MarkExportDirty();
     }
 }
 
-/// <summary>每日账本最后入账；先切换 UTC+8 自然日，完成三账本记账后只标脏一次。</summary>
+/// <summary>每日账本最后入账；先按单调递增切换 UTC+8 自然日，完成三账本记账后只标脏一次。</summary>
 [SystemOrder(300)]
 public sealed class DailyStatsSystem : YuoSystem<PlayerStatsInboxComponent, PlayerDuelComponent>, IRecordPlayerStats
 {
-    /// <summary>Tag 派发入口：按 UTC+8 归日入账每日账本；三账本记账完成后只标脏一次 Duel 分段。</summary>
+    /// <summary>Tag 派发入口：按 UTC+8 单调归日入账每日账本（旧自然日事件绝不反向清空当日账本）；三账本记账完成后只标脏一次 Duel 分段。</summary>
     public override void Run(PlayerStatsInboxComponent inbox, PlayerDuelComponent duel)
     {
         var report = duel.Duel.DailyReport;
         var dayIndex = (long)Math.Floor((inbox.AtUnixSeconds + 28800) / 86400);
-        if (report.DayIndex != dayIndex) report.ResetBucket(dayIndex, inbox.AtUnixSeconds);
-        inbox.Delta.ApplyTo(report);
-        report.EndedAtUnixSeconds = inbox.AtUnixSeconds;
-        report.MarkExportDirty();
+        if (dayIndex > report.DayIndex) report.ResetBucket(dayIndex, inbox.AtUnixSeconds);
+        if (dayIndex == report.DayIndex)
+        {
+            inbox.Delta.ApplyTo(report);
+            report.EndedAtUnixSeconds = Math.Max(report.EndedAtUnixSeconds, inbox.AtUnixSeconds);
+            report.MarkExportDirty();
+        }
         inbox.Player!.MarkDirty(PlayerSectionKind.Duel);
     }
 }

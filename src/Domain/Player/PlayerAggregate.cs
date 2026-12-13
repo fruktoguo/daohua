@@ -1527,7 +1527,7 @@ public sealed partial class PlayerAggregate
     /// 突破后重置当前阶层灵气与修为，推进 Progression 脏标记。
     /// 若传入 actions 行动目录，将自动升级队列中低于当前境界最高可用档位的修炼行动。
     /// </summary>
-    public void Breakthrough(Domain.GameData.RealmProgressionCatalog? realm, ActionCatalog? actions = null)
+    public void Breakthrough(Domain.GameData.RealmProgressionCatalog? realm, ActionCatalog? actions = null, DateTimeOffset? occurredAt = null)
     {
         if (Progression.RealmLevel < 1)
             throw new DomainException(DomainErrorCode.InvariantViolation, "当前境界状态无效。");
@@ -1568,8 +1568,11 @@ public sealed partial class PlayerAggregate
         // 突破只重置本层计量：Experience 清零；Foundation 底蕴池与 CombatExperience 对抗池按设计保留不清空。
         Progression.Experience = 0;
         // 突破升级计入行动统计账本（realm 级 LevelUp，TargetId 恒为空串）。
+        var recordedAtUnix = Math.Max(
+            LastSimulatedAt.ToUnixTimeMilliseconds(),
+            (occurredAt ?? LastSimulatedAt).ToUnixTimeMilliseconds()) / 1000d;
         RecordStats(_actions.Count > 0 ? _actions[0].Id : (Guid?)null,
-            LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d,
+            recordedAtUnix,
             new PlayerStatsDelta { LevelUp = new PlayerReportLevelUp("realm", "", realmBefore, Progression.RealmLevel) });
         if (actions is not null)
         {

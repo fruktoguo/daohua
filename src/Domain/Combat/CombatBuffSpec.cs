@@ -26,7 +26,7 @@ internal static class CombatBuffSpec
     internal static bool UsesSupportBranch(string? targetType, bool hasOffensivePayload)
         => targetType == "self" || !hasOffensivePayload && targetType is not ("targetEnemy" or "allEnemies");
 
-    /// <summary>直接治疗与周期回复分开识别；仅前者能由生机绽放改成进攻。</summary>
+    /// <summary>直接治疗与周期回复分开识别；仅前者计入生机绽放直接治疗叠层并改用进攻默认条件。</summary>
     internal static bool IsDirectHeal(JsonElement ability) => JsonRead.Text(ability, "effectType") == "heal"
         || JsonRead.Number(ability, "healingRatio") > 0 || JsonRead.Number(ability, "flatHealing") > 0;
 

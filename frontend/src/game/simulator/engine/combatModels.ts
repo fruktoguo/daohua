@@ -341,6 +341,7 @@ export class CombatantState {
     let tick1sPending = false
     for (let i = 0; i < this._buffs.length; i++) {
       const buff = this._buffs[i]
+      if (buff.stacks > 0 && buff.buffId === BuffIds.Shengjizhanfang) tick1sPending = true
       const effects = buff.effects
       if (!effects) continue
       for (let j = 0; j < effects.length; j++) {
@@ -1090,7 +1091,6 @@ export interface CombatHitContext {
   abilityId: string | null
   doubleAccuracy?: boolean
   zeroDirectDamage?: boolean
-  usesDirectHealingPower?: boolean
   postFinalDamageMultiplier?: number
   /** 友伤（攻守同阵营含自伤）：只派发攻击方侧命中反应，不累积威胁。 */
   friendlyFire?: boolean

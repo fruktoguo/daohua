@@ -154,6 +154,11 @@ release_sources "$ROOT_DIR"
 export RELEASE_MAIN_REVISION="$main_revision" RELEASE_YUO_REVISION="$yuo_revision" RELEASE_PRIVATE_REVISION="$private_revision"
 GIT_REV="$RELEASE_MAIN_REVISION"
 
+# 若私有仓已启用 HD CDN 清单，发版前自动校验本地是否有新增/改动图片未同步，避免漏推 CDN
+if [[ -f "$ROOT_DIR/../DaoHua-Private/frontend/cdn/manifest.json" ]]; then
+  node "$ROOT_DIR/scripts/sync-cdn-assets.mjs" --check
+fi
+
 PKG_VERSION="$(git show "$GIT_REV:version.json" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).version')"
 if [[ -n "$BUMP_TYPE" || ( -n "$EXPLICIT_VERSION" && "$EXPLICIT_VERSION" != "$PKG_VERSION" ) ]]; then
   printf '请先提交目标 version.json 后再发布；本脚本不改写版本文件。\n' >&2

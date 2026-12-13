@@ -182,6 +182,8 @@ internal static class CombatItemTags
                 if (!unit.IsAlive)
                 {
                     unit.Shield = 0;
+                    CombatQingtianRules.ClearStacks(duel, unit);
+                    CombatTraitReactions.ClearShengjiZhanfangStacks(duel, unit);
                     duel.NotifyAliveCountsChanged();
                 }
             }

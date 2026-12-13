@@ -113,6 +113,9 @@ fi
 # 3. 构建前端生产包（若上层门禁刚以同一 APP_VERSION 构建完成，可直接复用免二次打包）
 if [[ "$REUSE_DIST" != "1" ]]; then
   printf '==> 本地极速构建前端生产包 (VITE_APP_VERSION=%s)...\n' "$APP_VERSION"
+  if [[ -f "$ROOT_DIR/../DaoHua-Private/frontend/cdn/manifest.json" ]]; then
+    node "$ROOT_DIR/scripts/sync-cdn-assets.mjs" --check
+  fi
   node scripts/sync-private-modules.mjs
   if [[ -e frontend/src/private-impl/index.ts ]]; then
     (cd frontend && npx --no-install tsc -p tsconfig.private-impl.json --noEmit)

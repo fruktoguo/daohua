@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, memo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react'
 import { RealmBadge } from './RealmBadge'
 import { PillStatLabel, PillBonusLabel, type PillTone } from './PillLabel'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
@@ -475,7 +475,26 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
 
   const equippedTraitIdSet = useMemo(() => new Set(traitIds ?? []), [traitIds])
 
-  const handleToggleTrait = (id: string, cost: number) => {
+  const toggleTraitCtxRef = useRef({
+    equippedTraitCost,
+    t,
+    traitCapacity,
+    traitCatalog,
+  })
+  toggleTraitCtxRef.current = {
+    equippedTraitCost,
+    t,
+    traitCapacity,
+    traitCatalog,
+  }
+
+  const handleToggleTrait = useCallback((id: string, cost: number) => {
+    const {
+      equippedTraitCost: latestCost,
+      t: latestT,
+      traitCapacity: latestCap,
+      traitCatalog: latestCatalog,
+    } = toggleTraitCtxRef.current
     const currentIds = useGameStore.getState().stats.traitIds ?? []
     if (currentIds.includes(id)) {
       const nextIds = currentIds.filter(item => item !== id)
@@ -483,22 +502,22 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     } else {
       const conflictId = findMutuallyExclusiveTrait(currentIds, id)
       if (conflictId) {
-        const currentName = resolveLocalizedEntityName(t, 'trait', id, displayTraitDefinition(traitCatalog, id)?.name)
-        const conflictName = resolveLocalizedEntityName(t, 'trait', conflictId, displayTraitDefinition(traitCatalog, conflictId)?.name)
-        useGameStore.getState().setNotice(t('insight.traits.mutuallyExclusiveTip', {
+        const currentName = resolveLocalizedEntityName(latestT, 'trait', id, displayTraitDefinition(latestCatalog, id)?.name)
+        const conflictName = resolveLocalizedEntityName(latestT, 'trait', conflictId, displayTraitDefinition(latestCatalog, conflictId)?.name)
+        useGameStore.getState().setNotice(latestT('insight.traits.mutuallyExclusiveTip', {
           name: currentName,
           conflict: conflictName,
         }))
         return
       }
-      if (equippedTraitCost + cost > traitCapacity) {
-        useGameStore.getState().setNotice(t('insight.traits.overCapacityTip'))
+      if (latestCost + cost > latestCap) {
+        useGameStore.getState().setNotice(latestT('insight.traits.overCapacityTip'))
         return
       }
       const nextIds = [...currentIds, id]
       gameClient.sendCommand('trait.set', { traitIds: nextIds })
     }
-  }
+  }, [])
 
   // 七项生活技艺：等级/经验进度复用修为曲线前 30 级线性削减的技艺曲线（0 级起步），每级提供对应技艺行动 5% 速度加成
   const techniques = useMemo(() => {
@@ -1245,7 +1264,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                       key={item.id}
                       level={item.level}
                       mode="insight"
-                      onAction={() => handleToggleTrait(item.id, item.def.cost)}
+                      onToggleTrait={handleToggleTrait}
                     />
                   ))}
                 </div>
@@ -1328,7 +1347,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                         key={item.id}
                         level={item.level}
                         mode="insight"
-                        onAction={() => handleToggleTrait(item.id, item.def.cost)}
+                        onToggleTrait={handleToggleTrait}
                       />
                     )
                   })}

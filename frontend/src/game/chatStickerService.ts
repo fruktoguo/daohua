@@ -1,9 +1,18 @@
+import {
+  getLocalFallbackForCdnUrl,
+  isCdnAssetUrl,
+  reportCdnAssetLoadFailure,
+  reportCdnAssetLoadSuccess,
+} from './cdnAssets.ts'
 import { getQqEmojiUrls, QQ_EMOJI_LIST } from './qqEmojis.ts'
 import {
+  type ChatImageRateLimitMeta,
+  ChatImageUploadError,
   computeBlobSha256,
   computeTextSha256,
   detectRasterImageMime,
   fetchImageBlobForCaching,
+  isMemberStickerUploadEligible,
   readChatImageBody,
   uploadChatImage,
 } from './chatImageUploadService.ts'
@@ -62,14 +71,19 @@ export interface StickerTombstone {
 
 export interface AddStickerResult {
   ok: boolean
-  reason?: 'invalid' | 'duplicate' | 'limit'
+  reason?: 'invalid' | 'duplicate' | 'limit' | 'rate_limited'
   item?: CustomStickerItem
+  errorDetail?: string
+  rateLimitMeta?: ChatImageRateLimitMeta
 }
 
 export interface EnsureStickerReadyResult {
   url: string
   healed: boolean
   missingLocalBlob: boolean
+  rateLimited?: boolean
+  rateLimitMeta?: ChatImageRateLimitMeta
+  healFailed?: boolean
   stickerId?: string
 }
 
@@ -78,6 +92,9 @@ export interface PrepareDraftStickersResult {
   body: string
   healedCount: number
   missingLocalBlob?: boolean
+  rateLimited?: boolean
+  rateLimitMeta?: ChatImageRateLimitMeta
+  healFailed?: boolean
 }
 
 interface EmojiFrequencyRecord {
@@ -654,7 +671,57 @@ class ChatStickerService {
       return { ok: false, reason: 'duplicate', item: duplicateByHash }
     }
 
-    return this.addCustomStickerDetailed(trimmed, { sha256, mime, blob, skipCacheFetch: true })
+    // 添加到表情包时，若当前角色具备有效月卡且服务端启用会员托管，自动压缩（≤1 MB）转存至会员账号相册
+    let finalUrl = trimmed
+    let finalSha = sha256
+    let finalMime = mime
+    let finalBlob = blob
+    const memberEligible = await isMemberStickerUploadEligible()
+    if (generation !== this.generation) return invalid
+    if (memberEligible) {
+      try {
+        const uploaded = await uploadChatImage(blob, { mode: 'sticker' })
+        if (generation !== this.generation) return invalid
+        finalUrl = uploaded.url
+        finalSha = uploaded.sha256
+        finalMime = uploaded.mime
+        finalBlob = uploaded.blob
+        const duplicateAfterCompress = this.loadStickers().find(
+          item => item.sha256 === finalSha || item.stickerId === finalSha || item.url === finalUrl
+        )
+        if (duplicateAfterCompress) {
+          await this.saveImageBlob(finalUrl, finalBlob, finalSha)
+          if (generation !== this.generation) return invalid
+          if (duplicateAfterCompress.needsReupload) {
+            this.updateStickerUrl(duplicateAfterCompress.url, finalUrl, finalSha, finalMime)
+          }
+          return { ok: false, reason: 'duplicate', item: duplicateAfterCompress }
+        }
+      } catch (err) {
+        if (generation !== this.generation) return invalid
+        if (err instanceof ChatImageUploadError && err.code === 'CHAT_IMAGE_RATE_LIMITED') {
+          return {
+            ok: false,
+            reason: 'rate_limited',
+            errorDetail: err.detail,
+            rateLimitMeta: {
+              detail: err.detail,
+              window: err.window,
+              limit: err.limit,
+              retryAfterSeconds: err.retryAfterSeconds,
+            },
+          }
+        }
+        // 其他偶发图床波动时退回原直链收藏并保留本地 Blob，后续发前自动自愈重传
+      }
+    }
+
+    return this.addCustomStickerDetailed(finalUrl, {
+      sha256: finalSha,
+      mime: finalMime,
+      blob: finalBlob,
+      skipCacheFetch: true,
+    })
   }
 
   /** 从自定义表情包删除单个条目 */
@@ -906,7 +973,10 @@ class ChatStickerService {
     }
 
     try {
-      const uploadFn = uploader ?? uploadChatImage
+      const uploadFn = uploader ?? (b => uploadChatImage(b, {
+        mode: sticker ? 'sticker' : 'temp',
+        forceReupload: true,
+      }))
       const res = await uploadFn(blob)
       if (generation !== this.generation) return stale
       if (res?.url) {
@@ -929,11 +999,33 @@ class ChatStickerService {
           stickerId: resolvedSha ?? sticker?.stickerId,
         }
       }
-    } catch {
-      // 重传失败保留现状，等待下次重试
+    } catch (err) {
+      if (generation !== this.generation) return stale
+      if (err instanceof ChatImageUploadError && err.code === 'CHAT_IMAGE_RATE_LIMITED') {
+        return {
+          url: trimmed,
+          healed: false,
+          missingLocalBlob: false,
+          rateLimited: true,
+          rateLimitMeta: {
+            detail: err.detail,
+            window: err.window,
+            limit: err.limit,
+            retryAfterSeconds: err.retryAfterSeconds,
+          },
+          healFailed: true,
+          stickerId: sticker?.stickerId,
+        }
+      }
     }
 
-    return { url: trimmed, healed: false, missingLocalBlob: false, stickerId: sticker?.stickerId }
+    return {
+      url: trimmed,
+      healed: false,
+      missingLocalBlob: false,
+      healFailed: true,
+      stickerId: sticker?.stickerId,
+    }
   }
 
   /** 兼容旧签名：返回自愈后的有效 URL */
@@ -965,8 +1057,20 @@ class ChatStickerService {
 
       const res = await this.ensureStickerReadyForSend(candidateUrl)
       if (generation !== this.generation) return { ok: false, body: draft, healedCount }
+      if (res.rateLimited) {
+        return {
+          ok: false,
+          body: draft,
+          healedCount,
+          rateLimited: true,
+          rateLimitMeta: res.rateLimitMeta,
+        }
+      }
       if (res.missingLocalBlob) {
         return { ok: false, body: draft, healedCount, missingLocalBlob: true }
+      }
+      if (res.healFailed) {
+        return { ok: false, body: draft, healedCount, healFailed: true }
       }
       if (res.url && res.url !== candidateUrl) {
         updatedBody = updatedBody.split(candidateUrl).join(res.url)
@@ -1188,13 +1292,13 @@ class ChatStickerService {
           if (generation !== this.generation) return
           if (blob) {
             try {
-              const res = await uploadChatImage(blob)
+              const res = await uploadChatImage(blob, { mode: 'sticker', forceReupload: true })
               if (generation !== this.generation) return
-              await this.saveImageBlob(res.url, blob, res.sha256)
+              await this.saveImageBlob(res.url, res.blob, res.sha256)
               if (generation !== this.generation) return
               this.updateStickerUrl(item.url, res.url, res.sha256, res.mime)
             } catch {
-              // 图床暂不可用，下轮继续
+              // 图床暂不可用或触发频控，下轮继续
             }
           }
           continue
@@ -1429,8 +1533,24 @@ class ChatStickerService {
       return trimmed
     }
 
-    const fetched = await fetchImageBlobForCaching(trimmed)
-    if (!fetched || generation !== this.generation) return trimmed
+    const isBuiltinCdn = isCdnAssetUrl(trimmed)
+    const fetched = await fetchImageBlobForCaching(
+      trimmed,
+      isBuiltinCdn ? { allowServerProxy: false } : undefined,
+    )
+    if (!fetched || generation !== this.generation) {
+      if (isBuiltinCdn && !fetched) {
+        reportCdnAssetLoadFailure(trimmed)
+        const localFallback = getLocalFallbackForCdnUrl(trimmed)
+        if (localFallback && localFallback !== trimmed && generation === this.generation) {
+          return this.loadImageWithCache(localFallback, sha256)
+        }
+      }
+      return trimmed
+    }
+    if (isBuiltinCdn) {
+      reportCdnAssetLoadSuccess(trimmed)
+    }
     const computedSha = sha256 || (await computeBlobSha256(fetched.blob).catch(() => ''))
     if (generation !== this.generation) return trimmed
     await this.saveImageBlob(trimmed, fetched.blob, computedSha)
@@ -1557,18 +1677,22 @@ class ChatStickerService {
         while (currentIndex < items.length) {
           const item = items[currentIndex++]
           if (!item) break
-          const { cfUrl, localUrl } = getQqEmojiUrls(item.qsid)
+          const { cdnUrl, localUrl } = getQqEmojiUrls(item.qsid)
 
-          if (this.getCachedUrl(cfUrl) || this.getCachedUrl(localUrl)) {
+          if ((cdnUrl && this.getCachedUrl(cdnUrl)) || this.getCachedUrl(localUrl)) {
             continue
           }
 
-          try {
-            const resolved = await this.loadImageWithCache(cfUrl)
-            if (resolved === cfUrl) {
-              await this.loadImageWithCache(localUrl)
+          if (cdnUrl) {
+            try {
+              const resolved = await this.loadImageWithCache(cdnUrl)
+              if (resolved === cdnUrl) {
+                await this.loadImageWithCache(localUrl)
+              }
+            } catch {
+              await this.loadImageWithCache(localUrl).catch(() => {})
             }
-          } catch {
+          } else {
             await this.loadImageWithCache(localUrl).catch(() => {})
           }
         }

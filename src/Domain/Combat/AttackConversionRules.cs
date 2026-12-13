@@ -25,24 +25,28 @@ public static class AttackConversionRules
     internal static bool IsActive(CombatantState unit) => unit.BuffStacks(YinSuppressionId) > 0
         || unit.BuffStacks(YangSuppressionId) > 0;
 
-    /// <summary>辨认换波可携带、结束行动时成对清除的转换状态。</summary>
+    /// <summary>辨认换波可携带、结束行动时成对清除的双极转换状态。</summary>
     internal static bool IsConversionBuff(string id) => id is "buff.shuangji-yin" or "buff.shuangji-yang"
         or YinSuppressionId or YangSuppressionId;
 
-    /// <summary>双极两态只沿原行动携带，不允许随角色级 Buff 进入另一条行动或新会话。</summary>
+    /// <summary>辨认仅限同场单战斗行动跨波保留、换行动/改锚/入队/入斗法时隔离的单行动专属携带状态（双极转换与生机绽放）。</summary>
+    internal static bool IsSingleActionCarryBuff(string id)
+        => IsConversionBuff(id) || id == CombatTraitRules.ShengjiZhanfangBuffId;
+
+    /// <summary>单行动专属跨波状态（双极与生机绽放）只沿原行动携带，不允许随角色级 Buff 进入另一条行动、组队快照或斗法视图。</summary>
     public static PlayerCombatBuffState WithoutConversion(PlayerCombatBuffState carry)
-        => carry.Buffs.Any(b => IsConversionBuff(b.BuffId))
-            ? new(carry.Buffs.Where(b => !IsConversionBuff(b.BuffId)).ToArray())
+        => carry.Buffs.Any(b => IsSingleActionCarryBuff(b.BuffId))
+            ? new(carry.Buffs.Where(b => !IsSingleActionCarryBuff(b.BuffId)).ToArray())
             : carry;
 
-    /// <summary>从当前波次的携带镜像抽出双极，剩余秒数已按战斗时钟定格。</summary>
+    /// <summary>从当前波次的携带镜像抽出单行动专属状态（双极与生机绽放），剩余秒数已按战斗时钟定格。</summary>
     internal static PlayerCombatBuffState? ConversionCarry(PlayerCombatBuffState carry)
     {
-        if (!carry.Buffs.Any(b => IsConversionBuff(b.BuffId))) return null;
-        return new(carry.Buffs.Where(b => IsConversionBuff(b.BuffId)).ToArray());
+        if (!carry.Buffs.Any(b => IsSingleActionCarryBuff(b.BuffId))) return null;
+        return new(carry.Buffs.Where(b => IsSingleActionCarryBuff(b.BuffId)).ToArray());
     }
 
-    /// <summary>从波中单位实时快照提取未到期的双极转换并按已耗时折算剩余秒数，供单人波中应战切入斗法前转存。</summary>
+    /// <summary>从波中单位实时快照提取未到期的单行动专属状态（双极与生机绽放）并按已耗时折算剩余秒数，供单人波中应战切入斗法前转存。</summary>
     public static PlayerCombatBuffState? ExtractFromCombatSnapshot(
         IReadOnlyList<CombatBuffState>? buffs,
         double battleElapsedSeconds)
@@ -52,7 +56,7 @@ public static class AttackConversionRules
         for (var i = 0; i < buffs.Count; i++)
         {
             var buff = buffs[i];
-            if (!IsConversionBuff(buff.BuffId) || buff.ResetOnWave) continue;
+            if (!IsSingleActionCarryBuff(buff.BuffId) || buff.ResetOnWave) continue;
             var remaining = buff.ExpiresAtSeconds - battleElapsedSeconds;
             if (!(remaining > 1e-9)) continue;
             carries ??= [];
@@ -62,20 +66,20 @@ public static class AttackConversionRules
         return carries is { Count: > 0 } ? new PlayerCombatBuffState(carries) : null;
     }
 
-    /// <summary>滤除单位实时快照列表中的双极转换状态；若无双极转换则原引用返回。</summary>
+    /// <summary>滤除单位实时快照列表中的单行动专属状态（双极与生机绽放）；若无匹配项则原引用返回。</summary>
     public static IReadOnlyList<CombatBuffState>? WithoutConversion(IReadOnlyList<CombatBuffState>? buffs)
     {
         if (buffs is null || buffs.Count == 0) return buffs;
         var hasAny = false;
         for (var i = 0; i < buffs.Count; i++)
         {
-            if (IsConversionBuff(buffs[i].BuffId))
+            if (IsSingleActionCarryBuff(buffs[i].BuffId))
             {
                 hasAny = true;
                 break;
             }
         }
-        return hasAny ? buffs.Where(static b => !IsConversionBuff(b.BuffId)).ToArray() : buffs;
+        return hasAny ? buffs.Where(static b => !IsSingleActionCarryBuff(b.BuffId)).ToArray() : buffs;
     }
 }
 

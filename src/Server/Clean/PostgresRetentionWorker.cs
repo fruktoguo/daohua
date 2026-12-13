@@ -51,6 +51,7 @@ public sealed class PostgresRetentionRepository(
         FinishedDouDiZhuGames,
         TerminalNpcOffers,
         ExpiredNpcBailoutUsage,
+        ExpiredChatImageUploadEvents,
         Count
     }
 
@@ -413,6 +414,15 @@ public sealed class PostgresRetentionRepository(
                 USING ({0}) doomed
                 WHERE u.day_key = doomed.day_key AND u.player_id = doomed.player_id
                 """),
+
+            // 13. 传音会员图床上传频控滑动窗口事件：清理超过 25 小时的历史频控行（覆盖 24 小时日限流窗口并预留 1 小时余量）。
+            new(CleanupStepKind.ExpiredChatImageUploadEvents, now - TimeSpan.FromHours(25), normalBatch, """
+                SELECT event_id
+                FROM social.chat_image_upload_events
+                WHERE uploaded_at < $1
+                ORDER BY uploaded_at
+                LIMIT $2
+                """, "DELETE FROM social.chat_image_upload_events e USING ({0}) doomed WHERE e.event_id = doomed.event_id"),
         ];
 
         var totals = new int[(int)CleanupStepKind.Count];
@@ -510,7 +520,8 @@ public sealed class PostgresRetentionRepository(
                 + totals[(int)CleanupStepKind.DeletedGuidePosts]
                 + totals[(int)CleanupStepKind.FinishedDouDiZhuGames]
                 + totals[(int)CleanupStepKind.TerminalNpcOffers]
-                + totals[(int)CleanupStepKind.ExpiredNpcBailoutUsage]);
+                + totals[(int)CleanupStepKind.ExpiredNpcBailoutUsage]
+                + totals[(int)CleanupStepKind.ExpiredChatImageUploadEvents]);
 
         if (result.Total > 0)
             logger.LogInformation(

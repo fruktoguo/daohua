@@ -21,6 +21,10 @@ BenchmarkDotNet.Artifacts/
 frontend/src/private-impl
 frontend/src/private-impl/
 
+# 私有游戏资源 CDN 映射清单挂载点（scripts/sync-private-modules.mjs 从 ../DaoHua-Private/frontend/cdn 挂载；开源部署缺失即全走同源）
+frontend/src/private-cdn
+frontend/src/private-cdn/
+
 # 本地运行数据和持久化状态
 /data/
 **/data/snapshots/

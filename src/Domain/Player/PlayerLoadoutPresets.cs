@@ -28,6 +28,19 @@ public sealed record PlayerLoadoutPreset(Guid Id, string Name, PlayerLoadoutPres
 /// <summary>开场已解析的合法组合；可随参与者私有回执持久交付。</summary>
 public sealed record PlayerLoadoutPresetApplication(PlayerLoadoutPresetConfig Config, IReadOnlyList<string> Skipped);
 
+/// <summary>配装预设保存校验失败异常，携带细分预设错误码与被拒绝的条目列表。</summary>
+public sealed class LoadoutPresetValidationException(
+    string presetErrorCode,
+    string message,
+    IReadOnlyList<string>? skippedEntries = null) : DomainException(DomainErrorCode.InvalidArgument, message)
+{
+    /// <summary>面向前端精确区分的配装校验错误码（如 <c>LOADOUT_PRESET_INVALID_ITEMS</c>、<c>LOADOUT_PRESET_TOO_LARGE</c>）。</summary>
+    public string PresetErrorCode { get; } = presetErrorCode;
+
+    /// <summary>校验过程中因缺货、未习得、互斥或超容而被拒绝的原始条目清单。</summary>
+    public IReadOnlyList<string>? SkippedEntries { get; } = skippedEntries;
+}
+
 /// <summary>个人行动与组队冻结共享的最终组合校验和应用。</summary>
 public static class PlayerLoadoutPresets
 {
@@ -147,9 +160,19 @@ public static class PlayerLoadoutPresets
             ConsumableTriggers = NormalizeTriggers(config.ConsumableTriggers, itemIds, data, forAbility: false)
         };
         var resolved = Resolve(player, normalized, data, balance);
-        if (resolved.Skipped.Count != 0) throw Invalid("配装中含有不可选或互斥的条目：" + FormatSkippedDisplayNames(resolved.Skipped, data));
+        if (resolved.Skipped.Count != 0)
+        {
+            throw new LoadoutPresetValidationException(
+                "LOADOUT_PRESET_INVALID_ITEMS",
+                "配装中含有不可选或互斥的条目：" + FormatSkippedDisplayNames(resolved.Skipped, data),
+                resolved.Skipped);
+        }
         if (JsonSerializer.SerializeToUtf8Bytes(normalized, PersistenceJson.Options).Length > MaxConfigBytes)
-            throw Invalid("配装配置过大，请减少自定义释放条件。");
+        {
+            throw new LoadoutPresetValidationException(
+                "LOADOUT_PRESET_TOO_LARGE",
+                "配装配置过大，请减少自定义释放条件。");
+        }
         return normalized;
     }
 
@@ -321,7 +344,28 @@ public static class PlayerLoadoutPresets
         changed |= ApplyTriggers(player.Loadout.ConsumableTriggers, config.ConsumableTriggers, ConsumableIds(config.AbilitySlots, config.AutoUseSlots));
         if (changed) player.MarkDirty(PlayerSectionKind.Loadout);
 
-        // 符箓装入主动术法槽时，必须继承此前在自动用品槽中尚未结束的冷却，防止借换槽规避符箓 CD。
+        // 切换配装覆盖自动用品槽前，将原自动槽中所有仍带正冷却的符箓统一保高归档至 TalismanCooldowns，
+        // 防止通过切装卸空或替换符箓后再装回自动槽/主动术法槽来洗掉符箓 CD。
+        var talismanCooldownTouched = false;
+        for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
+        {
+            var autoSlot = player.Settings.AutoUseSlots[s];
+            if (string.IsNullOrWhiteSpace(autoSlot.ItemId) || autoSlot.CooldownUntilUnixSeconds <= 0) continue;
+            var isTalisman = data is not null
+                ? data.Items.TryGetValue(new ItemId(autoSlot.ItemId), out var oldItem)
+                    && string.Equals(oldItem.DisplaySubCategory, TechniqueCatalog.Talisman, StringComparison.Ordinal)
+                : autoSlot.ItemId.EndsWith("-talisman", StringComparison.Ordinal)
+                    || player.Combat.TalismanCooldowns.ContainsKey(autoSlot.ItemId);
+            if (!isTalisman) continue;
+            if (autoSlot.CooldownUntilUnixSeconds > player.Combat.TalismanCooldowns.GetValueOrDefault(autoSlot.ItemId))
+            {
+                player.Combat.TalismanCooldowns[autoSlot.ItemId] = autoSlot.CooldownUntilUnixSeconds;
+                talismanCooldownTouched = true;
+            }
+        }
+        if (talismanCooldownTouched)
+            player.MarkDirty(PlayerSectionKind.Combat);
+
         HashSet<string>? abilityTalismans = null;
         for (var i = 1; i < config.AbilitySlots.Count; i++)
         {
@@ -329,21 +373,6 @@ public static class PlayerLoadoutPresets
             if (slotId is null || !slotId.StartsWith("item.", StringComparison.Ordinal)) continue;
             abilityTalismans ??= new HashSet<string>(StringComparer.Ordinal);
             abilityTalismans.Add(slotId);
-            var maxClearedCooldown = 0d;
-            for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
-            {
-                var autoSlot = player.Settings.AutoUseSlots[s];
-                if (string.Equals(autoSlot.ItemId, slotId, StringComparison.Ordinal)
-                    && autoSlot.CooldownUntilUnixSeconds > maxClearedCooldown)
-                {
-                    maxClearedCooldown = autoSlot.CooldownUntilUnixSeconds;
-                }
-            }
-            if (maxClearedCooldown > player.Combat.TalismanCooldowns.GetValueOrDefault(slotId))
-            {
-                player.Combat.TalismanCooldowns[slotId] = maxClearedCooldown;
-                player.MarkDirty(PlayerSectionKind.Combat);
-            }
         }
 
         var selectedAutoUse = abilityTalismans is null

@@ -3,6 +3,7 @@ import { isExternalLocaleActive } from '../game/entityNames'
 import { resolveTapTapLoginErrorKey, useAccountStore } from '../network/account'
 import { getApiUrl } from '../network/apiUrl'
 import { useT } from '../i18n'
+import { isImeComposingKeyEvent } from './Modal'
 
 /** 登录注册页 Props */
 interface LoginPageProps {
@@ -342,6 +343,13 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                       key={item.account}
                       className={`saved-account-chip${loginAccount === item.account ? ' selected' : ''}`}
                       onClick={() => handleSelectSaved(item.account)}
+                      onKeyDown={e => {
+                        if (e.target !== e.currentTarget || isImeComposingKeyEvent(e.nativeEvent)) return
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          handleSelectSaved(item.account)
+                        }
+                      }}
                       role="button"
                       tabIndex={0}
                     >
@@ -350,6 +358,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                         <span className="saved-account-id">{t('app.login.accountPrefix', { account: item.account })}</span>
                       </div>
                       <button
+                        aria-label={`${t('app.login.removeSavedTitle')} ${item.account}`}
                         type="button"
                         className="saved-account-remove"
                         onClick={e => handleRemoveSaved(e, item.account)}

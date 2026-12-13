@@ -128,7 +128,9 @@ public sealed partial class PlayerAggregate
             Progression.TiliUpdatedAtUnixSeconds = tiliUpdatedAt;
         }
         Combat.Skills = settlement.Skills;
-        Combat.Buffs = settlement.Buffs ?? PlayerCombatBuffState.Empty;
+        Combat.Buffs = settlement.Buffs is { } settledBuffs
+            ? AttackConversionRules.WithoutConversion(settledBuffs)
+            : PlayerCombatBuffState.Empty;
         if (settlement.ConsumableSlots is { } consumableSlots)
         {
             // 成员可能已等待到投影之后的墙钟；延迟消费不能把已过期周期重新充回槽位。

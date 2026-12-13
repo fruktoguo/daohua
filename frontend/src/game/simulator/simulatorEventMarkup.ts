@@ -162,7 +162,7 @@ function resolveBuiltinZhEntityName(kind: SimulatorRichRefKind, id: string): str
         const raw = id.slice('ability-buff:'.length)
         const colonIdx = raw.indexOf(':')
         const cleanId = colonIdx > 0 ? raw.slice(0, colonIdx) : raw
-        return cleanId.startsWith('item.')
+        return cleanId.startsWith('item.') || cleanId.startsWith('equipment.')
           ? resolveBuiltinZhEntityName('item', cleanId)
           : resolveBuiltinZhEntityName('ability', cleanId)
       }

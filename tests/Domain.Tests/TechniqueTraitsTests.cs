@@ -120,7 +120,7 @@ public sealed class TechniqueTraitsTests
         UnlockAndSetLevel(player, CombatTraitRules.SlowCraftTraitId, 1);
         UnlockAndSetLevel(player, CombatTraitRules.MachineGodBlessingTraitId, 1);
 
-        var ex = Assert.Throws<DomainException>(() =>
+        var ex = Assert.ThrowsAny<DomainException>(() =>
             player.Progression.SetTraits([CombatTraitRules.PipelineTraitId, CombatTraitRules.SlowCraftTraitId]));
         Assert.Equal(DomainErrorCode.InvalidArgument, ex.Code);
         Assert.Contains("互斥", ex.Message);
@@ -132,7 +132,7 @@ public sealed class TechniqueTraitsTests
         // 配装预设保存拒绝同时包含互斥特质；Resolve 跳过冲突项并保留先出现项
         var conflictingConfig = new PlayerLoadoutPresetConfig(
             [], [], [CombatTraitRules.PipelineTraitId, CombatTraitRules.SlowCraftTraitId], []);
-        Assert.Throws<DomainException>(() =>
+        Assert.ThrowsAny<DomainException>(() =>
             PlayerLoadoutPresets.ValidateForSave(player, conflictingConfig, catalog, _ => 0));
 
         var resolved = PlayerLoadoutPresets.Resolve(player, conflictingConfig, catalog, _ => 0);

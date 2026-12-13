@@ -13,7 +13,7 @@ import { isExternalLocaleActive, resolveLocalizedEntityName } from './entityName
 // 抗性减伤由服务端 src/Ecs/Combat/DeterministicCombatEngine.cs 的 ResolveHit 结算：
 //   R = 有效抗性 × K + 1，R_eff = max(R, 2 × √(原始伤害 × R))
 //   实际伤害 = 原始伤害 × (原始伤害 / (原始伤害 + R_eff))
-// K = 守方等阶（BaseAttributeCatalog.TierAt(level)，T1=1 … T12=12），不是固定常数 5。
+// K = 守方等阶的平方（Tier²，Tier = BaseAttributeCatalog.TierAt(level)，T1=1、T2=4 … T12=144），不是固定常数 5。
 // 前端只渲染数值与公式说明（见 insight.combat.armorTooltip / magicResTooltip），不得再引入固定减伤系数。
 
 // =========================================================================
@@ -1545,7 +1545,7 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
   'trait.xueqihuadun': {
     id: 'trait.xueqihuadun', name: '血气化盾', quality: 6, cost: 20,
     flavor: '燃血凝罡铸坚壁',
-    mechanics: scale => `开战及战斗中每 5 秒，将当前气血超出 20% 最大生命的部分视作受击伤害扣除（计入受击反应），并按 ${fmtTraitNumber(100 * scale)}% 转化为战内永久护盾；每波战斗结束时，剩余护盾等量转化为治疗（受治疗增幅加成）`,
+    mechanics: scale => `开战及战斗中每 5 秒，将当前气血超出 20% 最大生命的部分视作受击伤害扣除（计入受击反应），并按 ${fmtTraitNumber(100 * scale)}% 转化为战内永久护盾；每波战斗结束时，剩余护盾等量转化为治疗（不受治疗增幅加成）`,
   },
   'trait.shanshenbu': {
     id: 'trait.shanshenbu', name: '闪身步', quality: 5, cost: 15,
@@ -1647,6 +1647,7 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
     id: 'trait.shengjizhanfang', name: '生机绽放', quality: 6, cost: 20,
     flavor: '枯荣一脉，春生亦可夺生', localizedDescription: true,
     mechanics: scale => getT()('game.traitMechanics.shengjizhanfang', { pct: fmtTraitNumber(100 * scale) }),
+    buff: { buffId: 'buff.shengjizhanfang', name: '生机绽放' },
   },
   'trait.wobudaole': {
     id: 'trait.wobudaole', name: '我不导了', quality: 5, cost: 15,

@@ -262,7 +262,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
     setUploadingImage(true)
     setFormError(null)
     try {
-      const uploaded = await uploadChatImage(file)
+      const uploaded = await uploadChatImage(file, { mode: 'temp' })
       if (isStale()) return
       const safeAlt = file.name.replace(/\.[^.]+$/, '').replace(/[\[\]\r\n]/g, '').trim() || t('social.guide.toolImage')
       insertAtCursor({ prefix: `![${safeAlt}](${uploaded.url})`, blockNewline: true })
@@ -270,7 +270,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
     } catch (err) {
       if (isStale()) return
       if (err instanceof Error && err.name === 'AbortError') return
-      if (err instanceof Error && err.message === 'IMAGE_TOO_LARGE') {
+      if ((err as { code?: string } | null)?.code === 'IMAGE_TOO_LARGE' || (err instanceof Error && err.message === 'IMAGE_TOO_LARGE')) {
         setFormError(t('combat.chat.uploadImageTooLarge'))
       } else {
         setFormError(t('social.guide.uploadFailed'))

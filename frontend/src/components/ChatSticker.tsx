@@ -5,7 +5,11 @@ import { FloatingMenuItem, FloatingMenuGroup, FloatingPopover } from './Floating
 import { ChatImageLightbox } from './ChatImageLightbox'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
-import { uploadChatImage } from '../game/chatImageUploadService'
+import {
+  ChatImageUploadError,
+  formatChatImageRateLimitMessage,
+  uploadChatImage,
+} from '../game/chatImageUploadService'
 import { Icon } from './Icon'
 
 export interface ChatStickerProps {
@@ -84,6 +88,10 @@ function ChatStickerImage({
         useGameStore.getState().setNotice(t('combat.chat.stickerLimitReached', { max: MAX_CUSTOM_STICKERS }))
       } else if (res.reason === 'duplicate') {
         useGameStore.getState().setNotice(t('combat.chat.stickerAlreadyAdded'))
+      } else if (res.reason === 'rate_limited') {
+        useGameStore.getState().setNotice(
+          formatChatImageRateLimitMessage(t, res.rateLimitMeta ?? { detail: res.errorDetail }),
+        )
       } else {
         useGameStore.getState().setNotice(t('combat.chat.stickerInvalidImage'))
       }
@@ -124,13 +132,20 @@ function ChatStickerImage({
     const targetUrl = imageUrl || trimmedUrl
     setIsHealing(true)
     try {
-      const res = await chatStickerService.ensureStickerReadyForSend(targetUrl, blob => uploadChatImage(blob))
+      const res = await chatStickerService.ensureStickerReadyForSend(
+        targetUrl,
+        blob => uploadChatImage(blob, { mode: isSaved ? 'sticker' : 'temp', forceReupload: true }),
+      )
       if (!mountedRef.current || generation !== chatStickerService.getGeneration()) return
       if (res.healed && res.url && res.url !== targetUrl) {
         setImageUrl(res.url)
         setIsError(false)
         setIsLoaded(false)
         useGameStore.getState().setNotice(t('combat.chat.stickerHealSuccess'))
+      } else if (res.rateLimited) {
+        if (manual) {
+          useGameStore.getState().setNotice(formatChatImageRateLimitMessage(t, res.rateLimitMeta))
+        }
       } else if (res.missingLocalBlob) {
         if (manual) {
           useGameStore.getState().setNotice(t('combat.chat.stickerMissingLocalBlob'))
@@ -139,10 +154,14 @@ function ChatStickerImage({
         setIsError(false)
         setIsLoaded(false)
       }
-    } catch {
+    } catch (err) {
       if (manual && mountedRef.current && generation === chatStickerService.getGeneration()) {
-        setIsError(false)
-        setIsLoaded(false)
+        if (err instanceof ChatImageUploadError && err.code === 'CHAT_IMAGE_RATE_LIMITED') {
+          useGameStore.getState().setNotice(formatChatImageRateLimitMessage(t, err))
+        } else {
+          setIsError(false)
+          setIsLoaded(false)
+        }
       }
     } finally {
       if (mountedRef.current && generation === chatStickerService.getGeneration()) setIsHealing(false)

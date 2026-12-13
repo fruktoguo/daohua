@@ -35,7 +35,7 @@ import { DropdownSelect } from './DropdownSelect'
 import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { Icon } from './Icon'
 import { FloatingPopover, FloatingTooltip, type FloatingPlacement } from './FloatingPopover'
-import { Modal } from './Modal'
+import { isImeComposingKeyEvent, Modal } from './Modal'
 import { OptionToggle, type OptionToggleOption } from './OptionToggle'
 import { PresenceBadge } from './PresenceBadge'
 import { UnitNumber } from './UnitNumber'
@@ -419,6 +419,7 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
   const myValuationBreakdown = useSocialStore(state => state.myValuationBreakdown)
   const myPartyId = useSocialStore(state => state.party?.partyId ?? null)
   const myPlayerId = useGameStore(state => state.playerId)
+  const connection = useGameStore(state => state.connection)
   const dungeons = useGameStore(state => state.dungeons)
   const isLeader = useSocialStore(state => {
     const party = state.party
@@ -435,18 +436,23 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
     dungeonRepeatCount: -1,
   })
 
-  const refresh = (): void => {
-    gameClient.requestPartyLobby({
-      activityKind: filter.activityKind === PartyActivityKind.Any ? null : filter.activityKind,
-      nodeId: filter.nodeId || null,
-      minValuation: parseMinValuation(filter.minValuation) || null,
-    })
-  }
+  const filterRef = useRef(filter)
+  filterRef.current = filter
 
-  // 进入大厅分区即拉取一次当前视图（仅挂载时）；后续由筛选条件变化手动刷新。
-  useEffect(() => {
-    refresh()
+  const refresh = useCallback((): void => {
+    const current = filterRef.current
+    gameClient.requestPartyLobby({
+      activityKind: current.activityKind === PartyActivityKind.Any ? null : current.activityKind,
+      nodeId: current.nodeId || null,
+      minValuation: parseMinValuation(current.minValuation) || null,
+    })
   }, [])
+
+  // 进入大厅分区且连接在线并完成玩家身份同步后自动拉取一次当前视图；断线重连或切号后自动重刷。
+  useEffect(() => {
+    if (!myPlayerId || connection !== 'online') return
+    refresh()
+  }, [connection, myPlayerId, refresh])
 
   return (
     <section className="party-card">
@@ -685,6 +691,11 @@ const LeaderProfileModal = memo(function LeaderProfileModal({ onClose }: {
   })
   // 会话进行中调整槽位需二次确认（§21.13：阵容锁定，变动即散场）
   const [pendingSlots, setPendingSlots] = useState<number | null>(null)
+  useEffect(() => {
+    if (pendingSlots !== null && (!party?.activeSession || pendingSlots < (party?.members.length ?? 0))) {
+      setPendingSlots(null)
+    }
+  }, [party?.activeSession, party?.members.length, pendingSlots])
   if (!party) return null
 
   const submit = (): void => {
@@ -845,6 +856,35 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
   const preparationGeneration = party?.members.find(member => member.playerId === myPlayerId)?.preparationGeneration
   const readyPending = useSocialStore(state => Boolean(preparationGeneration && state.readyPendingGeneration === preparationGeneration))
   const [kickTarget, setKickTarget] = useState<{ playerId: string; name: string } | null>(null)
+  const prevPartyIdRef = useRef<string | null>(party?.partyId ?? null)
+  useEffect(() => {
+    const currentPartyId = party?.partyId ?? null
+    if (prevPartyIdRef.current !== currentPartyId) {
+      prevPartyIdRef.current = currentPartyId
+      setEditing(false)
+      setConfirmLeave(false)
+      setConfirmDisband(false)
+      setConfirmQuitSession(null)
+      setKickTarget(null)
+      return
+    }
+    if (!party) return
+    const leader = party.leaderId === myPlayerId
+    if (!leader) {
+      setEditing(false)
+      setConfirmDisband(false)
+      setKickTarget(null)
+    } else if (kickTarget && !party.members.some(m => m.playerId === kickTarget.playerId)) {
+      setKickTarget(null)
+    }
+    if (
+      confirmQuitSession &&
+      (party.activeSession?.sessionId !== confirmQuitSession.sessionId ||
+        preparationGeneration !== confirmQuitSession.preparationGeneration)
+    ) {
+      setConfirmQuitSession(null)
+    }
+  }, [confirmQuitSession, kickTarget, myPlayerId, party, preparationGeneration])
   if (!party) return null
 
   const isLeader = party.leaderId === myPlayerId
@@ -1059,6 +1099,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
                 className="party-slot-card is-viewable"
                 onClick={() => requestPlayerCard(member.playerId)}
                 onKeyDown={event => {
+                  if (event.target !== event.currentTarget || isImeComposingKeyEvent(event.nativeEvent)) return
                   if (event.key !== 'Enter' && event.key !== ' ') return
                   event.preventDefault()
                   requestPlayerCard(member.playerId)
@@ -1173,7 +1214,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
         )}
       </section>
 
-      {editing && <LeaderProfileModal onClose={() => setEditing(false)} />}
+      {editing && isLeader && <LeaderProfileModal onClose={() => setEditing(false)} />}
 
 
       <ConfirmDialog
@@ -1196,15 +1237,15 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
         description={t('social.confirm.disbandDesc') + sessionSuffix}
         onClose={() => setConfirmDisband(false)}
         onConfirm={() => gameClient.sendSocialAction('party.disband')}
-        open={confirmDisband}
+        open={confirmDisband && isLeader}
         title={t('social.confirm.disbandTitle')}
       />
       <ConfirmDialog
         danger
         description={t('social.confirm.kickDesc', { name: kickTarget?.name ?? '' }) + sessionSuffix}
         onClose={() => setKickTarget(null)}
-        onConfirm={() => { if (kickTarget) gameClient.sendSocialAction('party.kick', kickTarget.playerId) }}
-        open={kickTarget !== null}
+        onConfirm={() => { if (isLeader && kickTarget && memberIds.has(kickTarget.playerId)) gameClient.sendSocialAction('party.kick', kickTarget.playerId) }}
+        open={isLeader && kickTarget !== null && memberIds.has(kickTarget.playerId)}
         title={t('social.confirm.kickTitle')}
       />
     </>

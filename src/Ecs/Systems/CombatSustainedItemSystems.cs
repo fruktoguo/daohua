@@ -59,9 +59,8 @@ public sealed class CombatSustainedItemSystem : YuoSystem<EcsActionExecutionComp
 
         var recharged = CombatActionRules.RechargeCombatSustainedSlots(player, catalog, wallet,
             input.At, input.ActionInstanceId, input.Battle, ref deltas, ref events);
-        // 入场要装回尚未耗尽的用品；窗末只在实际补能后重新注入。
-        if (input.WindowCombatSeconds is null || recharged)
-            CombatActionRules.InjectSustainedCombatBuffs(player, catalog, input.Battle, owner);
+        // 入场与每个窗口收尾统一双向对账：无有效槽且无在场持续 Buff 时 O(1) 早退，停用/卸空/耗尽/替换即刻同步摘除或刷新。
+        CombatActionRules.ReconcileSustainedCombatBuffs(player, catalog, input.Battle, owner);
         return new(deltas, events, recharged);
     }
 }

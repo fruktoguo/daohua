@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { resolveCdnAssetUrl } from './cdnAssets.ts'
 
 /**
  * 玩家主角本命立绘默认资源地址（128px WebP q80，矢量源母模归档于 art/avatars/）
@@ -94,30 +95,46 @@ export function normalizeAvatarId(id?: string | null): string {
   return clean
 }
 
-/** 候选 URL 列表进程内缓存：候选集在会话内不变，避免每次渲染重建数组 */
-const AVATAR_URL_CACHE = new Map<string, readonly string[]>()
+/** 候选 URL 列表本地兜底缓存（仅无 CDN 时使用静态单元素数组） */
+const LOCAL_AVATAR_URL_CACHE = new Map<string, readonly string[]>()
+
+/** 从本地 `/avatars/<name>.webp` 路径提取规范形象资源文件名（用于检索 HD CDN 清单）。 */
+function extractAvatarAssetName(localSrc: string): string {
+  const slash = localSrc.lastIndexOf('/')
+  const fileName = slash >= 0 ? localSrc.slice(slash + 1) : localSrc
+  return fileName.replace(/\.(webp|png|jpe?g|svg)$/i, '')
+}
+
+/** 结合 HD CDN 优先 + 同源兜底生成最终候选列表（CDN 熔断或开源空清单时直出同源）。 */
+function buildAvatarCandidatesWithCdn(localSrc: string): readonly string[] {
+  const assetName = extractAvatarAssetName(localSrc)
+  const cdnUrl = assetName ? resolveCdnAssetUrl(`avatar:${assetName}`, localSrc) : undefined
+  if (cdnUrl && cdnUrl !== localSrc) {
+    return [cdnUrl, localSrc]
+  }
+  const cached = LOCAL_AVATAR_URL_CACHE.get(localSrc)
+  if (cached) return cached
+  const single: readonly string[] = [localSrc]
+  LOCAL_AVATAR_URL_CACHE.set(localSrc, single)
+  return single
+}
+
 /**
- * 根据 ID 智能生成回退候选 URL 列表（已注册项直接精准返回单一路径，未注册项尝试 webp 位图）
+ * 根据 ID 智能生成回退候选 URL 列表：
+ * - 官方完整部署且 CDN 正常时：`[HD CDN URL, 同源标清 URL]`；
+ * - 开源部署或 CDN 熔断时：直接 `[同源标清 URL]`。
  */
 export function getAvatarCandidateUrls(rawId?: string | null): readonly string[] {
   const id = normalizeAvatarId(rawId)
-
-  if (!id) return [DEFAULT_PLAYER_AVATAR_SRC]
-
-  const cached = AVATAR_URL_CACHE.get(id)
-  if (cached) return cached
+  if (!id) return buildAvatarCandidatesWithCdn(DEFAULT_PLAYER_AVATAR_SRC)
 
   const registered = REGISTERED_AVATAR_MAP[id]
   if (registered) {
-    const direct: readonly string[] = [registered.src]
-    AVATAR_URL_CACHE.set(id, direct)
-    return direct
+    return buildAvatarCandidatesWithCdn(registered.src)
   }
 
-  // 未注册未知 ID：尝试 webp 位图（运行时头像统一 128px WebP q80）
-  const candidates: readonly string[] = [`/avatars/${id}.webp`]
-  AVATAR_URL_CACHE.set(id, candidates)
-  return candidates
+  // 未注册未知 ID：尝试 webp 位图（运行时同源 128px WebP q80，CDN 可用时优先 HD）
+  return buildAvatarCandidatesWithCdn(`/avatars/${id}.webp`)
 }
 
 /**

@@ -30,8 +30,12 @@ import { FloatingPopover } from './FloatingPopover'
 import { PresenceBadge } from './PresenceBadge'
 import { ChatEmojiPicker } from './ChatEmojiPicker'
 import { Icon } from './Icon'
-import { computeBlobSha256, uploadChatImage } from '../game/chatImageUploadService'
-import { chatStickerService, MAX_CUSTOM_STICKERS } from '../game/chatStickerService'
+import {
+  formatChatImageRateLimitMessage,
+  resolveChatImageUploadErrorMessage,
+  uploadChatImage,
+} from '../game/chatImageUploadService'
+import { chatStickerService } from '../game/chatStickerService'
 /**
  * 传音输入框组件 (ChatComposer)
  *
@@ -80,47 +84,19 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
     setUploading(true)
     useGameStore.getState().setNotice(t('combat.chat.uploadingImage'))
     try {
-      const sha256 = await computeBlobSha256(blob).catch(() => '')
+      // 复制粘贴发送全部走临时游客图床（强制压缩 ≤1 MB、1 小时自动过期），不再自动加入自定义表情包
+      const uploaded = await uploadChatImage(blob, { mode: 'temp' })
       if (!isCurrentSession()) return
-      const existing = sha256 ? chatStickerService.findSticker(sha256) : undefined
-      if (existing) {
-        const ready = await chatStickerService.ensureStickerReadyForSend(existing.url, b => uploadChatImage(b))
-        if (!isCurrentSession()) return
-        await chatStickerService.saveImageBlob(ready.url, blob, sha256)
-        if (!isCurrentSession()) return
-        flushSync(() => setUploading(false))
-        handleInsertToken(ready.url)
-        useGameStore.getState().setNotice(
-          ready.healed ? t('combat.chat.stickerHealedInserted') : t('combat.chat.uploadReused')
-        )
-        return
-      }
-
-      const uploaded = await uploadChatImage(blob)
+      await chatStickerService.saveImageBlob(uploaded.url, uploaded.blob, uploaded.sha256)
       if (!isCurrentSession()) return
       flushSync(() => setUploading(false))
       handleInsertToken(uploaded.url)
-      const addRes = chatStickerService.addCustomStickerDetailed(uploaded.url, {
-        sha256: uploaded.sha256,
-        mime: uploaded.mime,
-        blob: uploaded.blob,
-        skipCacheFetch: true,
-      })
-      if (addRes.reason === 'limit') {
-        useGameStore.getState().setNotice(
-          t('combat.chat.stickerPasteLimitNotice', { max: MAX_CUSTOM_STICKERS })
-        )
-      } else {
-        useGameStore.getState().setNotice(
-          uploaded.transcodedFromGif ? t('combat.chat.stickerGifConverted') : t('combat.chat.uploadSuccess')
-        )
-      }
+      useGameStore.getState().setNotice(
+        uploaded.transcodedFromGif ? t('combat.chat.stickerGifConverted') : t('combat.chat.pasteTempUploaded')
+      )
     } catch (err: unknown) {
       if (!isCurrentSession()) return
-      const errMsg = err instanceof Error ? err.message : t('combat.chat.uploadFailed')
-      useGameStore.getState().setNotice(
-        errMsg === 'IMAGE_TOO_LARGE' ? t('combat.chat.uploadImageTooLarge') : t('combat.chat.uploadFailed')
-      )
+      useGameStore.getState().setNotice(resolveChatImageUploadErrorMessage(err, t))
     } finally {
       if (isCurrentSession()) setUploading(false)
     }
@@ -135,7 +111,13 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
       const prepared = await chatStickerService.prepareDraftStickersForSend(body)
       if (!isCurrentSession()) return
       if (!prepared.ok) {
-        useGameStore.getState().setNotice(t('combat.chat.stickerMissingLocalBlob'))
+        useGameStore.getState().setNotice(
+          prepared.rateLimited
+            ? formatChatImageRateLimitMessage(t, prepared.rateLimitMeta)
+            : prepared.healFailed
+              ? t('combat.chat.uploadFailed')
+              : t('combat.chat.stickerMissingLocalBlob'),
+        )
         return
       }
       if (prepared.healedCount > 0) {

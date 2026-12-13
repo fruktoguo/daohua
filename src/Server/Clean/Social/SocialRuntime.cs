@@ -1474,7 +1474,8 @@ public sealed class SocialRuntime
             return new SocialOutcome(SocialFailure.DouDiZhuInvalid, exception.Message);
         }
 
-        if (!await PersistDouDiZhuUpdateAsync(updated, current.Version, cancellationToken))
+        var persistToken = updated.Phase == DouDiZhuGamePhase.Finished ? CancellationToken.None : cancellationToken;
+        if (!await PersistDouDiZhuUpdateAsync(updated, current.Version, persistToken))
             return new SocialOutcome(SocialFailure.DouDiZhuInvalid);
         await NotifyAsync(updated.PlayerIds, playerId);
         return SocialOutcome.Ok;
@@ -1514,13 +1515,30 @@ public sealed class SocialRuntime
     private async ValueTask<bool> PersistDouDiZhuUpdateAsync(DouDiZhuGameState updated, long expectedVersion,
         CancellationToken cancellationToken)
     {
-        if (updated.Phase == DouDiZhuGamePhase.Finished && updated.BaseStake > 0 && _players is not null)
+        var isFinished = updated.Phase == DouDiZhuGamePhase.Finished;
+        var effectiveToken = isFinished ? CancellationToken.None : cancellationToken;
+        if (isFinished && updated.BaseStake > 0 && _players is not null)
             foreach (var memberId in updated.PlayerIds)
-                await _players.FlushAsync(memberId, force: true, cancellationToken);
-        var saved = updated.Phase == DouDiZhuGamePhase.Finished
-            ? await _repository.TryCommitDouDiZhuGameAsync(updated, expectedVersion, cancellationToken)
-            : await _repository.TrySaveDouDiZhuGameAsync(updated, expectedVersion, cancellationToken);
-        if (saved && updated.Phase == DouDiZhuGamePhase.Finished)
+                await _players.FlushAsync(memberId, force: true, effectiveToken);
+        bool saved;
+        if (isFinished)
+        {
+            try
+            {
+                saved = await _repository.TryCommitDouDiZhuGameAsync(updated, expectedVersion, effectiveToken);
+            }
+            catch
+            {
+                foreach (var member in updated.PlayerIds)
+                    await ReloadDouDiZhuWalletBestEffortAsync(member);
+                throw;
+            }
+        }
+        else
+        {
+            saved = await _repository.TrySaveDouDiZhuGameAsync(updated, expectedVersion, cancellationToken);
+        }
+        if (saved && isFinished)
         {
             if (updated.BaseStake > 0)
             {

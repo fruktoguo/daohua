@@ -41,6 +41,7 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'formation.juling', '聚灵'), 'Spirit-Gathering')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.ranhun', '燃烧'), 'Burning')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.xuyi', '蓄意'), 'Haymaker')
+    assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.shengjizhanfang', '生机绽放'), 'Vital Bloom')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.cantian-jueyi', '参天决意'), 'Sky-Reaching Resolve')
     assert.notEqual(resolveLocalizedEntityName(getT(), 'buff', 'ability-buff:item.zhixue-powder'), 'Unknown Status')
     assert.equal(resolveTriggerBuffName('buff.unregistered-test'), 'Unknown Status')

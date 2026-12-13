@@ -1095,6 +1095,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (wallet.Get(new AssetKey(new ItemId(itemId))) + 1e-9 < learnQuantity)
                             return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "秘籍或残卷数量不足。", before);
                         var experiencePerBook = isTome ? 10_000d : 500d;
+                        var learnAt = _simulationClock.UtcNow;
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
                             if (!alreadyLearned) aggregate.LearnAbility(abilityId);
@@ -1102,7 +1103,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             // 执行代价恒为 O(1)——quantity 来自客户端，绝不能决定分片所有权门闩内的循环次数。
                             var experienceBooks = alreadyLearned ? learnQuantity : learnQuantity - 1;
                             if (experienceBooks > 0)
-                                aggregate.GrantAbilityExperienceTotal(abilityId, experienceBooks * experiencePerBook);
+                                aggregate.GrantAbilityExperienceTotal(abilityId, experienceBooks * experiencePerBook, learnAt);
                             PlayerAttributeResolver.Apply(aggregate, gameData);
                         });
                         var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
@@ -1773,9 +1774,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     case "progression.breakthrough":
                     {
                         await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
+                        var breakthroughAt = _simulationClock.UtcNow;
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
-                            aggregate.Breakthrough(gameData.RealmProgression, gameData.Actions);
+                            aggregate.Breakthrough(gameData.RealmProgression, gameData.Actions, breakthroughAt);
                             PlayerAttributeResolver.Apply(aggregate, gameData);
                         });
                         // 邀请里程碑：突破成功后按新境界等级发放到期奖励（仓储内幂等+同事务翻转标记）。
@@ -1949,7 +1951,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             {
                                 if (!gateProgression.HeavenGateEntered)
                                     return new PlayerCommandResult(false, "HEAVEN_GATE_NOT_ENTERED", "尚未入天门，无可替换灵根。", before);
-                                if (gateProgression.HeavenGateRolled is not { } candidateRoll)
+                                if (gateProgression.HeavenGateRolled is not { } candidateRoll
+                                    || (gateProgression.HeavenGateConfirmed is { } currentConfirmed && candidateRoll == currentConfirmed))
                                     return new PlayerCommandResult(false, "NO_PENDING_REROLL", "无待裁决的改命灵根。", before);
                                 var confirmedNew = TryReadLinggen(payload, out var directCandidate)
                                     ? directCandidate
@@ -1975,6 +1978,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             {
                                 if (!gateProgression.HeavenGateEntered)
                                     return new PlayerCommandResult(false, "HEAVEN_GATE_NOT_ENTERED", "尚未入天门，无可放弃灵根。", before);
+                                if (gateProgression.HeavenGateRolled is not { } discardCandidate
+                                    || (gateProgression.HeavenGateConfirmed is { } discardConfirmed && discardCandidate == discardConfirmed))
+                                    return new PlayerCommandResult(false, "NO_PENDING_REROLL", "无待裁决的改命灵根。", before);
                                 var existingConfirmed = gateProgression.HeavenGateConfirmed ?? LinggenValues.Empty;
                                 touched = ecs.MutatePlayer(playerId, aggregate =>
                                 {
@@ -3019,6 +3025,19 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 }
                 _simulationBackoffs.TryRemove(playerId, out _);
                 commandResult = new PlayerCommandResult(true, "OK", customNotice ?? SuccessNotice(command), after, outcome.Simulation, outcome.Logs, customData);
+            }
+            catch (LoadoutPresetValidationException presetEx)
+            {
+                if (!receiptAlreadyCommitted)
+                    RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                return new PlayerCommandResult(
+                    false,
+                    presetEx.PresetErrorCode,
+                    presetEx.Message,
+                    before,
+                    null,
+                    null,
+                    presetEx.SkippedEntries is { Count: > 0 } s ? new { loadoutPresetRejected = s } : null);
             }
             catch (DomainException exception)
             {

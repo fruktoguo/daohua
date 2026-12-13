@@ -190,7 +190,8 @@ public sealed class PvePhaseRuntimeTests
         var entered = entering.ExportSnapshot(id).State;
         var action = entered.Actions.Single();
         var battle = action.Expedition!;
-        var self = battle.PlayerState! with { Hitpoints = 0.001, Shield = 0, NextAttackAtSeconds = 2 };
+        // T5 玩家抗性倍率为 Tier²=25，需压低残血至 1e-4 确保 T1 秘境首波小怪在 t=1 击倒玩家触发同刻雷击符反杀。
+        var self = battle.PlayerState! with { Hitpoints = 0.0001, Shield = 0, NextAttackAtSeconds = 2 };
         var foes = battle.Enemies!.Select((foe, i) => foe with
         {
             PendingAbilityId = null,

@@ -1,5 +1,4 @@
 import { type ReactNode } from 'react'
-import { specToBuffEffects } from '../game/buffChannels'
 import { attackConversionPresentation } from '../game/combatAbilityRules'
 import { calculateAbilityLevelAndProgress } from '../game/combatConstants'
 import { resolveLocalizedEntityName } from '../game/entityNames'
@@ -13,7 +12,7 @@ import {
   type FloatingTone,
 } from './FloatingPopover'
 import { PillBonusLabel, type PillTone } from './PillLabel'
-import { createBonusAsideCard, createStandaloneBuffAsideCard, extractBuffBonusItems, type BonusAsideItem } from './ItemDisplay'
+import { createBonusAsideCard, createStandaloneBuffAsideCard, extractBuffBonusItems, specToBuffEffects, type BonusAsideItem } from './ItemDisplay'
 import { RootAspectRadarChart } from './RootAspectRadarChart'
 import { ValueText } from './ValueText'
 import { StatGlyph, resolveStatGlyph } from './StatGlyph'
@@ -314,14 +313,8 @@ export function createAbilityBuffAsideCards(
       : (spec.name || (buffSpecs.length === 1
           ? t('game.abilityAside.buffTitle')
           : t('game.abilityAside.buffFallback', { index: index + 1 })))
-    const isDebuff =
-      (spec.resistancePoints ?? 0) < 0 ||
-      (spec.attackPowerPostRatio ?? 0) < 0 ||
-      (spec.spellAttackPostRatio ?? 0) < 0 ||
-      (spec.damageAbsorptionPoints ?? 0) < 0 ||
-      (spec.evasionPostRatio ?? 0) < 0 ||
-      (spec.parryPostRatio ?? 0) < 0 ||
-      (spec.actionSpeedPoints ?? 0) < 0
+    const specEffects = specToBuffEffects(spec as Record<string, number | undefined>, 1)
+    const isDebuff = specEffects.some(effect => effect.value < 0 && effect.channel !== 'threatPoints')
     return createStandaloneBuffAsideCard({
       id: `aside-ability-buff-${ability.abilityId}-${spec.buffId || index}`,
       name: buffName,

@@ -2362,14 +2362,14 @@
 }
 
 :root[data-theme="light"] .guide-share-btn {
-  color: #855a14;
+  color: #66430c;
   background: rgba(154, 109, 32, 0.09);
-  border-color: rgba(154, 109, 32, 0.36);
+  border-color: rgba(154, 109, 32, 0.42);
 }
 
 :root[data-theme="light"] .guide-share-btn:hover:not(:disabled),
 :root[data-theme="light"] .guide-share-btn:focus-visible:not(:disabled) {
-  color: #6b450c;
+  color: #4f3308;
   background: rgba(154, 109, 32, 0.17);
   border-color: rgba(154, 109, 32, 0.65);
 }
@@ -2382,7 +2382,7 @@
 
 :root[data-theme="light"] .guide-item-option:hover,
 :root[data-theme="light"] .guide-item-option:focus-visible {
-  color: #7a4f10;
+  color: #66430c;
   background: rgba(154, 109, 32, 0.14);
   border-color: rgba(154, 109, 32, 0.55);
 }
@@ -2403,8 +2403,8 @@
 
 :root[data-theme="light"] .chat-guide-badge {
   background: rgba(154, 109, 32, 0.14);
-  border-color: rgba(154, 109, 32, 0.42);
-  color: #855a14;
+  border-color: rgba(154, 109, 32, 0.45);
+  color: #66430c;
 }
 
 :root[data-theme="light"] .chat-guide-free {
@@ -2413,7 +2413,7 @@
 }
 
 :root[data-theme="light"] .chat-guide-price {
-  color: #855a14;
+  color: #66430c;
 }
 
 :root[data-theme="light"] .combat-detail-expand-btn {
@@ -2921,4 +2921,17 @@
   background: rgba(125, 82, 26, 0.16) !important;
   border-color: var(--gold) !important;
   color: #4a2f08 !important;
+}
+
+/* 浅色主题传音表情占位与错误胶囊对比度加固（叠 #f1ecdc 与 #e4dbc4 均满足 WCAG AA >= 4.5:1） */
+:root[data-theme="light"] .chat-sticker-placeholder {
+  background: rgba(125, 82, 26, 0.08);
+  border-color: rgba(125, 82, 26, 0.32);
+  color: var(--text-dim);
+}
+
+:root[data-theme="light"] .chat-sticker-error {
+  background: rgba(180, 42, 52, 0.12);
+  border-color: rgba(180, 42, 52, 0.42);
+  color: #961e2a;
 }

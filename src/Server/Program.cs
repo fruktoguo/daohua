@@ -246,7 +246,10 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<Server.Clean.Social.PostgresZongmenRepository>();
     // 在线断线宽限（总纲18 §14.3）：断线后在线位与实体常驻宽限期，到期按断线时刻收尾。
     builder.Services.AddSingleton<Server.Clean.DisconnectGraceRegistry>();
-    builder.Services.AddSingleton<Server.Clean.Social.ISocialRepository, Server.Clean.Social.PostgresSocialRepository>();
+    builder.Services.AddSingleton<Server.Clean.Social.ISocialRepository>(sp =>
+        new Server.Clean.Social.PostgresSocialRepository(
+            sp.GetRequiredService<Npgsql.NpgsqlDataSource>(),
+            sp.GetRequiredService<Server.Clean.Social.IParticipationAssetBoundary>()));
     builder.Services.AddSingleton<Server.Clean.Social.IInvitationRepository, Server.Clean.Social.PostgresInvitationRepository>();
     builder.Services.AddSingleton<Server.Clean.Social.IChatRepository, Server.Clean.Social.PostgresChatRepository>();
     builder.Services.AddSingleton<Server.Clean.Social.PartyValuationService>();
@@ -266,6 +269,11 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<Server.Clean.Social.GuideRuntime>();
     builder.Services.AddSingleton<Server.Clean.Social.IPlayerPresenceStatsService, Server.Clean.Social.PlayerPresenceStatsService>();
     builder.Services.AddSingleton<Server.Clean.Social.PostgresStickerRepository>();
+    builder.Services.AddSingleton(Server.Clean.Social.BeeImgOptions.From(builder.Configuration));
+    builder.Services.AddSingleton<Server.Clean.Social.PostgresChatImageRepository>();
+    builder.Services.AddSingleton<Server.Clean.Social.IChatImageUploadStore>(sp => sp.GetRequiredService<Server.Clean.Social.PostgresChatImageRepository>());
+    builder.Services.AddSingleton<Server.Clean.Social.IBeeImgClient, Server.Clean.Social.BeeImgClient>();
+    builder.Services.AddSingleton<Server.Clean.Social.ChatImageUploadService>();
     // 会话准入默认开放语义；构建期注入的私有准入模块（IHostModuleStartup 实现）随后发现并覆盖注册。
     builder.Services.AddSingleton<Server.Clean.Admission.OpenHelloAdmissionHook>();
     builder.Services.AddSingleton<Server.Clean.Admission.IHelloAdmissionHook>(sp => sp.GetRequiredService<Server.Clean.Admission.OpenHelloAdmissionHook>());

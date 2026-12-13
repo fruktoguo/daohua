@@ -20,7 +20,7 @@ import {
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
-import { resolvePresetCandidateEquipment } from '../game/loadoutPresets'
+import { mergeWornAndQueueOccupiedCounts, resolvePresetCandidateEquipment } from '../game/loadoutPresets'
 import { resolveEffectiveConsumableSpeedBonuses } from '../game/sustainedConsumables'
 import {
   findEquipmentInCatalog,
@@ -120,10 +120,15 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const equipment = useGameStoreWhenVisible(hidden, state => state.equipment)
   const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
   const presets = useGameStoreWhenVisible(hidden, state => state.combat?.presets)
-  const techniqueExperiences = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1) ?? 1
-  const queueEntries = useGameStoreWhenVisible(hidden, state => state.queue?.entries)
-  const enhancementTechExp = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences?.enhancement ?? 0)
+  const queueLockedCounts = useGameStoreWhenVisible(
+    hidden,
+    state => getOccupiedEquipmentCounts(undefined, state.queue?.entries),
+  )
+  const techniqueLevel = useGameStoreWhenVisible(
+    hidden,
+    state => calculateTechniqueProgress(state.combat?.techniqueExperiences?.enhancement ?? 0).level,
+  )
   const actions = useGameStoreWhenVisible(hidden, state => state.actions)
   const buildingSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
   const heavenGateEntered = useGameStoreWhenVisible(hidden, state => Boolean(state.stats?.heavenGateEntered))
@@ -168,6 +173,26 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     () => (loadout.id ? (presets?.find(p => p.id === loadout.id) ?? null) : null),
     [loadout.id, presets],
   )
+  const presetTechLevelsSig = useGameStoreWhenVisible(hidden, state => {
+    if (!selectedPreset) return ''
+    const exps = state.combat?.techniqueExperiences
+    if (!exps) return ''
+    return Object.keys(exps)
+      .sort()
+      .map(k => `${k}:${calculateTechniqueProgress(exps[k] ?? 0).level}`)
+      .join('|')
+  })
+  const presetTechniqueLevels = useMemo(() => {
+    if (!presetTechLevelsSig) return undefined
+    const levels: Record<string, number> = {}
+    for (const part of presetTechLevelsSig.split('|')) {
+      const idx = part.indexOf(':')
+      if (idx > 0) {
+        levels[part.slice(0, idx)] = Number(part.slice(idx + 1)) || 0
+      }
+    }
+    return levels
+  }, [presetTechLevelsSig])
   const wornAtSelection = useMemo(
     () =>
       selectedPreset && equipment
@@ -176,16 +201,19 @@ export const SecretArtOperations = memo(function SecretArtOperations({
             currentEquipment: combatEquipment,
             equipmentCatalog: equipment,
             inventory,
-            queueEntries,
+            queueLockedCounts,
             realmLevel,
-            techniqueExperiences,
+            techniqueLevels: presetTechniqueLevels,
           })
         : combatEquipment,
-    [combatEquipment, equipment, inventory, queueEntries, realmLevel, selectedPreset, techniqueExperiences],
+    [combatEquipment, equipment, inventory, presetTechniqueLevels, queueLockedCounts, realmLevel, selectedPreset],
   )
   const occupied = useMemo(
-    () => (hidden ? new Map<string, number>() : getOccupiedEquipmentCounts(wornAtSelection, queueEntries)),
-    [hidden, queueEntries, wornAtSelection],
+    () =>
+      hidden
+        ? new Map<string, number>()
+        : mergeWornAndQueueOccupiedCounts(wornAtSelection, queueLockedCounts),
+    [hidden, queueLockedCounts, wornAtSelection],
   )
   const candidates = useMemo(
     () => (hidden ? [] : collectSecretArtCandidates(operation, inventory, items, equipment, occupied, actions, t)),
@@ -210,7 +238,6 @@ export const SecretArtOperations = memo(function SecretArtOperations({
       : CONVERT_BASE_DURATION
 
   // 秘法技艺等级与加速（统称秘法速度，与增强曲线同源立方公式）
-  const techniqueLevel = calculateTechniqueProgress(enhancementTechExp).level
   const toolSpeedRatio = useMemo(() => {
     let ratio = 0
     for (const eq of combatEquipment ?? []) {

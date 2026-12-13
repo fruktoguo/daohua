@@ -106,10 +106,18 @@ public sealed class NewBuildArchetypeCombatTests
 
         var endRes = CombatEventAdvanceSystem.AdvanceTo(battle, 5.0);
         Assert.Equal(CombatOutcome.PlayerWon, endRes.Outcome);
-        // 战斗结束剩余 800 护盾乘 1.5（+50 治疗增幅）转为治疗，回满至 1000，护盾归零
+        // 战斗结束剩余 800 护盾按 1:1 转为治疗（不吃 +50 治疗增幅），回满至 1000，护盾归零
         Assert.Equal(1000.0, battle.Player.Hitpoints, 9);
         Assert.Equal(0.0, battle.Player.Shield, 9);
         Assert.Contains(endRes.Events, e => e.AbilityId == CombatTraitRules.XueqihuadunTraitId && e.Healing > 0);
+
+        // 专门校验：剩余 500 护盾 +50 治疗增幅下仍严格只回 500 血（200 -> 700），不吃任何治疗增幅
+        var noBonusBattle = CombatEventAdvanceSystem.Start("xueqi-no-heal-bonus", 1011, playerStats, Stats(hp: 300, attack: 0));
+        noBonusBattle.Player.Shield = 500;
+        var noBonusRes = CombatEventAdvanceSystem.AdvanceTo(noBonusBattle, 5.0);
+        Assert.Equal(CombatOutcome.PlayerWon, noBonusRes.Outcome);
+        Assert.Equal(700.0, noBonusBattle.Player.Hitpoints, 9);
+        Assert.Equal(0.0, noBonusBattle.Player.Shield, 9);
 
         // 验证每 5 秒周期：生命高于 20% 时继续转化为永久护盾
         var tickStats = Stats(hp: 1000, attack: 0, interval: 100) with

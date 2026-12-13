@@ -100,9 +100,11 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         var levelUnlocked = !definition.IsGanwuCostRecipe
             || gameData is null
             || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveRequiredRealmLevel(definition, gameData);
+        var canHandoffDungeonLoadout = definition.ExecutionKind != ActionExecutionKind.Dungeon
+            || CanCommitDungeonLoadoutHandoff(player, action, at);
         var candidate = hasFoundation && levelUnlocked
             && definition.ExecutionKind != ActionExecutionKind.Travel
-            && (definition.ExecutionKind != ActionExecutionKind.Dungeon || action.Expedition?.DungeonEnergyCharged == true)
+            && canHandoffDungeonLoadout
             ? ResolveLoadoutHandoff(player, action, gameData, assets, deltas)
             : null;
         PlayerLoadoutState? candidateLoadout = null;
@@ -217,7 +219,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         if (definition.ExecutionKind == ActionExecutionKind.CombatEncounter && gameData is not null)
             CombatActionRules.ReanchorExpeditionIfMoved(player, action, definition, gameData);
         if (commitHandoff && definition.ExecutionKind != ActionExecutionKind.Travel
-            && (definition.ExecutionKind != ActionExecutionKind.Dungeon || action.Expedition?.DungeonEnergyCharged == true)
+            && canHandoffDungeonLoadout
             && (definition.ExecutionKind != ActionExecutionKind.Timed
                 || candidate is null && player.Settings.AppliedPresetActionId is null
                 || TimedActionDurationRules.Calculate(player, action, definition, gameData, assets, deltas,
@@ -226,6 +228,23 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
         action.Status = ActionQueueStatus.Running;
         return true;
+    }
+
+    private static bool CanCommitDungeonLoadoutHandoff(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        DateTimeOffset at)
+    {
+        if (action.Expedition?.DungeonEnergyCharged == true)
+            return true;
+        if (action.Participation?.Spec is not null)
+            return false;
+        var requiredEnergy = DungeonDifficultyRules.EnergyCost(DungeonDifficultyRules.Clamp(action.Intent.Difficulty));
+        var currentEnergy = DungeonEnergyRules.Compute(
+            player.Progression.TiliValue,
+            player.Progression.TiliUpdatedAtUnixSeconds,
+            at.ToUnixTimeMilliseconds() / 1000d).Current;
+        return currentEnergy >= requiredEnergy;
     }
 
     /// <summary>
@@ -409,32 +428,33 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         PlayerLoadoutPresetConfig config,
         GameDataCatalog? gameData)
     {
-        HashSet<string>? abilityTalismans = null;
         Dictionary<string, double>? effectiveTalismanCooldowns = null;
+        for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
+        {
+            var autoSlot = player.Settings.AutoUseSlots[s];
+            if (string.IsNullOrWhiteSpace(autoSlot.ItemId) || autoSlot.CooldownUntilUnixSeconds <= 0) continue;
+            var isTalisman = gameData is not null
+                ? gameData.Items.TryGetValue(new ItemId(autoSlot.ItemId), out var oldItem)
+                    && string.Equals(oldItem.DisplaySubCategory, TechniqueCatalog.Talisman, StringComparison.Ordinal)
+                : autoSlot.ItemId.EndsWith("-talisman", StringComparison.Ordinal)
+                    || player.Combat.TalismanCooldowns.ContainsKey(autoSlot.ItemId);
+            if (!isTalisman) continue;
+            var existingCd = effectiveTalismanCooldowns is not null
+                ? effectiveTalismanCooldowns.GetValueOrDefault(autoSlot.ItemId)
+                : player.Combat.TalismanCooldowns.GetValueOrDefault(autoSlot.ItemId);
+            if (autoSlot.CooldownUntilUnixSeconds > existingCd)
+            {
+                effectiveTalismanCooldowns ??= new Dictionary<string, double>(player.Combat.TalismanCooldowns, StringComparer.Ordinal);
+                effectiveTalismanCooldowns[autoSlot.ItemId] = autoSlot.CooldownUntilUnixSeconds;
+            }
+        }
+        HashSet<string>? abilityTalismans = null;
         for (var i = 1; i < config.AbilitySlots.Count; i++)
         {
             var slotId = config.AbilitySlots[i];
             if (slotId is null || !slotId.StartsWith("item.", StringComparison.Ordinal)) continue;
             abilityTalismans ??= new HashSet<string>(StringComparer.Ordinal);
             abilityTalismans.Add(slotId);
-            var maxClearedCooldown = 0d;
-            for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
-            {
-                var autoSlot = player.Settings.AutoUseSlots[s];
-                if (string.Equals(autoSlot.ItemId, slotId, StringComparison.Ordinal)
-                    && autoSlot.CooldownUntilUnixSeconds > maxClearedCooldown)
-                {
-                    maxClearedCooldown = autoSlot.CooldownUntilUnixSeconds;
-                }
-            }
-            var existingCd = effectiveTalismanCooldowns is not null
-                ? effectiveTalismanCooldowns.GetValueOrDefault(slotId)
-                : player.Combat.TalismanCooldowns.GetValueOrDefault(slotId);
-            if (maxClearedCooldown > existingCd)
-            {
-                effectiveTalismanCooldowns ??= new Dictionary<string, double>(player.Combat.TalismanCooldowns, StringComparer.Ordinal);
-                effectiveTalismanCooldowns[slotId] = maxClearedCooldown;
-            }
         }
 
         var selectedAutoUse = abilityTalismans is null

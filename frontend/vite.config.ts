@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
@@ -10,6 +10,8 @@ import JavaScriptObfuscator from 'javascript-obfuscator'
 const frontendDir = fileURLToPath(new URL('.', import.meta.url))
 const privateImplEntry = resolve(frontendDir, 'src/private-impl/index.ts')
 const privateModulesAvailable = existsSync(privateImplEntry)
+const privateCdnManifestPath = resolve(frontendDir, 'src/private-cdn/manifest.json')
+const VIRTUAL_CDN_MANIFEST_ID = '\0daohua-private-cdn-manifest'
 
 /** 只保护采集和标签互斥代码，避免对游戏高频逻辑引入混淆开销。 */
 function accountSignalObfuscation(): Plugin {
@@ -55,8 +57,63 @@ function privateModuleRedirect(): Plugin {
   }
 }
 
+/**
+ * 精确拦截 src/private/cdnManifest.ts 中的 `./cdnImpl` 转发：
+ * - 仅当本机存在被 .gitignore 忽略的私有清单 `src/private-cdn/manifest.json` 时注入真实 HD CDN 映射；
+ * - 开源构建缺失该文件时完全不触发，自动打包空清单，避免开源部署者引用或泄露官方 CDN 链接。
+ */
+function privateCdnManifestRedirect(): Plugin {
+  const normalizedManifestPath = privateCdnManifestPath.replace(/\\/g, '/')
+  return {
+    name: 'daohua-private-cdn-manifest-redirect',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (
+        (source === './cdnImpl' || source === './cdnImpl.ts')
+        && importer?.replace(/\\/g, '/').endsWith('/src/private/cdnManifest.ts')
+        && existsSync(privateCdnManifestPath)
+      ) {
+        return VIRTUAL_CDN_MANIFEST_ID
+      }
+      return null
+    },
+    load(id) {
+      if (id !== VIRTUAL_CDN_MANIFEST_ID) return null
+      this.addWatchFile(privateCdnManifestPath)
+      if (!existsSync(privateCdnManifestPath)) {
+        return 'export const CDN_ASSET_MANIFEST = { version: 0, entries: {} };'
+      }
+      try {
+        const parsed = JSON.parse(readFileSync(privateCdnManifestPath, 'utf8'))
+        const normalized = {
+          version: typeof parsed?.version === 'number' ? parsed.version : 1,
+          generatedAt: typeof parsed?.generatedAt === 'string' ? parsed.generatedAt : undefined,
+          entries: parsed?.entries && typeof parsed.entries === 'object' ? parsed.entries : {},
+        }
+        return `export const CDN_ASSET_MANIFEST = ${JSON.stringify(normalized)};`
+      } catch {
+        return 'export const CDN_ASSET_MANIFEST = { version: 0, entries: {} };'
+      }
+    },
+    handleHotUpdate({ file, server }) {
+      if (file.replace(/\\/g, '/') !== normalizedManifestPath) return
+      const virtualMod = server.moduleGraph.getModuleById(VIRTUAL_CDN_MANIFEST_ID)
+      if (virtualMod) {
+        server.moduleGraph.invalidateModule(virtualMod)
+      }
+      const wrapperId = resolve(frontendDir, 'src/private/cdnManifest.ts').replace(/\\/g, '/')
+      const wrapperMod = server.moduleGraph.getModuleById(wrapperId)
+      if (wrapperMod) {
+        server.moduleGraph.invalidateModule(wrapperMod)
+      }
+      server.ws.send({ type: 'full-reload' })
+      return []
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [privateModuleRedirect(), react(), accountSignalObfuscation()],
+  plugins: [privateModuleRedirect(), privateCdnManifestRedirect(), react(), accountSignalObfuscation()],
   // 完整版构建：preserveSymlinks 保留 junction 挂载视图，使私有文件的裸导入（react/zustand）
   // 沿挂载位置向上解析到本仓库 node_modules，而不是 rollup realpath 后的私有仓库物理路径。
   resolve: {

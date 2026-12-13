@@ -37,6 +37,8 @@ export interface TraitBarItemProps {
   onClick?: () => void
   /** 点击右侧快捷操作按钮回调 */
   onAction?: () => void
+  /** 稳定特质切换回调（透传 (traitId, cost)，避免列表内联闭包破坏 React.memo） */
+  onToggleTrait?: (traitId: string, cost: number) => void
   /** 自定义类名 */
   className?: string
   /** 动画延迟样式（觉醒抽卡逐条弹入使用） */
@@ -186,6 +188,7 @@ export function resolveTraitAsideCards(def: TraitMeta, level = 1): FloatingAside
       else if (def.id === 'trait.woyaodashige') subtitle = t('game.abilityAside.perExtraEnemyStack')
       else if (def.id === 'trait.dantiaowang') subtitle = t('game.abilityAside.duelCondition')
       else if (def.id === 'trait.xuyi') subtitle = t('game.abilityAside.xuyiSubtitle')
+      else if (def.id === 'trait.shengjizhanfang') subtitle = t('game.abilityAside.shengjizhanfangSubtitle')
 
       cards.push(
         createStandaloneBuffAsideCard({
@@ -220,6 +223,7 @@ export const TraitBarItem = memo(function TraitBarItem({
   actionLabel,
   onClick,
   onAction,
+  onToggleTrait,
   className = '',
   style,
 }: TraitBarItemProps): React.JSX.Element {
@@ -231,6 +235,29 @@ export const TraitBarItem = memo(function TraitBarItem({
   const expProgress = Math.min(100, Math.max(0, (exp / reqExp) * 100))
   const renderAsideCards = useCallback(() => resolveTraitAsideCards(def, level), [def, level, t])
 
+  const resolvedOnAction = useCallback(() => {
+    if (disabled) return
+    if (onAction) onAction()
+    else onToggleTrait?.(def.id, def.cost)
+  }, [disabled, onAction, onToggleTrait, def.id, def.cost])
+
+  const isRowClickable = Boolean(onClick || (!actionLabel && onToggleTrait))
+
+  const handleRowActivate = useCallback(() => {
+    if (disabled) return
+    if (onClick) onClick()
+    else if (!actionLabel && onToggleTrait) onToggleTrait(def.id, def.cost)
+  }, [disabled, onClick, actionLabel, onToggleTrait, def.id, def.cost])
+
+  const handleRowKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      handleRowActivate()
+    }
+  }
+
   // 浮层内容构建
   const popoverContent = (
     <TraitInfoCard
@@ -239,25 +266,30 @@ export const TraitBarItem = memo(function TraitBarItem({
       disabled={disabled}
       isEquipped={isEquipped}
       level={level}
-      onAction={onAction}
+      onAction={onAction || onToggleTrait ? resolvedOnAction : undefined}
     />
   )
 
   const handleActionClick = (e: React.MouseEvent) => {
     e.stopPropagation()
-    onAction?.()
+    resolvedOnAction()
   }
 
   return (
     <FloatingPopover asideCards={renderAsideCards} content={popoverContent} disabled={false} displayContents interactive size="small">
       <div
+        aria-disabled={isRowClickable && disabled ? true : undefined}
+        aria-pressed={isRowClickable && mode === 'insight' ? isEquipped : undefined}
         className={`trait-bar-item trait-quality--q${quality} ${mode === 'awaken' ? 'is-awaken-mode' : ''} ${
           isEquipped ? 'is-equipped' : ''
         } ${isNew ? 'has-new-ribbon' : ''} ${disabled ? 'is-disabled' : ''} ${
           mode === 'codex' && level === 0 ? 'is-uncollected' : ''
-        } ${onClick ? 'is-clickable' : ''} ${className}`.trim()}
-        onClick={disabled ? undefined : onClick}
+        } ${isRowClickable ? 'is-clickable' : ''} ${className}`.trim()}
+        onClick={isRowClickable && !disabled ? handleRowActivate : undefined}
+        onKeyDown={isRowClickable ? handleRowKeyDown : undefined}
+        role={isRowClickable ? 'button' : undefined}
         style={style}
+        tabIndex={isRowClickable ? (disabled ? -1 : 0) : undefined}
       >
         {/* NEW 斜角标 */}
         {isNew && (

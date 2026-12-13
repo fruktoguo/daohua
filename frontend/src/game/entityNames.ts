@@ -123,7 +123,9 @@ function entityI18nNameKey(kind: EntityNameKind | 'encounter' | 'dungeon', id: s
       const baseId = stripPerCasterBuffSuffix(id)
       if (baseId.startsWith('ability-buff:')) {
         const raw = baseId.slice(13)
-        return raw.startsWith('item.') ? `game.item.${raw}.label` : `game.ability.${raw}.name`
+        return raw.startsWith('item.') || raw.startsWith('equipment.')
+          ? `game.item.${raw}.label`
+          : `game.ability.${raw}.name`
       }
       return `combat.trigger.buff.${baseId.startsWith('buff.') ? baseId.slice(5) : baseId}`
     }
@@ -240,25 +242,36 @@ export function resolveMapOrNodeTarget<
 >(
   maps: ReadonlyArray<TMap>,
   locationId: string | null | undefined,
-): { map: TMap; node: TMap['nodes'][number] | null; targetNodeId: string | null } | null {
+  isNodePerceived?: (node: TMap['nodes'][number]) => boolean,
+): {
+  map: TMap
+  node: TMap['nodes'][number] | null
+  targetNodeId: string | null
+  isPerceived: boolean
+} | null {
   const id = locationId?.trim() ?? ''
   if (!id) return null
   for (const map of maps) {
     if (map.mapId === id) {
+      const firstPerceivedNode: TMap['nodes'][number] | null = isNodePerceived
+        ? (map.nodes.find(isNodePerceived) ?? null)
+        : (map.nodes[0] ?? null)
       return {
         map,
         node: null,
-        targetNodeId: map.nodes[0]?.nodeId ?? null,
+        targetNodeId: firstPerceivedNode?.nodeId ?? (isNodePerceived ? null : (map.nodes[0]?.nodeId ?? null)),
+        isPerceived: map.nodes.length === 0 || firstPerceivedNode !== null,
       }
     }
   }
   for (const map of maps) {
-    const node: TMap['nodes'][number] | null = map.nodes.find(entry => entry.nodeId === id) ?? null
-    if (node) {
+    const found: TMap['nodes'][number] | null = map.nodes.find(entry => entry.nodeId === id) ?? null
+    if (found) {
       return {
         map,
-        node,
-        targetNodeId: node.nodeId,
+        node: found,
+        targetNodeId: found.nodeId,
+        isPerceived: isNodePerceived ? isNodePerceived(found) : true,
       }
     }
   }

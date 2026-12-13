@@ -29,7 +29,7 @@
 - `tests/Domain.Tests`：领域和协议回归门禁。
 - `tests/Server.Tests`：服务端装配、持久化与跨边界协议回归门禁。
 - `tools/`：本地开发辅助工具（`config-editor` 独立 Vite 应用），不进入生产镜像。
-- `art/`：美术与图像设计源文件、分层稿件与高分辨率母模资产库；被 `.dockerignore` 全局忽略，不进入生产镜像与构建上下文。所有 AI 原图、源 PNG、分层稿必须归档于此；生产前端 `frontend/public/` 与 `frontend/src/assets/` 只接收经过优化提取的单一最优运行时格式（全部角色形象统一 **128px WebP q80**，道具图标统一 **48px WebP q90**；矢量与高分辨率母模归档 `art/avatars/`、`art/items/`），严禁未压缩的原始 PNG 源码直入前端制造生产死重。
+- `art/`：美术与图像设计源文件、分层稿件与高分辨率母模资产库；被 `.dockerignore` 全局忽略，不进入生产镜像与构建上下文。所有 AI 原图、源 PNG、分层稿必须归档于此；生产前端 `frontend/public/` 与 `frontend/src/assets/` 只接收经过优化提取的单一最优运行时格式（全部角色形象统一 **128px WebP q80**，道具图标统一 **48px WebP q90**；矢量与高分辨率母模归档 `art/avatars/`、`art/items/`），严禁未压缩的原始 PNG 源码直入前端制造生产死重。**新增或替换任何游戏图片后，须同步运行 `node scripts/sync-cdn-assets.mjs --prune` 将 HD 母模增量同步至私有 CDN 清单（前端优先自动采用 HD CDN，并保留同源标清自动兜底；开源部署缺失私有清单自动全走同源），详见 `docs/frontend/cdn-assets.md`。**
 - `deploy/`：生产部署资产（`compose.prod.yaml`、systemd 单元、备份/归档/回滚脚本、Caddy 站点配置、PG 角色 SQL）。
 - `vendor/YuoCore`：固定版本的 Git submodule，项目唯一生产运行时内核。除非任务明确涉及 YuoCore，不得在本仓库任务中修改 submodule 内容。**在 submodule 内工作时，必须遵循其仓库内 `AGENTS.md` → `docs/ai-development-guide.md` → `docs/yuocore-ecs-kernel-rules.md` 的规范链**（ECS 内核的稠密索引纪律、生命周期语义红线、观测零成本与消融归因门禁以该链为准）；submodule 内的提交在其自身分支完成且不推送，本仓库只更新 submodule 指针与 `scripts/bench-service.sh` 的 `CORE_SHA` 钉。
 - `data`：运行数据，不进入镜像，不提交 Git，不随代码发布覆盖。
@@ -163,7 +163,8 @@ docker compose -f deploy/compose.prod.yaml down
 | `dev.sh` | 一键启动本地前后端联调（数据库自检、端口检查、后端热重启、前端 Vite、Docker 化 Caddy 域名入口 `http://daohua.localhost`）；交互终端由 TUI 前台接管（启动流程在后台子 shell 完成），`q`/`Ctrl+C` 停止，`:` 进入指令模式（help 查看），非 TTY 使用普通日志流 |
 | `dev-tui.mjs` | `dev.sh` 的无依赖 TUI 运维控制台（前台直读终端输入、事件驱动 + 行级 diff 渲染）：日志滚动回看/来源与级别过滤/长行折行，`:` 指令模式直连 `/ops/api` 查询与写操作 |
 | `dev-hot.mjs` | C# 源码监听与后端平滑热重启（由 `dev.sh` 调用）：只监听 Server 真实编译闭包（`src/Domain`/`src/Ecs`/`src/Protocol`/`src/Server`/`src/Server.Clean` + `config/game-data` + `vendor/YuoCore` + 存在时的 `../DaoHua-Private/server`），默认静默 3s 防抖后重建重启，构建窗口内的变更会补跑 |
-| `sync-private-modules.mjs` | 私有客户端模块挂载同步：把 `../DaoHua-Private/frontend/antiMulti` 以 junction/symlink 挂载到 `frontend/src/private-impl/`（缺失时清理残留），`dev.sh` 与 `verify.sh` 前端面自动调用；真源 `docs/backend/private-modules.md` |
+| `sync-private-modules.mjs` | 私有客户端模块与私有 CDN 清单挂载同步：把 `../DaoHua-Private/frontend/antiMulti` 挂载到 `frontend/src/private-impl/`，并将存在时的 `../DaoHua-Private/frontend/cdn` 挂载到 `frontend/src/private-cdn/`（缺失时清理残留），`dev.sh`、`deploy-web-hot.sh` 与 `verify.sh` 前端面自动调用；真源 `docs/backend/private-modules.md` 与 `docs/frontend/cdn-assets.md` |
+| `sync-cdn-assets.mjs` | 游戏 HD 静态图片增量同步至蜜蜂图床 `daohua-cdn` 相册（独立 200 MB 配额上限），仅输出到兄弟私有仓库 `../DaoHua-Private/frontend/cdn/`（不入开源仓），自动读取 `.env.beeimg.local`；支持 `--dry-run`、`--check`（发版防漏同步）与 `--prune`（清理旧图）；详见 `docs/frontend/cdn-assets.md` |
 | `dev-service.sh` | 本地容器化同构环境管理：`up`/`restart`/`down`/`status`/`logs`/`smoke` |
 | `config-editor.sh` | 启动 `tools/config-editor` 可视化配表编辑器（127.0.0.1:5199） |
 | `capacity-target.sh` | 隔离本地容量链路回归（随机回环 PostgreSQL、真实 Server/ComputeNode、产物 SHA-256）；固定 `2c4g/40g` 验收需要独立受控环境，不能用本地链路结果替代 |

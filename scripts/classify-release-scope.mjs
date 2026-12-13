@@ -155,6 +155,7 @@ export function classifyChanges(input) {
   const hasValidBase = Boolean(input.baseRev && input.baseCommitReachable !== false)
   const changedFiles = input.changedFiles || []
   const privateChangedFiles = input.privateChangedFiles || []
+  const privateBaseUnknown = Boolean(input.privateBaseUnknown)
   const removedCatalogIds = input.removedCatalogIds || []
   const yuoChanged = Boolean(input.yuoChanged)
   const hotMountReady = Boolean(input.hotMountReady)
@@ -227,7 +228,10 @@ export function classifyChanges(input) {
     if (!backendRuntimeFiles.includes('vendor/YuoCore')) backendRuntimeFiles.push('vendor/YuoCore')
   }
 
-  const hasBackendImpact = backendRuntimeFiles.length > 0 || privateServerChanged || schemaDrift
+  const hasBackendImpact = backendRuntimeFiles.length > 0 || privateServerChanged || privateBaseUnknown || schemaDrift
+  if (privateBaseUnknown) {
+    hasFrontendImpact = true
+  }
   const reasons = []
   let autoTier = 'quick'
 
@@ -275,6 +279,7 @@ export function classifyChanges(input) {
     const parts = []
     if (catalogFiles.length > 0) parts.push(`配表增改 ${catalogFiles.length} 项（无删 ID）`)
     if (backendCsFileCount > 0) parts.push(`轻量 C# 改动 ${backendCsFileCount} 个文件/${backendCsChurn} 行`)
+    if (privateBaseUnknown) parts.push('远端缺可达私有仓基线，走容器构建对齐私有模块')
     if (hasFrontendImpact) parts.push('含前端同步构建')
     reasons.push(`命中轻量变更快发条件（${parts.join('，') || '无高风险核心改动'}）`)
   }
@@ -509,12 +514,18 @@ function main() {
   }
 
   let privateChangedFiles = []
+  let privateBaseUnknown = false
   const privateRoot = path.resolve(ROOT_DIR, '..', 'DaoHua-Private')
-  if (opts.basePrivateRev && fs.existsSync(path.join(privateRoot, '.git'))) {
+  if (fs.existsSync(path.join(privateRoot, '.git'))) {
     const headPriv = opts.headPrivateRev || tryRunGit(privateRoot, ['rev-parse', '--verify', 'HEAD'])
-    const privReachable =
-      headPriv && tryRunGit(privateRoot, ['cat-file', '-e', `${opts.basePrivateRev}^{commit}`]) !== null
-    if (privReachable && opts.basePrivateRev !== headPriv) {
+    const privReachable = Boolean(
+      opts.basePrivateRev &&
+      headPriv &&
+      tryRunGit(privateRoot, ['cat-file', '-e', `${opts.basePrivateRev}^{commit}`]) !== null
+    )
+    if (!privReachable) {
+      privateBaseUnknown = true
+    } else if (opts.basePrivateRev !== headPriv) {
       privateChangedFiles = parseNumstat(runGit(privateRoot, ['diff', '--numstat', `${opts.basePrivateRev}..${headPriv}`]))
     }
   }
@@ -527,6 +538,7 @@ function main() {
     baseCommitReachable,
     changedFiles,
     privateChangedFiles,
+    privateBaseUnknown,
     removedCatalogIds,
     yuoChanged,
     hotMountReady: opts.hotMountReady,

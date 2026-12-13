@@ -97,8 +97,8 @@ public static class CombatTraitRules
     /// <summary>按特质等级计算常规正向线性成长系数：1 + 0.05 × (Lv - 1)。</summary>
     public static double TraitLevelScale(int level) => 1.0 + 0.05 * (Math.Max(1, level) - 1);
 
-    /// <summary>战斗治疗转伤特质。</summary>
-    public const string ShengjiZhanfangTraitId = "trait.shengjizhanfang";
+    /// <summary>直接治疗蓄能与整秒术法爆发特质及状态标识。</summary>
+    public const string ShengjiZhanfangTraitId = "trait.shengjizhanfang", ShengjiZhanfangBuffId = "buff.shengjizhanfang";
     /// <summary>有冷却技能快吟唱特质。</summary>
     public const string WoBuDaoLeTraitId = "trait.wobudaole";
     /// <summary>慢吟唱、快冷却特质。</summary>
@@ -780,7 +780,7 @@ public static class CombatTraitRules
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["skillBonusPoints"] = 10 },
             Description: "敛锷藏锋待天时。战斗中不再施展普通攻击。技能增幅提升 10%"));
         Add(new(XueqihuadunTraitId, "血气化盾", 6, 20, [Survival], ["battle-start", "shield", "receiving-hit", "wave-end-healing", "cost"],
-            Description: "燃血凝罡铸坚壁。开战及战斗中每 5 秒，将当前气血超出 20% 最大生命的部分视作受击伤害扣除（计入受击反应），并按 100% 转化为战内永久护盾；每波战斗结束时，剩余护盾等量转化为治疗（受治疗增幅加成）"));
+            Description: "燃血凝罡铸坚壁。开战及战斗中每 5 秒，将当前气血超出 20% 最大生命的部分视作受击伤害扣除（计入受击反应），并按 100% 转化为战内永久护盾；每波战斗结束时，剩余护盾等量转化为治疗（不受治疗增幅加成）"));
         Add(new(ShanshenbuTraitId, "闪身步", 5, 15, [Survival], ["evasion", "yixing"],
             Description: "足踏虚空避寒芒。闪避攻击时获得 1 层「移形」（持续 5 秒），每 3 秒最多触发一次（随特质等级反比例缩短，20 级缩至 1.5 秒）"));
 
@@ -817,8 +817,8 @@ public static class CombatTraitRules
             Description: "分工疾造日成千器。炼丹、炼器、符箓与阵法制造速度提升 200%，但制造不再获得任何感悟（技艺经验、伴生底蕴与感悟、六维经验与修为归零，锁定）；与「慢工出细活」互斥"));
         Add(new(MachineGodBlessingTraitId, "万机之神的赐福", 6, 20, [Technique], ["enhancement", "cost"],
             Description: "机枢垂恩，巧夺天工。装备强化灵石消耗翻倍（锁定）；有保护强化失败时有 10% 概率（锁定）消耗 3 倍保护材料保留等级不掉级（余量不足则回退普通保护）；强化成功时有 1% 概率改为直接提升 2 级（受 +20 上限截断）"));
-        Add(new(ShengjiZhanfangTraitId, "生机绽放", 6, 20, [Spell], ["direct-healing", "damage-conversion"],
-            Description: "主动功法不再直接回血；将原目标的总直接治疗量按 100% 转为威力，对每个存活敌人造成伤害。持续治疗与汲取不变"));
+        Add(new(ShengjiZhanfangTraitId, "生机绽放", 6, 20, [Spell], ["direct-healing", "stacking", "damage-conversion"],
+            Description: "枯荣一脉，春生亦可夺生。自身造成的全部直接治疗（主动直疗功法、战斗瞬回丹药与血气化盾波末治疗，含满血溢出）按 100% 积为「生机绽放」层数（向下取整，同场跨波保留，阵亡或结束行动清空）；开战后每秒消耗全部层数，对全体存活敌方造成等额术法威力伤害（不暴击、不吃技能增幅，受常规术法/元素/总增减伤与火神转火影响）"));
         Add(new(WoBuDaoLeTraitId, "我不导了", 5, 15, [Mishu], ["action-speed", "cooldown-speed", "cost"],
             Description: "有基础冷却的主动功法行动速度提升 500%，冷却速度降低 100 点（惩罚不随等级提升）。与「别停止引导」互斥"));
         Add(new(BieTingzhiYindaoTraitId, "别停止引导", 5, 15, [Mishu], ["action-speed", "cooldown-speed", "cost"],

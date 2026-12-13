@@ -191,3 +191,37 @@ test('GA-FIX-20261213-32: git diff 输出无尾斜杠 vendor/YuoCore 子模块�
   })
   assert.equal(slnPlan.tier, 'full')
 })
+
+test('GA-FIX-20261213-60: 存在本地私有仓但远端缺可达 basePrivateRev 时禁止误落 L0 fast，显式 --mode fast 触发护栏拦截', () => {
+  const unknownPrivPlan = classifyChanges({
+    ...baseCommon,
+    hotMountReady: true,
+    privateBaseUnknown: true,
+    changedFiles: [{ path: 'docs/frontend/cdn-assets.md', added: 30, deleted: 0 }],
+  })
+  assert.equal(unknownPrivPlan.tier, 'quick', '缺少远端私有仓基线时严禁走 L0 fast 漏编私有服务端')
+  assert.equal(unknownPrivPlan.deployStrategy, 'container')
+  assert.equal(unknownPrivPlan.verifyCmd, 'bash scripts/verify.sh --quick')
+
+  assert.throws(
+    () =>
+      classifyChanges({
+        ...baseCommon,
+        hotMountReady: true,
+        privateBaseUnknown: true,
+        requestedMode: 'fast',
+        changedFiles: [{ path: 'frontend/src/game/cdnAssets.ts', added: 5, deleted: 2 }],
+      }),
+    /安全护栏拦截/
+  )
+
+  const knownPrivFrontendPlan = classifyChanges({
+    ...baseCommon,
+    hotMountReady: true,
+    privateBaseUnknown: false,
+    changedFiles: [],
+    privateChangedFiles: [{ path: 'frontend/cdn/manifest.json', added: 12, deleted: 4 }],
+  })
+  assert.equal(knownPrivFrontendPlan.tier, 'fast', '私有仓基线可达且仅改私有前端 CDN 清单时允许走 L0 fast')
+  assert.equal(knownPrivFrontendPlan.deployStrategy, 'web-hot')
+})

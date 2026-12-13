@@ -205,6 +205,7 @@ internal static partial class ActionExecutionRules
                             CombatTriggerSurface.Sync(e.Entity, e.Battle.State.Player);
                             e.Battle.AttributeRevision = revision;
                         }
+                        CombatActionRules.ReconcileSustainedCombatBuffs(e.Player, e.Catalog, e.Battle.State, e.Entity);
                     }
                     e.BattleFrom = e.Battle.State.ElapsedSeconds;
                     e.BattleSustainedDrainedUntil = e.BattleFrom;

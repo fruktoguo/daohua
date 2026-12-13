@@ -283,6 +283,8 @@ public static class SimulationSchedule
                     consider(Math.Max(0, buff.ExpiresAtSeconds - elapsed));
                 if (buff.Stacks > 0 && IsFormationRegenBuff(buff.BuffId))
                     regenPending = true;
+                if (buff.Stacks > 0 && buff.BuffId == CombatTraitRules.ShengjiZhanfangBuffId)
+                    threatTickPending = true;
                 if (buff.Effects is not { Count: > 0 } effects) continue;
                 for (var j = 0; j < effects.Count; j++)
                 {

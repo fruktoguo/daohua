@@ -135,8 +135,8 @@ internal static class CombatBuffTags
     }
 
     /// <summary>移除目标单位上所有匹配 <paramref name="id"/> 的 Buff（对称波次内延迟至波末落账）。</summary>
-    internal static void Remove(CombatEncounterState encounter, CombatantState target, string id)
-        => ApplyOrQueue(encounter, new(CombatBuffWriteKind.Remove, target, id));
+    internal static void Remove(CombatEncounterState encounter, CombatantState target, string id, YuoEntity? entryOwner = null)
+        => ApplyOrQueue(encounter, new(CombatBuffWriteKind.Remove, target, id), entryOwner);
 
     /// <summary>消耗目标单位上 1 层匹配 <paramref name="id"/> 的 Buff（对称波次内延迟至波末落账）。</summary>
     internal static void ConsumeOne(CombatEncounterState encounter, CombatantState target, string id)
@@ -182,7 +182,7 @@ internal static class CombatBuffTags
         ApplyOrQueue(encounter, new(CombatBuffWriteKind.Xuanshu, caster));
     }
 
-    private static void ApplyOrQueue(CombatEncounterState encounter, in CombatBuffWrite write)
+    private static void ApplyOrQueue(CombatEncounterState encounter, in CombatBuffWrite write, YuoEntity? entryOwner = null)
     {
         if (encounter.ActiveWave is SimultaneousCombatWave wave)
         {
@@ -191,7 +191,7 @@ internal static class CombatBuffTags
             if (write.Kind == CombatBuffWriteKind.ConsumeStack) wave.PreviewConsumeOneBuffStack(write.Target, write.BuffId!);
             wave.QueueBuffWrite(in write);
         }
-        else Commit(encounter, in write);
+        else Commit(encounter, in write, entryOwner);
     }
 
     /// <summary>将一条 Buff 写入指令路由到对应 ECS System Tag 同步消费；未挂接外部宿主时自动使用隔离 ECS 宿主执行。</summary>
