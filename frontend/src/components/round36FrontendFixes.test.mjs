@@ -112,7 +112,10 @@ test('GA-FIX-20261211-19/21/22: 阵盘虚拟存活、PvE DoT 末位倒地原地�
   assert.equal(soloEnc.player.isAlive, true, '到达复活时刻应起身续战')
   assert.deepEqual(r2.playerRespawnTimestamps, [6.0])
 
-  // 2) 组队 PvE WaitAll：0 号已倒地且 respawnAtSeconds=1.0（deadline=10.0），1 号在 1.0s 被 DoT 击杀时 0 号应立即满足全灭同起条件，不卡到 2× 超时
+  // 2) 组队 PvE WaitAll（对齐 C# CombatEventAdvanceSystem.Boundaries.cs:270-277, 385-393）：
+  //    BuffTick 阵亡的可复活盟友留待复活相位与出手相位结束后的边界末尾倒地相位统一登记 RespawnAtSeconds，
+  //    因此 1 号在 1.0s 被 DoT 击倒时，同拍 1.0s 复活相位不会提前放行 0 号起身（0 号顺延至 deadline=10.0s），
+  //    而在倒地登记完成后的后续边界（如 2.0s < 6.0s）WaitAll 看到队友已有有限 respawnAtSeconds 即正常放行起身。
   const partyEnc = CombatEncounterState.createAllied(
     'party-waitall-dot',
     67890n,
@@ -136,13 +139,20 @@ test('GA-FIX-20261211-19/21/22: 阵盘虚拟存活、PvE DoT 末位倒地原地�
   addRanhunStacks(partyEnc.enemies[0], partyEnc.playerAllies[1], 10, 0, partyEnc)
 
   const pr = advanceCombatTo(partyEnc, 1.5)
-  assert.equal(Number.isFinite(partyEnc.playerAllies[1].respawnAtSeconds), true)
+  assert.equal(partyEnc.playerAllies[1].respawnAtSeconds, 6.0)
   assert.equal(
     partyEnc.playerAllies[0].isAlive,
-    true,
-    '1 号在 1.0s 被 DoT 击倒登记有限 respawnAtSeconds 后，0 号 WaitAll 应在 1.0s 立即起身而非推迟到 10s 超时',
+    false,
+    '对齐 C# Boundaries.cs:270-277, 385-393：1.0s BuffTick 击倒延后至边界末尾登记倒地，同刻复活相位不提前放行 0 号起身',
   )
-  assert.deepEqual(pr.playerRespawnTimestamps, [1.0])
+  assert.equal(partyEnc.playerAllies[0].respawnAtSeconds, 10.0)
+  assert.deepEqual(pr.playerRespawnTimestamps ?? [], [])
+
+  // 倒地相位完成登记后，处于复活读条中的队友具备有限 respawnAtSeconds，WaitAll 到点（2.0s）立即起身不卡 10s 超时
+  partyEnc.playerAllies[0].respawnAtSeconds = 2.0
+  const prAfterDowned = advanceCombatTo(partyEnc, 2.5)
+  assert.equal(partyEnc.playerAllies[0].isAlive, true)
+  assert.deepEqual(prAfterDowned.playerRespawnTimestamps, [2.0])
 
   // 3) interruptDeadUnits 清理多怪波次中被击杀敌怪残留的 pendingSkillIndex
   const multiEnc = CombatEncounterState.create(
@@ -215,7 +225,7 @@ test('GA-FIX-20261211-27: 模态弹层栈顶 Enter 隔离、嵌套浮层栈顶 E
   const tutorialSrc = readFileSync(path.resolve(FRONTEND_ROOT, 'src/tutorial/TutorialOverlay.tsx'), 'utf8')
 
   assert.match(confirmSrc, /event\.defaultPrevented/)
-  assert.match(confirmSrc, /event\.isComposing/)
+  assert.match(confirmSrc, /isImeComposingKeyEvent\(event\)|event\.isComposing/)
   assert.match(confirmSrc, /!isTopModalLayer\(layerTokenRef\.current\)/)
   assert.match(confirmSrc, /tag === 'INPUT'/)
   assert.match(popoverSrc, /!isTopEscPopover\(escToken\)/)

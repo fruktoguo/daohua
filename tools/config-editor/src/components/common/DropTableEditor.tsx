@@ -61,10 +61,10 @@ export function DropTableEditor({
           >
             <div className="flex-1 w-full min-w-[200px]">
               <ReferenceSelect
-                kind="item"
+                kind="itemOnly"
                 value={drop.itemId}
                 onChange={id => handleUpdate(idx, { itemId: id || '' })}
-                placeholder="请选择掉落道具..."
+                placeholder="请选择掉落物品（仅 items）..."
                 allowClear={false}
               />
             </div>
@@ -74,9 +74,13 @@ export function DropTableEditor({
                 <NumberInput
                   label="掉落概率"
                   value={drop.dropChance}
-                  onChange={v => handleUpdate(idx, { dropChance: v ?? 0 })}
+                  onChange={v =>
+                    handleUpdate(idx, {
+                      dropChance: v !== undefined && Number.isFinite(v) && v > 0 ? Math.min(1, v) : 0.01
+                    })
+                  }
                   step={0.05}
-                  min={0}
+                  min={0.0001}
                   max={1}
                 />
               </div>

@@ -128,18 +128,15 @@ internal static partial class ActionExecutionRules
         return wholeSeconds;
     }
 
-    /// <summary>按行动大类标记本步进度变更所触及的玩家持久化分段。</summary>
+    /// <summary>按计时行动进度推进实际改写的字段标记玩家持久化分段（ActionQueue + Progression，战斗类额外标脏 Combat）。</summary>
     internal static void MarkTimedProgressDirty(IPlayerResourceContext player, ActionDefinition definition,
         double stepSeconds)
     {
-        if (stepSeconds > 0)
-            player.MarkDirty(definition.Kind switch
-            {
-                ActionKind.Cultivation => PlayerSectionKind.Progression,
-                ActionKind.Exploration => PlayerSectionKind.World,
-                ActionKind.Combat => PlayerSectionKind.Combat,
-                _ => PlayerSectionKind.ActionQueue
-            });
+        if (stepSeconds <= 0) return;
+        player.MarkDirty(PlayerSectionKind.ActionQueue);
+        player.MarkDirty(PlayerSectionKind.Progression);
+        if (definition.Kind == ActionKind.Combat)
+            player.MarkDirty(PlayerSectionKind.Combat);
     }
 
     /// <summary>单轮完成结算：按物品、材料、持续消耗品、统计与队列变更的固定顺序执行。</summary>
@@ -352,6 +349,7 @@ internal static partial class ActionExecutionRules
             action.ProgressSeconds = 0;
             action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
+            player.MarkDirty(PlayerSectionKind.ActionQueue);
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.blocked", inputBlockedReason, definition.Id));
             return;
@@ -364,6 +362,7 @@ internal static partial class ActionExecutionRules
             action.ProgressSeconds = 0;
             action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
+            player.MarkDirty(PlayerSectionKind.ActionQueue);
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.blocked", "感悟不足，行动受阻。", definition.Id));
             return;
@@ -858,11 +857,13 @@ internal static partial class ActionExecutionRules
                 events ??= new SimulationEventTail();
                 events.Add(new SimulationEvent(target, "action.completed", definition.Name, definition.Id));
                 player.RemoveAction(action.Id, incrementVersion: false, endedAtUnixSeconds: atUnix);
+                player.MarkDirty(PlayerSectionKind.ActionQueue);
                 return;
             }
             action.ProgressSeconds = 0;
             action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
+            player.MarkDirty(PlayerSectionKind.ActionQueue);
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.blocked", reason, definition.Id));
             return;
@@ -1217,6 +1218,7 @@ internal static partial class ActionExecutionRules
             action.ProgressSeconds = 0;
             action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
+            player.MarkDirty(PlayerSectionKind.ActionQueue);
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.blocked", reason, definition.Id));
             return;

@@ -53,13 +53,15 @@ export function ActionsEditor() {
 
   const handleAdd = () => {
     const newId = `action_${Date.now().toString(36)}`;
+    const inheritedSourceFile = currentAction?._sourceFile || actions[0]?._sourceFile;
     const newAction: ActionConfig = {
       id: newId,
       name: '新建行动',
       description: '描述该行动的修真过程与效用...',
       type: 'exploration',
       durationSeconds: 5,
-      executionKind: 'timed'
+      executionKind: 'timed',
+      ...(inheritedSourceFile ? { _sourceFile: inheritedSourceFile } : {})
     };
     updateConfig('actions.json', prev => [newAction, ...prev]);
     setSelectedId(newId);
@@ -245,7 +247,15 @@ export function ActionsEditor() {
                 description="决定结算逻辑与技艺分类"
                 value={currentAction.type}
                 options={ACTION_TYPES}
-                onChange={v => handleUpdate({ type: v || 'exploration' })}
+                onChange={v => {
+                  const nextType = v || 'exploration';
+                  const mfgSet = new Set(['alchemy', 'forging', 'talisman', 'formation']);
+                  if (nextType === 'alchemy' && (!currentAction.technique || !mfgSet.has(currentAction.technique))) {
+                    handleUpdate({ type: nextType, technique: 'alchemy' });
+                  } else {
+                    handleUpdate({ type: nextType });
+                  }
+                }}
                 allowClear={false}
               />
 
@@ -290,10 +300,28 @@ export function ActionsEditor() {
 
               <EnumSelect
                 label="关联生活技艺 (Technique)"
-                description="决定技艺经验归属与技艺速度乘区"
+                description={
+                  currentAction.type === 'alchemy'
+                    ? '制造大类必选 alchemy/forging/talisman/formation 之一'
+                    : '决定技艺经验归属与技艺速度乘区'
+                }
                 value={currentAction.technique}
-                options={ACTION_TECHNIQUES}
-                onChange={v => handleUpdate({ technique: v || undefined })}
+                options={
+                  currentAction.type === 'alchemy'
+                    ? ACTION_TECHNIQUES.filter(opt =>
+                        opt.value === 'alchemy' ||
+                        opt.value === 'forging' ||
+                        opt.value === 'talisman' ||
+                        opt.value === 'formation'
+                      )
+                    : ACTION_TECHNIQUES
+                }
+                allowClear={currentAction.type !== 'alchemy'}
+                onChange={v =>
+                  handleUpdate({
+                    technique: v || (currentAction.type === 'alchemy' ? 'alchemy' : undefined)
+                  })
+                }
               />
 
               <NumberInput

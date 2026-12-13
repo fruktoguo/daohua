@@ -49,8 +49,11 @@ function isInfraOrSchemaPath(filePath) {
     filePath === 'Dockerfile' ||
     filePath === 'Directory.Build.props' ||
     filePath === 'global.json' ||
+    filePath === 'Game.slnx' ||
+    filePath === 'nuget.config' ||
     filePath.startsWith('migrations/') ||
     filePath.startsWith('deploy/') ||
+    filePath === 'vendor/YuoCore' ||
     filePath.startsWith('vendor/YuoCore/')
   )
 }
@@ -78,6 +81,7 @@ function isOdinClosurePath(filePath) {
     filePath.startsWith('src/Domain/') ||
     filePath.startsWith('src/Ecs/') ||
     filePath.startsWith('src/ComputeNode/') ||
+    filePath === 'vendor/YuoCore' ||
     filePath.startsWith('vendor/YuoCore/') ||
     filePath === 'Directory.Build.props' ||
     filePath === 'global.json'
@@ -219,8 +223,8 @@ export function classifyChanges(input) {
   }
 
   if (yuoChanged) {
-    infraFiles.push('vendor/YuoCore')
-    backendRuntimeFiles.push('vendor/YuoCore')
+    if (!infraFiles.includes('vendor/YuoCore')) infraFiles.push('vendor/YuoCore')
+    if (!backendRuntimeFiles.includes('vendor/YuoCore')) backendRuntimeFiles.push('vendor/YuoCore')
   }
 
   const hasBackendImpact = backendRuntimeFiles.length > 0 || privateServerChanged || schemaDrift
@@ -497,7 +501,7 @@ function main() {
     }
   }
 
-  let yuoChanged = false
+  let yuoChanged = changedFiles.some(f => f.path.replace(/\\/g, '/') === 'vendor/YuoCore')
   if (opts.baseYuoRev) {
     const yuoTree = tryRunGit(ROOT_DIR, ['ls-tree', resolvedHead, '--', 'vendor/YuoCore']) || ''
     const m = /^160000\s+commit\s+([0-9a-f]{40,64})\t/.exec(yuoTree)

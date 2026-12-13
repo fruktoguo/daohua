@@ -927,7 +927,7 @@ const CodexMaterialEntry = memo(function CodexMaterialEntry({
 
   const renderAsideCards = useCallback(
     () => resolveItemTooltipAsideCards(item.itemId, metadata, item),
-    [item, metadata]
+    [item, metadata, t]
   )
 
   return (
@@ -1080,7 +1080,7 @@ const CodexCraftingEntry = memo(function CodexCraftingEntry({
   // 附属 Aside 卡片：特殊机制、Buff 增益等自动并排在右侧挂载
   const renderAsideCards = useCallback(
     () => resolveItemTooltipAsideCards(outputItemId, metadata, outputItemDef, outputEqDef),
-    [outputItemId, metadata, outputItemDef, outputEqDef]
+    [outputItemId, metadata, outputItemDef, outputEqDef, t]
   )
 
   return (
@@ -1211,6 +1211,7 @@ const CodexAbilityEntry = memo(function CodexAbilityEntry({
           {t('app.codex.unlockAfterLearn')}
         </div>
       }
+      hideBonuses
       level={1}
     />
   )

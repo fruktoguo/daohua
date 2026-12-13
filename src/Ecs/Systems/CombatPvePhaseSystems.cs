@@ -93,53 +93,59 @@ public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterCompone
         EcsCombatPhaseDispatcher.Instance.Dispatch<ICombatPveConsumablePhase>(host, context);
     }
 
-    /// <summary>基于当前存活战态重复复查即时消耗品直至整轮无激活，并实时扣减工作钱包与累计请求资产增量。</summary>
+    /// <summary>基于当前存活战态重复复查持续与即时消耗品直至整轮无激活，并实时扣减工作钱包与累计请求资产增量。</summary>
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
         var work = context.PveConsumables!.Value;
         var e = work.Execution;
         var encounter = context.Encounter;
-        if (e.PreparedAction is { } action
-            && action.Participation?.Spec is null
-            && e.Definition is { } definition
-            && CombatActionRules.HasRechargeableCombatSustainedCandidate(e.Player, e.Catalog, encounter))
+        for (var pass = 0; pass < 256; pass++)
         {
-            Dictionary<AssetKey, double>? sustainedDeltas = null;
-            var eventTail = e.Core.EventTail;
-            var stepConsumed = Math.Max(0, encounter.ElapsedSeconds - e.BattleSustainedDrainedUntil);
-            CombatSustainedItemSystem.Apply(e, e.Player, e.Catalog, e.WorkingWallet, encounter,
-                action.Id, definition.Id, work.At, ref sustainedDeltas, ref eventTail, stepConsumed);
-            e.Core.EventTail = eventTail;
-            e.BattleSustainedDrainedUntil = encounter.ElapsedSeconds;
-            if (sustainedDeltas is { Count: > 0 })
+            var progressed = false;
+            var pendingBattleSeconds = Math.Max(0, encounter.ElapsedSeconds - e.BattleSustainedDrainedUntil);
+            if (e.PreparedAction is { } action
+                && action.Participation?.Spec is null
+                && e.Definition is { } definition
+                && CombatActionRules.HasRechargeableCombatSustainedCandidate(e.Player, e.Catalog, encounter, pendingBattleSeconds))
             {
-                foreach (var (asset, qty) in sustainedDeltas)
+                Dictionary<AssetKey, double>? sustainedDeltas = null;
+                var eventTail = e.Core.EventTail;
+                var recharged = CombatSustainedItemSystem.Apply(e, e.Player, e.Catalog, e.WorkingWallet, encounter,
+                    action.Id, definition.Id, work.At, ref sustainedDeltas, ref eventTail, pendingBattleSeconds);
+                e.Core.EventTail = eventTail;
+                e.BattleSustainedDrainedUntil = encounter.ElapsedSeconds;
+                if (sustainedDeltas is { Count: > 0 })
                 {
-                    if (qty == 0) continue;
-                    var delta = new AssetDelta(e.Player.PlayerId, asset, qty, "simulation");
+                    foreach (var (asset, qty) in sustainedDeltas)
+                    {
+                        if (qty == 0) continue;
+                        var delta = new AssetDelta(e.Player.PlayerId, asset, qty, "simulation");
+                        e.WorkingWallet.Apply(delta);
+                        e.Request.AddAsset(delta);
+                    }
+                    e.Changed = true;
+                    e.Versions.MarkRequestChanged(true);
+                }
+                if (recharged)
+                    progressed = true;
+            }
+            // 首趟且持续槽未注入新状态时按边界事实增量唤醒；级联自身变化只在后续全量复查时可见。
+            var spent = ActionExecutionRules.ActivateInstantConsumables(e.Player, e.Catalog,
+                e.WorkingWallet, work.At, e.Core.EventTail ??= new(), liveState: encounter,
+                wakeDelta: pass == 0 && !progressed ? work.WakeDelta : null);
+            if (spent.Count > 0)
+            {
+                foreach (var delta in spent)
+                {
+                    // 即扣工作钱包；写请求批而非窗口 Core，避免窗口末再扣一次。
                     e.WorkingWallet.Apply(delta);
                     e.Request.AddAsset(delta);
                 }
                 e.Changed = true;
                 e.Versions.MarkRequestChanged(true);
             }
-        }
-        for (var pass = 0; pass < 256; pass++)
-        {
-            // 首趟按边界事实增量唤醒；级联自身变化只在后续趟全量复查时可见。
-            var spent = ActionExecutionRules.ActivateInstantConsumables(e.Player, e.Catalog,
-                e.WorkingWallet, work.At, e.Core.EventTail ??= new(), liveState: context.Encounter,
-                wakeDelta: pass == 0 ? work.WakeDelta : null);
-            if (spent.Count == 0) break;
-            foreach (var delta in spent)
-            {
-                // 即扣工作钱包；写请求批而非窗口 Core，避免窗口末再扣一次。
-                e.WorkingWallet.Apply(delta);
-                e.Request.AddAsset(delta);
-            }
-            e.Changed = true;
-            e.Versions.MarkRequestChanged(true);
+            if (!progressed && spent.Count == 0) break;
         }
         context.PhaseConsumed = true;
     }

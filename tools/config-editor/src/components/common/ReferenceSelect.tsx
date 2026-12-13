@@ -7,7 +7,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { useConfigContext } from '../../context/ConfigContext';
 
 /** 跨表引用目标种类：决定选项数据源与徽章配色，与 GlobalLookups 的索引表一一对应。 */
-export type ReferenceKind = 'item' | 'ability' | 'monster' | 'encounter' | 'action' | 'node' | 'dungeon' | 'building';
+export type ReferenceKind = 'item' | 'itemOnly' | 'ability' | 'monster' | 'encounter' | 'action' | 'node' | 'dungeon' | 'building';
 
 interface ReferenceSelectProps {
   kind: ReferenceKind;
@@ -57,6 +57,14 @@ export function ReferenceSelect({
   // 跨表选项索引
   const options = useMemo(() => {
     switch (kind) {
+      case 'itemOnly':
+        return lookups.itemList.map(i => ({
+          id: i.id,
+          title: i.name,
+          subtitle: `T${i.tier || 1} · ${i.category || i.kind || '物品'}`,
+          badge: i.kind,
+          badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+        }));
       case 'item':
         return [
           ...lookups.itemList.map(i => ({
@@ -307,6 +315,7 @@ export function MultiReferenceSelect({
 
   const getName = (id: string) => {
     switch (kind) {
+      case 'itemOnly': return lookups.items.get(id)?.name || id;
       case 'item': return lookups.items.get(id)?.name || lookups.equipment.get(id)?.name || id;
       case 'ability': return lookups.abilities.get(id)?.name || id;
       case 'monster': return lookups.monsters.get(id)?.name || id;

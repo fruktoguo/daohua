@@ -650,35 +650,35 @@
   border: 1px solid rgba(217, 167, 106, 0.36);
 }
 
-/* 浅色主题下加深五行灵根胶囊文字对比度 */
+/* 浅色主题下加深五行灵根胶囊文字对比度（在卡片与浮层底色上均满足 WCAG AA >= 4.5:1） */
 :root[data-theme='light'] .guide-linggen-pill--metal {
-  color: #8f6814;
+  color: #664808;
   background: rgba(212, 166, 48, 0.14);
-  border-color: rgba(180, 134, 24, 0.42);
+  border-color: rgba(140, 100, 16, 0.45);
 }
 
 :root[data-theme='light'] .guide-linggen-pill--wood {
-  color: #1f7a44;
+  color: #145930;
   background: rgba(48, 168, 96, 0.13);
-  border-color: rgba(31, 122, 68, 0.38);
+  border-color: rgba(20, 89, 48, 0.42);
 }
 
 :root[data-theme='light'] .guide-linggen-pill--water {
-  color: #15679b;
+  color: #0e5078;
   background: rgba(45, 145, 212, 0.13);
-  border-color: rgba(21, 103, 155, 0.38);
+  border-color: rgba(14, 80, 120, 0.42);
 }
 
 :root[data-theme='light'] .guide-linggen-pill--fire {
-  color: #b83c24;
+  color: #8c2714;
   background: rgba(220, 82, 54, 0.12);
-  border-color: rgba(184, 60, 36, 0.38);
+  border-color: rgba(140, 39, 20, 0.42);
 }
 
 :root[data-theme='light'] .guide-linggen-pill--earth {
-  color: #8c561f;
+  color: #6e4114;
   background: rgba(184, 120, 52, 0.13);
-  border-color: rgba(140, 86, 31, 0.38);
+  border-color: rgba(110, 65, 20, 0.42);
 }
 
 /* 自定义悬浮说明词条（{{tip:文本|说明}}） */
@@ -692,8 +692,8 @@
 }
 
 :root[data-theme='light'] .guide-tip-pill {
-  color: #8f6412;
-  border-bottom-color: rgba(143, 100, 18, 0.55);
+  color: #6b480a;
+  border-bottom-color: rgba(107, 72, 10, 0.58);
 }
 
 .guide-rich-pre {

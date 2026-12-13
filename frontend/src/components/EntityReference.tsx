@@ -9,7 +9,15 @@ import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { describeAbility, formatNumber, resolveTriggerBuffName } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
-import { isDefaultZongmenResidenceLabel, isExternalLocaleActive, resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
+import {
+  isDefaultZongmenResidenceLabel,
+  isExternalLocaleActive,
+  resolveEntityName,
+  resolveLocalizedEntityName,
+  resolveLocalizedLocationDescription,
+  resolveMapOrNodeTarget,
+  stripPerCasterBuffSuffix,
+} from '../game/entityNames'
 import { isWorldNodePerceived } from '../game/queueLocation'
 import {
   findAbilityInCatalog,
@@ -28,10 +36,8 @@ import type {
   CombatAbilityDefinition,
   CombatEquipmentDefinition,
   ItemDefinition,
-  WorldMapDefinition,
-  WorldNodeDefinition,
 } from '../game/types'
-import { hasTranslation, useT, type TFunction } from '../i18n'
+import { useT, type TFunction } from '../i18n'
 import { parseLogTemplate, type LogSegment } from '../logging/gameLogService'
 import { useUiStore } from '../uiStore'
 import { createAbilityBuffAsideCards, resolveAbilityAsideCards } from './EffectTooltip'
@@ -129,6 +135,8 @@ export interface AbilityInfoCardProps {
   badgeTone?: FloatingTone
   /** 插入描述区下方的附加区块（如图鉴解锁条件胶囊） */
   extraDescription?: ReactNode
+  /** 侧栏已挂载内功常驻增益副卡时隐藏主卡重复的 bonuses 行 */
+  hideBonuses?: boolean
   /** 底部操作或状态插槽 */
   footer?: ReactNode
   className?: string
@@ -144,6 +152,7 @@ export const AbilityInfoCard = memo(function AbilityInfoCard({
   badge,
   badgeTone = 'qi',
   extraDescription,
+  hideBonuses = false,
   footer,
   className,
 }: AbilityInfoCardProps): React.JSX.Element {
@@ -177,18 +186,20 @@ export const AbilityInfoCard = memo(function AbilityInfoCard({
         ...(tooltip.lines?.map(line => (
           <ValueText className="effect-value-capsule" key={line} text={line} />
         )) ?? []),
-        ...(tooltip.bonuses?.map(bonus => {
-          const glyph = resolveStatGlyph(bonus.key) || resolveStatGlyph(bonus.label)
-          return (
-            <PillBonusLabel
-              icon={glyph ? <StatGlyph glyph={glyph} size={14.5} /> : undefined}
-              key={bonus.key}
-              label={bonus.label}
-              tone={bonus.tone as PillTone}
-              value={bonus.value}
-            />
-          )
-        }) ?? []),
+        ...(!hideBonuses
+          ? (tooltip.bonuses?.map(bonus => {
+              const glyph = resolveStatGlyph(bonus.key) || resolveStatGlyph(bonus.label)
+              return (
+                <PillBonusLabel
+                  icon={glyph ? <StatGlyph glyph={glyph} size={14.5} /> : undefined}
+                  key={bonus.key}
+                  label={bonus.label}
+                  tone={bonus.tone as PillTone}
+                  value={bonus.value}
+                />
+              )
+            }) ?? [])
+          : []),
       ]}
       title={tooltip.title}
     />
@@ -319,7 +330,7 @@ export const AbilityReference = memo(function AbilityReference({
 
   const renderAsideCards = useCallback(
     () => (ability ? resolveAbilityAsideCards(ability, undefined, 'qi', level) : []),
-    [ability, level],
+    [ability, level, t],
   )
 
   if (!ability) {
@@ -334,7 +345,7 @@ export const AbilityReference = memo(function AbilityReference({
     <FloatingPopover
       asideCards={renderAsideCards}
       closeDelay={120}
-      content={<AbilityInfoCard ability={ability} level={level} />}
+      content={<AbilityInfoCard ability={ability} hideBonuses level={level} />}
       gap={8}
       interactive={false}
       openDelay={60}
@@ -487,7 +498,7 @@ export const TraitReference = memo(function TraitReference({
 
   const renderAsideCards = useCallback(
     () => (def ? resolveTraitAsideCards(def, level) : []),
-    [def, level],
+    [def, level, t],
   )
 
   if (!def) {
@@ -645,7 +656,7 @@ interface ResolvedBuffCard {
 
 const SHARED_MECHANIC_BUFFS = new Set(['buff.yixing', 'buff.ranhun'])
 
-function resolveBuffCard(
+export function resolveBuffCard(
   rawBuffId: string,
   abilities: readonly CombatAbilityDefinition[],
   items: readonly ItemDefinition[],
@@ -824,11 +835,19 @@ function resolveBuffCard(
       }
     }
     const cards = resolveItemAsideCards(item, localizedItemName)
+    const localizedBuffTitle = resolveLocalizedEntityName(
+      t,
+      'buff',
+      buffDef.buffId || buffId,
+      buffDef.name,
+    )
     const matched =
       cards.find(card =>
         card.id === `aside-buff-${buffDef.name}`
+        || card.id === `aside-strike-debuff-${item.itemId}-${buffDef.buffId || 'debuff'}`
         || card.id === `aside-strike-debuff-${item.itemId}-${buffId}`
-        || card.title === buffDef.name,
+        || (Boolean(buffDef.name) && card.title === buffDef.name)
+        || (Boolean(localizedBuffTitle) && card.title === localizedBuffTitle),
       )
     if (!matched) {
       const effectLines = describeItemEffects(item)
@@ -1092,17 +1111,6 @@ export const ActionReference = memo(function ActionReference({
   )
 })
 
-function findMapNode(
-  maps: readonly WorldMapDefinition[],
-  nodeId: string,
-): { map: WorldMapDefinition; node: WorldNodeDefinition } | null {
-  for (const map of maps) {
-    const node = map.nodes.find(entry => entry.nodeId === nodeId)
-    if (node) return { map, node }
-  }
-  return null
-}
-
 /** 行内地点/节点引用组件：悬浮展示灵脉倍率、栖息生灵与设施摘要，点击可直达大地图对应节点。 */
 export const LocationReference = memo(function LocationReference({
   locationId,
@@ -1121,33 +1129,43 @@ export const LocationReference = memo(function LocationReference({
     resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
   )
   const currentWorldNodeId = useGameStore(state => state.world?.nodeId ?? null)
-  const found = useMemo(() => findMapNode(maps, locationId), [maps, locationId])
-  const isPerceived = found
-    ? isWorldNodePerceived(found.node, consciousnessLevel, currentWorldNodeId)
+  const target = useMemo(() => resolveMapOrNodeTarget(maps, locationId), [maps, locationId])
+  const isPerceived = target?.node
+    ? isWorldNodePerceived(target.node, consciousnessLevel, currentWorldNodeId)
     : true
   const candidateLabel = isDefaultZongmenResidenceLabel(label)
     ? t('social.zongmen.residenceLabel')
     : label
-  const displayLabel = resolveLocalizedEntityName(t, 'location', locationId, candidateLabel, found?.node.name)
+  const displayLabel = resolveLocalizedEntityName(
+    t,
+    'location',
+    locationId,
+    candidateLabel,
+    target?.node?.name ?? target?.map.name,
+  )
+  const canLocate = Boolean(target?.targetNodeId)
 
   const handleLocate = useCallback(() => {
-    if (!found) return
-    if (!isPerceived) {
+    if (!canLocate || !target?.targetNodeId) return
+    const targetNode =
+      target.node ?? target.map.nodes.find(entry => entry.nodeId === target.targetNodeId) ?? null
+    if (targetNode && !isWorldNodePerceived(targetNode, consciousnessLevel, currentWorldNodeId)) {
       useGameStore.getState().setNotice(t('common.net.cmdError.consciousnessTooLow'))
       return
     }
-    useUiStore.getState().navigateToMapNode(locationId)
+    useUiStore.getState().navigateToMapNode(target.targetNodeId)
     onNavigate?.()
-  }, [found, isPerceived, locationId, onNavigate, t])
+  }, [canLocate, consciousnessLevel, currentWorldNodeId, onNavigate, t, target])
 
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLSpanElement>) => {
+    if (!canLocate) return
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       handleLocate()
     }
-  }, [handleLocate])
+  }, [canLocate, handleLocate])
 
-  if (!found) {
+  if (!target) {
     return (
       <FloatingTooltip placement="top" title={t('app.changelog.ref.locationTooltip', { label: displayLabel })} tone="jade">
         <span className={joinClasses('log-reference log-reference--location', className)}>{displayLabel}</span>
@@ -1155,49 +1173,53 @@ export const LocationReference = memo(function LocationReference({
     )
   }
 
-  const { map, node } = found
+  const { map, node } = target
   const localizedMapTitle = resolveLocalizedEntityName(t, 'location', map.mapId, map.name)
-  const nodeDescKey = `game.node.${node.nodeId}.description`
-  const localizedNodeDesc =
-    isExternalLocaleActive() && hasTranslation(nodeDescKey) ? t(nodeDescKey) : node.description
-  const stats = [
-    ...(node.cultivationMultiplier > 0 && Math.abs(node.cultivationMultiplier - 1) > 0.001
-      ? [{ label: t('app.changelog.ref.locationSpiritVein'), value: `×${formatNumber(node.cultivationMultiplier)}`, tone: 'qi' as const }]
-      : []),
-    ...(node.encounterIds.length > 0
-      ? [{ label: t('app.changelog.ref.locationEncounters'), value: t('app.changelog.ref.locationEncounterCount', { count: node.encounterIds.length }), tone: 'amber' as const }]
-      : []),
-  ]
+  const localizedDesc = resolveLocalizedLocationDescription(t, map, node)
+  const stats = node
+    ? [
+        ...(node.cultivationMultiplier > 0 && Math.abs(node.cultivationMultiplier - 1) > 0.001
+          ? [{ label: t('app.changelog.ref.locationSpiritVein'), value: `×${formatNumber(node.cultivationMultiplier)}`, tone: 'qi' as const }]
+          : []),
+        ...(node.encounterIds.length > 0
+          ? [{ label: t('app.changelog.ref.locationEncounters'), value: t('app.changelog.ref.locationEncounterCount', { count: node.encounterIds.length }), tone: 'amber' as const }]
+          : []),
+      ]
+    : []
 
   return (
     <FloatingPopover
       closeDelay={120}
       content={
         <FloatingInfoCard
-          badge={isPerceived ? localizedMapTitle : undefined}
+          badge={node && isPerceived ? localizedMapTitle : undefined}
           badgeTone="jade"
           description={
             isPerceived ? (
-              <div>
-                {localizedNodeDesc && (
-                  <div className="codex-effect-text" style={{ marginBottom: 6 }}>{localizedNodeDesc}</div>
-                )}
-                {node.buildings.length > 0 && (
-                  <div className="codex-hover-section" style={{ marginTop: 4, paddingTop: 6 }}>
-                    <span className="codex-hover-title">{t('app.changelog.ref.locationBuildings')}</span>
-                    <div className="codex-effect-text" style={{ marginTop: 2 }}>
-                      {node.buildings
-                        .map(b => resolveLocalizedEntityName(t, 'building', b.entityId, undefined, b.name))
-                        .join(t('combat.stats.duelRecordListSep'))}
+              localizedDesc || (node && node.buildings.length > 0) ? (
+                <div>
+                  {localizedDesc && (
+                    <div className="codex-effect-text" style={{ marginBottom: node && node.buildings.length > 0 ? 6 : 0 }}>
+                      {localizedDesc}
                     </div>
-                  </div>
-                )}
-              </div>
+                  )}
+                  {node && node.buildings.length > 0 && (
+                    <div className="codex-hover-section" style={{ marginTop: 4, paddingTop: 6 }}>
+                      <span className="codex-hover-title">{t('app.changelog.ref.locationBuildings')}</span>
+                      <div className="codex-effect-text" style={{ marginTop: 2 }}>
+                        {node.buildings
+                          .map(b => resolveLocalizedEntityName(t, 'building', b.entityId, undefined, b.name))
+                          .join(t('combat.stats.duelRecordListSep'))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : undefined
             ) : (
               <div className="codex-effect-text">{t('common.net.cmdError.consciousnessTooLow')}</div>
             )
           }
-          footer={isPerceived ? <span className="codex-stat-line">{t('app.changelog.ref.locationClickHint')}</span> : undefined}
+          footer={canLocate && isPerceived ? <span className="codex-stat-line">{t('app.changelog.ref.locationClickHint')}</span> : undefined}
           stats={isPerceived && stats.length > 0 ? stats : undefined}
           title={displayLabel}
         />
@@ -1209,11 +1231,11 @@ export const LocationReference = memo(function LocationReference({
       size="medium"
     >
       <span
-        className={joinClasses('log-reference log-reference--location log-reference--interactive', className)}
-        onClick={handleLocate}
-        onKeyDown={handleKeyDown}
-        role="button"
-        tabIndex={0}
+        className={joinClasses('log-reference log-reference--location', canLocate && 'log-reference--interactive', className)}
+        onClick={canLocate ? handleLocate : undefined}
+        onKeyDown={canLocate ? handleKeyDown : undefined}
+        role={canLocate ? 'button' : undefined}
+        tabIndex={canLocate ? 0 : undefined}
       >
         {displayLabel}
       </span>

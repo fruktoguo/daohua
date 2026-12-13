@@ -214,6 +214,76 @@ export function resolveEnhancedAssetDisplayLabel(
   return lvl > 0 && !hasTrailingLevel ? `${baseLabel} +${lvl}` : baseLabel
 }
 
+export interface MapOrNodeLookupNode {
+  nodeId: string
+  name: string
+  description?: string
+}
+
+export interface MapOrNodeLookupMap<
+  TNode extends MapOrNodeLookupNode = MapOrNodeLookupNode,
+> {
+  mapId: string
+  name: string
+  description?: string
+  nodes: ReadonlyArray<TNode>
+}
+
+/**
+ * 统一解析地点或大地图区域胶囊目标：
+ * 1) 先匹配 `map.mapId === locationId`，返回 `{ map, node: null, targetNodeId: map.nodes[0]?.nodeId ?? null }`；
+ * 2) 再匹配 `map.nodes` 中 `node.nodeId === locationId`，返回 `{ map, node, targetNodeId: node.nodeId }`；
+ * 3) 未命中（如动态宗门驻地 `node.zongmen.*`）返回 `null`。
+ */
+export function resolveMapOrNodeTarget<
+  TMap extends MapOrNodeLookupMap<MapOrNodeLookupNode>,
+>(
+  maps: ReadonlyArray<TMap>,
+  locationId: string | null | undefined,
+): { map: TMap; node: TMap['nodes'][number] | null; targetNodeId: string | null } | null {
+  const id = locationId?.trim() ?? ''
+  if (!id) return null
+  for (const map of maps) {
+    if (map.mapId === id) {
+      return {
+        map,
+        node: null,
+        targetNodeId: map.nodes[0]?.nodeId ?? null,
+      }
+    }
+  }
+  for (const map of maps) {
+    const node: TMap['nodes'][number] | null = map.nodes.find(entry => entry.nodeId === id) ?? null
+    if (node) {
+      return {
+        map,
+        node,
+        targetNodeId: node.nodeId,
+      }
+    }
+  }
+  return null
+}
+
+/** 解析地图或节点的本地化描述（兼容 `game.map.<mapId>.description` 与 `game.node.<nodeId>.description`）。 */
+export function resolveLocalizedLocationDescription(
+  t: TFunction,
+  map: { mapId: string; description?: string },
+  node: { nodeId: string; description?: string } | null,
+): string | undefined {
+  const hasTranslationFn = (i18n as { hasTranslation?: (k: string) => boolean }).hasTranslation
+  if (node) {
+    const key = `game.node.${node.nodeId}.description`
+    const hasKey = hasTranslationFn ? hasTranslationFn(key) : false
+    if (isExternalLocaleActive() && hasKey) return t(key)
+    return node.description || (hasKey ? t(key) : undefined)
+  }
+  const mapKey = `game.map.${map.mapId}.description`
+  const hasMapKey = hasTranslationFn ? hasTranslationFn(mapKey) : false
+  if (isExternalLocaleActive() && hasMapKey) return t(mapKey)
+  return map.description || (hasMapKey ? t(mapKey) : undefined)
+}
+
 export interface PartyLinkMapLookup {
   mapId: string
   name: string

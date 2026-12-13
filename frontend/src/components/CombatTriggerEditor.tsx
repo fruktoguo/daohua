@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPopover } from './FloatingPopover'
 import { ItemIcon } from './ItemDisplay'
-import { Modal } from './Modal'
+import { isImeComposingKeyEvent, isTopEscPopover, Modal, popEscPopover, pushEscPopover } from './Modal'
 import { describeCombatTrigger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { SHIELD_STATUS_ID } from '../game/triggerStates'
@@ -70,22 +70,26 @@ function TriggerSelectField({
     buttonRef.current?.focus({ preventScroll: true })
   }
   useEffect(() => {
-    if (!open || !searchLabel) return
+    if (!open || !searchLabel) return undefined
+    const escToken = pushEscPopover()
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing) {
-        e.preventDefault()
-        e.stopPropagation()
-        setOpen(false)
-        buttonRef.current?.focus({ preventScroll: true })
-      }
+      if (e.key !== 'Escape' || isImeComposingKeyEvent(e) || !isTopEscPopover(escToken)) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+      setOpen(false)
+      buttonRef.current?.focus({ preventScroll: true })
     }
     document.addEventListener('keydown', onKeyDown, true)
-    return () => document.removeEventListener('keydown', onKeyDown, true)
+    return () => {
+      popEscPopover(escToken)
+      document.removeEventListener('keydown', onKeyDown, true)
+    }
   }, [open, searchLabel])
   const handleSearchEscape = (event: React.KeyboardEvent) => {
     if (event.key !== 'Escape') return
     event.stopPropagation()
-    if (event.nativeEvent.isComposing) return
+    if (isImeComposingKeyEvent(event.nativeEvent)) return
     event.preventDefault()
     closeToAnchor()
   }

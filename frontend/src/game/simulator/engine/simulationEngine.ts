@@ -21,6 +21,7 @@ import {
   advanceIdleSkillResources,
   completeResourceRegeneration,
   prepareResourceBoundaryCore,
+  pruneExpiredTalismanCooldowns,
   tryStartActionCore,
 } from './resourceBoundaries.ts'
 import {
@@ -76,6 +77,15 @@ export function advanceSimulationTo(
   let repeats = 0
   let changed = false
   const live = new LiveCombatBattle()
+  if (
+    pruneExpiredTalismanCooldowns(
+      player.state.talismanCooldowns,
+      ticksToUnixSeconds(player.lastSimulatedAtTicks),
+    )
+  ) {
+    player.markDirty(PlayerSectionKind.Combat)
+    changed = true
+  }
 
   const computeTargetTicks = targetTicks
   while (player.lastSimulatedAtTicks < computeTargetTicks) {
@@ -133,6 +143,15 @@ export function advanceSimulationTo(
     if (stopWhenQueueEmpty && player.actions.length === 0) break
   }
   live.flush()
+  if (
+    pruneExpiredTalismanCooldowns(
+      player.state.talismanCooldowns,
+      ticksToUnixSeconds(player.lastSimulatedAtTicks),
+    )
+  ) {
+    player.markDirty(PlayerSectionKind.Combat)
+    changed = true
+  }
 
   const finalTicks = stopWhenQueueEmpty ? player.lastSimulatedAtTicks : targetTicks
   if (changed) player.stateVersion += 1
@@ -372,7 +391,15 @@ function advanceCombatAction(
     ) => {
       for (let pass = 0; pass < 256; pass++) {
         let progressed = false
-        if (!panelFrozen && hasDepletedCombatSustainedSlot(player, catalog)) {
+        if (
+          !panelFrozen &&
+          hasDepletedCombatSustainedSlot(
+            player,
+            catalog,
+            liveState,
+            liveState.elapsedSeconds - sustainedDrainedUntil,
+          )
+        ) {
           const stepConsumed = Math.max(0, liveState.elapsedSeconds - sustainedDrainedUntil)
           drainCombatSustainedSlots(
             player,

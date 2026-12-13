@@ -249,13 +249,17 @@ export function captureConsumableSlots(
     }
     const c = item.consumable
     const isSustained = c.isContinuous && c.durationSeconds > 0 && !c.durable
+    const mergedCooldownUntil =
+      item.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN
+        ? Math.max(slot.cooldownUntilUnixSeconds, talismanCooldowns?.[slot.itemId] ?? 0)
+        : slot.cooldownUntilUnixSeconds
     if (!list) list = []
     // 注意：capture 时借用 sustainedExpiresAtUnixSeconds 暂存 RemainingSeconds，引擎构造时加 StartedAtUnixSeconds
     list.push({
       group: slot.group,
       slotIndex: slot.slotIndex,
       itemId: slot.itemId,
-      cooldownUntilUnixSeconds: slot.cooldownUntilUnixSeconds,
+      cooldownUntilUnixSeconds: mergedCooldownUntil,
       sustainedExpiresAtUnixSeconds: isSustained ? slot.remainingDurationSeconds : 0,
     })
   }
@@ -954,7 +958,7 @@ export class ActionParticipationSessionEngine {
       ) {
         this._nextConsumableEvaluation += 5
       }
-      this.evaluateConsumables(entryAtTicks)
+      this.evaluateConsumableCascade(entryAtTicks)
       this.overlaySessionSustained(entryAtUnix)
     }
     this.synchronizeViews()
@@ -991,7 +995,7 @@ export class ActionParticipationSessionEngine {
         if (this.evaluateSustained(s, row, item.id, item.name, c.durationSeconds, atTicks, now)) {
           activated++
         }
-      } else if (this.evaluateInstant(s, row, item.id, item.name, c, atTicks, now)) {
+      } else if (this.evaluateInstant(row, item.id, item.name, c, atTicks, now)) {
         activated++
       }
     }
@@ -1072,7 +1076,6 @@ export class ActionParticipationSessionEngine {
   }
 
   private evaluateInstant(
-    index: number,
     row: SessionConsumableSlot,
     itemId: string,
     itemName: string,
@@ -1272,7 +1275,12 @@ export class ActionParticipationSessionEngine {
         settleWaveEndShields(this._battle, null)
       }
       this.spendBalance(memberIndex, row.itemId)
-      this._consumables![index] = { ...row, cooldownUntilUnixSeconds: now + cooldown }
+      this.syncMemberConsumableCooldown(
+        memberIndex,
+        row.itemId,
+        consumable.uniqueEffectType,
+        now + cooldown,
+      )
       const strikeLog = hasDirectDamage
         ? anyHit
           ? `自动使用 ${itemName}，造成 ${formatTrimmedFixed(totalDamage, 2)} 点伤害${anyCrit ? '（暴击）' : ''}。`
@@ -1364,7 +1372,12 @@ export class ActionParticipationSessionEngine {
       }
     }
     this.spendBalance(memberIndex, row.itemId)
-    this._consumables![index] = { ...row, cooldownUntilUnixSeconds: now + cooldown }
+    this.syncMemberConsumableCooldown(
+      memberIndex,
+      row.itemId,
+      consumable.uniqueEffectType,
+      now + cooldown,
+    )
     const potionLog =
       hpRegenRatio > 0 && healed > 0
         ? `自动使用 ${itemName}，恢复 ${formatTrimmedFixed(healed, 2)} 点气血。`
@@ -1373,6 +1386,30 @@ export class ActionParticipationSessionEngine {
           : `自动使用 ${itemName}。`
     this.spendConsumable(memberIndex, itemId, atTicks, now, potionLog)
     return true
+  }
+
+  private syncMemberConsumableCooldown(
+    memberIndex: number,
+    itemId: string,
+    uniqueEffectType: number,
+    nextCooldownUntil: number,
+  ): void {
+    if (!this._consumables) return
+    for (let sIdx = 0; sIdx < this._consumables.length; sIdx++) {
+      const other = this._consumables[sIdx]
+      if (other.memberIndex !== memberIndex) continue
+      const sameItem = other.itemId === itemId
+      const otherConsumable =
+        !sameItem && uniqueEffectType > 0
+          ? this._catalog.items.get(other.itemId)?.consumable
+          : null
+      const sameUniqueEffect =
+        uniqueEffectType > 0 && otherConsumable?.uniqueEffectType === uniqueEffectType
+      if (!sameItem && !sameUniqueEffect) continue
+      if (nextCooldownUntil > other.cooldownUntilUnixSeconds) {
+        this._consumables[sIdx] = { ...other, cooldownUntilUnixSeconds: nextCooldownUntil }
+      }
+    }
   }
 
   private consumableWakeUnix(now: number): number {
@@ -1513,9 +1550,10 @@ export class ActionParticipationSessionEngine {
         const name = typeof buff.name === 'string' ? buff.name : buffId
         for (let u = 0; u < this._battle.playerAllies.length; u++) {
           if (!teamWide && u !== row.memberIndex) continue
+          const ally = this._battle.playerAllies[u]
           const key = `${u}\0${buffId}`
           cleared.add(key)
-          if (remainingSeconds <= 0) continue
+          if (!ally.isAlive || remainingSeconds <= 0) continue
           const prev = best.get(key)
           if (!prev || remainingSeconds > prev.remainingSeconds) {
             best.set(key, {
@@ -1571,7 +1609,7 @@ export class ActionParticipationSessionEngine {
         if (!teamWide && u !== memberIndex) continue
         const unit = this._battle.playerAllies[u]
         unit.removeBuffsWhere((current) => current.buffId === buffId)
-        if (remainingSeconds > 0) {
+        if (remainingSeconds > 0 && unit.isAlive) {
           unit.addBuff({
             buffId,
             expiresAtSeconds: expiresAt,
@@ -2364,13 +2402,25 @@ export function applyActionParticipationSettlement(
       ticksToUnixSeconds(player.lastSimulatedAtTicks),
     )
     for (const clock of settlement.consumableSlots) {
-      if (clock.group === SlotGroupAbility) {
-        const talismanCooldowns = (player.state.talismanCooldowns ??= {})
-        if (clock.cooldownUntilUnixSeconds > 0) {
-          talismanCooldowns[clock.itemId] = clock.cooldownUntilUnixSeconds
-        } else {
-          delete talismanCooldowns[clock.itemId]
+      const isAbilitySlot = clock.group === SlotGroupAbility
+      const itemDef = catalog.items.get(clock.itemId)
+      const isTalisman =
+        isAbilitySlot || itemDef?.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN
+      if (isTalisman) {
+        if (clock.cooldownUntilUnixSeconds > now) {
+          const talismanCooldowns = (player.state.talismanCooldowns ??= {})
+          const prev = talismanCooldowns[clock.itemId] ?? 0
+          talismanCooldowns[clock.itemId] = Math.max(prev, clock.cooldownUntilUnixSeconds)
+        } else if (
+          player.state.talismanCooldowns &&
+          !settlement.consumableSlots.some(
+            (other) => other.itemId === clock.itemId && other.cooldownUntilUnixSeconds > now,
+          )
+        ) {
+          delete player.state.talismanCooldowns[clock.itemId]
         }
+      }
+      if (isAbilitySlot) {
         continue
       }
       const idx = player.state.autoUseSlots.findIndex(

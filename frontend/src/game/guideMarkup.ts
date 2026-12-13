@@ -373,14 +373,40 @@ export function parseGuideInlines(line: string, allowBold = true): GuideInlineNo
           appendText(result, fullMatch)
         }
       } else if (GUIDE_ENTITY_KIND_SET.has(kind)) {
-        const isAbilityBuff = kind === 'buff' && payload.startsWith('ability-buff:')
+        const isBuff = kind === 'buff'
+        const isAbilityBuff = isBuff && payload.startsWith('ability-buff:')
         const pipeIdx = payload.indexOf('|')
-        const colonIdx = payload.indexOf(':', isAbilityBuff ? 'ability-buff:'.length : 0)
-        const idx = pipeIdx >= 0 ? pipeIdx : colonIdx
-        const entityId = (idx >= 0 ? payload.slice(0, idx) : payload).trim()
-        const entityLabel = idx >= 0 ? payload.slice(idx + 1).trim() : ''
-        const validEntityId = isAbilityBuff
-          ? /^ability-buff:[a-zA-Z0-9._-]+$/.test(entityId)
+        let entityId = ''
+        let entityLabel = ''
+        if (pipeIdx >= 0) {
+          entityId = payload.slice(0, pipeIdx).trim()
+          entityLabel = payload.slice(pipeIdx + 1).trim()
+        } else if (isBuff) {
+          const trimmedPayload = payload.trim()
+          const fullBuffIdRe = isAbilityBuff
+            ? /^ability-buff:[a-zA-Z0-9._-]+(?::[a-zA-Z0-9._-]+)*$/
+            : /^[a-zA-Z0-9._-]+(?::[a-zA-Z0-9._-]+)*$/
+          if (fullBuffIdRe.test(trimmedPayload)) {
+            entityId = trimmedPayload
+          } else {
+            const minPrefix = isAbilityBuff ? 'ability-buff:'.length : 0
+            const lastColon = payload.lastIndexOf(':')
+            if (lastColon > minPrefix) {
+              entityId = payload.slice(0, lastColon).trim()
+              entityLabel = payload.slice(lastColon + 1).trim()
+            } else {
+              entityId = trimmedPayload
+            }
+          }
+        } else {
+          const colonIdx = payload.indexOf(':')
+          entityId = (colonIdx >= 0 ? payload.slice(0, colonIdx) : payload).trim()
+          entityLabel = colonIdx >= 0 ? payload.slice(colonIdx + 1).trim() : ''
+        }
+        const validEntityId = isBuff
+          ? (isAbilityBuff
+              ? /^ability-buff:[a-zA-Z0-9._-]+(?::[a-zA-Z0-9._-]+)*$/.test(entityId)
+              : /^[a-zA-Z0-9._-]+(?::[a-zA-Z0-9._-]+)*$/.test(entityId))
           : /^[a-zA-Z0-9._-]+$/.test(entityId)
         if (entityId && validEntityId) {
           result.push({
@@ -636,8 +662,8 @@ export function formatGuideExcerptPlainText(
   options?: GuideExcerptPlainTextOptions,
 ): string {
   if (!rawExcerpt) return ''
-  const hadEllipsis = /\{\{[^}]*(?:…|\.{3})\s*$/.test(rawExcerpt)
-  const sanitized = rawExcerpt.replace(/\{\{[^}]*$/, hadEllipsis ? '…' : '')
+  const hadEllipsis = /\{\{(?:(?!\}\}).)*(?:…|\.{3})\s*$/.test(rawExcerpt)
+  const sanitized = rawExcerpt.replace(/\{\{(?:(?!\}\}).)*$/, hadEllipsis ? '…' : '')
   const blocks = parseGuideBlocks(sanitized)
   const parts: string[] = []
   for (const block of blocks) {

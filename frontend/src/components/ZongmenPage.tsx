@@ -1,10 +1,9 @@
 import { useLogUnreadStore } from '../logging/logUnreadStore'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { resolveWorldLocationName } from '../game/ids'
-import { localeColon, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive, localeColon, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { formatInteger, formatRemainingSeconds } from '../game/format'
-import type { InventoryItem } from '../game/types'
 import { useZongmenStore } from '../game/zongmenStore'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
@@ -15,6 +14,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { ItemReference } from './ItemDisplay'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
+import { buildRequiredMaterialSignature, parseRequiredMaterialSignature } from './NearbyPanel'
 import type { ZongmenDto } from '../network/protocol'
 
 /** 开宗立派独立弹窗：输入宗门名称与单字字号，提示令牌消耗、炼器配方与挂靠地点。 */
@@ -104,8 +104,6 @@ const ZongmenCreateModal = memo(function ZongmenCreateModal({
 })
 
 /** 在宗视图子页面类型 */
-const EMPTY_ZONGMEN_INVENTORY: InventoryItem[] = []
-
 const ZongmenBuildingProgressBar = ({ value }: { value: number }): React.JSX.Element => (
   <span className="building-progress-track">
     <span className="building-progress-fill" style={{ width: `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%` }} />
@@ -422,12 +420,31 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
   const [contributeOpen, setContributeOpen] = useState(false)
   const [contributeDraft, setContributeDraft] = useState<Record<string, number>>({})
   const [contributeConfirming, setContributeConfirming] = useState(false)
-  const inventory = useGameStore(state => (contributeOpen ? state.inventory : EMPTY_ZONGMEN_INVENTORY))
-  const inventoryAmounts = useMemo(() => {
-    const amounts = new Map<string, number>()
-    for (const item of inventory) amounts.set(item.itemId, (amounts.get(item.itemId) ?? 0) + item.amount)
-    return amounts
-  }, [inventory])
+
+  useEffect(() => {
+    setDetailOpen(false)
+    setContributeOpen(false)
+    setContributeDraft({})
+    setContributeConfirming(false)
+  }, [own.zongmenId, atResidence])
+
+  const contributeEntries = useMemo(
+    () => (hallBuilding?.materials ?? []).filter(entry => entry.required - entry.contributed > 0),
+    [hallBuilding?.materials],
+  )
+  const requiredContributeIds = useMemo(
+    () => new Set(contributeEntries.map(entry => entry.itemId)),
+    [contributeEntries],
+  )
+  const contributeMaterialSig = useGameStore(state =>
+    contributeOpen && requiredContributeIds.size > 0
+      ? buildRequiredMaterialSignature(state.inventory, requiredContributeIds)
+      : '',
+  )
+  const inventoryAmounts = useMemo(
+    () => parseRequiredMaterialSignature(contributeMaterialSig),
+    [contributeMaterialSig],
+  )
 
   const hallDef = buildingCatalog.find(d => d.buildingId === 'building.zongmen-dadian')
   const effectiveLevel = hallBuilding?.level ?? own.hallLevel
@@ -451,7 +468,6 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
       amount: Math.max(1, Math.floor(m.quantity * scale)),
     }))
   }, [hallDef, targetLevel])
-  const contributeEntries = (hallBuilding?.materials ?? []).filter(entry => entry.required - entry.contributed > 0)
   const contributeTotal = contributeEntries.reduce((sum, entry) => sum + (contributeDraft[entry.itemId] ?? 0), 0)
 
   const openContribute = (): void => {
@@ -902,6 +918,8 @@ const ZongmenlessView = memo(function ZongmenlessView({
 
   const currentMapId = nodeToMap.get(currentNodeId)
 
+  const localeTag = isExternalLocaleActive() ? 'en' : 'zh-CN'
+
   // 附近宗门排序：挂靠当前节点 > 同区域地图 > 其他节点
   const sortedDirectory = useMemo(() => {
     const list = [...directory]
@@ -909,10 +927,10 @@ const ZongmenlessView = memo(function ZongmenlessView({
       const aHere = a.anchorNodeId === currentNodeId ? 2 : currentMapId && nodeToMap.get(a.anchorNodeId) === currentMapId ? 1 : 0
       const bHere = b.anchorNodeId === currentNodeId ? 2 : currentMapId && nodeToMap.get(b.anchorNodeId) === currentMapId ? 1 : 0
       if (aHere !== bHere) return bHere - aHere
-      return a.name.localeCompare(b.name, 'zh-CN')
+      return a.name.localeCompare(b.name, localeTag)
     })
     return list
-  }, [directory, currentNodeId, currentMapId, nodeToMap])
+  }, [directory, currentNodeId, currentMapId, nodeToMap, localeTag])
 
   const handleRequestCreate = (name: string, prefix: string): void => {
     setCreateModalOpen(false)

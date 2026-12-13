@@ -427,29 +427,34 @@ public sealed class ActionParticipationRuntime(
     }
 
     /// <inheritdoc />
-    public async ValueTask EndAsync(string sessionId, DateTimeOffset at, string reason, CancellationToken cancellationToken = default)
+    public async ValueTask EndAsync(string sessionId, DateTimeOffset at, string reason,
+        CancellationToken cancellationToken = default, bool notifySessionEnded = false)
     {
         if (string.IsNullOrWhiteSpace(reason) || reason.Length > 64)
             throw new ArgumentException("散场原因不能为空且不得超过 64 字符。", nameof(reason));
-        await AdvanceSessionAsync(sessionId, at, reason, cancellationToken);
+        await AdvanceSessionAsync(sessionId, at, reason, cancellationToken, notifySessionEnded);
         Interlocked.Exchange(ref _onlineWakeDirty, 1);
     }
 
     private ValueTask<DateTimeOffset?> AdvanceSessionAsync(string sessionId, DateTimeOffset target, string? endReason,
-        CancellationToken cancellationToken) => AdvanceSessionAsync(sessionId, target, endReason, null, false, cancellationToken);
+        CancellationToken cancellationToken, bool notifySessionEnded = false)
+        => AdvanceSessionAsync(sessionId, target, endReason, null, false, cancellationToken, notifySessionEnded: notifySessionEnded);
 
     private async ValueTask<DateTimeOffset?> AdvanceSessionAsync(string sessionId, DateTimeOffset target, string? endReason,
         bool? desiredOnline, bool replenishOffline, CancellationToken cancellationToken,
-        bool respectBoundary = false, ActionParticipationSessionRecord? prefetched = null)
+        bool respectBoundary = false, ActionParticipationSessionRecord? prefetched = null,
+        bool notifySessionEnded = false)
     {
         using var gate = await AcquireGateAsync(sessionId, cancellationToken);
-        return await AdvanceSessionUnderGateAsync(sessionId, target, endReason, desiredOnline, replenishOffline, cancellationToken, respectBoundary, prefetched);
+        return await AdvanceSessionUnderGateAsync(sessionId, target, endReason, desiredOnline, replenishOffline,
+            cancellationToken, respectBoundary, prefetched, notifySessionEnded);
     }
 
     /// <summary>临时引擎只从持久化检查点与精确钱包恢复；读集冲突丢弃整批，绝不保留未提交推进。</summary>
     private async ValueTask<DateTimeOffset?> AdvanceSessionUnderGateAsync(string sessionId, DateTimeOffset requestedTarget,
         string? requestedEndReason, bool? desiredOnline, bool replenishOffline, CancellationToken cancellationToken,
-        bool respectBoundary = false, ActionParticipationSessionRecord? prefetched = null)
+        bool respectBoundary = false, ActionParticipationSessionRecord? prefetched = null,
+        bool notifySessionEnded = false)
     {
         ThrowIfFenced(sessionId);
         for (var attempt = 0; attempt < 3; attempt++)
@@ -645,12 +650,13 @@ public sealed class ActionParticipationRuntime(
             var stateJson = JsonSerializer.Serialize(nextDocument, PersistenceJson.Options);
             var lastSimulatedAt = AtUnixSeconds(nextDocument.AdvancedAtUnixSeconds);
             DateTimeOffset? endedAt = endReason is null ? null : (naturallyEnded ? lastSimulatedAt : target);
+            var resetDungeonPrep = endReason is not null && document.Spec.DungeonId is not null;
             try
             {
                 if (!await store.CommitAdvanceAsync(sessionId, previous.Version, stateJson, lastSimulatedAt,
                     Inbox(sessionId, settlements), endedAt, endReason,
                     EconomyCommit(sessionId, nextDocument.Sequence, lastSimulatedAt, balances, deltas),
-                    resetDungeonPreparation: naturallyEnded && document.Spec.DungeonId is not null, cancellationToken))
+                    resetDungeonPreparation: resetDungeonPrep, cancellationToken))
                     continue;
             }
             catch (ParticipationSessionCommitOutcomeUnknownException exception)
@@ -699,32 +705,39 @@ public sealed class ActionParticipationRuntime(
             }
             BumpInboxGeneration(memberIds);
             NotifyWalletChanges(deltas);
-            if (naturallyEnded && endReason is not null && SessionNaturallyEnded is { } endedHandler)
+            var shouldNotifyEnded = endReason is not null && (requestedEndReason is null || notifySessionEnded);
+            if (shouldNotifyEnded && endReason is not null && SessionNaturallyEnded is { } endedHandler)
             {
-                var endedPartyId = previous.PartyId;
-                var endedSessionId = sessionId;
-                var endedReasonCopy = endReason;
-                var endedMembersCopy = memberIds;
-                // 异步解耦派发，绝不在持有 SessionGate 时逆向竞争队伍门。
-                _ = Task.Run(async () =>
-                {
-                    foreach (Func<Guid, string, string, IReadOnlyList<Guid>, ValueTask> subscriber in endedHandler.GetInvocationList())
-                    {
-                        try
-                        {
-                            await subscriber(endedPartyId, endedSessionId, endedReasonCopy, endedMembersCopy).ConfigureAwait(false);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex, "组队会话自然终局回调异常 party={PartyId} session={SessionId} reason={Reason}",
-                                endedPartyId, endedSessionId, endedReasonCopy);
-                        }
-                    }
-                });
+                FireSessionEndedAsync(endedHandler, previous.PartyId, sessionId, endReason, memberIds);
             }
             return nextBoundary;
         }
         throw new InvalidOperationException($"会话检查点或工作钱包持续冲突 session={sessionId}，整批未发布。");
+    }
+
+    private void FireSessionEndedAsync(
+        Func<Guid, string, string, IReadOnlyList<Guid>, ValueTask> endedHandler,
+        Guid endedPartyId,
+        string endedSessionId,
+        string endedReason,
+        IReadOnlyList<Guid> endedMembers)
+    {
+        // 异步解耦派发，绝不在持有 SessionGate 时逆向竞争队伍门。
+        _ = Task.Run(async () =>
+        {
+            foreach (Func<Guid, string, string, IReadOnlyList<Guid>, ValueTask> subscriber in endedHandler.GetInvocationList())
+            {
+                try
+                {
+                    await subscriber(endedPartyId, endedSessionId, endedReason, endedMembers).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "组队会话终局回调异常 party={PartyId} session={SessionId} reason={Reason}",
+                        endedPartyId, endedSessionId, endedReason);
+                }
+            }
+        });
     }
 
     /// <inheritdoc />

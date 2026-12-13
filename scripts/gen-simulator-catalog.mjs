@@ -65,6 +65,7 @@ function normalizeConsumableRegen(entry) {
 function collectJsonFiles(dir) {
   const result = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue
     const fullPath = join(dir, entry.name)
     if (entry.isDirectory()) {
       result.push(...collectJsonFiles(fullPath))
@@ -154,7 +155,9 @@ export function buildSimulatorCatalogPayload() {
             if (buff && !actionYieldBuffs[buff.id]) actionYieldBuffs[buff.id] = buff.name
           }
         }
-        if ((entry.type === 'combat' || entry.kind === 'combat') && entry.executionKind === 'combatEncounter') {
+        const actionKind = entry.type ?? entry.kind
+        const execKind = entry.executionKind ?? (actionKind === 'combat' ? 'combatEncounter' : undefined)
+        if (actionKind === 'combat' && execKind === 'combatEncounter') {
           combatActions.push(entry)
         }
       }

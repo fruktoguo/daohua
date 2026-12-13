@@ -74,8 +74,11 @@ internal static partial class ActionExecutionRules
                 return;
             }
             e.WindowStart = e.Cursor;
+            e.WindowDirtyMarkFloor = EcsActionSession.SumDirtyMarks(
+                e.Entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
             FlushCombatState(e);
             var plan = PrepareResourceBoundary(e.Player, e.Catalog, e.WorkingWallet, e.ComputeTarget, e.Request, e);
+            e.WindowPlanChanged = plan.Changed;
             e.WindowStepSeconds = plan.StepSeconds;
             e.WindowEnd = e.WindowStart.AddSecondsExact(plan.StepSeconds);
             e.WindowElapsedSeconds = (e.WindowEnd - e.WindowStart).TotalSeconds;
@@ -310,9 +313,18 @@ internal static partial class ActionExecutionRules
         e.Versions.RecordCoreStep(e.Transitions > 0 || headActivated, endsNaturalBoundary: true);
         var changed = CompleteResourceBoundary(e.Player, e.Catalog, e.WorkingWallet,
             e.WindowStart, e.WindowStepSeconds, e.Core, e.Request);
+        var windowMutated = e.Transitions > 0
+            || headActivated
+            || changed
+            || e.WindowPlanChanged
+            || (e.Core.Deltas is { Count: > 0 } coreDeltas && coreDeltas.Values.Any(static v => Math.Abs(v) > 1e-12))
+            || EcsActionSession.SumDirtyMarks(e.Entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks) != e.WindowDirtyMarkFloor;
+        if (windowMutated && e.WindowElapsedSeconds > 0)
+            e.Player.MarkDirty(PlayerSectionKind.Progression);
         e.Versions.MarkRequestChanged(changed);
         e.Changed |= e.Transitions > 0 || headActivated || changed;
         e.WindowOpen = false;
+        e.WindowPlanChanged = false;
         e.Waiting = false;
         e.PreparedAction = null;
         e.Definition = null;

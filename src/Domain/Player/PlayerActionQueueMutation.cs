@@ -450,6 +450,8 @@ public static class PlayerActionQueueRules
                 actions.Add(work.Action!);
                 break;
             case PlayerActionQueueMutationKind.EnqueuePriority:
+            {
+                var previousHead = actions.Count > 0 ? actions[0] : null;
                 if (work.Mutation.Participation is null
                     && (work.Mutation.Travel is not null || actions.Any(a => a.Intent.ActionId == work.Action!.Intent.ActionId && a.Expedition is not null)))
                     for (var i = actions.Count - 1; i >= 0; i--)
@@ -458,16 +460,24 @@ public static class PlayerActionQueueRules
                             expeditionEnded |= actions[i].Expedition is not null;
                             actions.RemoveAt(i);
                         }
-                if (actions.Count > 0 && actions[0].Status == ActionQueueStatus.Running)
-                    actions[0].Status = ActionQueueStatus.Pending;
+                if (actions.Count > 0)
+                {
+                    if (ReferenceEquals(actions[0], previousHead))
+                        ReviveDemotedExpeditionIfDowned(actions[0]);
+                    if (actions[0].Status == ActionQueueStatus.Running)
+                        actions[0].Status = ActionQueueStatus.Pending;
+                }
                 work.Action!.Status = ActionQueueStatus.Running;
                 actions.Insert(0, work.Action);
                 break;
+            }
             case PlayerActionQueueMutationKind.Remove:
                 expeditionEnded = actions[work.Index].Expedition is not null;
                 actions.RemoveAt(work.Index);
                 break;
             case PlayerActionQueueMutationKind.Move:
+                if (work.Index == 0 || work.TargetIndex == 0)
+                    ReviveDemotedExpeditionIfDowned(actions[0]);
                 (actions[work.Index], actions[work.TargetIndex]) = (actions[work.TargetIndex], actions[work.Index]);
                 for (var i = 1; i < actions.Count; i++)
                     if (actions[i].Status == ActionQueueStatus.Running) actions[i].Status = ActionQueueStatus.Pending;
@@ -477,6 +487,7 @@ public static class PlayerActionQueueRules
                 {
                     expeditionEnded = true;
                     work.Action.Expedition = ClearCrossCombatCarry(rotatedExp);
+                    ReviveDemotedExpeditionIfDowned(work.Action);
                 }
                 Rotate(work);
                 break;
@@ -496,6 +507,7 @@ public static class PlayerActionQueueRules
                         {
                             expeditionEnded = true;
                             work.Action.Expedition = ClearCrossCombatCarry(recycledExp);
+                            ReviveDemotedExpeditionIfDowned(work.Action);
                         }
                         Rotate(work);
                     }
@@ -527,17 +539,63 @@ public static class PlayerActionQueueRules
                         };
                     }
                 }
+                if (work.Changed && work.Index == 0 && work.Player.Combat.Buffs is { IsEmpty: false })
+                {
+                    var filteredCarry = Combat.AttackConversionRules.WithoutConversion(work.Player.Combat.Buffs);
+                    if (!ReferenceEquals(filteredCarry, work.Player.Combat.Buffs))
+                    {
+                        work.Player.Combat.Buffs = filteredCarry;
+                        work.Player.MarkDirty(PlayerSectionKind.Combat);
+                    }
+                }
                 // 若队首正处于受阻停泊态，复位为 Pending 使下一次推进立即按新地点重跑准入。
                 if (work.Index == 0 && action.Status == ActionQueueStatus.Blocked)
                     action.Status = ActionQueueStatus.Pending;
                 break;
             }
         }
-        if (expeditionEnded && work.Player.Combat.Buffs is { IsEmpty: false })
+        if ((expeditionEnded || (work.PreviousHeadId is not null && work.HeadChanged))
+            && work.Player.Combat.Buffs is { IsEmpty: false })
         {
             work.Player.Combat.Buffs = PlayerCombatBuffState.Empty;
             work.Player.MarkDirty(PlayerSectionKind.Combat);
         }
+    }
+
+    /// <summary>
+    /// 单人远征从队首被插队/换位/轮转压入非队首挂起时，若当时处于 0 HP 倒地或原地复活读条窗口，
+    /// 同步复苏远征快照至至少 1 HP 并清空复活截止点，避免回切续战时 RestoreCombatBattle 用旧 0 HP 尸态覆盖已回复血量。
+    /// </summary>
+    private static void ReviveDemotedExpeditionIfDowned(IPlayerActionState demoted)
+    {
+        if (demoted.Participation is not null || demoted.Expedition is not { Duel: null } exp)
+            return;
+        var playerState = exp.PlayerState;
+        var snapshotDowned = playerState is not null
+            && (playerState.Hitpoints <= 0
+                || playerState.RespawnAtSeconds is not null
+                || playerState.RespawnDeadlineSeconds is not null
+                || playerState.RespawnWaitingUntilSeconds is not null);
+        if (exp.PlayerHitpoints > 0 && exp.PlayerRespawnAtSeconds is null && !snapshotDowned)
+            return;
+
+        if (snapshotDowned)
+        {
+            playerState = playerState! with
+            {
+                Hitpoints = Math.Max(1d, playerState.Hitpoints),
+                RespawnAtSeconds = null,
+                RespawnDeadlineSeconds = null,
+                RespawnWaitingUntilSeconds = null
+            };
+        }
+
+        demoted.Expedition = exp with
+        {
+            PlayerHitpoints = Math.Max(1d, exp.PlayerHitpoints),
+            PlayerRespawnAtSeconds = null,
+            PlayerState = playerState
+        };
     }
 
     private static Combat.CombatExpeditionState ClearCrossCombatCarry(Combat.CombatExpeditionState exp)

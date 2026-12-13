@@ -141,13 +141,15 @@ public sealed class PlayerActionQueueApplySystem : YuoSystem<PlayerActionQueueMu
 [SystemOrder(140)]
 public sealed class PlayerActionQueueCombatReleaseSystem : YuoSystem<PlayerActionQueueMutationComponent, PlayerCombatComponent>, IPlayerActionQueueMutation
 {
-    /// <summary>管线阶段五：队首变化且非推进会话时释放旧战斗实体。</summary>
+    /// <summary>管线阶段五：队首变化或队首锚点变更时释放旧战斗实体，避免下一拍回刷覆盖已剥离的战斗状态。</summary>
     public override void Run(PlayerActionQueueMutationComponent mutation, PlayerCombatComponent combat)
     {
         var work = mutation.Work;
-        // HeadChanged 仅在队首实例 Guid 实际改变或队列清空时置 true（同实例连刷为 false），
-        // 无论命令路径还是模拟内 PrepareQueue 受阻轮转/插队，均须释放旧队首遗留的遭遇实体。
-        if (!work.Changed || !work.HeadChanged || combat.EncounterEntityId == 0) return;
+        var headAnchorMutated = work.Mutation.Kind == PlayerActionQueueMutationKind.SetAnchor && work.Index == 0;
+        // HeadChanged 仅在队首实例 Guid 实际改变或队列清空时置 true（同实例连刷为 false）；
+        // 队首 SetAnchor 虽不改变实例 Guid，但已剥离远征快照中的双极转换状态，必须同步释放存活遭遇实体，
+        // 防止下一帧 PrepareClock -> FlushCombatState 将旧内存态双极重新刷回远征快照。
+        if (!work.Changed || (!work.HeadChanged && !headAnchorMutated) || combat.EncounterEntityId == 0) return;
         mutation.Entity.World.WorldMain.GetComponent<EcsClockComponent>()!.ReleaseCombatBattle!(mutation.Entity);
     }
 }

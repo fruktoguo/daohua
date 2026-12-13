@@ -11,7 +11,10 @@ namespace DaoHua.Ecs.Systems;
 /// <summary>个人战斗入场或窗口收尾时同步结算持续消耗品；不承担即时消耗品复查。</summary>
 public interface IApplyCombatSustainedItems : ISystemTag;
 
-internal readonly record struct CombatSustainedItemChanges(Dictionary<AssetKey, double>? Deltas, SimulationEventTail? Events);
+internal readonly record struct CombatSustainedItemChanges(
+    Dictionary<AssetKey, double>? Deltas,
+    SimulationEventTail? Events,
+    bool Recharged = false);
 
 /// <summary>窗口秒数为空表示尚未挂接的真实入场；零秒仍是合法的窗口结算。</summary>
 internal readonly record struct CombatSustainedItemInput(CombatEncounterState Battle, Guid ActionInstanceId,
@@ -25,7 +28,7 @@ public sealed class CombatSustainedItemSystem : YuoSystem<EcsActionExecutionComp
     /// 统一入口：在存在行动执行实体时经 <see cref="IApplyCombatSustainedItems"/> 同步派发，
     /// 无执行实体时直接执行持续消耗品扣时、补能与战内 Buff 注入。
     /// </summary>
-    internal static void Apply(EcsActionExecutionComponent? execution, IPlayerResourceContext player,
+    internal static bool Apply(EcsActionExecutionComponent? execution, IPlayerResourceContext player,
         GameDataCatalog catalog, AssetWallet? wallet, CombatEncounterState battle, Guid actionInstanceId,
         ActionId actionId, DateTimeOffset at, ref Dictionary<AssetKey, double>? deltas,
         ref SimulationEventTail? events, double? windowCombatSeconds = null)
@@ -36,6 +39,7 @@ public sealed class CombatSustainedItemSystem : YuoSystem<EcsActionExecutionComp
             ? ApplyCore(player, catalog, wallet, input)
             : execution.CombatSustainedItemWork.Dispatch(execution, input);
         (deltas, events) = (result.Deltas, result.Events);
+        return result.Recharged;
     }
 
     /// <summary>消费本次持续消耗品结算请求并把更新后的资产差量与事件尾窗写回工作槽。</summary>
@@ -49,7 +53,7 @@ public sealed class CombatSustainedItemSystem : YuoSystem<EcsActionExecutionComp
     private static CombatSustainedItemChanges ApplyCore(IPlayerResourceContext player, GameDataCatalog catalog,
         AssetWallet? wallet, CombatSustainedItemInput input, YuoEntity? owner = null)
     {
-        var (deltas, events) = input.Changes;
+        var (deltas, events, _) = input.Changes;
         if (input.WindowCombatSeconds is { } consumed)
             CombatActionRules.DrainCombatSustainedSlots(player, catalog, consumed, input.At, input.ActionId, ref events);
 
@@ -58,7 +62,7 @@ public sealed class CombatSustainedItemSystem : YuoSystem<EcsActionExecutionComp
         // 入场要装回尚未耗尽的用品；窗末只在实际补能后重新注入。
         if (input.WindowCombatSeconds is null || recharged)
             CombatActionRules.InjectSustainedCombatBuffs(player, catalog, input.Battle, owner);
-        return new(deltas, events);
+        return new(deltas, events, recharged);
     }
 }
 

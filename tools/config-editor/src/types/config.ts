@@ -52,16 +52,17 @@ export interface ActionConfig {
   foundationCostRatio?: number; // 按当前升级所需修为比例消耗感悟（与 inputs['item.ganwu'] 互斥）
   inputs?: Record<string, number>; // 消耗配方: itemId -> 数量
   yields?: ActionYieldConfig[]; // 声明式收益列表（物品/修为/灵力/气血/经验/增益）
+  _sourceFile?: string; // 所属分类子文件相对路径（Vite 存储中间件写回分组用）
 }
 
 // 3. Items (items.json)
 // 消耗品 Buff：SimulationEngine.ActivateInstantConsumables 消费
 // buffId/name（必需）、durationSeconds/hpRegen/mpRegen/attackSpeedPoints/damageAbsorptionPoints
-/** 消耗品战外 Buff 单条效果：由 SimulationEngine.ActivateInstantConsumables 激活；buffId/name/durationSeconds 为必需三元组，其余为可选数值修饰。 */
+/** 消耗品 Buff 单条效果：buffId/name 为必填项；durationSeconds 可缺省（例如 300s 阵盘的阵势 Buff 继承顶层 consumable.durationSeconds），不得强制回填默认秒数。 */
 export interface BuffEffectConfig {
   buffId: string;
   name: string;
-  durationSeconds: number;
+  durationSeconds?: number;
   hpRegen?: number;
   mpRegen?: number;
   attackSpeedPoints?: number;
@@ -73,29 +74,39 @@ export interface ConsumableConfig {
   usableInActionTypes: string[]; // ActionKind set
   durationSeconds?: number;
   isContinuous?: boolean;
+  durable?: boolean;
   cultivationMultiplier?: number;
   gatheringMultiplier?: number;
   alchemyMultiplier?: number;
-  cooldownSeconds?: number; // 即时消耗品自动使用冷却（必需为正）
+  cooldownSeconds?: number; // 即时消耗品自动使用冷却（必需为正；持续消耗品不得配置）
+  manaCostRatio?: number;
   hitpointRestore?: number;
+  hitpointRestoreRegenRatio?: number;
   manapointRestore?: number;
+  shieldMaxHpRatio?: number;
+  techniqueSpeedRatio?: number;
+  enhancementSuccessBonus?: number;
+  stackableSlotCount?: number;
+  uniqueEffectType?: number;
   buffs?: BuffEffectConfig[];
   triggers?: CombatTrigger[]; // 使用条件：与技能共用「对象-类型-比对」词表
 }
 
-/** 物品定义（items.json 条目）。kind/category 决定坊市与背包归类；consumable 存在时该物品可服食，其 cooldownSeconds 必须为正（自动使用防连点的硬约束）。 */
+/** 物品定义（items.json 条目）。kind/category/subCategory 决定坊市、图鉴与背包归类；consumable 存在时该物品可自动装配使用。 */
 export interface ItemConfig {
   id: string;
   name: string;
   description: string;
   kind: string; // ItemKind
   category?: string; // ItemCategory
+  subCategory?: string; // ItemSubCategory
   level?: number; // DataTool 强制非货币物品 >= 1
   tier?: number;
   sellPrice?: number;
   isTradable?: boolean;
   isDiscardable?: boolean;
   consumable?: ConsumableConfig;
+  _sourceFile?: string;
 }
 
 // 4. Abilities (abilities.json)
@@ -146,13 +157,22 @@ export interface AbilityConfig {
   flatHealing?: number;
   threatGain?: number;
   threatPoints?: number;
+  shieldMaxHpRatio?: number;
+  ranhunBaseStacks?: number;
+  ranhunSpellAttackRatio?: number;
   buff?: AbilityBuffConfig;
-  attackConversion?: Record<string, unknown> | null;
+  onHitBuff?: AbilityBuffConfig;
+  selfBuff?: AbilityBuffConfig;
+  channelingAttackedBuff?: AbilityBuffConfig;
+  attackConversion?: 'yin' | 'yang' | null;
+  channel?: Record<string, unknown> | null;
+  passive?: Record<string, unknown> | null;
   buffs?: AbilityBuffConfig[];
   onHitBuffs?: AbilityBuffConfig[];
   selfBuffs?: AbilityBuffConfig[];
   channelingAttackedBuffs?: AbilityBuffConfig[];
   defaultTriggers?: CombatTrigger[];
+  _sourceFile?: string;
 }
 
 // 5. Equipment (equipment.json)
@@ -181,6 +201,7 @@ export interface EquipmentConfig {
   enhanceProtectionItems?: string[]; // 强化保级消耗材料/装备 ID 列表
   techniqueBonus?: EquipmentTechniqueBonusConfig; // 技艺工具速度/强化率加成
   description?: string;
+  _sourceFile?: string;
 }
 
 // 6. Monsters (monsters.json)
@@ -228,6 +249,7 @@ export interface CombatantConfig {
   qiReward?: number;
   experienceReward?: number;
   rootExpReward?: number;
+  _sourceFile?: string;
 }
 
 // 7. Encounters (encounters.json)
@@ -255,6 +277,7 @@ export interface CombatEncounterConfig {
   respawnMilliseconds?: number;
   playerRespawnMilliseconds?: number;
   onPartyWipe?: string; // respawn 原地复活 | defeat 团灭失败，缺省 respawn
+  _sourceFile?: string;
 }
 
 // 8. Maps (maps.json)
@@ -314,6 +337,7 @@ export interface WorldMapDefinition {
   backgroundSeed?: number;
   nodes: WorldMapNodeDefinition[];
   edges: WorldMapEdgeDefinition[];
+  _sourceFile?: string;
 }
 
 // 9. Expected Attributes (expected-attributes.json)

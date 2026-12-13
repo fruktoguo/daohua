@@ -769,7 +769,7 @@ public sealed class ActionParticipationSessionEngine
             var entryAt = from.AddSecondsExact((target - from).TotalSeconds - step.RemainingSeconds);
             if (_scheduleMode == ConsumableScheduleMode.PeriodicTick
                 && ToUnix(entryAt) >= _nextConsumableEvaluation - 1e-9) _nextConsumableEvaluation += 5;
-            EvaluateConsumables(entryAt, tags);
+            EvaluateConsumableCascade(entryAt, tags);
             OverlaySessionSustained(ToUnix(entryAt));
         }
         SynchronizeViews();
@@ -973,7 +973,7 @@ public sealed class ActionParticipationSessionEngine
             CombatActSystem.InterruptDeadUnits(_battle);
             CombatOutcomeSystem.ResolveConsumableClear(_battle);
             SpendBalance(memberIndex, row.ItemId);
-            _consumables![index] = _consumables![index] with { CooldownUntilUnixSeconds = now + cooldown };
+            CommitSessionInstantCooldown(memberIndex, item, consumable, now + cooldown);
             var strikeLog = hasDirectDamage
                 ? anyHit
                     ? $"自动使用 {item.Name}，造成 {totalDamage:0.##} 点伤害{(anyCrit ? "（暴击）" : "")}。"
@@ -1033,7 +1033,7 @@ public sealed class ActionParticipationSessionEngine
                 }
             }
         SpendBalance(memberIndex, row.ItemId);
-        _consumables![index] = _consumables![index] with { CooldownUntilUnixSeconds = now + cooldown };
+        CommitSessionInstantCooldown(memberIndex, item, consumable, now + cooldown);
         var potionLog = hpRegenRatio > 0 && healed > 0
             ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
             : shieldGain > 0
@@ -1041,6 +1041,26 @@ public sealed class ActionParticipationSessionEngine
                 : $"自动使用 {item.Name}。";
         SpendConsumable(memberIndex, item, at, now, potionLog);
         return true;
+    }
+
+    private void CommitSessionInstantCooldown(int memberIndex, ItemDefinition item, ConsumableDefinition consumable, double cooldownUntil)
+    {
+        if (_consumables is null) return;
+        var uniqueEffect = consumable.UniqueEffect;
+        for (var i = 0; i < _consumables.Length; i++)
+        {
+            var slot = _consumables[i];
+            if (slot.MemberIndex != memberIndex) continue;
+            var sameItem = string.Equals(slot.ItemId, item.Id.Value, StringComparison.Ordinal);
+            var sameUniqueEffect = !sameItem
+                && uniqueEffect != ConsumableUniqueEffect.None
+                && _catalog.Items.TryGetValue(new ItemId(slot.ItemId), out var otherDef)
+                && otherDef.Consumable?.UniqueEffect == uniqueEffect;
+            if (!sameItem && !sameUniqueEffect) continue;
+            var merged = Math.Max(slot.CooldownUntilUnixSeconds, cooldownUntil);
+            if (merged != slot.CooldownUntilUnixSeconds)
+                _consumables[i] = slot with { CooldownUntilUnixSeconds = merged };
+        }
     }
 
     /// <summary>
@@ -1161,7 +1181,7 @@ public sealed class ActionParticipationSessionEngine
                     if (!teamWide && u != row.MemberIndex) continue;
                     var key = (u, buffId);
                     cleared.Add(key);
-                    if (remaining <= 0) continue;
+                    if (remaining <= 0 || !_battle.PlayerAllies[u].IsAlive) continue;
                     if (!best.TryGetValue(key, out var prev) || remaining > prev.RemainingSeconds)
                     {
                         if (!parsedEffectsReady)
@@ -1183,6 +1203,7 @@ public sealed class ActionParticipationSessionEngine
 
         foreach (var ((u, buffId), entry) in best)
         {
+            if (!_battle.PlayerAllies[u].IsAlive) continue;
             CombatBuffTags.Set(_battle, _battle.PlayerAllies[u],
                 new CombatBuffState(buffId, _battle.ElapsedSeconds + entry.RemainingSeconds, 1,
                     entry.Name, ResetOnWave: true, Effects: entry.Effects));

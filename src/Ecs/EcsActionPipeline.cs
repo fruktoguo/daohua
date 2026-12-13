@@ -51,6 +51,10 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal bool Detached;
     /// <summary>请求挂载瞬间的分段脏流水号总和：用于 Commit 兜底校验本请求是否实际标脏了任意持久化分段。</summary>
     internal long InitialDirtyMarkSum;
+    /// <summary>当前自然资源窗口开窗瞬间的分段脏流水号总和：用于窗口收尾判定零转移窗口是否发生实际状态变更。</summary>
+    internal long WindowDirtyMarkFloor;
+    /// <summary>当前自然资源窗口开窗准备阶段是否已产生可见状态变更。</summary>
+    internal bool WindowPlanChanged;
 
     // —— 同步队首准入：只在 Tag 派发期间承载当前尝试和消费结果 ——
     internal (QueuedAction Action, ActionDefinition Definition)? AdmissionRequest;
@@ -164,6 +168,8 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.BulkStepCount = 0;
         component.InitialDirtyMarkSum = EcsActionSession.SumDirtyMarks(
             entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
+        component.WindowDirtyMarkFloor = component.InitialDirtyMarkSum;
+        component.WindowPlanChanged = false;
         return component;
     }
 
@@ -226,7 +232,9 @@ public static class EcsActionSession
         if (e.Battle is not null || e.PreparedAction?.Expedition is { Phase: CombatExpeditionPhase.Combat })
             return false;
         if (e.Player.Actions.Count == 0) return true;
-        var definition = e.Catalog.Actions.Get(e.Player.Actions[0].Intent.ActionId);
+        var head = e.Player.Actions[0];
+        if (head.Participation is not null || !e.Catalog.Actions.TryGet(head.Intent.ActionId, out var definition))
+            return false;
         return definition.ExecutionKind == ActionExecutionKind.Timed
             && definition.Kind is ActionKind.Exploration or ActionKind.Alchemy;
     }

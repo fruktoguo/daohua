@@ -119,8 +119,11 @@ const REGISTER_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
   INVALID_DISPLAY_NAME: 'app.login.errorNameLength',
   INVALID_INVITATION_CODE: 'app.login.errorInvalidInvitationCode',
   INVITE_CODE_CONFLICT: 'app.login.errorRegisterFailed',
+  DISPLAY_NAME_CONFLICT: 'app.login.errorDuplicateAccountOrName',
   DUPLICATE_ACCOUNT_OR_NAME: 'app.login.errorDuplicateAccountOrName',
   REGISTRATION_FAILED: 'app.login.errorRegisterFailed',
+  ACCOUNT_DISABLED: 'app.login.errorAccountDisabled',
+  ACCOUNT_RISK_REJECTED: 'app.login.errorRiskCheckFailed',
   INVALID_RISK_SIGNALS: 'app.login.errorRiskCheckFailed',
   RISK_SIGNAL_REQUIRED: 'app.login.errorRiskCheckFailed',
   HEADLESS_BROWSER_BLOCKED: 'app.login.errorRiskCheckFailed',
@@ -131,6 +134,8 @@ const REGISTER_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
 
 const LOGIN_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
   INVALID_CREDENTIALS: 'app.login.errorLoginFailed',
+  ACCOUNT_DISABLED: 'app.login.errorAccountDisabled',
+  ACCOUNT_RISK_REJECTED: 'app.login.errorRiskCheckFailed',
   INVALID_RISK_SIGNALS: 'app.login.errorRiskCheckFailed',
   RISK_SIGNAL_REQUIRED: 'app.login.errorRiskCheckFailed',
   HEADLESS_BROWSER_BLOCKED: 'app.login.errorRiskCheckFailed',
@@ -151,14 +156,35 @@ const TAPTAP_LOGIN_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
   TAPTAP_UNAUTHORIZED: 'app.login.tapTapAuthFailed',
   TAPTAP_OPENID_MISMATCH: 'app.login.tapTapAuthFailed',
   INVALID_OPENID: 'app.login.tapTapAuthFailed',
-  TAPTAP_DUPLICATE: 'app.login.tapTapAuthFailed',
+  TAPTAP_DUPLICATE: 'app.login.errorTapTapDuplicate',
+  DISPLAY_NAME_CONFLICT: 'app.login.errorTapTapConflict',
+  INVITE_CODE_CONFLICT: 'app.login.errorTapTapConflict',
+  ACCOUNT_DISABLED: 'app.login.errorAccountDisabled',
   LOGIN_FAILED: 'app.login.tapTapAuthFailed',
+  ACCOUNT_RISK_REJECTED: 'app.login.errorRiskCheckFailed',
   INVALID_RISK_SIGNALS: 'app.login.errorRiskCheckFailed',
   RISK_SIGNAL_REQUIRED: 'app.login.errorRiskCheckFailed',
   HEADLESS_BROWSER_BLOCKED: 'app.login.errorRiskCheckFailed',
   DEVICE_ALREADY_REGISTERED: 'app.login.errorRiskCheckFailed',
   PERSON_ACCOUNT_LIMIT: 'app.login.errorRiskCheckFailed',
   RISK_SCORE_TOO_HIGH: 'app.login.errorRiskCheckFailed',
+}
+
+/**
+ * 将网页版 TapTap OAuth 回调 `?login_error=` 或接口返回的错误码映射为双语词典键。
+ */
+export function resolveTapTapLoginErrorKey(errorCode: string | null | undefined): string {
+  const trimmed = typeof errorCode === 'string' ? errorCode.trim() : ''
+  if (!trimmed) return 'app.login.tapTapAuthFailed'
+  const lower = trimmed.toLowerCase()
+  if (lower === 'taptap_canceled' || lower === 'taptap_cancelled') {
+    return 'app.login.tapTapCanceled'
+  }
+  return (
+    TAPTAP_LOGIN_ERROR_CODE_MAP[trimmed]
+    ?? TAPTAP_LOGIN_ERROR_CODE_MAP[trimmed.toUpperCase()]
+    ?? 'app.login.tapTapAuthFailed'
+  )
 }
 
 /** 认证失败归一化；TypeError 为 fetch 层网络故障（无可展示文案），其余异常按结构化错误码做多语言解析 */

@@ -13,6 +13,7 @@ import { TRAIT_DEFINITIONS } from '../../game/combatConstants'
 import { humanizeEntityId } from '../../game/terminalIdleTelemetry'
 import { getT, hasTranslation, useT, type TFunction } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
+import { useDocumentVisible } from '../../game/combatVfxStore'
 import { useSocialStore } from '../../game/socialStore'
 import {
   createSimulatorBridge,
@@ -406,9 +407,13 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const cancelBatchRef = useRef<(() => void) | null>(null)
   const openGenRef = useRef(0)
   const runIdRef = useRef(0)
+  const runStartedAtRef = useRef(0)
   const previewGenRef = useRef(0)
   const dungeonInitRef = useRef(false)
-  const importRef = useRef<Record<string, { seq: number; ctl: AbortController }>>({})
+  const configEpochRef = useRef(0)
+  const customSeqRef = useRef(0)
+  const importRef = useRef<Record<string, { seq: number; epoch: number; ctl: AbortController }>>({})
+  const documentVisible = useDocumentVisible()
 
   const initialized = useSimulatorStore(s => s.initialized)
   const setInitialized = useSimulatorStore(s => s.setInitialized)
@@ -571,16 +576,27 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
 
   const alive = useCallback((gen: number) => open && openGenRef.current === gen, [open])
 
-  const nextImport = useCallback((key: string) => {
-    const gen = openGenRef.current
-    importRef.current[key]?.ctl.abort()
-    const entry = { seq: (importRef.current[key]?.seq ?? 0) + 1, ctl: new AbortController() }
-    importRef.current[key] = entry
-    return { gen, seq: entry.seq, signal: entry.ctl.signal }
+  const abortAllImports = useCallback(() => {
+    configEpochRef.current += 1
+    customSeqRef.current += 1
+    for (const entry of Object.values(importRef.current)) entry.ctl.abort()
+    importRef.current = {}
   }, [])
 
-  const importOk = useCallback((key: string, gen: number, seq: number) =>
-    alive(gen) && importRef.current[key]?.seq === seq, [alive])
+  const nextImport = useCallback((key: string) => {
+    const gen = openGenRef.current
+    const epoch = configEpochRef.current
+    importRef.current[key]?.ctl.abort()
+    const entry = { seq: (importRef.current[key]?.seq ?? 0) + 1, epoch, ctl: new AbortController() }
+    importRef.current[key] = entry
+    return { gen, seq: entry.seq, epoch, signal: entry.ctl.signal }
+  }, [])
+
+  const importOk = useCallback((key: string, gen: number, seq: number, epoch: number) =>
+    alive(gen)
+    && configEpochRef.current === epoch
+    && importRef.current[key]?.seq === seq
+    && importRef.current[key]?.epoch === epoch, [alive])
 
   const importSelf = useCallback(async (presetId?: string) => {
     const preSnap = useSimulatorStore.getState()
@@ -588,9 +604,9 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     const preActive = preSnap.members[preIdx]
     const lockedCustomSlot = preActive && !preActive.sourcePlayerId ? preActive : null
     const lockedCustomIdx = lockedCustomSlot ? preIdx : -1
-    const { gen, seq, signal } = nextImport('self')
+    const { gen, seq, epoch, signal } = nextImport('self')
     const rawProfile = await fetchSimulatorProfile(playerId, undefined, signal)
-    if (!importOk('self', gen, seq)) return
+    if (!importOk('self', gen, seq, epoch)) return
     const liveStore = useGameStore.getState()
     const targetPreset = presetId ? liveStore.combat?.presets?.find(p => p.id === presetId) : undefined
     const profile = targetPreset
@@ -634,6 +650,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   }, [playerId, nextImport, importOk, setConfigDirty, setMembers, setSelectedMemberIndex, t])
 
   const triggerImportSelf = useCallback((presetId?: string) => {
+    configEpochRef.current += 1
     importSelf(presetId).catch(err => {
       if (!isAbortError(err)) setError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t))
     })
@@ -645,9 +662,10 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   )
 
   const importAlly = useCallback(async (targetPlayerId: string) => {
-    const { gen, seq, signal } = nextImport(`ally:${targetPlayerId}`)
+    configEpochRef.current += 1
+    const { gen, seq, epoch, signal } = nextImport(`ally:${targetPlayerId}`)
     const profile = await fetchSimulatorProfile(playerId, targetPlayerId, signal)
-    if (!importOk(`ally:${targetPlayerId}`, gen, seq)) return
+    if (!importOk(`ally:${targetPlayerId}`, gen, seq, epoch)) return
     let rejectedFull = false
     setMembers(prev => {
       const exists = prev.some(m => m.sourcePlayerId === profile.sourcePlayerId)
@@ -668,9 +686,9 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   }, [playerId, nextImport, importOk, t])
 
   const refreshEnvironment = useCallback(async () => {
-    const { gen, seq, signal } = nextImport('env')
+    const { gen, seq, epoch, signal } = nextImport('env')
     const env = await fetchSimulatorEnvironment(playerId, signal)
-    if (!importOk('env', gen, seq)) return
+    if (!importOk('env', gen, seq, epoch)) return
     setEnvironment(env)
     setLoadError(null)
     setConfigDirty(v => v + 1)
@@ -720,25 +738,24 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       openGenRef.current += 1
       runIdRef.current += 1
       previewGenRef.current += 1
-      for (const entry of Object.values(importRef.current)) entry.ctl.abort()
-      importRef.current = {}
+      abortAllImports()
       cancelBatchRef.current?.()
       cancelBatchRef.current = null
       bridgeRef.current?.cancelAll()
       setRunning(false)
       setProgress('')
     }
-  }, [open])
+  }, [open, abortAllImports])
 
   useEffect(() => () => {
     openGenRef.current += 1
     runIdRef.current += 1
     previewGenRef.current += 1
-    for (const entry of Object.values(importRef.current)) entry.ctl.abort()
+    abortAllImports()
     cancelBatchRef.current?.()
     cancelBatchRef.current = null
     bridgeRef.current?.cancelAll()
-  }, [])
+  }, [abortAllImports])
 
   useEffect(() => {
     if (combatNodes.length === 0) return
@@ -781,15 +798,19 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   }, [dungeonEntries, selectedDungeonIds, worldNodeId, setSelectedDungeonIds])
 
   const updateMember = useCallback((index: number, next: SimulatorProfileDto) => {
+    configEpochRef.current += 1
     setMembers(prev => prev.map((m, i) => (i === index ? next : m)))
     setConfigDirty(v => v + 1)
-  }, [])
+  }, [setConfigDirty, setMembers])
 
   const addCustom = useCallback(async () => {
     const gen = openGenRef.current
+    configEpochRef.current += 1
+    const epoch = configEpochRef.current
+    const seq = ++customSeqRef.current
     try {
       const json = await bridge().createDefaultProfile()
-      if (!alive(gen)) return
+      if (!alive(gen) || configEpochRef.current !== epoch || customSeqRef.current !== seq) return
       const profile = JSON.parse(json) as SimulatorProfileDto
       setMembers(prev => {
         if (prev.length >= MAX_MEMBERS) return prev
@@ -802,7 +823,9 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       })
       setConfigDirty(v => v + 1)
     } catch (err) {
-      if (alive(gen) && !isAbortError(err)) setError(formatSimulatorWorkerError(err, t))
+      if (alive(gen) && configEpochRef.current === epoch && customSeqRef.current === seq && !isAbortError(err)) {
+        setError(formatSimulatorWorkerError(err, t))
+      }
     }
   }, [bridge, alive, setConfigDirty, setMembers, setSelectedMemberIndex, t])
 
@@ -842,10 +865,13 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
 
   const importConfig = useCallback(async (file: File) => {
     const gen = openGenRef.current
+    abortAllImports()
+    const epoch = configEpochRef.current
+    const ownsConfig = () => alive(gen) && configEpochRef.current === epoch
     const fail = (key: string) => setError(t(key))
     try {
       const rawText = await file.text()
-      if (!alive(gen)) return
+      if (!ownsConfig()) return
       let payload: unknown
       try {
         payload = JSON.parse(rawText)
@@ -867,7 +893,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       let activeDungeonMap: ReadonlyMap<string, SimulatorDungeonCatalogEntryDto> = dungeonEntryMap
       if (importedMode === 'dungeon' && activeDungeonMap.size === 0) {
         const parsed = JSON.parse(await bridge().listDungeons()) as unknown
-        if (!alive(gen)) return
+        if (!ownsConfig()) return
         if (Array.isArray(parsed)) {
           const entries = parsed as SimulatorDungeonCatalogEntryDto[]
           setDungeonCatalog(entries)
@@ -904,6 +930,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       if (typeof payload.seed !== 'string' || !parseSeed(payload.seed))
         return fail('combat.simulator.error.seed')
       const fpPayload = JSON.parse(await bridge().catalogFingerprint()) as { fingerprint?: string }
+      if (!ownsConfig()) return
       const targetFp = typeof fpPayload.fingerprint === 'string' && fpPayload.fingerprint
         ? fpPayload.fingerprint
         : fingerprint
@@ -922,7 +949,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         formatVersion: SIMULATOR_FORMAT_VERSION, nodeId: verifyNodeId, members: membersIn, environment: envIn,
       }
       await bridge().resolveProfiles(JSON.stringify(verifyReq))
-      if (!alive(gen)) return
+      if (!ownsConfig()) return
       setSimMode(importedMode)
       setMembers(membersIn)
       setSelectedMemberIndex(0)
@@ -951,19 +978,25 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       setLoadError(null)
       setError(null)
     } catch (err) {
-      if (alive(gen) && !isAbortError(err)) setError(formatSimulatorWorkerError(err, t))
+      if (ownsConfig() && !isAbortError(err)) setError(formatSimulatorWorkerError(err, t))
     }
-  }, [alive, bridge, dungeonEntryMap, setConfigDirty, setDifficulties, setDungeonDifficulties, setDungeonRepeatCount, setDurationSeconds, setEnvironment, setMembers, setSeed, setSelectedDungeonIds, setSelectedMemberIndex, setSelectedNodeIds, setSimMode, t])
+  }, [abortAllImports, alive, bridge, dungeonEntryMap, setConfigDirty, setDifficulties, setDungeonCatalog, setDungeonDifficulties, setDungeonRepeatCount, setDurationSeconds, setEnvironment, setMembers, setSeed, setSelectedDungeonIds, setSelectedMemberIndex, setSelectedNodeIds, setSimMode, t])
 
   useEffect(() => {
     if (!running) {
+      runStartedAtRef.current = 0
       setElapsedMs(0)
-      return
+      return undefined
     }
-    const started = Date.now()
-    const timer = setInterval(() => setElapsedMs(Date.now() - started), 100)
-    return () => clearInterval(timer)
-  }, [running])
+    if (runStartedAtRef.current <= 0) {
+      runStartedAtRef.current = Date.now()
+    }
+    if (!documentVisible) return undefined
+    const syncElapsed = () => setElapsedMs(Math.max(0, Date.now() - runStartedAtRef.current))
+    syncElapsed()
+    const timer = window.setInterval(syncElapsed, 100)
+    return () => window.clearInterval(timer)
+  }, [running, documentVisible])
 
   const disabledReason = useMemo(() => {
     if (!environment) return t('combat.simulator.hintLoadingEnv')
@@ -1029,6 +1062,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     const runId = ++runIdRef.current
     const gen = openGenRef.current
     previewGenRef.current += 1
+    runStartedAtRef.current = Date.now()
     setRunning(true)
     setElapsedMs(0)
     setError(null)
@@ -1172,14 +1206,13 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
 
   const handleResetAllConfig = useCallback(() => {
     previewGenRef.current += 1
-    for (const entry of Object.values(importRef.current)) entry.ctl.abort()
-    importRef.current = {}
+    abortAllImports()
     setResolvingPreview(false)
     setError(null)
     setLoadError(null)
     dungeonInitRef.current = false
     resetSession()
-  }, [resetSession])
+  }, [abortAllImports, resetSession])
 
   const staleResults = runStamp !== null && runStamp.dirty !== configDirty
 
@@ -1295,13 +1328,14 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   ])
 
   const removeMember = useCallback((idx: number) => {
+    configEpochRef.current += 1
     setMembers(prev => {
       const next = normalizeRosterRespawnTargets(prev.filter((_, i) => i !== idx))
       setSelectedMemberIndex(curr => Math.min(curr > idx ? curr - 1 : curr, Math.max(0, next.length - 1)))
       return next
     })
     setConfigDirty(v => v + 1)
-  }, [])
+  }, [setConfigDirty, setMembers, setSelectedMemberIndex])
 
   return (
     <Modal open={open} onClose={() => { cancelRun(); onClose() }} labelledBy="wasm-sim-title" size="large" className="sim-modal">

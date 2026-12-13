@@ -55,6 +55,7 @@ export function EquipmentEditor() {
 
   const handleAdd = () => {
     const newId = `equipment.new-${Date.now().toString(36)}`;
+    const inheritedSourceFile = currentEquipment?._sourceFile || equipment[0]?._sourceFile;
     const newEquip: EquipmentConfig = {
       id: newId,
       name: '新法宝神兵',
@@ -63,7 +64,8 @@ export function EquipmentEditor() {
       level: 1,
       tier: 1,
       quality: 1,
-      baseStatRatios: { physicalAttack: 0.2 }
+      baseStatRatios: { physicalAttack: 0.2 },
+      ...(inheritedSourceFile ? { _sourceFile: inheritedSourceFile } : {})
     };
     updateConfig('equipment.json', prev => [newEquip, ...prev]);
     setSelectedId(newId);

@@ -55,8 +55,8 @@ export const ITEM_KINDS: EnumOption[] = [
   { value: 'special', label: '奇珍异宝 / 特殊 (Special)', en: 'Special', badgeColor: 'bg-pink-500/10 text-pink-300 border-pink-500/20' }
 ];
 
-// 5. 道具子类 (ItemCategory)
-/** 道具细分子类词表：kind 之下的展示分类（灵草/矿石/丹药/武器等），引擎不强制校验。 */
+// 5. 道具分类与细分二级子类 (ItemCategory / ItemSubCategory)
+/** 道具一级分类词表：与 items/*.json 的 category 字段对齐（已移除废弃的 herb）。 */
 export const ITEM_CATEGORIES: EnumOption[] = [
   { value: 'material', label: '通用材料 (Material)', en: 'Material', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
   { value: 'consumable', label: '通用消耗品 (Consumable)', en: 'Consumable', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
@@ -64,7 +64,6 @@ export const ITEM_CATEGORIES: EnumOption[] = [
   { value: 'currency', label: '通宝货币 (Currency)', en: 'Currency', badgeColor: 'bg-yellow-500/10 text-yellow-300 border-yellow-500/20' },
   { value: 'special', label: '特殊奇珍 (Special)', en: 'Special', badgeColor: 'bg-pink-500/10 text-pink-300 border-pink-500/20' },
   { value: 'storage-bag', label: '储物袋 (StorageBag)', en: 'StorageBag', badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20' },
-  { value: 'herb', label: '灵植灵草 (Herb)', en: 'Herb', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
   { value: 'ore', label: '灵矿晶石 (Ore)', en: 'Ore', badgeColor: 'bg-slate-500/10 text-slate-300 border-slate-500/20' },
   { value: 'mineral', label: '矿物原石 (Mineral)', en: 'Mineral', badgeColor: 'bg-slate-500/10 text-slate-300 border-slate-500/20' },
   { value: 'spiritMaterial', label: '灵材 (SpiritMaterial)', en: 'SpiritMaterial', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
@@ -84,6 +83,31 @@ export const ITEM_CATEGORIES: EnumOption[] = [
   { value: 'accessory', label: '饰品 (Accessory)', en: 'Accessory', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
   { value: 'quest', label: '任务特殊道具 (Quest)', en: 'Quest', badgeColor: 'bg-yellow-500/10 text-yellow-300 border-yellow-500/20' },
   { value: 'other', label: '杂项 (Other)', en: 'Other', badgeColor: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/20' }
+];
+
+/** 道具二级细分子类词表（ItemConfig.subCategory）：与线上配表和图鉴筛选器一一对齐。 */
+export const ITEM_SUB_CATEGORIES: EnumOption[] = [
+  { value: 'spiritMaterial', label: '灵材 (SpiritMaterial)', en: 'SpiritMaterial', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
+  { value: 'mineral', label: '矿物原石 (Mineral)', en: 'Mineral', badgeColor: 'bg-slate-500/10 text-slate-300 border-slate-500/20' },
+  { value: 'refinedMaterial', label: '精炼材料 (RefinedMaterial)', en: 'RefinedMaterial', badgeColor: 'bg-sky-500/10 text-sky-300 border-sky-500/20' },
+  { value: 'exoticMaterial', label: '奇珍异材 (ExoticMaterial)', en: 'ExoticMaterial', badgeColor: 'bg-fuchsia-500/10 text-fuchsia-300 border-fuchsia-500/20' },
+  { value: 'monsterDrop', label: '妖兽材料 (MonsterDrop)', en: 'MonsterDrop', badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
+  { value: 'pill', label: '丹药 (Pill)', en: 'Pill', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+  { value: 'talisman', label: '符箓 (Talisman)', en: 'Talisman', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
+  { value: 'formation', label: '阵盘 (Formation)', en: 'Formation', badgeColor: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20' },
+  { value: 'explorationSupply', label: '历练补给 (ExplorationSupply)', en: 'ExplorationSupply', badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20' },
+  { value: 'alchemySupply', label: '技艺辅材 (AlchemySupply)', en: 'AlchemySupply', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+  { value: 'enhancementSupply', label: '强化护材 (EnhancementSupply)', en: 'EnhancementSupply', badgeColor: 'bg-yellow-500/10 text-yellow-300 border-yellow-500/20' },
+  { value: 'manualTome', label: '功法全本 (ManualTome)', en: 'ManualTome', badgeColor: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' },
+  { value: 'manualFragment', label: '功法残卷 (ManualFragment)', en: 'ManualFragment', badgeColor: 'bg-sky-500/10 text-sky-300 border-sky-500/20' },
+  { value: 'special', label: '特殊奇珍 (Special)', en: 'Special', badgeColor: 'bg-pink-500/10 text-pink-300 border-pink-500/20' },
+  { value: 'other', label: '杂项 (Other)', en: 'Other', badgeColor: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/20' }
+];
+
+/** 消耗品独特效果互斥组枚举（DataTool 校验整数 0..1；非零时 stackableSlotCount 不得 > 1）。 */
+export const CONSUMABLE_UNIQUE_EFFECT_TYPES: EnumOption<number>[] = [
+  { value: 0, label: '0 · 无独特互斥 (None)', en: 'None', badgeColor: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/20' },
+  { value: 1, label: '1 · 强化辅助唯一组 (EnhancementBonus)', en: 'EnhancementBonus', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' }
 ];
 
 // 6. 装备槽位 (EquipmentSlot)

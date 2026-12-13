@@ -1493,7 +1493,7 @@ public sealed class EcsAdapterBoundaryTests
             CancellationToken cancellationToken = default)
             => ValueTask.FromResult<IReadOnlyList<Guid>>([]);
         public ValueTask EndAsync(string sessionId, DateTimeOffset at, string reason,
-            CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default, bool notifySessionEnded = false) => ValueTask.CompletedTask;
         public ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingAsync(Guid playerId,
             CancellationToken cancellationToken = default)
             => ValueTask.FromResult<IReadOnlyList<ParticipationInboxItem>>([]);

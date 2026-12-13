@@ -8,7 +8,7 @@ import { UnitNumber } from './UnitNumber'
 import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
-import { findAbilityInCatalog, findCombatantInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, localizeActionDisplayText, resolveAssetLabel, resolveCatalogItemLevel, resolveItemMetadata, resolveQueueActionName, resolveQueueEntryEnhancementLevel } from '../game/ids'
+import { autoUseBarFor, findAbilityInCatalog, findCombatantInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, localizeActionDisplayText, resolveAssetLabel, resolveCatalogItemLevel, resolveItemMetadata, resolveQueueActionName, resolveQueueEntryEnhancementLevel } from '../game/ids'
 import {
   calculateEnhancementYields,
   calculateRealmProgress,
@@ -23,10 +23,12 @@ import {
   SPIRIT_STONE_ITEM_ID,
 } from '../game/combatConstants'
 import {
+  buildActionModalInventorySignature,
   calculateActionYieldPreview,
   computeTechniqueFoundationGain,
   computeTechniqueGanwuGain,
   GANWU_ITEM_ID,
+  parseActionModalInventorySignature,
   resolveActionFoundationCost,
 } from '../game/actionCalculations'
 import type { ResourceYieldKind } from '../game/actionCalculations'
@@ -73,7 +75,7 @@ import {
 function resolveQueueEntryDisplayName(
   entry: QueueEntry | null | undefined,
   fallback?: string,
-  world?: WorldState,
+  world?: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
   maps?: readonly WorldMapDefinition[],
 ): string {
   if (entry) return resolveQueueActionName(entry, undefined, world, maps)
@@ -1622,6 +1624,8 @@ const RESOURCE_YIELD_META: Record<ResourceYieldKind, { glyph: string; tone: stri
   hitpoints: { glyph: 'hp', tone: 'red' },
 }
 
+const EMPTY_ARENA_WATCHED_ITEMS: readonly string[] = []
+
 /**
  * 非战斗生活行动总目标与轮次进度卡片 (ArenaLifeGoalCard)
  *
@@ -1630,7 +1634,7 @@ const RESOURCE_YIELD_META: Record<ResourceYieldKind, { glyph: string; tone: stri
  * 产出明细与行动详情弹窗共用 calculateActionYieldPreview 口径（含持续消耗品/灵脉倍率与按秒速率折算），
  * 行动配表 yields 变更经 actionDef 下发后自动同步，禁止再按类型硬编造假产物。
  */
-function ArenaLifeGoalCard({
+const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
   queueEntry,
   actionDef,
   onStop,
@@ -1646,43 +1650,154 @@ function ArenaLifeGoalCard({
   hidden?: boolean
 }): React.JSX.Element {
   const t = useT()
-  const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
-  const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
-  const inventory = useGameStoreWhenVisible(hidden, state => state.inventory)
-  const autoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue.autoUseSlots)
-  const stats = useGameStoreWhenVisible(hidden, state => state.stats)
-  const world = useGameStoreWhenVisible(hidden, state => state.world)
-  const maps = useGameStoreWhenVisible(hidden, state => state.maps)
-  const combat = useGameStoreWhenVisible(hidden, state => state.combat)
-
   const actionId = queueEntry?.actionId ?? actionDef?.id ?? ''
   // forge.* 与 craft.* 精炼归炼器，alchemy.* 与 craft.extract-* 提炼归炼丹：两者同为 alchemy 大类，按 id 前缀区分
   const isForging = actionId.startsWith('forge.') || (actionId.startsWith('craft.') && !actionId.startsWith('craft.extract-'))
   // 仅装备强化（enhance.equipment）按强化轮次动态推导经验；同属 enhancement 大类的秘法化灵/分解/转化（secret_art.*）不走强化经验。
   const isEnhancement = actionId === ENHANCE_ACTION_ID
   const isSecretArtCategory = queueEntry?.type === 'enhancement' || actionDef?.type === 'enhancement' || isEnhancement
+  const isCultivationAction = !isEnhancement && (actionDef?.type === 'cultivation' || queueEntry?.type === 'cultivation')
+  const actionTechnique = !isEnhancement && typeof actionDef?.technique === 'string' && actionDef.technique.length > 0
+    ? actionDef.technique
+    : null
+  const actionAutoUseBar = !isEnhancement && actionDef ? autoUseBarFor(actionDef) : null
+  const foundationCostRatio = !isEnhancement ? (actionDef?.foundationCostRatio ?? 0) : 0
+  const needsExpCap = isCultivationAction || foundationCostRatio > 0
+
+  const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
+  const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
+  const maps = useGameStoreWhenVisible(hidden, state => state.maps)
+  const worldMapId = useGameStoreWhenVisible(hidden, state => state.world.mapId)
+  const worldNodeId = useGameStoreWhenVisible(hidden, state => state.world.nodeId)
+  const worldLocationName = useGameStoreWhenVisible(hidden, state => state.world.locationName)
+  const worldCultivationMultiplier = useGameStoreWhenVisible(hidden, state =>
+    isCultivationAction ? state.world.cultivationMultiplier : undefined,
+  )
+  const worldBuildingEffects = useGameStoreWhenVisible(hidden, state =>
+    !isEnhancement && actionDef ? state.world.buildingEffects : undefined,
+  )
+  const barAutoUseSlots = useGameStoreWhenVisible(hidden, state =>
+    actionAutoUseBar ? state.queue.autoUseSlots?.[actionAutoUseBar] : undefined,
+  )
+  const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats.realmLevel) ?? 1
+  const expToNextLinggen = useGameStoreWhenVisible(hidden, state =>
+    needsExpCap ? state.stats.expToNextLinggen : undefined,
+  )
+  const cultivationCapExp = useGameStoreWhenVisible(hidden, state => {
+    if (!isCultivationAction) return 0
+    const exp = state.stats.experience ?? 0
+    if (exp <= 0) return 0
+    const progress = calculateRealmProgress(
+      exp,
+      state.stats.realmLevel,
+      serverExpToNextCap(state.stats.expToNextLinggen, state.stats.realmLevel),
+    )
+    return progress.expToNext > 0 && progress.expToNext - progress.currentLayerExp <= 0.0001 ? exp : 0
+  })
+  const traitIds = useGameStoreWhenVisible(hidden, state => state.stats.traitIds)
+  const unlockedTraits = useGameStoreWhenVisible(hidden, state => state.stats.unlockedTraits)
+  const heavenGateEntered = useGameStoreWhenVisible(hidden, state =>
+    actionTechnique ? state.stats.heavenGateEntered : false,
+  )
+  const heavenGateConfirmed = useGameStoreWhenVisible(hidden, state =>
+    actionTechnique ? state.stats.heavenGateConfirmed : undefined,
+  )
+  const actionTechniqueExp = useGameStoreWhenVisible(hidden, state =>
+    actionTechnique ? (state.combat?.techniqueExperiences?.[actionTechnique] ?? 0) : 0,
+  )
+  const combatEquipment = useGameStoreWhenVisible(hidden, state =>
+    actionTechnique ? state.combat?.equipment : undefined,
+  )
+
+  const watchedItemIds = useMemo(() => {
+    if (isEnhancement || !actionDef) return EMPTY_ARENA_WATCHED_ITEMS
+    const ids = new Set<string>()
+    if (isCultivationAction) ids.add(SPIRIT_STONE_ITEM_ID)
+    for (const slot of barAutoUseSlots ?? []) {
+      if (slot?.enabled && slot.itemId) ids.add(slot.itemId)
+    }
+    return ids.size > 0 ? Array.from(ids).sort() : EMPTY_ARENA_WATCHED_ITEMS
+  }, [isEnhancement, actionDef, isCultivationAction, barAutoUseSlots])
+  const inventorySignature = useGameStoreWhenVisible(hidden, state =>
+    watchedItemIds.length === 0
+      ? ''
+      : buildActionModalInventorySignature(state.inventory, watchedItemIds),
+  )
+  const watchedInventory = useMemo(
+    () => parseActionModalInventorySignature(inventorySignature),
+    [inventorySignature],
+  )
+  const worldAnchor = useMemo(
+    () => ({ mapId: worldMapId, nodeId: worldNodeId, locationName: worldLocationName }),
+    [worldMapId, worldNodeId, worldLocationName],
+  )
+
   const title = queueEntry?.type === 'cultivation' ? t('combat.life.tagCultivation')
     : isForging ? t('combat.life.tagForging')
     : queueEntry?.type === 'alchemy' ? t('combat.life.tagAlchemy')
     : queueEntry?.type === 'exploration' ? t('combat.life.tagExploration')
     : isSecretArtCategory ? t('insight.technique.enhancement')
     : t('combat.life.tagDefault')
-  const actionName = resolveQueueEntryDisplayName(queueEntry, actionDef?.name, world, maps) || actionDef?.name || t('combat.life.fallbackActionName')
+  const actionName = resolveQueueEntryDisplayName(queueEntry, actionDef?.name, worldAnchor, maps) || actionDef?.name || t('combat.life.fallbackActionName')
   const isInfinite = (queueEntry?.remainingRepeats ?? 0) < 0
   const remainingRepeats = queueEntry?.remainingRepeats ?? 0
   const repeats = isInfinite ? -1 : remainingRepeats
+  const queueParameters = queueEntry?.parameters ?? undefined
 
-  const yieldPreview = actionDef ? calculateActionYieldPreview({
-    action: actionDef,
-    inventory,
-    items: itemCatalog,
-    autoUseSlots,
-    world,
-    stats,
-    combat,
+  const yieldPreview = useMemo(() => {
+    if (isEnhancement || !actionDef) return null
+    return calculateActionYieldPreview({
+      action: actionDef,
+      inventory: watchedInventory,
+      items: itemCatalog,
+      autoUseSlots: actionAutoUseBar && barAutoUseSlots ? { [actionAutoUseBar]: barAutoUseSlots } : undefined,
+      world: {
+        nodeId: worldNodeId,
+        locationName: worldLocationName,
+        cultivationMultiplier: worldCultivationMultiplier,
+        buildingEffects: worldBuildingEffects,
+      },
+      stats: {
+        realmLevel,
+        experience: cultivationCapExp,
+        expToNextLinggen,
+        traitIds,
+        unlockedTraits,
+        heavenGateEntered,
+        heavenGateConfirmed,
+      },
+      combat: {
+        equipment: combatEquipment,
+        techniqueExperiences: actionTechnique ? { [actionTechnique]: actionTechniqueExp } : undefined,
+      },
+      equipmentCatalog,
+      parameters: queueParameters,
+    })
+  }, [
+    isEnhancement,
+    actionDef,
+    watchedInventory,
+    itemCatalog,
+    actionAutoUseBar,
+    barAutoUseSlots,
+    worldNodeId,
+    worldLocationName,
+    worldCultivationMultiplier,
+    worldBuildingEffects,
+    realmLevel,
+    cultivationCapExp,
+    expToNextLinggen,
+    traitIds,
+    unlockedTraits,
+    heavenGateEntered,
+    heavenGateConfirmed,
+    combatEquipment,
+    actionTechnique,
+    actionTechniqueExp,
     equipmentCatalog,
-    parameters: queueEntry?.parameters ?? undefined,
-  }) : null
+    queueParameters,
+    t,
+  ])
 
   // 产出展示行：首项为主产物（驱动大图标/目标产物/计划总量），其余进「其余产出」清单
   const outputs: LifeYieldRow[] = []
@@ -1724,7 +1839,7 @@ function ArenaLifeGoalCard({
     // 强化经验按「下一级 (current + 1)」对应基础耗时 (5 + nextLevel) 结算，避免 +N 目标虚高预览；缺省时按 +1 起步。
     const itemLvl = resolveCatalogItemLevel(targetEq, targetItem)
     const baseYields = calculateEnhancementYields(itemLvl, enhanceNextLevel)
-    const enhanceEquippedTraits = resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits)
+    const enhanceEquippedTraits = resolveEquippedTraitLevels(traitIds, unlockedTraits)
     const enhanceExpBonus = resolveTechniqueExpBonusRatioByTraits(enhanceEquippedTraits, 'enhancement')
     const techniqueExp = enhanceExpBonus > 0
       ? Math.max(1, Math.round(baseYields.techniqueExp * (1 + enhanceExpBonus)))
@@ -1827,11 +1942,10 @@ function ArenaLifeGoalCard({
     ? Math.max(ENHANCE_MIN_PROTECT_LEVEL, Math.floor(rawProtectLevel))
     : 0
   const enhanceBlessing = isEnhancement
-    ? resolveEnhancementBlessingPreview(resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits))
+    ? resolveEnhancementBlessingPreview(resolveEquippedTraitLevels(traitIds, unlockedTraits))
     : null
-  const foundationCostRatio = !isEnhancement ? (actionDef?.foundationCostRatio ?? 0) : 0
   const expToNextForGanwuCost = foundationCostRatio > 0
-    ? (calculateRealmProgress(0, stats?.realmLevel, serverExpToNextCap(stats?.expToNextLinggen, stats?.realmLevel)).expToNext ?? 0)
+    ? (calculateRealmProgress(0, realmLevel, serverExpToNextCap(expToNextLinggen, realmLevel)).expToNext ?? 0)
     : 0
   const dynamicGanwuCost = resolveActionFoundationCost(expToNextForGanwuCost, foundationCostRatio)
   const nonEnhanceInputs: Record<string, number> = { ...(actionDef?.inputs || {}) }
@@ -1997,7 +2111,7 @@ function ArenaLifeGoalCard({
       </div>
     </div>
   )
-}
+})
 
 /**
  * 赶路/移动总目标与里程卡片 (ArenaTravelCard)

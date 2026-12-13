@@ -45,6 +45,7 @@ export function EncountersEditor() {
 
   const handleAdd = () => {
     const newId = `encounter.new-${Date.now().toString(36)}`;
+    const inheritedSourceFile = currentEncounter?._sourceFile || encounters[0]?._sourceFile;
     const newEncounter: CombatEncounterConfig = {
       id: newId,
       name: '新秘境遭遇战',
@@ -57,7 +58,8 @@ export function EncountersEditor() {
       playerRespawnMilliseconds: 180000,
       onPartyWipe: 'respawn',
       battlesPerElite: 5,
-      battlesPerBoss: 0
+      battlesPerBoss: 0,
+      ...(inheritedSourceFile ? { _sourceFile: inheritedSourceFile } : {})
     };
     updateConfig('encounters.json', prev => [newEncounter, ...prev]);
     setSelectedId(newId);

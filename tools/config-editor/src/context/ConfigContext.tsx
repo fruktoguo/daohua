@@ -299,8 +299,19 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     const errors: ValidationErrorItem[] = [];
 
     // 1. 检查 Actions
+    const manufacturingTechniques = new Set(['alchemy', 'forging', 'talisman', 'formation']);
     if (configs['actions.json']) {
       for (const act of configs['actions.json']) {
+        if (act.type === 'alchemy' && (!act.technique || !manufacturingTechniques.has(act.technique))) {
+          errors.push({
+            id: `act-${act.id}-mfg-tech`,
+            sourceFile: 'actions.json',
+            itemId: act.id,
+            field: 'technique',
+            message: `制造大类行动 [${act.name}] 的 technique (${act.technique || '未填'}) 必须为 alchemy / forging / talisman / formation 之一`,
+            severity: 'error'
+          });
+        }
         if (act.combatEncounterId && !lookups.encounters.has(act.combatEncounterId)) {
           errors.push({
             id: `act-${act.id}-enc`,
@@ -435,14 +446,37 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
           }
         }
         if (m.dropTable) {
-          for (const drop of m.dropTable) {
+          for (let dIdx = 0; dIdx < m.dropTable.length; dIdx++) {
+            const drop = m.dropTable[dIdx];
             if (drop.itemId && !lookups.items.has(drop.itemId)) {
               errors.push({
-                id: `mon-${m.id}-drop-${drop.itemId}`,
+                id: `mon-${m.id}-drop-${drop.itemId}-${dIdx}`,
                 sourceFile: 'monsters.json',
                 itemId: m.id,
                 field: 'dropTable',
-                message: `怪物 [${m.name}] 掉落表引用的物品 [${drop.itemId}] 不存在于 items.json`,
+                message: `怪物 [${m.name}] 掉落表引用的物品 [${drop.itemId}] 不存在于 items.json（严禁引用 equipment.json）`,
+                severity: 'error'
+              });
+            }
+            if (!(typeof drop.dropChance === 'number' && Number.isFinite(drop.dropChance) && drop.dropChance > 0 && drop.dropChance <= 1)) {
+              errors.push({
+                id: `mon-${m.id}-drop-chance-${dIdx}`,
+                sourceFile: 'monsters.json',
+                itemId: m.id,
+                field: 'dropTable',
+                message: `怪物 [${m.name}] 掉落项 [${drop.itemId || `#${dIdx + 1}`}] 的 dropChance (${drop.dropChance}) 必须位于 (0, 1] 区间`,
+                severity: 'error'
+              });
+            }
+            const minQty = drop.minQuantity ?? 0;
+            const maxQty = drop.maxQuantity ?? 0;
+            if (minQty <= 0 || maxQty < minQty) {
+              errors.push({
+                id: `mon-${m.id}-drop-qty-${dIdx}`,
+                sourceFile: 'monsters.json',
+                itemId: m.id,
+                field: 'dropTable',
+                message: `怪物 [${m.name}] 掉落项 [${drop.itemId || `#${dIdx + 1}`}] 数量区间 [${minQty}, ${maxQty}] 无效（需 minQuantity > 0 且 maxQuantity >= minQuantity）`,
                 severity: 'error'
               });
             }

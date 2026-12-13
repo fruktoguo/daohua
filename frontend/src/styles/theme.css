@@ -1287,11 +1287,11 @@
   color: var(--text-dim);
 }
 :root[data-theme="light"] .daohua-market-aside-head-ref-val {
-  color: #8c6b12;
+  color: #694e0a;
   text-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-head-ref--fallback .daohua-market-aside-head-ref-val {
-  color: #7a5d0e;
+  color: #694e0a;
   text-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-head-ref--fallback .daohua-market-aside-head-ref-label {
@@ -1300,40 +1300,40 @@
 
 /* 浅色模式下效果与 Buff 副气泡各胶囊与数值高对比呈现 */
 :root[data-theme="light"] .daohua-effect-aside-badge--qi {
-  color: #2e747c;
-  background: rgba(46, 116, 124, 0.12);
-  border-color: rgba(46, 116, 124, 0.35);
+  color: #16575e;
+  background: rgba(22, 87, 94, 0.11);
+  border-color: rgba(22, 87, 94, 0.38);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-badge--emerald,
 :root[data-theme="light"] .daohua-effect-aside-badge--jade {
-  color: #277850;
-  background: rgba(39, 120, 80, 0.12);
-  border-color: rgba(39, 120, 80, 0.35);
+  color: #145a3a;
+  background: rgba(20, 90, 58, 0.11);
+  border-color: rgba(20, 90, 58, 0.38);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-badge--cyan {
-  color: #1e6c98;
-  background: rgba(30, 108, 152, 0.12);
-  border-color: rgba(30, 108, 152, 0.35);
+  color: #135378;
+  background: rgba(19, 83, 120, 0.11);
+  border-color: rgba(19, 83, 120, 0.38);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-badge--gold {
-  color: #8c6b12;
-  background: rgba(140, 107, 18, 0.12);
-  border-color: rgba(140, 107, 18, 0.35);
+  color: #694e0a;
+  background: rgba(105, 78, 10, 0.11);
+  border-color: rgba(105, 78, 10, 0.38);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-badge--crimson {
-  color: #b23a2a;
-  background: rgba(178, 58, 42, 0.12);
-  border-color: rgba(178, 58, 42, 0.35);
+  color: #9b2c1e;
+  background: rgba(155, 44, 30, 0.11);
+  border-color: rgba(155, 44, 30, 0.38);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-badge--amber {
-  color: #a8502f;
-  background: rgba(168, 80, 47, 0.12);
-  border-color: rgba(168, 80, 47, 0.35);
+  color: #7c3718;
+  background: rgba(124, 55, 24, 0.11);
+  border-color: rgba(124, 55, 24, 0.38);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-badge--purple {
@@ -1342,6 +1342,20 @@
   border-color: rgba(105, 64, 140, 0.35);
   box-shadow: none;
 }
+:root[data-theme="light"] .daohua-effect-aside-badge--slate,
+:root[data-theme="light"] .daohua-effect-aside-badge--muted {
+  color: #3f4a59;
+  background: rgba(63, 74, 89, 0.10);
+  border-color: rgba(63, 74, 89, 0.38);
+  box-shadow: none;
+}
+:root[data-theme="light"] .daohua-floating-aside-card--muted {
+  border-color: rgba(76, 88, 104, 0.42);
+}
+:root[data-theme="light"] .daohua-floating-aside-card--muted .daohua-floating-aside-title,
+:root[data-theme="light"] .daohua-floating-aside-card--muted .daohua-floating-aside-mark {
+  color: #3f4a59;
+}
 :root[data-theme="light"] .daohua-effect-aside-badge--danger {
   color: #a12b20;
   background: rgba(161, 43, 32, 0.12);
@@ -1349,7 +1363,7 @@
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-val.is-positive {
-  color: #277850;
+  color: #145a3a;
   text-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-val.is-negative {
@@ -2232,51 +2246,57 @@
 }
 
 :root[data-theme="light"] .leaderboard-rank.is-top1 {
-  color: #9a5d00;
+  color: #734300;
+  background: rgba(245, 196, 81, 0.24);
+  border-color: rgba(180, 118, 12, 0.58);
 }
 
 :root[data-theme="light"] .leaderboard-rank.is-top2 {
-  color: #475569;
+  color: #334155;
+  background: rgba(148, 163, 184, 0.2);
+  border-color: rgba(100, 116, 139, 0.52);
 }
 
 :root[data-theme="light"] .leaderboard-rank.is-top3 {
-  color: #9a3412;
+  color: #7c2d12;
+  background: rgba(234, 152, 92, 0.2);
+  border-color: rgba(180, 92, 42, 0.52);
 }
 
 :root[data-theme="light"] .chat-rank-capsule {
-  color: #855a14;
+  color: #66430c;
   background: rgba(154, 109, 32, 0.1);
-  border-color: rgba(154, 109, 32, 0.38);
+  border-color: rgba(125, 82, 26, 0.42);
 }
 
 :root[data-theme="light"] .chat-rank-capsule:hover {
   background: rgba(154, 109, 32, 0.18);
-  border-color: rgba(154, 109, 32, 0.68);
+  border-color: rgba(125, 82, 26, 0.68);
 }
 
 :root[data-theme="light"] .chat-rank-capsule.is-top1 {
-  color: #9a5d00;
+  color: #734300;
   background: rgba(245, 196, 81, 0.24);
   border-color: rgba(180, 118, 12, 0.58);
   box-shadow: none;
 }
 
 :root[data-theme="light"] .chat-rank-capsule.is-top2 {
-  color: #475569;
+  color: #334155;
   background: rgba(148, 163, 184, 0.2);
   border-color: rgba(100, 116, 139, 0.52);
 }
 
 :root[data-theme="light"] .chat-rank-capsule.is-top3 {
-  color: #9a3412;
+  color: #7c2d12;
   background: rgba(234, 152, 92, 0.2);
   border-color: rgba(180, 92, 42, 0.52);
 }
 
 :root[data-theme="light"] .guide-rank-pill {
-  color: #855a14;
+  color: #66430c;
   background: rgba(154, 109, 32, 0.11);
-  border-color: rgba(154, 109, 32, 0.36);
+  border-color: rgba(125, 82, 26, 0.42);
 }
 
 :root[data-theme="light"] .guide-price-tag.is-free,

@@ -456,7 +456,7 @@
 - **玩家三态存在感徽标**：凡好友、队伍成员、组队大厅、角色名片等玩家在线状态展示，统一复用 `PresenceBadge`（`online` / `idle` / `offline` 三态，严格透传服务端 `presenceStatus` 与 `offlineIdleDeadlineUnixMilliseconds`，禁止再用 `online ? 在线 : 离线` 二态分支）；组件源码 [`frontend/src/components/PresenceBadge.tsx`](../../frontend/src/components/PresenceBadge.tsx)，纯状态推导见 [`frontend/src/game/presence.ts`](../../frontend/src/game/presence.ts)，样式沿用 `.chat-presence`。
 - **状态服务**：[`frontend/src/logging/gameLogService.ts`](../../frontend/src/logging/gameLogService.ts)（日志事件，按 `channel` 过滤）、[`frontend/src/logging/chatService.ts`](../../frontend/src/logging/chatService.ts)（传音消息，按会话键分组）、[`frontend/src/game/chatStickerService.ts`](../../frontend/src/game/chatStickerService.ts)（表情与表情包 IndexedDB v2 离线持久化、100 上限管理、多端 LWW 同步与过期自动重传）、[`frontend/src/game/chatImageUploadService.ts`](../../frontend/src/game/chatImageUploadService.ts)（开放 CORS 临时图床动态策略直传、串行队列与自适应 WebP 压缩）、[`frontend/src/game/socialStore.ts`](../../frontend/src/game/socialStore.ts)（好友/申请/队伍/附近修士）
 - **样式文件**：[`frontend/src/styles.css`](../../frontend/src/styles.css) (搜索 `.log-tabs`, `.chat-composer`, `.chat-sticker-*`, `.chat-repeat-*`, `.chat-picker-*`, `.chat-entry-list`, `.chat-presence`)
-- **设计真源**：[`docs/design/传音频道与日志分组.md`](../design/总纲/14-传音频道与日志分组.md)
+- **设计真源**：[`docs/design/总纲/14-传音频道与日志分组.md`](../design/总纲/14-传音频道与日志分组.md)
 
 
 
@@ -465,7 +465,7 @@
 ## 27. 战斗技能特效加载模块 (Combat VFX)
 
 - **适用场景**：
-  - 历练遭遇战/组队讨伐/斗法回放中功法出手（含 0ms 瞬发技与「斩玉→踏云」移形变招）、内功心法入战护体、战斗特质反应（`trait.xuyi` 蓄意爆发 / `trait.ranhun` 燃烧灼烧）、消耗品（雷击符/战斗丹药/常驻阵盘及反击 `.proc`）、普攻暴击、吟唱前摇、复活与尸体消散的双层 High-DPI Canvas 2D 流体粒子演出；统一走 `src/vfx/` 模块，禁止在 `CombatArena` 或其他业务组件内硬编码技能特效。
+  - 历练遭遇战/组队讨伐/斗法回放中功法出手（含 0ms 瞬发技与「斩玉→踏云」移形变招）、内功心法入战护体、战斗特质反应（`trait.xuyi` 蓄意爆发 / `trait.ranhun` 燃烧灼烧）、消耗品（雷击符/战斗丹药/常驻阵盘及反击 `.proc`）、普攻暴击、吟唱前摇、复活与尸体消散的双层 High-DPI Canvas 2D 流体粒子演出；统一走 `frontend/src/vfx/` 模块，禁止在 `CombatArena` 或其他业务组件内硬编码技能特效。
   - **单一真源**：引擎内核（`core.js` v2.3.0）和特效脚本位于 `docs/design/战斗演武画廊/vfx/`（`feedback.js`、`abilities/*.js`、`consumables/*.js`）；覆盖正式配表全部 30 门主动技（含「踏云」共 31 态）和 16 门心法。前端经 Vite `import.meta.glob(eager)` 直接载入，在 `mount(..., { mode: 'production' })` 挂载；改画廊脚本即同步改正式页面演出。
   - **双层叠加架构**：底层地面画布 `.vfx-ground-overlay`（`z-index: 1`，位于 `.combat-arena-field` 下方）承接脚下法阵/阵盘/地裂/波纹；高层天幕画布 `.vfx-stage-overlay`（`z-index: 8`，位于角色上方、顶栏操作区 `.combat-arena-top-actions` 与弹窗下方）承接刀光/雷霆/流光飞弹/爆发粒子。
   - **模块化注册**：`vfx/abilities/*.js` 与 `vfx/consumables/*.js` 向 `window.DaohuaVFXModules` 推入 `VFX.register('id', handler)`；新增功法时同步登记画廊 `vfx/catalog.js`，新脚本加入画廊 `index.html`，正式前端由 glob 自动发现。`frontend/src/vfx/vfxRouting.test.mjs` 以正式功法配表查漏并检查横竖屏渲染。

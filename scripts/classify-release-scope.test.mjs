@@ -173,3 +173,21 @@ test('GA-FIX-20261212-41: 分部核心 ECS/战斗/社交文件命中 L2 升级�
   assert.equal(nonRuntimePlan.needOdin, false)
   assert.equal(nonRuntimePlan.needBackup, false)
 })
+
+test('GA-FIX-20261213-32: git diff 输出无尾斜杠 vendor/YuoCore 子模块指针变更时，未显式传 yuoChanged 亦必须直判 L3 full 且重编 odin', () => {
+  const yuoSubmodulePlan = classifyChanges({
+    ...baseCommon,
+    hotMountReady: true,
+    changedFiles: [{ path: 'vendor/YuoCore', added: 1, deleted: 1 }],
+  })
+  assert.equal(yuoSubmodulePlan.tier, 'full', 'YuoCore 子模块指针升级必须直判 L3 full，严禁误落 L0 fast 纯前端热更')
+  assert.equal(yuoSubmodulePlan.needOdin, true, 'YuoCore 变更属于 ComputeNode 闭包，必须触发 odin 重编')
+  assert.equal(yuoSubmodulePlan.stats.infraFileCount, 1)
+
+  const slnPlan = classifyChanges({
+    ...baseCommon,
+    hotMountReady: true,
+    changedFiles: [{ path: 'Game.slnx', added: 2, deleted: 0 }],
+  })
+  assert.equal(slnPlan.tier, 'full')
+})

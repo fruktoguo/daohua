@@ -8,6 +8,8 @@ import type { ZongmenStateDto } from '../network/protocol'
 import { chatService } from '../logging/chatService'
 
 let refreshSeq = 0
+let pendingVisibleSeq = 0
+let refreshAbortController: AbortController | null = null
 
 /** 宗门读投影独立于角色快照，命令仍通过现有权威命令通道提交。 */
 export const useZongmenStore = create<ZongmenStateDto & {
@@ -23,22 +25,38 @@ export const useZongmenStore = create<ZongmenStateDto & {
     const query = search ?? get().searchQuery
     const seq = ++refreshSeq
     const showLoading = !options?.silent
+    refreshAbortController?.abort()
+    const controller = new AbortController()
+    refreshAbortController = controller
+    if (showLoading) {
+      pendingVisibleSeq = seq
+    }
     if (showLoading || search !== undefined) {
       set({ ...(showLoading ? { loading: true } : {}), ...(search !== undefined ? { searchQuery: query } : {}) })
     }
     try {
-      const state = await requestJson<ZongmenStateDto>(`/api/v1/zongmen?search=${encodeURIComponent(query)}`)
-      if (seq !== refreshSeq || sessionGen !== getSessionGeneration()) return
+      const state = await requestJson<ZongmenStateDto>(
+        `/api/v1/zongmen?search=${encodeURIComponent(query)}`,
+        { signal: controller.signal },
+      )
+      if (controller.signal.aborted || seq !== refreshSeq || sessionGen !== getSessionGeneration()) return
       if (playerId !== useGameStore.getState().playerId || useGameStore.getState().connection !== 'online') return
       if (get().zongmen?.zongmenId !== state.zongmen?.zongmenId) chatService.clearChannel('sect')
       set({ ...state, error: '' })
       useGameStore.getState().syncZongmenResidence(state.zongmen)
     } catch (error) {
+      if (controller.signal.aborted) return
       if (seq === refreshSeq && sessionGen === getSessionGeneration() && playerId === useGameStore.getState().playerId) {
         set({ error: resolveApiErrorMessage(error, undefined, 'social.zongmen.loadFailed') })
       }
     } finally {
-      if (showLoading && seq === refreshSeq && sessionGen === getSessionGeneration()) set({ loading: false })
+      if (refreshAbortController === controller) {
+        refreshAbortController = null
+      }
+      if (seq === refreshSeq && (pendingVisibleSeq > 0 || get().loading)) {
+        pendingVisibleSeq = 0
+        set({ loading: false })
+      }
     }
   },
   act: (action, payload = {}) => {
@@ -47,6 +65,9 @@ export const useZongmenStore = create<ZongmenStateDto & {
   },
   reset: () => {
     refreshSeq += 1
+    pendingVisibleSeq = 0
+    refreshAbortController?.abort()
+    refreshAbortController = null
     set({ zongmen: null, directory: [], invitations: [], applications: [], loading: false, pending: false, error: '', searchQuery: '' })
     useGameStore.getState().syncZongmenResidence(null)
   },

@@ -386,8 +386,10 @@ public static partial class SimulationEngine
         {
             using var windowMeasurement = RuntimeInstrumentation.MeasureCurrent("domain.logic.resource_window");
             var now = player.LastSimulatedAt;
+            var windowDirtyFloor = EcsActionSession.SumDirtyMarks(player.DirtySectionMarks);
             var resourceBoundary = PrepareResourceBoundaryCore(player, gameData, wallet,
                 computeTarget, events, live, out var instantDeltas, consumableSchedule);
+            var windowChanged = resourceBoundary.Changed || instantDeltas.Count > 0;
             changed |= resourceBoundary.Changed;
             foreach (var delta in instantDeltas)
             {
@@ -404,11 +406,15 @@ public static partial class SimulationEngine
             {
                 // 孤儿预约自愈：标记残留而对局缺失会永久冻结暂存入账，清理后玩家事件可见、不静默。
                 if (PruneOrphanDuelReservation(player))
+                {
                     events.Add(new SimulationEvent(now.AddSecondsExact(step), "duel.orphan.cleared",
                         "斗法对局记录异常，已自动修复。"));
+                    windowChanged = true;
+                }
                 var stagedSettled = SettleResourceItems(player, now.AddSecondsExact(step).ToUnixTimeMilliseconds() / 1000d,
                     gameData.Duel.StagedSettleSeconds);
                 // 暂存物品入账写入 Duel 账本与资产差量：不计 changed 会让入账已落库但无推送下发。
+                windowChanged |= stagedSettled.Length > 0;
                 changed |= stagedSettled.Length > 0;
                 foreach (var settledItem in stagedSettled)
                 {
@@ -429,16 +435,26 @@ public static partial class SimulationEngine
             events.Merge(result);
             actions += result.CompletedActions;
             repeats += result.CompletedRepeats;
+            windowChanged |= result.Changed || result.AssetDeltas.Count > 0;
             changed |= result.Changed;
-            changed |= CompleteResourceRegeneration(player, gameData, step);
+            var regenChanged = CompleteResourceRegeneration(player, gameData, step);
+            windowChanged |= regenChanged;
+            changed |= regenChanged;
             var stepEndUnix = now.AddSecondsExact(step).ToUnixTimeMilliseconds() / 1000d;
             if (player.Buffs.Active.Count > 0)
-                changed |= ((IPlayerResourceContext)player).ExpireBuffs(stepEndUnix);
+            {
+                var buffExpired = ((IPlayerResourceContext)player).ExpireBuffs(stepEndUnix);
+                windowChanged |= buffExpired;
+                changed |= buffExpired;
+            }
             if (Systems.ActionExecutionRules.PruneExpiredTalismanCooldowns(player.Combat.TalismanCooldowns, stepEndUnix))
             {
                 player.MarkDirty(PlayerSectionKind.Combat);
+                windowChanged = true;
                 changed = true;
             }
+            if (step > 0 && (windowChanged || EcsActionSession.SumDirtyMarks(player.DirtySectionMarks) != windowDirtyFloor))
+                player.MarkDirty(PlayerSectionKind.Progression);
         }
         }
         finally
@@ -646,11 +662,10 @@ public static partial class SimulationEngine
         if (transitions > 0 || headActivated)
         {
             player.StateVersion = checked(player.StateVersion + 1);
-            if (transitions > 0)
-            {
+            if (transitions > 0 || (target - from).TotalSeconds > 0)
                 player.MarkDirty(PlayerSectionKind.Progression);
+            if (transitions > 0)
                 player.MarkDirty(PlayerSectionKind.ActionQueue);
-            }
         }
 
         AssetDelta[] assetDeltas;

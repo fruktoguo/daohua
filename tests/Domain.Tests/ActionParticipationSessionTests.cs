@@ -373,11 +373,13 @@ public sealed class ActionParticipationSessionTests
             [new(playerId, new(new(SupplyId), "a"), 0.5, 0), new(playerId, new(new(SupplyId), "b"), 2, 0)],
             ConsumableScheduleMode.PeriodicTick);
         var opening = engine.AdvanceTo(Baseline);
-        Assert.Equal(2, opening[0].Events.Count(entry => entry.Code == "auto-use.activated"));
+        Assert.Equal(1, opening[0].Events.Count(entry => entry.Code == "auto-use.activated"));
+        var second = engine.AdvanceTo(Baseline.AddSeconds(5));
+        Assert.Equal(1, second[0].Events.Count(entry => entry.Code == "auto-use.activated"));
         var spent = engine.TakeAssetDeltas();
         Assert.Equal(-2, spent.Sum(delta => delta.QuantityDelta));
         Assert.Equal(-0.5, Assert.Single(spent, delta => delta.Asset.Variant == "a").QuantityDelta);
-        Assert.Equal(-1.5, Assert.Single(spent, delta => delta.Asset.Variant == "b").QuantityDelta);
+        Assert.Equal(-1.5, spent.Where(delta => delta.Asset.Variant == "b").Sum(delta => delta.QuantityDelta));
         var exhausted = engine.AdvanceTo(Baseline.AddSeconds(10));
         Assert.DoesNotContain(exhausted[0].Events, entry => entry.Code == "auto-use.activated");
         Assert.Empty(engine.TakeAssetDeltas());

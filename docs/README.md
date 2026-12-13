@@ -37,7 +37,7 @@ docs/
 | [总纲/index.html](design/总纲/index.html) | **总纲·修仙沉浸查看器**：自动读取同文件夹全部篇目（`manifest.json` + `NN-*.md`）拼接渲染为整页，内置暗墨玄石古典美学、大纲导航、实时搜索、数学公式与篇目内页内跳转；HTTP 访问永远读最新，file:// 直开回退内嵌快照（`node scripts/sync-master-viewer.mjs` 同步）并可手动读取文件夹。 |
 | [战斗演武画廊/](design/战斗演武画廊/index.html) | **战斗演武画廊**：与正式界面同构的演武沙盘，直链 frontend 真实样式与资源；特效按真实技能 ID 拆分于 `vfx/abilities/`，结算走配表 `castMilliseconds`/`targetType`/`manaCost`，支持单技能点测、全量轮播、敌方演示与 `?selftest=1` 自检。 |
 
-生成链路说明：原 `scripts/generate-combat-benchmark.py` 生成脚本已移除；`总纲/11-数值量化模型集.md`（由原 `player-expected-attributes-model.md` 与 `combat-benchmark-model.md` 合并）与 `config/game-data/expected-attributes.json` 中的数值表为历史生成产物快照，后续修改数值模型时按设计评审口径手工同步维护，不再经脚本重新生成。
+生成链路说明：原历史基准生成脚本 `generate-combat-benchmark.py` 已移除；`总纲/11-数值量化模型集.md`（由原 `player-expected-attributes-model.md` 与 `combat-benchmark-model.md` 合并）与 `config/game-data/expected-attributes.json` 中的数值表为历史生成产物快照，后续修改数值模型时按设计评审口径手工同步维护，不再经脚本重新生成。
 
 ## backend/ — 服务端开发与架构规范
 

@@ -1,6 +1,12 @@
 import React, { memo, useMemo, useState } from 'react'
 import { parseGuideBlocks, type GuideInlineNode, type GuideLinggenElement } from '../game/guideMarkup'
-import { isDefaultZongmenResidenceLabel, isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
+import {
+  isDefaultZongmenResidenceLabel,
+  isExternalLocaleActive,
+  resolveLocalizedEntityName,
+  resolveLocalizedLocationDescription,
+  resolveMapOrNodeTarget,
+} from '../game/entityNames'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { useGameStore } from '../game/gameStore'
 import { isWorldNodePerceived } from '../game/queueLocation'
@@ -74,45 +80,64 @@ const GuideLocationReference = memo(function GuideLocationReference({
     resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
   )
   const currentWorldNodeId = useGameStore(state => state.world?.nodeId ?? null)
-  const nodeInfo = useMemo(() => {
-    for (const m of maps) {
-      const found = m.nodes.find(n => n.nodeId === nodeId)
-      if (found) return { node: found, mapId: m.mapId, mapName: m.name }
-    }
-    return null
-  }, [maps, nodeId])
-  const isPerceived = nodeInfo
-    ? isWorldNodePerceived(nodeInfo.node, consciousnessLevel, currentWorldNodeId)
+  const target = useMemo(() => resolveMapOrNodeTarget(maps, nodeId), [maps, nodeId])
+  const isPerceived = target?.node
+    ? isWorldNodePerceived(target.node, consciousnessLevel, currentWorldNodeId)
     : true
 
   const candidateName = isDefaultZongmenResidenceLabel(name)
     ? t('social.zongmen.residenceLabel')
     : name
-  const displayName = resolveLocalizedEntityName(t, 'location', nodeId, candidateName, nodeInfo?.node.name)
-  const localizedMapName = nodeInfo ? resolveLocalizedEntityName(t, 'location', nodeInfo.mapId, nodeInfo.mapName) : null
+  const displayName = resolveLocalizedEntityName(
+    t,
+    'location',
+    nodeId,
+    candidateName,
+    target?.node?.name ?? target?.map.name,
+  )
+  const localizedMapName = target?.node
+    ? resolveLocalizedEntityName(t, 'location', target.map.mapId, target.map.name)
+    : null
+  const localizedDesc = target
+    ? resolveLocalizedLocationDescription(t, target.map, target.node)
+    : undefined
+  const canLocate = Boolean(!disableNavigation && target?.targetNodeId)
 
   const handleLocate = (): void => {
-    if (disableNavigation || !nodeInfo) return
-    if (!isPerceived) {
+    if (!canLocate || !target?.targetNodeId) return
+    const targetNode =
+      target.node ?? target.map.nodes.find(n => n.nodeId === target.targetNodeId) ?? null
+    if (targetNode && !isWorldNodePerceived(targetNode, consciousnessLevel, currentWorldNodeId)) {
       useGameStore.getState().setNotice(t('common.net.cmdError.consciousnessTooLow'))
       return
     }
-    useUiStore.getState().navigateToMapNode(nodeId)
+    useUiStore.getState().navigateToMapNode(target.targetNodeId)
     useGameStore.getState().setNotice(t('combat.chat.locationLocated', { name: displayName }))
   }
+
+  const tooltipTitle = !isPerceived
+    ? t('common.net.cmdError.consciousnessTooLow')
+    : target && !target.node
+      ? (localizedDesc ? `${displayName} · ${localizedDesc}` : displayName)
+      : (localizedMapName ? `${localizedMapName} · ${displayName}` : displayName)
 
   return (
     <FloatingTooltip
       placement="top"
-      title={!isPerceived
-        ? t('common.net.cmdError.consciousnessTooLow')
-        : (localizedMapName ? `${localizedMapName} · ${displayName}` : displayName)}
+      title={tooltipTitle}
       tone="jade"
     >
-      <button className="chat-location-link guide-location-pill" onClick={handleLocate} type="button">
-        <Icon name="pin" size={11} />
-        <span>{displayName}</span>
-      </button>
+      {canLocate ? (
+        <button className="chat-location-link guide-location-pill" onClick={handleLocate} type="button">
+          <Icon name="pin" size={11} />
+          <span>{displayName}</span>
+        </button>
+      ) : (
+        <span className="chat-location-link guide-location-pill" style={{ cursor: 'default' }}>
+          <Icon name="pin" size={11} />
+          <span>{displayName}</span>
+        </span>
+      )}
     </FloatingTooltip>
   )
 })

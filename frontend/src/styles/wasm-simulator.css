@@ -1083,6 +1083,13 @@
   background: var(--gold-faint) !important;
 }
 
+.sim-th-sortable:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+  color: var(--gold-bright);
+  background: var(--gold-faint) !important;
+}
+
 .sim-th-sortable > span {
   display: inline-flex;
   align-items: center;
@@ -1559,10 +1566,10 @@
   border-color: rgba(125, 82, 26, 0.22);
 }
 
-:root[data-theme="light"] .sim-elem-name.is-metal { color: #a16207; }
-:root[data-theme="light"] .sim-elem-name.is-wood { color: #047857; }
-:root[data-theme="light"] .sim-elem-name.is-water { color: #0369a1; }
-:root[data-theme="light"] .sim-elem-name.is-fire { color: #c2410c; }
+:root[data-theme="light"] .sim-elem-name.is-metal { color: #714204; }
+:root[data-theme="light"] .sim-elem-name.is-wood { color: #065f46; }
+:root[data-theme="light"] .sim-elem-name.is-water { color: #075985; }
+:root[data-theme="light"] .sim-elem-name.is-fire { color: #9a3412; }
 :root[data-theme="light"] .sim-elem-name.is-earth { color: #78350f; }
 :root[data-theme="light"] .sim-elem-bar-bg { background: rgba(125, 82, 26, 0.12); }
 

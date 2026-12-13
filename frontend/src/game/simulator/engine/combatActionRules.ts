@@ -646,10 +646,14 @@ export function tryGetCombatSustainedSlot(
 export function hasDepletedCombatSustainedSlot(
   player: SimPlayerRuntime,
   catalog: GameDataCatalog,
+  battle: CombatEncounterState,
+  pendingBattleSeconds = 0,
 ): boolean {
+  if (battle.outcome !== CombatOutcome.Running || !battle.player.isAlive) return false
+  const pending = Math.max(0, pendingBattleSeconds)
   for (let index = 0; index < player.state.autoUseSlots.length; index++) {
     const match = tryGetCombatSustainedSlot(player, catalog, index)
-    if (match && match.slot.remainingDurationSeconds <= 0) {
+    if (match && match.slot.remainingDurationSeconds - pending <= 1e-7) {
       return true
     }
   }

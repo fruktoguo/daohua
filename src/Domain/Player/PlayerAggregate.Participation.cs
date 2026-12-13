@@ -328,7 +328,8 @@ public sealed partial class PlayerAggregate
         var frozenSkills = idleElapsed > 0d && !inCombatPhase
             ? Combat.Skills.AdvanceIdle(idleElapsed)
             : Combat.Skills;
-        var initialHitpoints = Math.Clamp(Resources.Hitpoints, 0d, attributes.MaxHitpoints);
+        var rawHitpoints = Resources.Hitpoints <= 0d ? Math.Min(1d, attributes.MaxHitpoints) : Resources.Hitpoints;
+        var initialHitpoints = Math.Clamp(rawHitpoints, 0d, attributes.MaxHitpoints);
         var initialManapoints = Math.Clamp(Resources.Manapoints, 0d, attributes.MaxManapoints);
         var (resolvedTiliValue, resolvedTiliUpdatedAt) = DungeonEnergyRules.ResolveAnchor(
             Progression.TiliValue,
@@ -566,7 +567,8 @@ public sealed partial record ActionParticipantSnapshot
         var frozenSkills = idleElapsed > 0d && !inCombatPhase
             ? state.Combat.Skills.AdvanceIdle(idleElapsed)
             : state.Combat.Skills;
-        var initialHitpoints = Math.Clamp(state.Combat.Hitpoints, 0d, attributes.MaxHitpoints);
+        var rawHitpoints = state.Combat.Hitpoints <= 0d ? Math.Min(1d, attributes.MaxHitpoints) : state.Combat.Hitpoints;
+        var initialHitpoints = Math.Clamp(rawHitpoints, 0d, attributes.MaxHitpoints);
         var initialManapoints = Math.Clamp(state.Combat.Manapoints, 0d, attributes.MaxManapoints);
         var (resolvedTiliValue, resolvedTiliUpdatedAt) = DungeonEnergyRules.ResolveAnchor(
             state.Progression.TiliValue,

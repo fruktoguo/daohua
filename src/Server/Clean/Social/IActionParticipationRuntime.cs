@@ -59,8 +59,9 @@ public interface IActionParticipationRuntime
     ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingForOpeningAsync(Guid playerId,
         CancellationToken cancellationToken = default) => LoadPendingAsync(playerId, cancellationToken);
 
-    /// <summary>推进至散场边界，并将最终个人结算与散场检查点原子持久化。</summary>
-    ValueTask EndAsync(string sessionId, DateTimeOffset at, string reason, CancellationToken cancellationToken = default);
+    /// <summary>推进至散场边界，并将最终个人结算与散场检查点原子持久化；可选在非队伍门调用路径下触发全员终局收尾通知。</summary>
+    ValueTask EndAsync(string sessionId, DateTimeOffset at, string reason, CancellationToken cancellationToken = default,
+        bool notifySessionEnded = false);
 }
 
 /// <summary>角色观察卡使用的离线储备只读投影；不属于可售钱包。</summary>

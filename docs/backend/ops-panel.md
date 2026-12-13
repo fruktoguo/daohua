@@ -176,7 +176,7 @@
 | --- | --- |
 | `Ops:Port` / `Ops:ListenAddress` | 独立运维端口不再存在 |
 | `OpsPanel.UseOpsGate` 端口门禁 | 并入主端口后无「非面板端口」概念，改为环境装配判定 |
-| `src/Server/Clean/Ops/OpsPage.html` | 嵌入 HTML 单页退役，页面改由前端 React 承载 |
+| 旧嵌入单页 `OpsPage.html`（原 Server/Clean/Ops 目录） | 嵌入 HTML 单页退役，页面改由前端 React 承载 |
 | `OpsPanel` 只读端点中的 `Server.Ops.OpsPage.html` 嵌入资源装配 | 随页面退役 |
 | 灰蓝控制台配色 | 统一改用游戏黑金主题 |
 

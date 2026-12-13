@@ -772,7 +772,8 @@ public sealed class ParticipationAdapterIntegrationTests
         public ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingAsync(Guid playerId,
             CancellationToken cancellationToken = default) => fixture.Runtime.LoadPendingAsync(playerId, cancellationToken);
         public ValueTask EndAsync(string sessionId, DateTimeOffset at, string reason,
-            CancellationToken cancellationToken = default) => fixture.Runtime.EndAsync(sessionId, at, reason, cancellationToken);
+            CancellationToken cancellationToken = default, bool notifySessionEnded = false)
+            => fixture.Runtime.EndAsync(sessionId, at, reason, cancellationToken, notifySessionEnded);
     }
 
     /// <summary>

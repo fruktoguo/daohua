@@ -85,6 +85,7 @@ export function MonstersEditor() {
 
   const handleAdd = () => {
     const newId = `enemy.new-${Date.now().toString(36)}`;
+    const inheritedSourceFile = currentMonster?._sourceFile || monsters[0]?._sourceFile;
     const newMonster: CombatantConfig = {
       id: newId,
       name: '新精怪妖兽',
@@ -97,7 +98,8 @@ export function MonstersEditor() {
       weights: { hp: 1 },
       qiReward: 10,
       experienceReward: 10,
-      rootExpReward: 10
+      rootExpReward: 10,
+      ...(inheritedSourceFile ? { _sourceFile: inheritedSourceFile } : {})
     };
     updateConfig('monsters.json', prev => [newMonster, ...prev]);
     setSelectedId(newId);

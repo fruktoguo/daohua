@@ -251,6 +251,7 @@ function appendEffectClause(
   effect: DuelRecordEffectDto,
   catalog: DuelRecordCatalog,
   t: DuelRecordTranslator,
+  actDefId?: string | null,
 ): void {
   const units = createUnitTokenAllocator()
   const targetName = units.bind(resolveUnitName(record, effect.tg, t))
@@ -261,12 +262,25 @@ function appendEffectClause(
 
   switch (effect.ek) {
     case EFFECT_DAMAGE: {
+      const isNestedPassiveDamage = Boolean(defId && defId !== actDefId)
       if ((flags & HIT_FLAG_DODGE) !== 0) {
+        if (isNestedPassiveDamage && defId) {
+          units.pushText(segments, t('combat.stats.duelRecordFormationStrikeSource', { source: sourceName }))
+          segments.push(buildEntitySegment(defId, catalog, t))
+          segments.push({ type: 'text', value: ' ' })
+        }
         units.pushText(segments, t('combat.stats.duelRecordDodgedBy', { target: targetName }))
         segments.push({ type: 'reference', kind: 'mechanic', id: 'dodge', label: t('combat.stats.duelRecordMechanicDodge') })
         return
       }
       const dmgType = resolveDamageTypeLabel(effect.dk, effect.el, t)
+      if (isNestedPassiveDamage && defId) {
+        units.pushText(segments, t('combat.stats.duelRecordFormationStrikeSource', { source: sourceName }))
+        segments.push(buildEntitySegment(defId, catalog, t))
+        units.pushText(segments, t('combat.stats.duelRecordFormationStrikeTarget', { target: targetName, value: val, damageType: dmgType }))
+        appendMechanicSegments(segments, flags, t)
+        return
+      }
       units.pushText(segments, t('combat.stats.duelRecordDealtDamage', { target: targetName, value: val, damageType: dmgType }))
       appendMechanicSegments(segments, flags, t)
       return
@@ -394,7 +408,9 @@ export function formatDuelBattleRecord(
       for (let i = 0; i < act.fx.length; i++) {
         if (i > 0) segments.push({ type: 'text', value: t('combat.stats.duelRecordClauseJoin') })
         const current = act.fx[i]
-        if (current.ek === EFFECT_DAMAGE && ((current.fl ?? 0) & HIT_FLAG_DODGE) === 0) {
+        const currentDefId = resolveDefId(record, current.df)
+        const isPrimaryActionDamage = !currentDefId || currentDefId === defId
+        if (current.ek === EFFECT_DAMAGE && isPrimaryActionDamage && ((current.fl ?? 0) & HIT_FLAG_DODGE) === 0) {
           const sameGroupTargets: number[] = [current.tg]
           let sameCount = 1
           while (i + sameCount < act.fx.length) {
@@ -402,6 +418,8 @@ export function formatDuelBattleRecord(
             if (
               next.ek === EFFECT_DAMAGE
               && next.s === current.s
+              && (next.df ?? -1) === (current.df ?? -1)
+              && !sameGroupTargets.includes(next.tg)
               && (next.dk ?? 0) === (current.dk ?? 0)
               && (next.el ?? 0) === (current.el ?? 0)
               && (next.fl ?? 0) === (current.fl ?? 0)
@@ -432,7 +450,7 @@ export function formatDuelBattleRecord(
             continue
           }
         }
-        appendEffectClause(segments, record, current, catalog, t)
+        appendEffectClause(segments, record, current, catalog, t, defId)
       }
     }
 

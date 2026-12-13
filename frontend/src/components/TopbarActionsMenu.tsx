@@ -3,7 +3,7 @@ import { hasMailRedDot, useMailStore } from '../game/mailStore'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
 import { FloatingTooltip } from './FloatingPopover'
-import { hasOpenModalLayer, isImeComposingKeyEvent } from './Modal'
+import { hasOpenModalLayer, isImeComposingKeyEvent, isTopEscPopover, popEscPopover, pushEscPopover } from './Modal'
 
 interface TopbarActionsMenuProps {
   children: ReactNode | ((expanded: boolean) => ReactNode)
@@ -59,18 +59,24 @@ export const TopbarActionsMenu = memo(function TopbarActionsMenu({
       setExpanded(false)
     }
 
+    const escToken = pushEscPopover()
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || isImeComposingKeyEvent(event)) return
-      // 若顶层存在模态弹层（含 Modal 与 ChatImageLightbox），交由弹层栈优先响应 Esc
-      if (hasOpenModalLayer()) return
+      // 若顶层存在模态弹层（含 Modal 与 ChatImageLightbox）或更内层浮层，交由栈顶优先响应 Esc
+      if (hasOpenModalLayer() || !isTopEscPopover(escToken)) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
       setExpanded(false)
     }
 
     document.addEventListener('pointerdown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown, true)
     return () => {
+      popEscPopover(escToken)
       document.removeEventListener('pointerdown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [expanded])
 

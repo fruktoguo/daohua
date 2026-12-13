@@ -39,10 +39,10 @@ const SOURCE_DIRS = ['docs/design', 'docs/backend', 'docs/frontend', 'docs/ops',
  * 形态允许失效。这类文档只参与「索引可达性」判据，不参与重复度、路径引用与形态判据；
  * 若要按它们订正现行实现，必须重新取证，不得直接以报告为准。
  */
-const EVIDENCE_PREFIXES = ['docs/archive/', 'docs/audits/']
+const EVIDENCE_PREFIXES = ['docs/archive/', 'docs/audits/', 'docs/tasks/archive/']
 const isEvidence = (p) => EVIDENCE_PREFIXES.some((prefix) => p.startsWith(prefix))
 /** 反引号内视为「仓库路径引用」的前缀；命中前缀且文件不存在即报失效引用。 */
-const PATH_PREFIXES = ['src/', 'tests/', 'scripts/', 'frontend/', 'deploy/', 'data/', 'config/', 'docs/', 'vendor/', 'tools/']
+const PATH_PREFIXES = ['src/', 'tests/', 'scripts/', 'frontend/', 'deploy/', 'data/', 'config/', 'docs/', 'vendor/', 'tools/', 'migrations/', 'art/']
 /** 链接来源：docs/ 全域 md，另加仓库根入口文档，保证「从根可达」口径成立。 */
 const EXTRA_SOURCES = ['README.md', 'AGENTS.md']
 
@@ -116,7 +116,8 @@ function maskFences(text) {
 /** 抽取 markdown 行内链接目标（排除图片、锚点与外部 URL）。 */
 function extractLinks(text) {
   const links = []
-  for (const m of text.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
+  const masked = maskFences(text).join('\n').replace(/`[^`\n]+`/g, 'code')
+  for (const m of masked.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
     const raw = m[1]
     if (/^(https?:|mailto:|#)/.test(raw)) continue
     links.push(raw.split('#')[0].trim())
@@ -232,11 +233,12 @@ for (const [repoPath, text] of docsByRepoPath) {
     for (const m of line.matchAll(/`([^`\n]+)`/g)) {
       const ref = m[1].trim()
       if (!PATH_PREFIXES.some((p) => ref.startsWith(p))) continue
-      if (/[\s→<>{}$*]/.test(ref)) continue // 表达式、glob 通配与示意语法，不是确定路径
-      const isDirRef = ref.endsWith('/')
-      const hasExt = /\.[a-z0-9]{1,5}$/i.test(ref)
+      if (/[\s→<>{}$*]/.test(ref) || /(?:NNNN|_vX_to_vY)/.test(ref)) continue // 表达式、glob 通配与命名占位模板，不是具体路径
+      const strippedRef = ref.replace(/[#?].*$/, '').replace(/:L?\d+(?:[-.:]\d+)*$/i, '')
+      const isDirRef = strippedRef.endsWith('/')
+      const hasExt = /\.[a-z0-9]{1,5}$/i.test(strippedRef)
       if (!isDirRef && !hasExt) continue
-      const target = ref.replace(/[#?].*$/, '').replace(/\/$/, '')
+      const target = strippedRef.replace(/\/$/, '')
       if (existsCaseSensitive(ROOT, target)) continue
       stalePathRefs.push({ from: repoPath, ref })
     }

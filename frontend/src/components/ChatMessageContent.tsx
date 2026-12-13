@@ -1,6 +1,13 @@
 import { memo, useMemo } from 'react'
 import { ENHANCE_MAX_LEVEL } from '../game/combatConstants'
-import { isDefaultZongmenResidenceLabel, resolveAssetName, resolveLocalizedEntityName, resolvePartyLinkDisplay } from '../game/entityNames'
+import {
+  isDefaultZongmenResidenceLabel,
+  resolveAssetName,
+  resolveLocalizedEntityName,
+  resolveLocalizedLocationDescription,
+  resolveMapOrNodeTarget,
+  resolvePartyLinkDisplay,
+} from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
 import { parseChatMarkup, type ChatMarkupSegment, type ChatTokenSegment } from '../game/chatMarkup'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
@@ -30,9 +37,11 @@ const ChatOrderReference = memo(function ChatOrderReference({
   const t = useT()
   const definition = useGameStore((state) => findItemInCatalog(state.items, order.itemId))
   const equipmentDef = useGameStore((state) => findEquipmentInCatalog(state.equipment, order.itemId))
+  const isEquip = Boolean(equipmentDef) || (!definition && order.itemId.startsWith('equipment.'))
+  const effectiveEnhancementLevel = isEquip ? Math.max(0, Math.floor(order.enhancementLevel ?? 0)) : 0
   const baseLabel = resolveAssetName(t, order.itemId, definition?.name, equipmentDef?.name)
-  const displayLabel = order.enhancementLevel > 0 ? `${baseLabel} +${order.enhancementLevel}` : baseLabel
-  const isMaxEnhanced = order.enhancementLevel >= ENHANCE_MAX_LEVEL
+  const displayLabel = effectiveEnhancementLevel > 0 ? `${baseLabel} +${effectiveEnhancementLevel}` : baseLabel
+  const isMaxEnhanced = isEquip && effectiveEnhancementLevel >= ENHANCE_MAX_LEVEL
   const sideLabel = order.side === 'buy' ? t('market.side.buy') : t('market.side.sell')
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
     if (!interactive) return
@@ -41,7 +50,7 @@ const ChatOrderReference = memo(function ChatOrderReference({
     useUiStore.getState().setActiveTab('market')
     const market = useMarketStore.getState()
     market.setActiveTab('browse')
-    market.setSelectedItemId(order.itemId, order.enhancementLevel)
+    market.setSelectedItemId(order.itemId, effectiveEnhancementLevel)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
@@ -57,7 +66,7 @@ const ChatOrderReference = memo(function ChatOrderReference({
       className="chat-order-link-anchor"
       definition={definition}
       disableActionMenu
-      enhancementLevel={order.enhancementLevel}
+      enhancementLevel={effectiveEnhancementLevel}
       equipmentDefinition={equipmentDef}
       itemId={order.itemId}
     >
@@ -214,65 +223,76 @@ const ChatLocationReference = memo(function ChatLocationReference({
     resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
   )
   const currentWorldNodeId = useGameStore((state) => state.world?.nodeId ?? null)
-  const nodeInfo = useMemo(() => {
-    for (const m of maps) {
-      const found = m.nodes.find((n) => n.nodeId === location.nodeId)
-      if (found) return { node: found, mapId: m.mapId, mapName: m.name }
-    }
-    return null
-  }, [maps, location.nodeId])
-  const isPerceived = nodeInfo
-    ? isWorldNodePerceived(nodeInfo.node, consciousnessLevel, currentWorldNodeId)
+  const target = useMemo(() => resolveMapOrNodeTarget(maps, location.nodeId), [maps, location.nodeId])
+  const isPerceived = target?.node
+    ? isWorldNodePerceived(target.node, consciousnessLevel, currentWorldNodeId)
     : true
 
   const candidateName = isDefaultZongmenResidenceLabel(location.name)
     ? t('social.zongmen.residenceLabel')
     : location.name
-  const displayName = resolveLocalizedEntityName(t, 'location', location.nodeId, candidateName, nodeInfo?.node.name)
-  const localizedMapName = nodeInfo ? resolveLocalizedEntityName(t, 'location', nodeInfo.mapId, nodeInfo.mapName) : null
+  const displayName = resolveLocalizedEntityName(
+    t,
+    'location',
+    location.nodeId,
+    candidateName,
+    target?.node?.name ?? target?.map.name,
+  )
+  const localizedMapName = target?.node
+    ? resolveLocalizedEntityName(t, 'location', target.map.mapId, target.map.name)
+    : null
+  const localizedDesc = target
+    ? resolveLocalizedLocationDescription(t, target.map, target.node)
+    : undefined
+  const canLocate = Boolean(interactive && target?.targetNodeId)
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
-    if (!interactive || !nodeInfo) return
+    if (!canLocate || !target?.targetNodeId) return
     e.stopPropagation()
-    if (!isPerceived) {
+    const targetNode =
+      target.node ?? target.map.nodes.find((n) => n.nodeId === target.targetNodeId) ?? null
+    if (targetNode && !isWorldNodePerceived(targetNode, consciousnessLevel, currentWorldNodeId)) {
       useGameStore.getState().setNotice(t('common.net.cmdError.consciousnessTooLow'))
       return
     }
-    useUiStore.getState().navigateToMapNode(location.nodeId)
+    useUiStore.getState().navigateToMapNode(target.targetNodeId)
     useGameStore.getState().setNotice(t('combat.chat.locationLocated', { name: displayName }))
   }
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
-    if (!interactive || !nodeInfo) return
+    if (!canLocate) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       handleClick(e)
     }
   }
 
+  const hasPopoverBody = !isPerceived || Boolean(localizedMapName) || Boolean(localizedDesc)
   const tooltipContent = (
     <div className="chat-link-popover">
       <div className="chat-link-popover-header">
         <strong className="text-jade"><Icon name="pin" size={12} /> {displayName}</strong>
       </div>
-      <div className="chat-link-popover-body">
-        {isPerceived ? (
-          <>
-            {localizedMapName && (
-              <p>
-                <span className="text-muted">{t('social.field.region')}: </span>
-                <span>{localizedMapName}</span>
-              </p>
-            )}
-            {nodeInfo?.node.description && (
-              <p className="chat-link-popover-desc">{nodeInfo.node.description}</p>
-            )}
-          </>
-        ) : (
-          <p className="chat-link-popover-desc">{t('common.net.cmdError.consciousnessTooLow')}</p>
-        )}
-      </div>
-      {interactive && isPerceived && (
+      {hasPopoverBody && (
+        <div className="chat-link-popover-body">
+          {isPerceived ? (
+            <>
+              {localizedMapName && (
+                <p>
+                  <span className="text-muted">{t('social.field.region')}: </span>
+                  <span>{localizedMapName}</span>
+                </p>
+              )}
+              {localizedDesc && (
+                <p className="chat-link-popover-desc">{localizedDesc}</p>
+              )}
+            </>
+          ) : (
+            <p className="chat-link-popover-desc">{t('common.net.cmdError.consciousnessTooLow')}</p>
+          )}
+        </div>
+      )}
+      {canLocate && isPerceived && (
         <div className="chat-link-popover-hint">
           <small className="text-jade">{t('combat.chat.locationClickActionHint')}</small>
         </div>
@@ -285,10 +305,11 @@ const ChatLocationReference = memo(function ChatLocationReference({
       <span
         aria-label={t('combat.chat.locationAria', { name: displayName })}
         className="chat-location-link"
-        onClick={interactive ? handleClick : undefined}
-        onKeyDown={interactive ? handleKeyDown : undefined}
-        role={interactive ? 'button' : undefined}
-        tabIndex={interactive ? 0 : undefined}
+        onClick={canLocate ? handleClick : undefined}
+        onKeyDown={canLocate ? handleKeyDown : undefined}
+        role={canLocate ? 'button' : undefined}
+        style={!canLocate ? { cursor: 'default' } : undefined}
+        tabIndex={canLocate ? 0 : undefined}
       >
         <span className="chat-location-badge"><Icon name="pin" size={10} /> {t('combat.chat.locationBadge')}</span>
         <span className="chat-location-name">{displayName}</span>

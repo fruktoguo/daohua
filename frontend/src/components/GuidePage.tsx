@@ -32,9 +32,10 @@ import { shareToChat } from '../game/chatShare'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { formatNumber } from '../game/format'
 import { useForumStore } from '../game/forumStore'
-import { countUnicodeRunes, formatGuideExcerptPlainText, GUIDE_MAX_PRICE_STONES } from '../game/guideMarkup'
+import { countUnicodeRunes, formatGuideExcerptPlainText, GUIDE_MAX_PRICE_STONES, type GuideExcerptPlainTextOptions } from '../game/guideMarkup'
 import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog } from '../game/ids'
+import type { CombatEquipmentDefinition, ItemDefinition, WorldMapDefinition } from '../game/types'
 import { useSocialStore } from '../game/socialStore'
 import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
@@ -117,6 +118,47 @@ export function resolveBugStatusTag(
   }
 }
 
+const EMPTY_CATALOG_ITEMS: readonly ItemDefinition[] = []
+const EMPTY_CATALOG_EQUIPMENT: readonly CombatEquipmentDefinition[] = []
+const EMPTY_CATALOG_MAPS: readonly WorldMapDefinition[] = []
+
+function buildGuideExcerptCatalogOptions(
+  items: readonly ItemDefinition[],
+  equipment: readonly CombatEquipmentDefinition[],
+  maps: readonly WorldMapDefinition[],
+): GuideExcerptPlainTextOptions {
+  return {
+    isEquipmentItem: itemId =>
+      itemId.startsWith('equipment.') || Boolean(findEquipmentInCatalog(equipment, itemId)),
+    resolveCatalogItemName: itemId =>
+      findItemInCatalog(items, itemId)?.name ?? findEquipmentInCatalog(equipment, itemId)?.name,
+    resolveCatalogNodeName: nodeId => {
+      for (const m of maps) {
+        if (m.mapId === nodeId) return m.name
+        const found = m.nodes.find(n => n.nodeId === nodeId)
+        if (found) return found.name
+      }
+      return undefined
+    },
+  }
+}
+
+export function formatForumTitleText(
+  rawTitle: string | null | undefined,
+  t: ReturnType<typeof useT>,
+  options?: GuideExcerptPlainTextOptions,
+  boardOrCategory?: string | null,
+): string {
+  const isQuestion = boardOrCategory === 'question'
+  if (!rawTitle || !rawTitle.trim()) {
+    return isQuestion ? t('social.forum.board.question') : (rawTitle ?? '')
+  }
+  if (!rawTitle.includes('{{')) return rawTitle
+  const formatted = formatGuideExcerptPlainText(rawTitle, t, options)
+  if (formatted) return formatted
+  return isQuestion ? t('social.forum.board.question') : rawTitle
+}
+
 function formatShortTime(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
@@ -137,31 +179,35 @@ const GuidePostCard = memo(function GuidePostCard({
   onInspectAuthor: (authorId: string) => void
 }): React.JSX.Element {
   const t = useT()
-  const items = useGameStore(state => state.items)
-  const equipment = useGameStore(state => state.equipment)
-  const maps = useGameStore(state => state.maps)
+  const needsCatalog = Boolean(
+    item.title.includes('{{') || (item.excerpt && item.excerpt.includes('{{')),
+  )
+  const items = useGameStore(state => (needsCatalog ? state.items : EMPTY_CATALOG_ITEMS))
+  const equipment = useGameStore(state => (needsCatalog ? state.equipment : EMPTY_CATALOG_EQUIPMENT))
+  const maps = useGameStore(state => (needsCatalog ? state.maps : EMPTY_CATALOG_MAPS))
   const realmInfo = useMemo(() => calculateRealmInfo(0, item.authorRealmLevel), [item.authorRealmLevel, t])
   const board: ForumBoard = item.board ?? 'guide'
   const status = item.status ?? 'open'
   const isPaid = board === 'guide' && item.unlockPrice > 0
   const commentCount = item.commentCount ?? 0
+  const plainOptions = useMemo(
+    () => buildGuideExcerptCatalogOptions(items, equipment, maps),
+    [equipment, items, maps],
+  )
+  const titleText = useMemo(
+    () =>
+      formatForumTitleText(
+        item.title,
+        t,
+        plainOptions,
+        (item as { category?: string | null }).category ?? board,
+      ),
+    [board, item, plainOptions, t],
+  )
   const excerptText = useMemo(() => {
     if (!item.excerpt) return ''
-    return formatGuideExcerptPlainText(item.excerpt, t, {
-      isEquipmentItem: itemId =>
-        itemId.startsWith('equipment.') || Boolean(findEquipmentInCatalog(equipment, itemId)),
-      resolveCatalogItemName: itemId =>
-        findItemInCatalog(items, itemId)?.name ?? findEquipmentInCatalog(equipment, itemId)?.name,
-      resolveCatalogNodeName: nodeId => {
-        for (const m of maps) {
-          if (m.mapId === nodeId) return m.name
-          const found = m.nodes.find(n => n.nodeId === nodeId)
-          if (found) return found.name
-        }
-        return undefined
-      },
-    })
-  }, [equipment, item.excerpt, items, maps, t])
+    return formatGuideExcerptPlainText(item.excerpt, t, plainOptions)
+  }, [item.excerpt, plainOptions, t])
 
   return (
     <article
@@ -179,7 +225,7 @@ const GuidePostCard = memo(function GuidePostCard({
       <div className="guide-card-top">
         <h4 className="guide-card-title">
           {item.hasUnreadReplies && <span className="forum-card-unread-dot" aria-hidden="true" />}
-          {item.title}
+          {titleText}
         </h4>
         <div className="guide-card-badges">
           {item.hasUnreadReplies && (
@@ -395,6 +441,21 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const needSpiritStones = selectedPostId !== null && (detail?.board ?? board) === 'guide'
   const needTradableMerit = acceptTarget !== null || meritTipTarget !== null
+  const detailHasMarkupTitle = Boolean(detail?.title && detail.title.includes('{{'))
+  const detailCatalogItems = useGameStore(state => (detailHasMarkupTitle ? state.items : EMPTY_CATALOG_ITEMS))
+  const detailCatalogEquipment = useGameStore(state => (detailHasMarkupTitle ? state.equipment : EMPTY_CATALOG_EQUIPMENT))
+  const detailCatalogMaps = useGameStore(state => (detailHasMarkupTitle ? state.maps : EMPTY_CATALOG_MAPS))
+  const detailTitleText = useMemo(() => {
+    if (!detail) return ''
+    return formatForumTitleText(
+      detail.title,
+      t,
+      detailHasMarkupTitle
+        ? buildGuideExcerptCatalogOptions(detailCatalogItems, detailCatalogEquipment, detailCatalogMaps)
+        : undefined,
+      (detail as { category?: string | null }).category ?? detail.board ?? board,
+    )
+  }, [board, detail, detailCatalogEquipment, detailCatalogItems, detailCatalogMaps, detailHasMarkupTitle, t])
   const mySpiritStones = useGameStore(state =>
     needSpiritStones
       ? Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0)
@@ -1426,7 +1487,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
             <article className="guide-detail-card">
               <header className="guide-detail-header">
                 <div className="forum-detail-title-row">
-                  <h2 className="guide-detail-title">{detail.title}</h2>
+                  <h2 className="guide-detail-title">{detailTitleText}</h2>
                   <div className="guide-card-badges">
                     {detailBoard === 'question' && (
                       <span className={`forum-status-tag ${detailStatus === 'resolved' ? 'is-resolved' : 'is-open'}`}>

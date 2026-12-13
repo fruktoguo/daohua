@@ -26,7 +26,7 @@ import { GameLogPanel } from './components/GameLogPanel'
 import { ItemActionMenuPopover } from './components/ItemActionMenu'
 import { ActionDetailItem, ItemIcon, ItemTile, ItemTooltipTarget } from './components/ItemDisplay'
 import { ItemGridPicker, ItemUseSlot, type ItemPickerEntry } from './components/ItemGridPicker'
-import { Modal, hasOpenModalLayer, isImeComposingKeyEvent } from './components/Modal'
+import { Modal, hasOpenEscPopover, hasOpenModalLayer, isImeComposingKeyEvent, isTopEscPopover, popEscPopover, pushEscPopover } from './components/Modal'
 import type { PillTone } from './components/PillLabel'
 import { RealmBadge } from './components/RealmBadge'
 import { NearbyPanel, type NearbyTab } from './components/NearbyPanel'
@@ -73,7 +73,7 @@ import { useForumStore } from './game/forumStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
 import { chatStickerService } from './game/chatStickerService'
-import { calculateActionYieldPreview, computeTechniqueFoundationGain, computeTechniqueGanwuGain, GANWU_ITEM_ID, getItemAmount, isActionAvailableAtNode, resolveActionFoundationCost, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
+import { type ActionYieldPreview, buildActionModalInventorySignature, calculateActionYieldPreview, computeTechniqueFoundationGain, computeTechniqueGanwuGain, GANWU_ITEM_ID, getItemAmount, isActionAvailableAtNode, parseActionModalInventorySignature, resolveActionFoundationCost, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
 import {
   calculateQueueActionEstimate,
   formatQueueRepeatsText,
@@ -666,13 +666,20 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
 
   useEffect(() => {
     if (!open) return undefined
+    const escToken = pushEscPopover()
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isImeComposingKeyEvent(event) || hasOpenModalLayer()) return
+      if (event.key !== 'Escape' || isImeComposingKeyEvent(event) || event.defaultPrevented) return
+      if (hasOpenModalLayer() || !isTopEscPopover(escToken)) return
       event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
       setOpen(false)
     }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      popEscPopover(escToken)
+      document.removeEventListener('keydown', handleKeyDown, true)
+    }
   }, [open])
 
   useEffect(() => {
@@ -2294,37 +2301,122 @@ function readActionModalServerNowSeconds(): number {
   return s.serverTimeUnixSeconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime) / 1000
 }
 
+/** 战斗遭遇弹窗跳过非战斗收益预览解算时的静态占位对象 */
+const EMPTY_ACTION_YIELD_PREVIEW: ActionYieldPreview = Object.freeze({
+  isCultivation: false,
+  totalMultiplier: 1,
+  itemOutputs: [],
+  resourceYields: [],
+  buffYields: [],
+  rootExpYields: [],
+  bonuses: [],
+  baseDurationSeconds: 10,
+  actualDurationSeconds: 10,
+})
+const EMPTY_WATCHED_ACTION_ITEMS: readonly string[] = Object.freeze([])
+
 /**
  * 行动执行配置模态弹窗（设置循环轮次、查看消耗产出并加入行动队列）
  */
 const ActionModal = memo(function ActionModal({ action, onClose }: { action: ActionDefinition; onClose: () => void }): React.JSX.Element {
   const t = useT()
   const startsImmediately = action.executionKind === 'combat-encounter'
-  const inventory = useGameStore(state => state.inventory)
+  // 制造类行动（炼丹/炼器/精炼/强化）默认单轮：材料逐轮消耗结算，无限默认会烧穿背包；
+  // 其余行动（探索/修炼/战斗/赶路）维持无限循环口径不变。
+  const isManufacture = action.type === 'alchemy' || action.type === 'enhancement'
+  const isDrawQi = action.id === 'cultivation.draw-qi' || action.type === 'cultivation'
+  const actionTechnique = typeof action.technique === 'string' && action.technique.length > 0 ? action.technique : null
+  const actionAutoUseBar = startsImmediately ? null : autoUseBarFor(action)
+
   const items = useGameStore(state => state.items)
-  const autoUseSlots = useGameStore(state => state.queue.autoUseSlots)
-  const world = useGameStore(state => state.world)
-  const maps = useGameStore(state => state.maps)
-  const stats = useGameStore(state => state.stats)
-  const combat = useGameStore(state => state.combat)
   const equipmentCatalog = useGameStore(state => state.equipment)
-  const queueEntries = useGameStore(state => state.queue.entries)
-  const queueLength = queueEntries.length
-  const occupiedCounts = useMemo(
-    () => getOccupiedEquipmentCounts(combat?.equipment, queueEntries),
-    [combat?.equipment, queueEntries]
-  )
   const encounters = useGameStore(state => state.encounters)
+  const maps = useGameStore(state => state.maps)
+  const worldMapId = useGameStore(state => state.world.mapId)
+  const worldNodeId = useGameStore(state => state.world.nodeId)
+  const worldLocationName = useGameStore(state => state.world.locationName)
+  const worldCultivationMultiplier = useGameStore(state =>
+    !startsImmediately && action.type === 'cultivation' ? state.world.cultivationMultiplier : undefined,
+  )
+  const worldBuildingEffects = useGameStore(state =>
+    startsImmediately ? undefined : state.world.buildingEffects,
+  )
+
   const realmLevel = useGameStore(state => state.stats.realmLevel) ?? 1
+  const needsExpCap = !startsImmediately && (action.type === 'cultivation' || (action.foundationCostRatio ?? 0) > 0)
+  const expToNextLinggen = useGameStore(state => (needsExpCap ? state.stats.expToNextLinggen : undefined))
+  const cultivationCapExp = useGameStore(state => {
+    if (startsImmediately || action.type !== 'cultivation') return 0
+    const exp = state.stats.experience ?? 0
+    if (exp <= 0) return 0
+    const progress = calculateRealmProgress(
+      exp,
+      state.stats.realmLevel,
+      serverExpToNextCap(state.stats.expToNextLinggen, state.stats.realmLevel),
+    )
+    return progress.expToNext > 0 && progress.expToNext - progress.currentLayerExp <= 0.0001 ? exp : 0
+  })
+  const traitIds = useGameStore(state => (startsImmediately ? undefined : state.stats.traitIds))
+  const unlockedTraits = useGameStore(state => (startsImmediately ? undefined : state.stats.unlockedTraits))
+  const heavenGateEntered = useGameStore(state =>
+    !startsImmediately && Boolean(actionTechnique) ? state.stats.heavenGateEntered : false,
+  )
+  const heavenGateConfirmed = useGameStore(state =>
+    !startsImmediately && Boolean(actionTechnique) ? state.stats.heavenGateConfirmed : undefined,
+  )
+
+  const actionTechniqueExp = useGameStore(state =>
+    actionTechnique ? (state.combat?.techniqueExperiences?.[actionTechnique] ?? 0) : 0,
+  )
+  const combatEquipment = useGameStore(state =>
+    !startsImmediately && Boolean(actionTechnique) ? state.combat?.equipment : undefined,
+  )
+  const barAutoUseSlots = useGameStore(state =>
+    actionAutoUseBar ? state.queue.autoUseSlots?.[actionAutoUseBar] : undefined,
+  )
+  const queueLength = useGameStore(state => state.queue.entries.length)
+
+  const actionInputIds = useMemo(() => Object.keys(action.inputs ?? {}), [action.inputs])
+  const occupiedSignature = useGameStore(state => {
+    if (startsImmediately || actionInputIds.length === 0) return ''
+    const counts = getOccupiedEquipmentCounts(state.combat?.equipment, state.queue.entries)
+    let sig = ''
+    for (let i = 0; i < actionInputIds.length; i++) {
+      const id = actionInputIds[i]
+      if (i > 0) sig += '|'
+      sig += `${id}:${counts.get(`${id}#0`) ?? 0}`
+    }
+    return sig
+  })
+  const occupiedCounts = useMemo(
+    () => parseActionModalInventorySignature(occupiedSignature),
+    [occupiedSignature],
+  )
+  const watchedItemIds = useMemo(() => {
+    if (startsImmediately) return EMPTY_WATCHED_ACTION_ITEMS
+    const ids = new Set<string>(actionInputIds)
+    if ((action.foundationCostRatio ?? 0) > 0) ids.add(GANWU_ITEM_ID)
+    if (isDrawQi) ids.add('currency.spirit-stone')
+    for (const slot of barAutoUseSlots ?? []) {
+      if (slot?.enabled && slot.itemId) ids.add(slot.itemId)
+    }
+    return ids.size > 0 ? Array.from(ids).sort() : EMPTY_WATCHED_ACTION_ITEMS
+  }, [startsImmediately, actionInputIds, action.foundationCostRatio, isDrawQi, barAutoUseSlots])
+  const inventorySignature = useGameStore(state =>
+    startsImmediately || watchedItemIds.length === 0
+      ? ''
+      : buildActionModalInventorySignature(state.inventory, watchedItemIds),
+  )
+  const watchedInventory = useMemo(
+    () => parseActionModalInventorySignature(inventorySignature),
+    [inventorySignature],
+  )
+
   const hasDuel = useGameStore(state => state.duel !== null)
   const duelEncounterCharges = useGameStore(state => (startsImmediately && state.duel ? state.duel.encounterCharges : 0))
   const duelCooldownUntil = useGameStore(state => (startsImmediately && state.duel ? state.duel.cooldownUntilUnixSeconds : 0))
   const nodeDuelCombatTeamCount = useGameStore(state => (startsImmediately ? state.nodeDuelCombatTeamCount : null))
   const nodeDuelCombatTeamsByBracket = useGameStore(state => (startsImmediately ? state.nodeDuelCombatTeamsByBracket : null))
-  // 制造类行动（炼丹/炼器/精炼/强化）默认单轮：材料逐轮消耗结算，无限默认会烧穿背包；
-  // 其余行动（探索/修炼/战斗/赶路）维持无限循环口径不变。
-  const isManufacture = action.type === 'alchemy' || action.type === 'enhancement'
-  const isDrawQi = action.id === 'cultivation.draw-qi' || action.type === 'cultivation'
   const stoneScale = resolveCultivationSpiritStoneScale(action.level)
   const [repeats, setRepeats] = useState(isManufacture ? 1 : -1)
   const loadout = useActionLoadout(resolveActionLoadoutScope(action))
@@ -2342,23 +2434,69 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
     [action, items, equipmentCatalog, encounters]
   )
   const techLevel = useMemo(() => {
-    if (!action.technique) return 0
-    return calculateTechniqueProgress(combat?.techniqueExperiences?.[action.technique] ?? 0).level
-  }, [action.technique, combat?.techniqueExperiences])
+    if (!actionTechnique) return 0
+    return calculateTechniqueProgress(actionTechniqueExp).level
+  }, [actionTechnique, actionTechniqueExp])
 
   const isUnlocked = isActionUnlocked(action, actionLevel, realmLevel, techLevel)
   const isLocked = !isUnlocked
-  const yieldPreview = useMemo(() => calculateActionYieldPreview({
+  const worldAnchor = useMemo(
+    () => ({ mapId: worldMapId, nodeId: worldNodeId, locationName: worldLocationName }),
+    [worldMapId, worldNodeId, worldLocationName],
+  )
+  const yieldPreview = useMemo(() => {
+    if (startsImmediately) return EMPTY_ACTION_YIELD_PREVIEW
+    return calculateActionYieldPreview({
+      action,
+      inventory: watchedInventory,
+      items,
+      autoUseSlots: actionAutoUseBar && barAutoUseSlots ? { [actionAutoUseBar]: barAutoUseSlots } : undefined,
+      world: {
+        nodeId: worldNodeId,
+        locationName: worldLocationName,
+        cultivationMultiplier: worldCultivationMultiplier,
+        buildingEffects: worldBuildingEffects,
+      },
+      stats: {
+        realmLevel,
+        experience: cultivationCapExp,
+        expToNextLinggen,
+        traitIds,
+        unlockedTraits,
+        heavenGateEntered,
+        heavenGateConfirmed,
+      },
+      combat: {
+        equipment: combatEquipment,
+        techniqueExperiences: actionTechnique ? { [actionTechnique]: actionTechniqueExp } : undefined,
+      },
+      equipmentCatalog,
+      parameters: spiritStoneTier > 0 ? { spiritStone: spiritStoneTier } : undefined,
+    })
+  }, [
+    startsImmediately,
     action,
-    inventory,
+    watchedInventory,
     items,
-    autoUseSlots,
-    world,
-    stats,
-    combat,
+    actionAutoUseBar,
+    barAutoUseSlots,
+    worldNodeId,
+    worldLocationName,
+    worldCultivationMultiplier,
+    worldBuildingEffects,
+    realmLevel,
+    cultivationCapExp,
+    expToNextLinggen,
+    traitIds,
+    unlockedTraits,
+    heavenGateEntered,
+    heavenGateConfirmed,
+    combatEquipment,
+    actionTechnique,
+    actionTechniqueExp,
     equipmentCatalog,
-    parameters: spiritStoneTier > 0 ? { spiritStone: spiritStoneTier } : undefined,
-  }), [action, inventory, items, autoUseSlots, world, stats, combat, equipmentCatalog, spiritStoneTier])
+    spiritStoneTier,
+  ])
 
   // 耗时加速类加成不乘产出倍率：拆出单独徽标常显，不并入「总加成」构成明细
   const multiplierBonuses = useMemo(
@@ -2376,12 +2514,13 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
 
   // 特殊配方的底蕴成本基数：当前升级所需修为（与服务端 ResolveExpCapWithLinggen 折算口径一致，含灵根乘区）。
   const foundationCostExpBase = useMemo(
-    () => calculateRealmProgress(0, stats?.realmLevel,
-      serverExpToNextCap(stats?.expToNextLinggen, stats?.realmLevel)).expToNext ?? 0,
-    [stats?.realmLevel, stats?.expToNextLinggen],
+    () => (needsExpCap
+      ? calculateRealmProgress(0, realmLevel, serverExpToNextCap(expToNextLinggen, realmLevel)).expToNext ?? 0
+      : 0),
+    [needsExpCap, realmLevel, expToNextLinggen],
   )
   const requiredGanwu = resolveActionFoundationCost(foundationCostExpBase, action.foundationCostRatio ?? 0)
-  const currentGanwu = Math.floor(itemAmount(inventory, GANWU_ITEM_ID))
+  const currentGanwu = Math.floor(watchedInventory[GANWU_ITEM_ID] ?? 0)
   const inputs = useMemo(() => {
     const list = Object.entries(action.inputs ?? {}).map(([itemId, amount]) => ({ itemId, amount }))
     if (isDrawQi && spiritStoneTier > 0) {
@@ -2396,8 +2535,8 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
     }
   }, [startsImmediately])
   // 行动名/描述按当前驻留地点本地化（「讨伐 青云仙山」→「讨伐 漱玉溪」）
-  const displayName = localizeActionDisplayText(action.name, world, maps)
-  const displayDescription = action.description ? localizeActionDisplayText(action.description, world, maps) : action.description
+  const displayName = localizeActionDisplayText(action.name, worldAnchor, maps)
+  const displayDescription = action.description ? localizeActionDisplayText(action.description, worldAnchor, maps) : action.description
   const isCrafting = action.type === 'alchemy' || action.id.startsWith('craft.') || action.id.startsWith('forge.') || action.id.startsWith('alchemy.')
   // 非战斗行动五段式归类：灵力入产出、修为与六维及生活技艺经验入感悟
   const spiritYields = yieldPreview.resourceYields.filter(entry => entry.kind === 'mana')
@@ -2461,7 +2600,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
           <dd>{inputs.length === 0 && requiredGanwu <= 0 ? <span className="action-detail-empty">{t('app.action.none')}</span> : inputs.map(input => (
             <ActionDetailItem
               amount={input.amount}
-              current={Math.max(0, itemAmount(inventory, input.itemId) - (occupiedCounts.get(`${input.itemId}#0`) ?? 0))}
+              current={Math.max(0, (watchedInventory[input.itemId] ?? 0) - (occupiedCounts[input.itemId] ?? 0))}
               itemId={input.itemId}
               key={input.itemId}
             />
@@ -3569,7 +3708,7 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
   useEffect(() => {
     if (!expanded) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isImeComposingKeyEvent(event) || event.defaultPrevented || hasOpenModalLayer()) return
+      if (event.key !== 'Escape' || isImeComposingKeyEvent(event) || event.defaultPrevented || hasOpenModalLayer() || hasOpenEscPopover()) return
       if (!window.matchMedia('(orientation: portrait)').matches) return
       event.preventDefault()
       setPortraitExpanded(false)

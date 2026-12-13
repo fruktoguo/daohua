@@ -186,6 +186,7 @@ export function selectTargets(
   count: number,
   channel: bigint,
   ignoreThreatOnPrimary = false,
+  encounter: CombatEncounterState | null = null,
 ): CombatantState[] {
   const result: CombatantState[] = []
   while (result.length < maxTargets) {
@@ -195,7 +196,7 @@ export function selectTargets(
     let aliveRemaining = 0
     for (let i = 0; i < opponents.length; i++) {
       const unit = opponents[i]
-      if (!unit.isAlive || result.includes(unit)) continue
+      if (!isTargetAlive(encounter, unit) || result.includes(unit)) continue
       aliveRemaining++
       total += unit.effectiveThreat
     }
@@ -206,12 +207,13 @@ export function selectTargets(
         opponents,
         result,
         Math.min(aliveRemaining - 1, Math.trunc(r * aliveRemaining)),
+        encounter,
       )
     } else {
       let ticket = r * total
       for (let i = 0; i < opponents.length; i++) {
         const unit = opponents[i]
-        if (!unit.isAlive || result.includes(unit)) continue
+        if (!isTargetAlive(encounter, unit) || result.includes(unit)) continue
         chosen = unit
         if (ticket < unit.effectiveThreat) break
         ticket -= unit.effectiveThreat
@@ -241,11 +243,12 @@ function pickAliveExcluding(
   opponents: readonly CombatantState[],
   picked: readonly CombatantState[],
   wanted: number,
+  encounter: CombatEncounterState | null = null,
 ): CombatantState | null {
   let seen = 0
   for (let i = 0; i < opponents.length; i++) {
     const unit = opponents[i]
-    if (!unit.isAlive || picked.includes(unit)) continue
+    if (!isTargetAlive(encounter, unit) || picked.includes(unit)) continue
     if (seen++ === wanted) return unit
   }
   return null
@@ -2548,6 +2551,7 @@ function castSkill(
       count,
       17n,
       ignorePrimaryThreat,
+      encounter,
     )
     if (picked.length === 0) return
     for (let i = 0; i < picked.length; i++) {
@@ -3635,7 +3639,6 @@ function registerNewlyDownedAllies(
   encounter: CombatEncounterState,
   playerDeaths: { list: number[] | null },
   allyDeaths: { list: AllyMark[] | null },
-  deferWipeInterrupt = false,
 ): void {
   if (encounter.playerRespawnSeconds <= 0) return
   for (let i = 0; i < encounter.playerAllies.length; i++) {
@@ -3645,7 +3648,7 @@ function registerNewlyDownedAllies(
     }
     ally.respawnAtSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds
     ally.respawnDeadlineSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds * 2
-    if (encounter.isAllAlliesDowned && !deferWipeInterrupt) interruptAllCasts(encounter)
+    if (encounter.isAllAlliesDowned) interruptAllCasts(encounter)
     else interruptUnitCast(ally)
     if (i === encounter.selfIndex) {
       ;(playerDeaths.list ??= []).push(encounter.elapsedSeconds)
@@ -3683,7 +3686,6 @@ function advanceCombatBoundary(
     if (encounter.isSymmetric) {
       interruptDeadUnits(encounter)
     } else {
-      registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths, true)
       for (let i = 0; i < encounter.enemies.length; i++) {
         if (!encounter.enemies[i].isAlive && hasPendingCastOrChannel(encounter.enemies[i])) {
           interruptUnitCast(encounter.enemies[i])
@@ -3888,9 +3890,6 @@ function advanceCombatBoundary(
       }
     }
     registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths)
-    if (encounter.playerRespawnSeconds > 0 && encounter.isAllAlliesDowned) {
-      interruptAllCasts(encounter)
-    }
     interruptDeadUnits(encounter)
   }
 

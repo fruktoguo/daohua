@@ -1693,7 +1693,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             if (currentBeforeExit.State.Actions.FirstOrDefault()?.Participation is { } teleportParticipation)
                             {
                                 await (participationRuntime ?? throw new InvalidOperationException("未装配行动参与权威宿主。"))
-                                    .EndAsync(teleportParticipation.SessionId, mingshiNow, "member-node-changed", cancellationToken).ConfigureAwait(false);
+                                    .EndAsync(teleportParticipation.SessionId, mingshiNow, "member-node-changed", cancellationToken, notifySessionEnded: true).ConfigureAwait(false);
                                 await ReconcileParticipationOwnedAsync(playerId, mingshiNow, notifications, cancellationToken,
                                     advanceSession: false).ConfigureAwait(false);
                                 before = await EnsureWalletFreshAndRefreshBeforeAsync(
@@ -2152,7 +2152,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             && currentForTravelCheck.State.Actions.FirstOrDefault()?.Participation is { } travelParticipation)
                         {
                             await (participationRuntime ?? throw new InvalidOperationException("未装配行动参与权威宿主。"))
-                                .EndAsync(travelParticipation.SessionId, travelNow, "member-node-changed", cancellationToken).ConfigureAwait(false);
+                                .EndAsync(travelParticipation.SessionId, travelNow, "member-node-changed", cancellationToken, notifySessionEnded: true).ConfigureAwait(false);
                             await ReconcileParticipationOwnedAsync(playerId, travelNow, notifications, cancellationToken,
                                 advanceSession: false).ConfigureAwait(false);
                             before = ToSnapshot(ecs.ExportSnapshot(playerId));
@@ -2881,7 +2881,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             && before.State.Actions.FirstOrDefault()?.Participation is { } restartParticipation)
                         {
                             await (participationRuntime ?? throw new InvalidOperationException("未装配行动参与权威宿主。"))
-                                .EndAsync(restartParticipation.SessionId, restartNow, "member-node-changed", cancellationToken).ConfigureAwait(false);
+                                .EndAsync(restartParticipation.SessionId, restartNow, "member-node-changed", cancellationToken, notifySessionEnded: true).ConfigureAwait(false);
                             await ReconcileParticipationOwnedAsync(playerId, restartNow, notifications, cancellationToken,
                                 advanceSession: false).ConfigureAwait(false);
                             before = ToSnapshot(ecs.ExportSnapshot(playerId));

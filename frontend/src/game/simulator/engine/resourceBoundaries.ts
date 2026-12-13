@@ -323,6 +323,45 @@ export function syncWalletToStateMap(state: SimPlayerRuntime['state'], wallet: A
   state.wallet = wallet.balances
 }
 
+/** 裁剪已到期的符箓冷却条目（<= nowUnix 或非有限值），若有条目被移除则返回 true。 */
+export function pruneExpiredTalismanCooldowns(
+  cooldowns: Record<string, number> | null | undefined,
+  nowUnix: number,
+): boolean {
+  if (!cooldowns) return false
+  let pruned = false
+  for (const key of Object.keys(cooldowns)) {
+    const until = cooldowns[key]
+    if (!Number.isFinite(until) || until <= nowUnix) {
+      delete cooldowns[key]
+      pruned = true
+    }
+  }
+  return pruned
+}
+
+function resolveAbilityTalismanWave(player: SimPlayerRuntime): {
+  allowAbilityTalismans: boolean
+  frozenAbilities: SimCombatExpeditionState['playerWaveAbilities']
+  firstAbilitySlot: number
+  abilitySlotCount: number
+} {
+  const head = player.actions[0]
+  const inActiveCombatWave =
+    head !== undefined &&
+    head.expedition?.phase === CombatExpeditionPhase.Combat &&
+    head.expedition.playerState !== null
+  const frozenAbilities = inActiveCombatWave ? (head.expedition!.playerWaveAbilities ?? null) : null
+  const activeTraitsForSlotCheck = inActiveCombatWave
+    ? head.expedition!.playerState!.traits
+    : player.state.traitIds
+  const allowAbilityTalismans = canEquipTalismanInAbilitySlot(activeTraitsForSlotCheck)
+  const firstAbilitySlot = frozenAbilities !== null ? 0 : 1
+  const abilitySlotCount =
+    frozenAbilities !== null ? frozenAbilities.length : player.state.abilitySlots.length
+  return { allowAbilityTalismans, frozenAbilities, firstAbilitySlot, abilitySlotCount }
+}
+
 /** 对应 `ActionExecutionRules.PrepareResourceBoundaryCore`。 */
 export function prepareResourceBoundaryCore(
   player: SimPlayerRuntime,
@@ -337,6 +376,10 @@ export function prepareResourceBoundaryCore(
   const nowUnix = ticksToUnixSeconds(nowTicks)
   let nextBuffExpiry = Number.POSITIVE_INFINITY
   let changed = false
+  if (pruneExpiredTalismanCooldowns(player.state.talismanCooldowns, nowUnix)) {
+    player.markDirty(PlayerSectionKind.Combat)
+    changed = true
+  }
   const activeBuffs = player.state.buffs
   if (activeBuffs.length > 0) {
     for (let i = 0; i < activeBuffs.length; i++) {
@@ -389,11 +432,18 @@ export function prepareResourceBoundaryCore(
   for (let i = 0; i < slots.length; i++) {
     const slot = slots[i]
     if (!slot.enabled) continue
-    if (slot.cooldownUntilUnixSeconds > nowUnix) {
+    const effectiveCooldownUntil =
+      slot.itemId && slot.actionType.toLowerCase() === AutoUseBar.Combat
+        ? Math.max(
+            slot.cooldownUntilUnixSeconds,
+            player.state.talismanCooldowns?.[slot.itemId] ?? 0,
+          )
+        : slot.cooldownUntilUnixSeconds
+    if (effectiveCooldownUntil > nowUnix) {
       const untilCooldown = secondsUntilUnixBoundary(
         nowTicks,
         nowUnix,
-        slot.cooldownUntilUnixSeconds,
+        effectiveCooldownUntil,
       )
       naturalStep = Math.min(naturalStep, untilCooldown)
       step = Math.min(step, untilCooldown)
@@ -421,11 +471,14 @@ export function prepareResourceBoundaryCore(
       }
     }
   }
-  if (canEquipTalismanInAbilitySlot(player.state.traitIds)) {
-    const abilitySlots = player.state.abilitySlots
-    for (let i = 1; i < abilitySlots.length; i++) {
-      const talismanId = abilitySlots[i].abilityId
-      if (!talismanId) continue
+  const talismanWave = resolveAbilityTalismanWave(player)
+  if (talismanWave.allowAbilityTalismans) {
+    for (let i = talismanWave.firstAbilitySlot; i < talismanWave.abilitySlotCount; i++) {
+      const talismanId =
+        talismanWave.frozenAbilities != null
+          ? talismanWave.frozenAbilities[i]?.slot.abilityId
+          : player.state.abilitySlots[i]?.abilityId
+      if (!talismanId || !talismanId.startsWith('item.')) continue
       const talismanCdUntil = player.state.talismanCooldowns?.[talismanId] ?? 0
       if (talismanCdUntil > nowUnix) {
         const untilTalismanCd = secondsUntilUnixBoundary(nowTicks, nowUnix, talismanCdUntil)
@@ -1029,20 +1082,17 @@ export function activateInstantConsumables(
       break
     }
   }
-  const inActiveCombatWave =
-    head.expedition?.phase === CombatExpeditionPhase.Combat && head.expedition.playerState !== null
-  const frozenAbilities = inActiveCombatWave ? (head.expedition!.playerWaveAbilities ?? null) : null
-  const activeTraitsForSlotCheck = inActiveCombatWave
-    ? head.expedition!.playerState!.traits
-    : player.state.traitIds
-  const allowAbilityTalismans = canEquipTalismanInAbilitySlot(activeTraitsForSlotCheck)
-  const firstAbilitySlot = frozenAbilities !== null ? 0 : 1
-  const abilitySlotCount = frozenAbilities !== null ? frozenAbilities.length : player.state.abilitySlots.length
+  const {
+    allowAbilityTalismans,
+    frozenAbilities,
+    firstAbilitySlot,
+    abilitySlotCount,
+  } = resolveAbilityTalismanWave(player)
   let anyAbilityTalisman = false
   if (allowAbilityTalismans) {
     for (let i = firstAbilitySlot; i < abilitySlotCount; i++) {
       const aid =
-        frozenAbilities !== null
+        frozenAbilities != null
           ? frozenAbilities[i]?.slot.abilityId
           : player.state.abilitySlots[i]?.abilityId
       if (aid && aid.startsWith('item.')) {
@@ -1099,18 +1149,26 @@ export function activateInstantConsumables(
         !slot.enabled ||
         slot.itemId === null ||
         actionBarId === null ||
-        slot.actionType.toLowerCase() !== actionBarId.toLowerCase() ||
-        slot.cooldownUntilUnixSeconds > now
+        slot.actionType.toLowerCase() !== actionBarId.toLowerCase()
       ) {
         continue
       }
+      slotCooldownUntil =
+        actionBarId.toLowerCase() === AutoUseBar.Combat
+          ? Math.max(
+              slot.cooldownUntilUnixSeconds,
+              player.state.talismanCooldowns?.[slot.itemId] ?? 0,
+            )
+          : slot.cooldownUntilUnixSeconds
+      if (slotCooldownUntil > now) {
+        continue
+      }
       slotItemId = slot.itemId
-      slotCooldownUntil = slot.cooldownUntilUnixSeconds
     } else {
       if (!actionBarId || actionBarId.toLowerCase() !== AutoUseBar.Combat) continue
       abilitySlotIdx = firstAbilitySlot + (i - slots.length)
       slotItemId =
-        (frozenAbilities !== null
+        (frozenAbilities != null
           ? frozenAbilities[abilitySlotIdx]?.slot.abilityId
           : player.state.abilitySlots[abilitySlotIdx]?.abilityId) ?? null
       if (!slotItemId || !slotItemId.startsWith('item.')) continue
@@ -1131,8 +1189,8 @@ export function activateInstantConsumables(
     if (!rawCons) continue
 
     const triggers =
-      abilitySlotIdx >= 0 && frozenAbilities !== null
-        ? (frozenAbilities[abilitySlotIdx].triggers ?? definition.triggers ?? [])
+      abilitySlotIdx >= 0 && frozenAbilities != null
+        ? (frozenAbilities[abilitySlotIdx]?.triggers ?? definition.triggers ?? [])
         : resolveConsumableTriggers(
             item.id,
             definition,
@@ -1221,11 +1279,36 @@ export function activateInstantConsumables(
         )
       : definition.cooldownSeconds
     const commitSlotCooldown = () => {
-      if (!isAbilityTalismanSlot) {
-        slots[i] = { ...slot, cooldownUntilUnixSeconds: now + cooldown }
-        player.markDirty(PlayerSectionKind.Settings)
-      } else {
-        ;(player.state.talismanCooldowns ??= {})[item.id] = now + cooldown
+      const nextCooldownUntil = now + cooldown
+      if (actionBarId !== null) {
+        const barLower = actionBarId.toLowerCase()
+        const uniqueEffect = definition.uniqueEffectType
+        let mutatedSlots = false
+        for (let sIdx = 0; sIdx < slots.length; sIdx++) {
+          const other = slots[sIdx]
+          if (!other.itemId || other.actionType.toLowerCase() !== barLower) continue
+          const sameItem = other.itemId === item.id
+          const otherConsumable =
+            !sameItem && uniqueEffect > 0
+              ? catalog.items.get(other.itemId)?.consumable
+              : null
+          const sameUniqueEffect =
+            uniqueEffect > 0 && otherConsumable?.uniqueEffectType === uniqueEffect
+          if (!sameItem && !sameUniqueEffect) continue
+          if (nextCooldownUntil > other.cooldownUntilUnixSeconds) {
+            slots[sIdx] = { ...other, cooldownUntilUnixSeconds: nextCooldownUntil }
+            mutatedSlots = true
+          }
+        }
+        if (mutatedSlots) {
+          player.markDirty(PlayerSectionKind.Settings)
+        }
+      }
+      if (isAbilityTalismanSlot || item.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN) {
+        const map = (player.state.talismanCooldowns ??= {})
+        const prev = map[item.id] ?? 0
+        map[item.id] = Math.max(prev, nextCooldownUntil)
+        player.markDirty(PlayerSectionKind.Combat)
       }
     }
 

@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Domain.Common;
 using Domain.GameData;
 using Domain.Persistence;
@@ -34,6 +36,15 @@ public sealed class GuideRuntime(
     public const int MaxTradeBodyRunes = 1_000;
     public const int MaxCommentBodyRunes = 300;
     public const int MaxResolutionNoteRunes = 200;
+    public const string DefaultQuestionFallbackTitle = "提问";
+
+    private static readonly Regex QuestionMediaStripRegex = new(
+        @"\{\{(?:img|sticker):[^}]*\}\}|!\[[^\]]*\]\([^)]*\)|https?://\S+\.(?:png|jpe?g|gif|webp)(?:\?\S*)?",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex QuestionSkipControlLineRegex = new(
+        @"^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,}|(?:`{3,}|~{3,}).*)$",
+        RegexOptions.Compiled);
 
     private readonly IPlayerSimulationClock _clock = clock ?? PlayerSimulationClock.FromEnvironment();
 
@@ -826,8 +837,7 @@ public sealed class GuideRuntime(
             }
             else
             {
-                var firstLine = body.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? body;
-                title = TakeRunes(firstLine, MaxQuestionTitleRunes);
+                title = DeriveQuestionAutoTitle(body);
             }
             return (title, body, null);
         }
@@ -897,18 +907,132 @@ public sealed class GuideRuntime(
         return amount;
     }
 
-    private static string TakeRunes(string input, int maxRunes)
+    /// <summary>
+    /// 从提问帖正文自动推导胶囊安全标题：先剥离 <c>{{img:...}}</c>、<c>{{sticker:...}}</c>、Markdown 图片与行首 <c>#</c> 标记，
+    /// 提取首个非空文本行（纯图片/表情帖回退默认标题「提问」），并在不切碎 <c>{{...}}</c> 实体胶囊的前提下确保总 Rune 数不超过 <see cref="MaxTitleRunes"/>。
+    /// </summary>
+    private static string DeriveQuestionAutoTitle(string body)
+    {
+        var strippedMedia = QuestionMediaStripRegex.Replace(body, " ");
+        string? firstLine = null;
+        foreach (var rawLine in strippedMedia.Split('\n'))
+        {
+            var rawTrimmed = rawLine.Trim();
+            if (rawTrimmed.Length == 0 || QuestionSkipControlLineRegex.IsMatch(rawTrimmed))
+                continue;
+            var span = rawTrimmed.AsSpan();
+            while (!span.IsEmpty && (char.IsWhiteSpace(span[0]) || span[0] == '#' || span[0] == '>'))
+                span = span[1..];
+            if (span.IsEmpty) continue;
+            var candidate = span.ToString();
+            if (QuestionSkipControlLineRegex.IsMatch(candidate))
+                continue;
+            var collapsed = string.Join(' ', candidate.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (collapsed.Length > 0)
+            {
+                firstLine = collapsed;
+                break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(firstLine))
+            return DefaultQuestionFallbackTitle;
+
+        var rawRunes = 0;
+        var visibleRunes = 0;
+        var idx = 0;
+        var cutIndex = 0;
+        var truncated = false;
+
+        while (idx < firstLine.Length)
+        {
+            var remaining = firstLine.AsSpan(idx);
+            if (remaining.StartsWith("{{", StringComparison.Ordinal))
+            {
+                var closeIdx = firstLine.IndexOf("}}", idx + 2, StringComparison.Ordinal);
+                if (closeIdx < 0)
+                {
+                    if (cutIndex == 0)
+                    {
+                        var readableUnclosed = PostgresGuideRepository.ExtractReadableCapsuleText(remaining[2..]);
+                        if (string.IsNullOrWhiteSpace(readableUnclosed))
+                            return DefaultQuestionFallbackTitle;
+                        return TruncatePlainTitle(readableUnclosed, forceEllipsis: false);
+                    }
+                    truncated = true;
+                    break;
+                }
+
+                var capsuleEnd = closeIdx + 2;
+                var capsuleSpan = firstLine.AsSpan(idx, capsuleEnd - idx);
+                var capsuleRawRunes = CountSpanRunes(capsuleSpan);
+                var readable = PostgresGuideRepository.ExtractReadableCapsuleText(firstLine.AsSpan(idx + 2, closeIdx - (idx + 2)));
+                var capsuleVisibleRunes = Math.Max(1, CountUnicodeRunes(readable));
+                var atEnd = capsuleEnd == firstLine.Length;
+                var rawBudget = atEnd ? MaxTitleRunes : MaxTitleRunes - 1;
+
+                if (rawRunes + capsuleRawRunes <= rawBudget && visibleRunes + capsuleVisibleRunes <= MaxQuestionTitleRunes)
+                {
+                    rawRunes += capsuleRawRunes;
+                    visibleRunes += capsuleVisibleRunes;
+                    idx = capsuleEnd;
+                    cutIndex = idx;
+                    continue;
+                }
+
+                if (cutIndex == 0)
+                {
+                    if (string.IsNullOrWhiteSpace(readable))
+                        return DefaultQuestionFallbackTitle;
+                    return TruncatePlainTitle(readable, forceEllipsis: !atEnd);
+                }
+
+                truncated = true;
+                break;
+            }
+
+            if (Rune.DecodeFromUtf16(remaining, out _, out var charsConsumed) != System.Buffers.OperationStatus.Done || charsConsumed <= 0)
+                charsConsumed = 1;
+
+            var runeAtEnd = idx + charsConsumed == firstLine.Length;
+            var runeRawBudget = runeAtEnd ? MaxTitleRunes : MaxTitleRunes - 1;
+            var runeVisibleBudget = runeAtEnd ? MaxQuestionTitleRunes : MaxQuestionTitleRunes - 1;
+            if (rawRunes + 1 <= runeRawBudget && visibleRunes + 1 <= runeVisibleBudget)
+            {
+                rawRunes++;
+                visibleRunes++;
+                idx += charsConsumed;
+                cutIndex = idx;
+            }
+            else
+            {
+                truncated = true;
+                break;
+            }
+        }
+
+        if (!truncated)
+            return firstLine;
+
+        var prefix = firstLine.AsSpan(0, cutIndex).TrimEnd();
+        return prefix.IsEmpty ? DefaultQuestionFallbackTitle : string.Concat(prefix, "…");
+    }
+
+    private static string TruncatePlainTitle(string plain, bool forceEllipsis)
+    {
+        var runeCount = CountUnicodeRunes(plain);
+        if (runeCount <= MaxQuestionTitleRunes && !forceEllipsis)
+            return plain.Trim();
+        var prefix = PostgresGuideRepository.TakePlainRunesPrefix(plain, MaxQuestionTitleRunes - 1);
+        return string.IsNullOrWhiteSpace(prefix) ? DefaultQuestionFallbackTitle : string.Concat(prefix, "…");
+    }
+
+    private static int CountSpanRunes(ReadOnlySpan<char> span)
     {
         var count = 0;
-        var idx = 0;
-        foreach (var rune in input.EnumerateRunes())
-        {
-            if (count >= maxRunes)
-                return string.Concat(input.AsSpan(0, idx), "…");
-            idx += rune.Utf16SequenceLength;
+        foreach (var _ in span.EnumerateRunes())
             count++;
-        }
-        return input;
+        return count;
     }
 
     /// <summary>

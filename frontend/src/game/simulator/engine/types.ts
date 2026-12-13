@@ -552,6 +552,7 @@ export interface ConsumableDefinition {
   techniqueSpeedRatio: number;
   enhancementSuccessBonus: number;
   stackableSlotCount: number;
+  uniqueEffectType: number;
   manaCostRatio: number;
   hitpointRestoreRegenRatio: number;
   shieldMaxHpRatio: number;

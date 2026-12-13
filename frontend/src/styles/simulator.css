@@ -840,9 +840,9 @@
 }
 
 :root[data-theme="light"] .sim-diagnosis-badge.is-sufficient {
-  background: rgba(5, 150, 105, 0.12);
-  color: #047857;
-  border-color: rgba(5, 150, 105, 0.35);
+  background: rgba(6, 95, 70, 0.11);
+  color: #065f46;
+  border-color: rgba(6, 95, 70, 0.38);
 }
 
 :root[data-theme="light"] .sim-diagnosis-badge.is-mild {
@@ -852,15 +852,15 @@
 }
 
 :root[data-theme="light"] .sim-diagnosis-badge.is-moderate {
-  background: rgba(217, 119, 6, 0.12);
-  color: #b45309;
-  border-color: rgba(217, 119, 6, 0.35);
+  background: rgba(133, 61, 5, 0.11);
+  color: #853d05;
+  border-color: rgba(133, 61, 5, 0.38);
 }
 
 :root[data-theme="light"] .sim-diagnosis-badge.is-severe {
-  background: rgba(220, 38, 38, 0.12);
-  color: #b91c1c;
-  border-color: rgba(220, 38, 38, 0.35);
+  background: rgba(153, 27, 27, 0.11);
+  color: #991b1b;
+  border-color: rgba(153, 27, 27, 0.38);
 }
 
 .sim-mana-ratio-highlight {
@@ -885,10 +885,10 @@
 .sim-mana-ratio-num.is-moderate { color: #fbbf24; }
 .sim-mana-ratio-num.is-severe { color: #f87171; }
 
-:root[data-theme="light"] .sim-mana-ratio-num.is-sufficient { color: #047857; }
+:root[data-theme="light"] .sim-mana-ratio-num.is-sufficient { color: #065f46; }
 :root[data-theme="light"] .sim-mana-ratio-num.is-mild { color: #1d4ed8; }
-:root[data-theme="light"] .sim-mana-ratio-num.is-moderate { color: #b45309; }
-:root[data-theme="light"] .sim-mana-ratio-num.is-severe { color: #b91c1c; }
+:root[data-theme="light"] .sim-mana-ratio-num.is-moderate { color: #853d05; }
+:root[data-theme="light"] .sim-mana-ratio-num.is-severe { color: #991b1b; }
 
 .sim-mana-pool-summary {
   display: flex;
@@ -1058,9 +1058,9 @@
 .text-crimson { color: #ef4444; }
 .text-gold { color: var(--gold-bright); }
 
-:root[data-theme="light"] .text-emerald { color: #047857; font-weight: 600; }
-:root[data-theme="light"] .text-amber { color: #b45309; font-weight: 600; }
-:root[data-theme="light"] .text-crimson { color: #b91c1c; font-weight: 600; }
+:root[data-theme="light"] .text-emerald { color: #065f46; font-weight: 600; }
+:root[data-theme="light"] .text-amber { color: #853d05; font-weight: 600; }
+:root[data-theme="light"] .text-crimson { color: #991b1b; font-weight: 600; }
 :root[data-theme="light"] .text-gold { color: var(--gold); font-weight: 600; }
 /* 11. 模拟器结果分类导航（Sub-Pills） */
 .sim-nav-pills {

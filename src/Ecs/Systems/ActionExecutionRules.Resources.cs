@@ -91,9 +91,13 @@ internal static partial class ActionExecutionRules
         {
             var slot = slots[i];
             if (!slot.Enabled) continue;
-            if (slot.CooldownUntilUnixSeconds > nowUnix)
+            var effectiveSlotCooldown = !string.IsNullOrEmpty(slot.ItemId)
+                && string.Equals(slot.ActionType, Domain.GameData.AutoUseBar.Combat, StringComparison.OrdinalIgnoreCase)
+                ? Math.Max(slot.CooldownUntilUnixSeconds, player.Combat.TalismanCooldowns.GetValueOrDefault(slot.ItemId))
+                : slot.CooldownUntilUnixSeconds;
+            if (effectiveSlotCooldown > nowUnix)
             {
-                var untilCooldown = SecondsUntilUnixBoundary(now, nowUnix, slot.CooldownUntilUnixSeconds);
+                var untilCooldown = SecondsUntilUnixBoundary(now, nowUnix, effectiveSlotCooldown);
                 naturalStep = Math.Min(naturalStep, untilCooldown);
                 step = Math.Min(step, untilCooldown);
             }
@@ -603,10 +607,13 @@ internal static partial class ActionExecutionRules
             {
                 slot = slots[i];
                 if (!slot.Enabled || slot.ItemId is null || actionBarId is null
-                    || !string.Equals(slot.ActionType, actionBarId, StringComparison.OrdinalIgnoreCase)
-                    || slot.CooldownUntilUnixSeconds > now) continue;
+                    || !string.Equals(slot.ActionType, actionBarId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                slotCooldownUntil = string.Equals(slot.ActionType, Domain.GameData.AutoUseBar.Combat, StringComparison.OrdinalIgnoreCase)
+                    ? Math.Max(slot.CooldownUntilUnixSeconds, player.Combat.TalismanCooldowns.GetValueOrDefault(slot.ItemId))
+                    : slot.CooldownUntilUnixSeconds;
+                if (slotCooldownUntil > now) continue;
                 slotItemId = slot.ItemId;
-                slotCooldownUntil = slot.CooldownUntilUnixSeconds;
             }
             else
             {
@@ -694,11 +701,31 @@ internal static partial class ActionExecutionRules
             void CommitSlotCooldown()
             {
                 var cooldownUntil = now + cooldown;
-                if (!isAbilityTalismanSlot)
+                var targetBar = isAbilityTalismanSlot ? Domain.GameData.AutoUseBar.Combat : slot.ActionType;
+                var uniqueEffect = definition.UniqueEffect;
+                var settingsTouched = false;
+                for (var sIdx = 0; sIdx < player.Settings.AutoUseSlots.Count; sIdx++)
                 {
-                    player.Settings.AutoUseSlots[i] = slot with { CooldownUntilUnixSeconds = cooldownUntil };
-                    player.MarkDirty(PlayerSectionKind.Settings);
+                    var existing = player.Settings.AutoUseSlots[sIdx];
+                    if (string.IsNullOrEmpty(existing.ItemId)
+                        || !string.Equals(existing.ActionType, targetBar, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var sameItem = string.Equals(existing.ItemId, id.Value, StringComparison.Ordinal);
+                    var sameUniqueEffect = !sameItem
+                        && uniqueEffect != ConsumableUniqueEffect.None
+                        && catalog.Items.TryGetValue(new ItemId(existing.ItemId), out var otherDef)
+                        && otherDef.Consumable?.UniqueEffect == uniqueEffect;
+                    if (!sameItem && !sameUniqueEffect)
+                        continue;
+                    var mergedCd = Math.Max(existing.CooldownUntilUnixSeconds, cooldownUntil);
+                    if (mergedCd != existing.CooldownUntilUnixSeconds)
+                    {
+                        player.Settings.AutoUseSlots[sIdx] = existing with { CooldownUntilUnixSeconds = mergedCd };
+                        settingsTouched = true;
+                    }
                 }
+                if (settingsTouched)
+                    player.MarkDirty(PlayerSectionKind.Settings);
                 if (isAbilityTalismanSlot
                     || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal))
                 {

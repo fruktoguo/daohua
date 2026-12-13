@@ -22,6 +22,7 @@ import { getDungeonDifficultyMeta } from '../../game/dungeonRules'
 import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
 import { ItemIcon, ItemReference, ItemTile, ItemTooltipTarget } from '../ItemDisplay'
 import { LogTemplateText } from '../LogFeed'
+import { isImeComposingKeyEvent } from '../Modal'
 import { UnitNumber } from '../UnitNumber'
 import {
   buildSimulatorEventRichLookup,
@@ -685,6 +686,22 @@ export const SimulatorResults = memo(function SimulatorResults({
     return <span className="sim-sort-indicator is-active" aria-hidden="true">{sortDir === 'desc' ? '▼' : '▲'}</span>
   }
 
+  const resolveAriaSort = (key: Exclude<SortKey, 'default'>): 'ascending' | 'descending' | 'none' => {
+    if (sortKey !== key) return 'none'
+    return sortDir === 'asc' ? 'ascending' : 'descending'
+  }
+
+  const handleSortHeaderKeyDown = (
+    event: React.KeyboardEvent<HTMLTableCellElement>,
+    key: Exclude<SortKey, 'default'>,
+  ) => {
+    if (isImeComposingKeyEvent(event.nativeEvent)) return
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      toggleSort(key)
+    }
+  }
+
   const renderElementPopoverContent = (
     unit: SimulatorCombatUnitStatDto,
     mode: 'dealt' | 'taken',
@@ -916,22 +933,22 @@ export const SimulatorResults = memo(function SimulatorResults({
                     <tr>
                       <th>{t('combat.simulator.compare.dungeon')}</th>
                       <th>{t('combat.simulator.difficultyLabel')}</th>
-                      <th className="sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('clearRate')}>
+                      <th aria-sort={resolveAriaSort('clearRate')} className="sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('clearRate')} onKeyDown={event => handleSortHeaderKeyDown(event, 'clearRate')}>
                         <span>{t('combat.simulator.compare.clearRate')}{renderSortArrow('clearRate')}</span>
                       </th>
-                      <th className="sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('avgRunTime')}>
+                      <th aria-sort={resolveAriaSort('avgRunTime')} className="sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('avgRunTime')} onKeyDown={event => handleSortHeaderKeyDown(event, 'avgRunTime')}>
                         <span>{t('combat.simulator.compare.avgRunTime')}{renderSortArrow('avgRunTime')}</span>
                       </th>
-                      <th className="th-highlight-cyan sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('expPerEnergy')}>
+                      <th aria-sort={resolveAriaSort('expPerEnergy')} className="th-highlight-cyan sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('expPerEnergy')} onKeyDown={event => handleSortHeaderKeyDown(event, 'expPerEnergy')}>
                         <span>{t('combat.simulator.compare.expPerEnergy')}{renderSortArrow('expPerEnergy')}</span>
                       </th>
-                      <th className="th-highlight-gold sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('valuePerEnergy')}>
+                      <th aria-sort={resolveAriaSort('valuePerEnergy')} className="th-highlight-gold sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('valuePerEnergy')} onKeyDown={event => handleSortHeaderKeyDown(event, 'valuePerEnergy')}>
                         <span>{t('combat.simulator.compare.valuePerEnergy')}{renderSortArrow('valuePerEnergy')}</span>
                       </th>
-                      <th className="th-highlight-emerald sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('value')}>
+                      <th aria-sort={resolveAriaSort('value')} className="th-highlight-emerald sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('value')} onKeyDown={event => handleSortHeaderKeyDown(event, 'value')}>
                         <span>{t('combat.simulator.compare.valuePerHour')}{renderSortArrow('value')}</span>
                       </th>
-                      <th className="sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('deaths')}>
+                      <th aria-sort={resolveAriaSort('deaths')} className="sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('deaths')} onKeyDown={event => handleSortHeaderKeyDown(event, 'deaths')}>
                         <span>{t('combat.simulator.compare.wipesAndDeaths')}{renderSortArrow('deaths')}</span>
                       </th>
                       <th>{t('combat.simulator.compare.action')}</th>
@@ -1017,19 +1034,19 @@ export const SimulatorResults = memo(function SimulatorResults({
                     <tr>
                       <th>{t('combat.simulator.compare.node')}</th>
                       <th>{t('combat.simulator.difficultyLabel')}</th>
-                      <th className="sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('repeats')}>
+                      <th aria-sort={resolveAriaSort('repeats')} className="sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('repeats')} onKeyDown={event => handleSortHeaderKeyDown(event, 'repeats')}>
                         <span>{t('combat.simulator.result.repeatsPerHour')}{renderSortArrow('repeats')}</span>
                       </th>
-                      <th className="th-highlight-cyan sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('exp')}>
+                      <th aria-sort={resolveAriaSort('exp')} className="th-highlight-cyan sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('exp')} onKeyDown={event => handleSortHeaderKeyDown(event, 'exp')}>
                         <span>{t('combat.simulator.result.expPerHour')}{renderSortArrow('exp')}</span>
                       </th>
-                      <th className="th-highlight-emerald sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('sixDim')}>
+                      <th aria-sort={resolveAriaSort('sixDim')} className="th-highlight-emerald sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('sixDim')} onKeyDown={event => handleSortHeaderKeyDown(event, 'sixDim')}>
                         <span>{t('combat.simulator.compare.sixDimPerHour')}{renderSortArrow('sixDim')}</span>
                       </th>
-                      <th className="th-highlight-gold sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('value')}>
+                      <th aria-sort={resolveAriaSort('value')} className="th-highlight-gold sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('value')} onKeyDown={event => handleSortHeaderKeyDown(event, 'value')}>
                         <span>{t('combat.simulator.compare.valuePerHour')}{renderSortArrow('value')}</span>
                       </th>
-                      <th className="sim-th-sortable" title={t('combat.simulator.sortHint')} onClick={() => toggleSort('deaths')}>
+                      <th aria-sort={resolveAriaSort('deaths')} className="sim-th-sortable" tabIndex={0} title={t('combat.simulator.sortHint')} onClick={() => toggleSort('deaths')} onKeyDown={event => handleSortHeaderKeyDown(event, 'deaths')}>
                         <span>{t('combat.simulator.result.deaths')}{renderSortArrow('deaths')}</span>
                       </th>
                       <th>{t('combat.simulator.compare.action')}</th>

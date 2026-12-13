@@ -224,7 +224,7 @@ public static partial class DuelScriptEngine
                             if (hpSpent > 0)
                                 encounter.ActionRecorder?.RecordDamage(strike.Caster, strike.Caster, DuelRecordEffectKind.Damage,
                                     CombatDamageKind.True, CombatElement.None, DuelRecordHitMark.Hit,
-                                    hpSpent, itemId, targetDowned: !strike.Caster.IsAlive);
+                                    hpSpent, itemId, targetDowned: false);
                             var emittedAnyTargetEvent = false;
                             for (var tIdx = 0; tIdx < strike.Targets.Count; tIdx++)
                             {
@@ -340,7 +340,7 @@ public static partial class DuelScriptEngine
                             EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
                                 trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                         strike.Runtime.Balances[itemId] = strike.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
-                        strike.Slot.AvailableAtSeconds = encounter.ElapsedSeconds + strike.CooldownSeconds;
+                        ApplySharedInstantCooldown(strike.Runtime, strike.Slot, encounter.ElapsedSeconds + strike.CooldownSeconds);
                         strike.Runtime.StrikeUseCount += 1;
                     }
                     Systems.CombatActSystem.InterruptDeadUnits(encounter);
@@ -392,7 +392,7 @@ public static partial class DuelScriptEngine
                             encounter.ActionRecorder?.EndAction();
                         }
                         potion.Runtime.Balances[itemId] = potion.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
-                        potion.Slot.AvailableAtSeconds = encounter.ElapsedSeconds + potion.CooldownSeconds;
+                        ApplySharedInstantCooldown(potion.Runtime, potion.Slot, encounter.ElapsedSeconds + potion.CooldownSeconds);
                         SyncTrackedUnit(potion.Caster, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                         var isInitiator = potion.Caster.Side == initiatorCombatSide;
                         events.Add(new DuelScriptEvent(
@@ -439,6 +439,21 @@ public static partial class DuelScriptEngine
             for (var i = 0; i < targets.Count; i++)
                 if (targets[i].IsAlive) return true;
             return false;
+        }
+
+        private static void ApplySharedInstantCooldown(DuelConsumableRuntime runtime, DuelSlotRuntime triggeredSlot, double availableAt)
+        {
+            var triggeredItemId = triggeredSlot.Item.Id;
+            var uniqueEffect = triggeredSlot.Consumable.UniqueEffect;
+            for (var i = 0; i < runtime.InstantSlots.Count; i++)
+            {
+                var slot = runtime.InstantSlots[i];
+                if (slot.Item.Id == triggeredItemId
+                    || (uniqueEffect != ConsumableUniqueEffect.None && slot.Consumable.UniqueEffect == uniqueEffect))
+                {
+                    slot.AvailableAtSeconds = Math.Max(slot.AvailableAtSeconds, availableAt);
+                }
+            }
         }
 
         /// <summary>按双方存活状态刷新斗法胜负裁决。</summary>

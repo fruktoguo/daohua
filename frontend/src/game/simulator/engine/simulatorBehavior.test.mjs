@@ -4057,3 +4057,506 @@ test('GA-FIX-20261212-59: 单人 PVE 条件型持续战斗消耗品（阵盘）�
     liveCatalog.monsters.delete(testMonsterId)
   }
 })
+
+test('GA-FIX-20261213-05 & 08: talismanCooldowns 过期裁剪与通用槽/术法位同拍防双发，及持续槽残留时长战中耗尽续杯与存活门禁', async () => {
+  const { SimPlayerRuntime, assetKeyString, PlayerSectionKind } = await import('./simulationState.ts')
+  const { AutoUseBar, TECHNIQUE_SUBCATEGORY_TALISMAN, TraitIds } = await import('./rules.ts')
+  const { pruneExpiredTalismanCooldowns, prepareResourceBoundaryCore, AssetWallet } = await import('./resourceBoundaries.ts').then(async m => ({
+    ...m,
+    AssetWallet: (await import('./simulationState.ts')).AssetWallet,
+  }))
+  const { hasDepletedCombatSustainedSlot } = await import('./combatActionRules.ts')
+
+  // 1) pruneExpiredTalismanCooldowns 精确裁剪到期与非法值，保留未到期条目
+  const cdMap = {
+    'item.expired': 1000,
+    'item.nan': Number.NaN,
+    'item.active': 1015,
+  }
+  assert.equal(pruneExpiredTalismanCooldowns(cdMap, 1000), true)
+  assert.deepEqual(cdMap, { 'item.active': 1015 })
+  assert.equal(pruneExpiredTalismanCooldowns(cdMap, 1014), false)
+
+  const liveCatalogJson = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, '../data/simulatorCatalog.json'), 'utf8'),
+  )
+  const liveCatalog = buildGameDataCatalog(liveCatalogJson)
+  const talisman = [...liveCatalog.items.values()].find(
+    it =>
+      it.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN &&
+      it.consumable &&
+      !it.consumable.isContinuous &&
+      !it.consumable.durable &&
+      it.consumable.usableInBars.has(AutoUseBar.Combat) &&
+      it.consumable.strike !== null,
+  )
+  const disk = [...liveCatalog.items.values()].find(
+    it =>
+      it.subCategory === 'formation' &&
+      it.consumable &&
+      it.consumable.isContinuous &&
+      !it.consumable.durable &&
+      it.consumable.durationSeconds > 0 &&
+      it.consumable.usableInBars.has(AutoUseBar.Combat),
+  )
+  const realCombatAction = [...liveCatalog.actions.values()].find(
+    a => a.executionKind !== 'dungeon' && Boolean(a.combatEncounterId),
+  )
+  const baseMonster = [...liveCatalog.monsters.values()][0]
+  assert.ok(talisman && disk && realCombatAction && baseMonster)
+
+  const testMonsterId = 'monster.test-r41-target'
+  liveCatalog.monsters.set(testMonsterId, {
+    ...baseMonster,
+    id: testMonsterId,
+    name: '木桩傀儡',
+    skills: [],
+    stats: createCombatantStats(50_000, 10, 1.5, 1000, 0, 0, CombatDamageKind.Physical, {
+      attackIntervalSeconds: 1.5,
+      critChancePoints: -10_000,
+    }),
+  })
+
+  try {
+    const baseProfile = createDefaultProfile(liveCatalog)
+    const runtime = new SimPlayerRuntime({
+      playerId: 'p-r41-talisman',
+      displayName: '符阵道人',
+      avatar: '',
+      lastSimulatedAtTicks: ticksFromUnixSeconds(1000),
+      realmLevel: 20,
+      experience: 0,
+      foundation: 0,
+      combatExperience: 0,
+      lifetimeExperience: 0,
+      ageSeconds: 0,
+      completedActions: 0,
+      normalKills: 0,
+      eliteKills: 0,
+      bossKills: 0,
+      totalDefeats: 0,
+      defeatedMonsterIds: new Set(),
+      traitIds: [TraitIds.Fufatianming],
+      unlockedTraits: [TraitIds.Fufatianming],
+      traitLevelMap: null,
+      confirmedLinggen: null,
+      heavenGateEntered: false,
+      effectiveLinggen: { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 },
+      genjiPoints: 0,
+      coreAttributes: {
+        staminaExp: 50_000,
+        meridiansExp: 50_000,
+        attackExp: 20_000,
+        boneExp: 10_000,
+        agilityExp: 10_000,
+        consciousnessExp: 20_000,
+      },
+      abilitySlots: [
+        { abilityId: null, level: 1 },
+        { abilityId: talisman.id, level: 1 },
+      ],
+      abilityExperiences: {},
+      equipment: [],
+      equippedItemIds: [],
+      techniqueExperiences: {},
+      abilityTriggers: { [talisman.id]: [] },
+      consumableTriggers: { [talisman.id]: [], [disk.id]: [] },
+      talismanCooldowns: { 'item.stale-talisman': 990 },
+      hitpoints: 5000,
+      maxHitpoints: 5000,
+      manapoints: 5000,
+      maxManapoints: 5000,
+      attackPower: 50,
+      defense: 10,
+      regenCarrySeconds: 0,
+      combatSkills: { cooldowns: [], castingAbilityId: null, castRemainingSeconds: 0, castCount: 0 },
+      combatBuffCarry: [],
+      buffs: [],
+      autoUseSlots: [
+        {
+          actionType: AutoUseBar.Combat,
+          slotIndex: 0,
+          itemId: talisman.id,
+          quantity: 10,
+          enabled: true,
+          remainingDurationSeconds: 0,
+          cooldownUntilUnixSeconds: 0,
+          group: 'general',
+        },
+        {
+          actionType: AutoUseBar.Combat,
+          slotIndex: 1,
+          itemId: disk.id,
+          quantity: 5,
+          enabled: true,
+          remainingDurationSeconds: 1.2,
+          cooldownUntilUnixSeconds: 0,
+          group: 'general',
+        },
+      ],
+      respawnPolicy: 0,
+      respawnTargetPlayerId: null,
+      worldNodeId: [...(realCombatAction.allowedNodeIds ?? [])][0] ?? 'node.yunxi-village',
+      nodeBuildingEffects: {
+        explorationSpeedRatio: 0,
+        explorationOutputRatio: 0,
+        alchemySpeedRatio: 0,
+        alchemyOutputRatio: 0,
+        cultivationOutputRatio: 0,
+        combatHitpointRegen: 0,
+        combatDamageReductionRatio: 0,
+        monsterWeakenRatio: 0,
+        gatheringSpeedRatio: 0,
+        miningSpeedRatio: 0,
+        forgingSpeedRatio: 0,
+        talismanSpeedRatio: 0,
+        formationSpeedRatio: 0,
+        enhancementSpeedRatio: 0,
+        combatManapointRegen: 0,
+      },
+      loopEnabled: true,
+      simulationCarrySeconds: 0,
+      wallet: new Map(),
+    })
+
+    const combatStats = runtime.resolveAttributesForCombat(liveCatalog, [TraitIds.Fufatianming], null)
+    runtime.state.maxHitpoints = combatStats.maxHitpoints
+    runtime.state.hitpoints = combatStats.maxHitpoints
+    runtime.state.maxManapoints = combatStats.maxManapoints
+    runtime.state.manapoints = combatStats.maxManapoints
+
+    // 2) hasDepletedCombatSustainedSlot 存活/运行门禁与 pendingBattleSeconds 预判
+    const probeEnc = CombatEncounterState.create(
+      realCombatAction.combatEncounterId,
+      11n,
+      { stats: combatStats, skills: [] },
+      [{ stats: liveCatalog.monsters.get(testMonsterId).stats, skills: [] }],
+    )
+    assert.equal(hasDepletedCombatSustainedSlot(runtime, liveCatalog, probeEnc, 0.5), false)
+    assert.equal(hasDepletedCombatSustainedSlot(runtime, liveCatalog, probeEnc, 1.5), true)
+    probeEnc.player.hitpoints = 0
+    assert.equal(
+      hasDepletedCombatSustainedSlot(runtime, liveCatalog, probeEnc, 5.0),
+      false,
+      '玩家倒地躺尸期间严禁提前唤醒持续槽扣时',
+    )
+
+    // 3) 寻敌 1.0s 后入战（避开外层窗口起点对持续槽 1.2s 的切分），入战后同拍通用槽+术法位同款符箓只发 1 张，且残留 1.2s 阵盘在 t_battle=1.5s 自然边界即时耗尽续杯
+    runtime.actions.push({
+      id: 'act-r41-sync',
+      actionId: realCombatAction.id,
+      difficulty: 0,
+      pvpEnabled: false,
+      remainingRepeats: -1,
+      completedRepeats: 0,
+      status: ActionQueueStatus.Running,
+      progressSeconds: 0,
+      durationSeconds: 10,
+      startedAtTicks: ticksFromUnixSeconds(1000),
+      participation: null,
+      expedition: {
+        encounterId: realCombatAction.combatEncounterId,
+        dungeonId: null,
+        dungeonCurrentWave: 1,
+        dungeonTotalWaves: 1,
+        seed: 13n,
+        waveNumber: 1,
+        phase: CombatExpeditionPhase.Search,
+        phaseElapsedSeconds: 0,
+        phaseDurationSeconds: 1.0,
+        battleElapsedSeconds: 0,
+        outcome: CombatOutcome.Running,
+        playerHitpoints: combatStats.maxHitpoints,
+        playerManapoints: combatStats.maxManapoints,
+        playerNextAttackAtSeconds: 10,
+        playerAttackCount: 0,
+        playerThreat: 100,
+        playerRespawnAtSeconds: null,
+        selfIndex: 0,
+        playerWaveAbilities: [
+          {
+            slot: { abilityId: talisman.id, level: 1 },
+            triggers: [],
+          },
+        ],
+        recentEvents: null,
+        entryPreCombatHitpoints: null,
+        entryPreCombatManapoints: null,
+        playerState: null,
+        allies: null,
+        enemies: null,
+      },
+    })
+
+    // 先验证波次定格术法槽切窗：若冻结术法位冷却到期在 1000.5s，即使外层 abilitySlots 清空也精确切在 0.5s
+    const savedOuterSlots = runtime.state.abilitySlots
+    runtime.actions[0].expedition.phase = CombatExpeditionPhase.Combat
+    runtime.actions[0].expedition.playerState = {
+      hitpoints: combatStats.maxHitpoints,
+      manapoints: combatStats.maxManapoints,
+      shield: 0,
+      nextAttackAtSeconds: 10,
+      attackCount: 0,
+      skillCastCount: 0,
+      pendingSkillIndex: -1,
+      threat: 100,
+      threatBonusPoints: 0,
+      bonusAbsorptionPoints: 0,
+      skillCooldownUntil: null,
+      skillCooldowns: [],
+      buffs: [],
+      respawnAtSeconds: null,
+      respawnPolicy: 0,
+      respawnTargetIndex: -1,
+      respawnDeadlineSeconds: null,
+      respawnWaitingUntilSeconds: null,
+      traits: [TraitIds.Fufatianming],
+      traitLevels: null,
+    }
+    runtime.actions[0].expedition.enemies = [
+      {
+        enemyId: testMonsterId,
+        pendingAction: null,
+        pendingActionDurationSeconds: 0,
+        state: {
+          hitpoints: 50_000,
+          manapoints: 100,
+          shield: 0,
+          nextAttackAtSeconds: 1.5,
+          attackCount: 0,
+          skillCastCount: 0,
+          pendingSkillIndex: -1,
+          threat: 100,
+          threatBonusPoints: 0,
+          bonusAbsorptionPoints: 0,
+          skillCooldownUntil: null,
+          skillCooldowns: [],
+          buffs: [],
+          respawnAtSeconds: null,
+          respawnPolicy: 0,
+          respawnTargetIndex: -1,
+          respawnDeadlineSeconds: null,
+          respawnWaitingUntilSeconds: null,
+          traits: [],
+          traitLevels: null,
+        },
+      },
+    ]
+    runtime.state.abilitySlots = [{ abilityId: null, level: 1 }]
+    runtime.state.talismanCooldowns = { 'item.stale-talisman': 990, [talisman.id]: 1000.5 }
+    const boundaryProbe = prepareResourceBoundaryCore(
+      runtime,
+      liveCatalog,
+      new AssetWallet('p-r41-talisman'),
+      ticksFromUnixSeconds(1005),
+      new (await import('./simulationState.ts')).SimEventTail(),
+      null,
+    )
+    assert.equal('item.stale-talisman' in (runtime.state.talismanCooldowns ?? {}), false, '过期符箓冷却应被自动裁剪')
+    assert.ok(Math.abs(boundaryProbe.plan.stepSeconds - 0.5) < 1e-6, '自然步长必须按波次定格术法槽精确切在 0.5s')
+    assert.equal(boundaryProbe.plan.changed, true)
+
+    // 恢复为 Search 1.0s -> Combat 4.0s 同窗推进（总 5.0s）以同时验证防同拍双发与残留 1.2s 阵盘战中续杯
+    runtime.state.abilitySlots = savedOuterSlots
+    delete runtime.state.talismanCooldowns[talisman.id]
+    runtime.actions[0].expedition = {
+      ...runtime.actions[0].expedition,
+      phase: CombatExpeditionPhase.Search,
+      phaseElapsedSeconds: 0,
+      phaseDurationSeconds: 1.0,
+      playerWaveAbilities: null,
+      playerState: null,
+      enemies: null,
+    }
+    const encDef = liveCatalog.encounters.get(realCombatAction.combatEncounterId)
+    const origEncMonsters = encDef.monsterIds
+    const origEncGroups = encDef.waveGroups
+    encDef.monsterIds = [testMonsterId]
+    encDef.waveGroups = [[testMonsterId]]
+    try {
+      const assets = new Map([
+        [assetKeyString(talisman.id, ''), 10],
+        [assetKeyString(disk.id, ''), 5],
+      ])
+      const res = advanceSimulationTo(runtime, ticksFromUnixSeconds(1005), liveCatalog, assets)
+      const talismanDelta = res.assetDeltas.find(d => d.itemId === talisman.id)?.quantity ?? 0
+      assert.equal(talismanDelta, -1, '通用槽与术法位同款符箓在同一冷却周期内只准消耗 1 张，严禁同拍双发')
+      assert.ok((runtime.state.talismanCooldowns?.[talisman.id] ?? 0) > 1005)
+
+      const diskDepleted = res.events.find(
+        ev => ev.code === 'auto-use.depleted' && ev.message.includes(disk.name),
+      )
+      const diskRecharged = res.events.find(
+        ev => ev.code === 'auto-use.activated' && ev.itemDeltas?.[disk.id] === -1,
+      )
+      assert.ok(diskDepleted && diskRecharged, '残留 1.2s 阵盘在战中自然边界耗尽时必须即时续杯')
+      assert.ok(
+        ticksToUnixSeconds(diskRecharged.atTicks) < 1004.5,
+        `战中耗尽续杯必须发生在战内自然边界而非拖延至 1005s 窗尾，实际=${ticksToUnixSeconds(diskRecharged.atTicks)}`,
+      )
+
+      // 4) 组队结算 applyActionParticipationSettlement：通用槽符箓未到期冷却保高写入 talismanCooldowns，全槽到期时自动删除
+      const { applyActionParticipationSettlement } = await import('./partySessionEngine.ts')
+      runtime.actions[0].participation = {
+        sessionId: 'sess-r41',
+        spec: null,
+        appliedSequence: 0,
+        endsAtUnixSeconds: 2000,
+      }
+      runtime.state.talismanCooldowns = { [talisman.id]: 1010, 'item.other-talisman': 1002 }
+      applyActionParticipationSettlement(
+        runtime,
+        {
+          sessionId: 'sess-r41',
+          sequence: 1,
+          toTicks: ticksFromUnixSeconds(1005),
+          hitpoints: runtime.state.hitpoints,
+          manapoints: runtime.state.manapoints,
+          regenCarrySeconds: 0,
+          skills: { cooldowns: [], castingAbilityId: null, castRemainingSeconds: 0, castCount: 0 },
+          buffs: [],
+          consumableSlots: [
+            {
+              group: 'general',
+              slotIndex: 0,
+              itemId: talisman.id,
+              cooldownUntilUnixSeconds: 1025,
+              sustainedExpiresAtUnixSeconds: 0,
+            },
+            {
+              group: 'ability',
+              slotIndex: 1,
+              itemId: 'item.other-talisman',
+              cooldownUntilUnixSeconds: 1003,
+              sustainedExpiresAtUnixSeconds: 0,
+            },
+          ],
+          expedition: runtime.actions[0].expedition,
+          progressSeconds: 0,
+          completedRepeats: 0,
+          stats: [],
+          combatStats: [],
+        },
+        liveCatalog,
+      )
+      assert.equal(runtime.state.talismanCooldowns[talisman.id], 1025, '组队通用槽符箓冷却应保高同步至 talismanCooldowns')
+      assert.equal('item.other-talisman' in runtime.state.talismanCooldowns, false, '组队全槽已到期的符箓冷却应从 talismanCooldowns 删除')
+    } finally {
+      encDef.monsterIds = origEncMonsters
+      encDef.waveGroups = origEncGroups
+    }
+  } finally {
+    liveCatalog.monsters.delete(testMonsterId)
+  }
+})
+
+
+// ── 第 42 轮前端模拟器同构回归（GA-FIX-20261213-20 ~ 23）──
+const { selectTargets, addRanhunStacks: r42AddRanhunStacks } = await import('./combatEngine.ts')
+const { SimultaneousCombatWave } = await import('./simultaneousWave.ts')
+
+test('GA-FIX-20261213-20/21: catalog 解析 uniqueEffectType 且单人/组队共享冷却与开波级联生效', () => {
+  const customRaw = {
+    ...catalogJson,
+    rawItems: {
+      ...catalogJson.rawItems,
+      'item.r42-talisman-a': {
+        id: 'item.r42-talisman-a',
+        name: '甲符',
+        category: 'consumable',
+        consumable: {
+          usableInBars: ['combat'],
+          durationSeconds: 0,
+          cooldownSeconds: 30,
+          uniqueEffectType: 7,
+        },
+      },
+      'item.r42-talisman-b': {
+        id: 'item.r42-talisman-b',
+        name: '乙符',
+        category: 'consumable',
+        consumable: {
+          usableInBars: ['combat'],
+          durationSeconds: 0,
+          cooldownSeconds: 30,
+          uniqueEffectType: 7,
+        },
+      },
+    },
+  }
+  const cat = buildGameDataCatalog(customRaw)
+  assert.equal(cat.items.get('item.r42-talisman-a')?.consumable?.uniqueEffectType, 7)
+  assert.equal(cat.items.get('item.r42-talisman-b')?.consumable?.uniqueEffectType, 7)
+
+  const rbSrc = fs.readFileSync(new URL('./resourceBoundaries.ts', import.meta.url), 'utf8')
+  assert.match(rbSrc, /otherConsumable\?\.uniqueEffectType === uniqueEffect/)
+  assert.match(rbSrc, /player\.state\.talismanCooldowns\?\.\[slot\.itemId\]/)
+
+  const psSrc = fs.readFileSync(new URL('./partySessionEngine.ts', import.meta.url), 'utf8')
+  assert.match(psSrc, /syncMemberConsumableCooldown\(/)
+  assert.match(psSrc, /this\.evaluateConsumableCascade\(entryAtTicks\)/)
+  assert.match(psSrc, /if \(!ally\.isAlive \|\| remainingSeconds <= 0\) continue/)
+  assert.match(psSrc, /if \(remainingSeconds > 0 && unit\.isAlive\)/)
+})
+
+test('GA-FIX-20261213-22/23: combatEngine BuffTick 倒地团灭打断读条与 selectTargets 虚拟死亡排除同构', () => {
+  const ceSrc = fs.readFileSync(new URL('./combatEngine.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(ceSrc, /deferWipeInterrupt/)
+  assert.match(ceSrc, /selectTargets\([\s\S]*?encounter: CombatEncounterState \| null = null/)
+  assert.match(ceSrc, /isTargetAlive\(encounter, unit\)/)
+
+  // 1) selectTargets 在同刻波次（SimultaneousCombatWave）中应剔除已虚拟阵亡的目标
+  const pStats = createCombatantStats(500, 100, 50, 0.2)
+  const eStats = createCombatantStats(200, 50, 20, 0.2)
+  const waveEnc = CombatEncounterState.create(
+    'r42-select-targets-wave',
+    42n,
+    { stats: pStats, skills: [] },
+    [
+      { stats: eStats, skills: [] },
+      { stats: eStats, skills: [] },
+    ],
+    5.0,
+    false,
+  )
+  const wave = new SimultaneousCombatWave(0)
+  waveEnc.activeWave = wave
+  wave.recordDamage(waveEnc.player, waveEnc.enemies[0], 9999, false)
+  assert.equal(waveEnc.enemies[0].hitpoints > 0, true, '波末落账前物理气血仍大于 0')
+  assert.equal(wave.isLocallyAlive(waveEnc.enemies[0]), false, '当前出手者视角下 0 号敌怪已虚拟死亡')
+  const picked = selectTargets(waveEnc.enemies, 2, 42n, 0n, 0, 20n, false, waveEnc)
+  assert.equal(picked.length, 1)
+  assert.equal(picked[0], waveEnc.enemies[1])
+  waveEnc.activeWave = null
+
+  // 2) BuffTick 导致全员倒地（IsAllAlliesDowned）时，边界末尾倒地相位应立即打断敌方未完成读条
+  const wipeEnc = CombatEncounterState.create(
+    'r42-bufftick-wipe-interrupt',
+    99n,
+    { stats: pStats, skills: [] },
+    [
+      {
+        stats: eStats,
+        skills: [
+          {
+            abilityId: 'ability.heavy-slash',
+            level: 1,
+            triggers: [],
+            ability: { id: 'ability.heavy-slash', name: '重斩', castSeconds: 10, cooldownSeconds: 15 },
+          },
+        ],
+      },
+    ],
+    5.0,
+    false,
+  )
+  wipeEnc.player.hitpoints = 1
+  wipeEnc.player.nextAttackAtSeconds = 50
+  wipeEnc.enemies[0].pendingSkillIndex = 0
+  wipeEnc.enemies[0].nextAttackAtSeconds = 8.0
+  r42AddRanhunStacks(wipeEnc.enemies[0], wipeEnc.player, 10, 0, wipeEnc)
+  advanceCombatTo(wipeEnc, 1.5)
+  assert.equal(wipeEnc.player.isAlive, false)
+  assert.equal(wipeEnc.player.respawnAtSeconds, 6.0)
+  assert.equal(wipeEnc.enemies[0].pendingSkillIndex, -1, 'BuffTick 全灭倒地后应立即打断敌方未完成吟唱')
+})

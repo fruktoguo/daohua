@@ -614,6 +614,7 @@ function parseItem(entry: Record<string, unknown>, id: string): ItemDefinition {
       techniqueSpeedRatio: num(rawCons, 'techniqueSpeedRatio', 0),
       enhancementSuccessBonus: num(rawCons, 'enhancementSuccessBonus', 0),
       stackableSlotCount: Math.trunc(num(rawCons, 'stackableSlotCount', 0)),
+      uniqueEffectType: Math.trunc(num(rawCons, 'uniqueEffectType', 0)),
       manaCostRatio: num(rawCons, 'manaCostRatio', 0),
       hitpointRestoreRegenRatio: num(rawCons, 'hitpointRestoreRegenRatio', 0),
       shieldMaxHpRatio: num(rawCons, 'shieldMaxHpRatio', 0),

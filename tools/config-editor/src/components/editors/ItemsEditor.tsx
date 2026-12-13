@@ -6,7 +6,14 @@
 import { useState, useMemo } from 'react';
 import { useConfigContext } from '../../context/ConfigContext';
 import type { ItemConfig, ConsumableConfig, BuffEffectConfig } from '../../types/config';
-import { ITEM_KINDS, ITEM_CATEGORIES, TIER_OPTIONS, AUTO_USE_BARS } from '../../types/enums';
+import {
+  ITEM_KINDS,
+  ITEM_CATEGORIES,
+  ITEM_SUB_CATEGORIES,
+  CONSUMABLE_UNIQUE_EFFECT_TYPES,
+  TIER_OPTIONS,
+  AUTO_USE_BARS,
+} from '../../types/enums';
 import { EnumSelect, MultiEnumSelect } from '../common/EnumSelect';
 import { BooleanSelect } from '../common/BooleanSelect';
 import { NumberInput } from '../common/NumberInput';
@@ -47,7 +54,14 @@ export function ItemsEditor() {
   const handleUpdate = (patch: Partial<ItemConfig>) => {
     if (!currentItem) return;
     updateConfig('items.json', prev =>
-      prev.map(i => (i.id === currentItem.id ? { ...i, ...patch } : i))
+      prev.map(i => {
+        if (i.id !== currentItem.id) return i;
+        const merged: Record<string, unknown> = { ...i, ...patch };
+        for (const [k, val] of Object.entries(patch)) {
+          if (val === undefined) delete merged[k];
+        }
+        return merged as unknown as ItemConfig;
+      })
     );
   };
 
@@ -58,22 +72,29 @@ export function ItemsEditor() {
       return;
     }
     const currentConsumable = currentItem.consumable || { usableInActionTypes: ['exploration', 'combat'] };
-    handleUpdate({ consumable: { ...currentConsumable, ...patch } });
+    const merged: Record<string, unknown> = { ...currentConsumable, ...patch };
+    for (const [k, val] of Object.entries(patch)) {
+      if (val === undefined) delete merged[k];
+    }
+    handleUpdate({ consumable: merged as unknown as ConsumableConfig });
   };
 
   const handleAdd = () => {
     const newId = `item.new-${Date.now().toString(36)}`;
+    const inheritedSourceFile = currentItem?._sourceFile || items[0]?._sourceFile;
     const newItem: ItemConfig = {
       id: newId,
       name: '新灵物',
       description: '描述天地灵物的来源与效用...',
       kind: 'material',
-      category: 'herb',
+      category: 'material',
+      subCategory: 'spiritMaterial',
       level: 1,
       tier: 1,
       sellPrice: 10,
       isTradable: true,
-      isDiscardable: true
+      isDiscardable: true,
+      ...(inheritedSourceFile ? { _sourceFile: inheritedSourceFile } : {})
     };
     updateConfig('items.json', prev => [newItem, ...prev]);
     setSelectedId(newId);
@@ -288,11 +309,30 @@ export function ItemsEditor() {
               />
 
               <EnumSelect
-                label="细分子类 (Category)"
+                label="一级分类 (Category)"
                 value={currentItem.category}
                 options={ITEM_CATEGORIES}
                 onChange={v => handleUpdate({ category: v })}
               />
+
+              <div className="flex flex-col gap-1.5">
+                <EnumSelect
+                  label="二级细分子类 (SubCategory)"
+                  value={currentItem.subCategory}
+                  options={ITEM_SUB_CATEGORIES}
+                  onChange={v => handleUpdate({ subCategory: v })}
+                />
+                <input
+                  type="text"
+                  placeholder="或输入自定义 subCategory（留空即省略）..."
+                  value={currentItem.subCategory ?? ''}
+                  onChange={e => {
+                    const trimmed = e.target.value.trim();
+                    handleUpdate({ subCategory: trimmed.length > 0 ? trimmed : undefined });
+                  }}
+                  className="w-full bg-zinc-900/70 border border-zinc-800/80 focus:border-indigo-500 rounded-md px-2.5 py-1 font-mono text-xs text-zinc-200 placeholder-zinc-500 outline-none"
+                />
+              </div>
 
               <NumberInput
                 label="物品等级 (Level)"
@@ -392,6 +432,13 @@ export function ItemsEditor() {
                     onChange={v => handleUpdateConsumable({ isContinuous: v })}
                   />
 
+                  <BooleanSelect
+                    label="耐用不耗库存 (Durable)"
+                    description="启用后使用不扣减物品数量"
+                    value={currentItem.consumable.durable}
+                    onChange={v => handleUpdateConsumable({ durable: v })}
+                  />
+
                   <NumberInput
                     label="修炼修为倍率 (CultivationMultiplier)"
                     description="1.5 为加成 50%"
@@ -418,11 +465,36 @@ export function ItemsEditor() {
                   />
 
                   <NumberInput
+                    label="技艺速度加成 (TechniqueSpeedRatio)"
+                    description="0.15 为提速 15%"
+                    value={currentItem.consumable.techniqueSpeedRatio}
+                    onChange={v => handleUpdateConsumable({ techniqueSpeedRatio: v })}
+                    step={0.05}
+                  />
+
+                  <NumberInput
+                    label="强化成功率加成 (EnhancementSuccessBonus)"
+                    description="0.05 为成功率 +5%"
+                    value={currentItem.consumable.enhancementSuccessBonus}
+                    onChange={v => handleUpdateConsumable({ enhancementSuccessBonus: v })}
+                    step={0.01}
+                  />
+
+                  <NumberInput
                     label="恢复气血点数 (HitpointRestore)"
                     description="即时消耗品生效"
                     value={currentItem.consumable.hitpointRestore}
                     onChange={v => handleUpdateConsumable({ hitpointRestore: v })}
                     unit="HP"
+                  />
+
+                  <NumberInput
+                    label="自回倍率回血 (HitpointRestoreRegenRatio)"
+                    description="按每5秒气血自回的倍数瞬回"
+                    value={currentItem.consumable.hitpointRestoreRegenRatio}
+                    onChange={v => handleUpdateConsumable({ hitpointRestoreRegenRatio: v })}
+                    min={0}
+                    step={0.5}
                   />
 
                   <NumberInput
@@ -434,12 +506,61 @@ export function ItemsEditor() {
                   />
 
                   <NumberInput
+                    label="最大气血护盾比 (ShieldMaxHpRatio)"
+                    description="按最大气血比例附加护盾"
+                    value={currentItem.consumable.shieldMaxHpRatio}
+                    onChange={v => handleUpdateConsumable({ shieldMaxHpRatio: v })}
+                    min={0}
+                    step={0.05}
+                  />
+
+                  <NumberInput
+                    label="最大灵力消耗比 (ManaCostRatio)"
+                    description="每次触发消耗最大灵力比例"
+                    value={currentItem.consumable.manaCostRatio}
+                    onChange={v => handleUpdateConsumable({ manaCostRatio: v })}
+                    min={0}
+                    step={0.01}
+                  />
+
+                  <NumberInput
                     label="服食冷却 (CooldownSeconds)"
-                    description="自动使用即时消耗品必须为正冷却"
+                    description="持续消耗品禁配；即时消耗品必为正"
                     value={currentItem.consumable.cooldownSeconds}
                     onChange={v => handleUpdateConsumable({ cooldownSeconds: v })}
                     min={0}
                     unit="秒"
+                  />
+
+                  <NumberInput
+                    label="同栏叠加上限 (StackableSlotCount)"
+                    description="非负整数；非零独特组时 <= 1"
+                    value={currentItem.consumable.stackableSlotCount}
+                    onChange={v =>
+                      handleUpdateConsumable({
+                        stackableSlotCount: v !== undefined ? Math.max(0, Math.round(v)) : undefined,
+                      })
+                    }
+                    min={0}
+                    step={1}
+                  />
+
+                  <EnumSelect<number>
+                    label="独特效果互斥组 (UniqueEffectType)"
+                    description="DataTool 枚举 0..1"
+                    value={currentItem.consumable.uniqueEffectType}
+                    options={CONSUMABLE_UNIQUE_EFFECT_TYPES}
+                    onChange={v => {
+                      const currentSlots = currentItem.consumable?.stackableSlotCount;
+                      const clampSlots =
+                        v !== undefined && v > 0 && currentSlots !== undefined && currentSlots > 1
+                          ? 1
+                          : currentSlots;
+                      handleUpdateConsumable({
+                        uniqueEffectType: v,
+                        ...(clampSlots !== currentSlots ? { stackableSlotCount: clampSlots } : {}),
+                      });
+                    }}
                   />
                 </div>
 
@@ -469,7 +590,7 @@ export function ItemsEditor() {
   );
 }
 
-// 嵌套 Buff 效果编辑器：consumable.buffs 数组的增删改；buffId/name/durationSeconds 为必需三元组
+// 嵌套 Buff 效果编辑器：consumable.buffs 数组的增删改；durationSeconds 可缺省以继承顶层持续时长（如 300s 阵盘）
 function BuffsListEditor({
   buffs = [],
   onChange
@@ -483,14 +604,17 @@ function BuffsListEditor({
     const next: BuffEffectConfig = {
       buffId: `buff.new-${Date.now().toString(36)}`,
       name: '增益光环',
-      durationSeconds: 30
     };
     onChange([...currentBuffs, next]);
   };
 
   const handleUpdate = (index: number, patch: Partial<BuffEffectConfig>) => {
     const next = [...currentBuffs];
-    next[index] = { ...next[index], ...patch };
+    const merged: Record<string, unknown> = { ...next[index], ...patch };
+    for (const [k, val] of Object.entries(patch)) {
+      if (val === undefined) delete merged[k];
+    }
+    next[index] = merged as unknown as BuffEffectConfig;
     onChange(next);
   };
 
@@ -547,8 +671,10 @@ function BuffsListEditor({
 
               <NumberInput
                 label="持续时间 (DurationSeconds)"
+                description="留空继承顶层时长"
                 value={buff.durationSeconds}
-                onChange={v => handleUpdate(idx, { durationSeconds: v ?? 30 })}
+                onChange={v => handleUpdate(idx, { durationSeconds: v })}
+                min={0}
                 unit="秒"
               />
 

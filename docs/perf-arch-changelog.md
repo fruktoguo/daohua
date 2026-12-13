@@ -25,9 +25,11 @@
 
 ## 改动记录（按时间倒序，最新在前）
 
-### 2026-09-24 17:25:48 · YuoCore 非传统 ECS 性能专项审计（只读）
+### 2026-09-24 17:25:48 · YuoCore 非传统 ECS 性能专项审计（只读 · ECS 全面切换前历史基线）
 
-- **结论**：DaoHua 当前没有启用 YuoCore ECS/Fiber/Runtime。`src/Domain` 与 `src/Server` 只保留项目引用，运行时仍是 `PlayerRuntime` + `PlayerActor` + `SemaphoreSlim` 单写者、普通对象集合、SimulationEngine 和 PostgreSQL；因此 YuoCore ECS 调度成本当前不会进入 DaoHua 在线/离线热路径。
+> **时点口径说明**：本节为 2026-09-24 **ECS 全面切换前的历史基线记录**，仅供追溯演进脉络；现行生产与计算节点已统一收拢至 `src/Ecs` 全局唯一单内核 `YuoWorld` 执行层（零非-ECS 旁路），权威架构真源见 [`backend/ecs-development-guide.md`](backend/ecs-development-guide.md) 与 [`decisions/production-system-tag-port.md`](decisions/production-system-tag-port.md)。
+
+- **结论（2026-09-24 历史时点）**：该时点 DaoHua 尚未切换至 YuoCore ECS 运行时，`src/Domain` 与 `src/Server` 当时仍使用旧单写者对象推进与 PostgreSQL（现已全部退役并由 `src/Ecs` 唯一承接）。
 - **框架形态**：YuoCore 是对象/字典/HashSet 驱动的稀疏 ECS，不是 archetype/chunk/SOA ECS。实体是 class，组件按 `Dictionary<Type,YuoComponent>` 存放，世界维护按类型的 `MultiHashSetMap`，系统维护匹配实体的 `HashSet<YuoEntity>`；每轮系统逐实体检查组件并做 Type 字典查找。它的优势是动态组件、继承型 BaseComponent、实现简单；代价是对象指针跳转、哈希查找、实体级扫描和较弱的缓存局部性。
 - **调度与并行**：Update 系统列表已有直接引用缓存，组过滤也有列表缓存；但一个 System 仍逐实体运行，未自动把同一 World 的实体循环拆成并行批次。并行边界在 Fiber：`TickParallelAsync` 只并行多个独立 World/Fiber，单 Fiber 内仍串行，跨 Fiber 必须走消息或外部存储。
 - **当前机实测**：Release、预热后 `perf-smoke`，10,000 实体 / 100 组件 / 100 系统：1 shard 为 avg 111.516ms、p95 148.924ms、89,673 entity-tick/s；4 shard 为 avg 40.641ms、p95 64.598ms、246,057 entity-tick/s。另一次 `ecs-shape` 10,000 实体 / 4 shard / 20 tick 输出 avg 36.900ms、p95 63.630ms、分配 341.91MB、GC0/1/2=44/18/4。该 workload 是框架极端形状，不能直接换算 DaoHua 容量或生产 SLA。

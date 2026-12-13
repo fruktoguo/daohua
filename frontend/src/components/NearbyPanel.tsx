@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
@@ -7,7 +7,7 @@ import { useT } from '../i18n'
 import type { BuildingDefinition, InventoryItem, NearbyMonsterDefinition } from '../game/types'
 import { resolveWorldLocationName } from '../game/ids'
 import { CharacterAvatar } from './CharacterAvatar'
-import { Modal } from './Modal'
+import { isImeComposingKeyEvent, Modal } from './Modal'
 import { formatInteger, formatRemainingSeconds, formatValuation } from '../game/format'
 import { calculateRealmInfo, serverExpToNextCap } from '../game/combatConstants'
 import { gameClient } from '../network/gameClient'
@@ -29,7 +29,61 @@ export type NearbyTab = 'monsters' | 'people' | 'buildings'
 
 /** 建筑分组展示顺序（与配表 group 字段一致） */
 const BUILDING_GROUP_ORDER = ['production', 'combat', 'other'] as const
-const EMPTY_INVENTORY: readonly InventoryItem[] = []
+const EMPTY_NEARBY_PLAYERS: ReturnType<typeof useSocialStore.getState>['nearbyPlayers'] = []
+
+export function buildRequiredMaterialSignature(
+  inventory: readonly InventoryItem[],
+  requiredItemIds: ReadonlySet<string>,
+): string {
+  if (requiredItemIds.size === 0 || inventory.length === 0) return ''
+  const totals = new Map<string, number>()
+  for (let i = 0; i < inventory.length; i++) {
+    const entry = inventory[i]
+    if (!requiredItemIds.has(entry.itemId)) continue
+    totals.set(entry.itemId, (totals.get(entry.itemId) ?? 0) + entry.amount)
+  }
+  if (totals.size === 0) return ''
+  return [...totals.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([id, amt]) => `${id}:${amt}`)
+    .join('|')
+}
+
+export function parseRequiredMaterialSignature(signature: string): Map<string, number> {
+  const map = new Map<string, number>()
+  if (!signature) return map
+  for (const part of signature.split('|')) {
+    const colonIdx = part.lastIndexOf(':')
+    if (colonIdx <= 0) continue
+    const id = part.slice(0, colonIdx)
+    const amt = Number(part.slice(colonIdx + 1))
+    if (id && Number.isFinite(amt)) {
+      map.set(id, amt)
+    }
+  }
+  return map
+}
+
+/** 本人卡片底部境界徽章叶子组件：仅在人物页签挂载时局部订阅高频修为字段，隔绝怪物/建筑页签每帧重绘 */
+const SelfNearbyRealmBadge = memo(function SelfNearbyRealmBadge({
+  realmLevel,
+}: {
+  realmLevel: number
+}): React.JSX.Element {
+  const t = useT()
+  const experience = useGameStore(state => state.stats.experience ?? 0)
+  const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
+  const selfRealmInfo = useMemo(
+    () =>
+      calculateRealmInfo(
+        experience,
+        realmLevel,
+        serverExpToNextCap(expToNextLinggen, realmLevel),
+      ),
+    [experience, realmLevel, expToNextLinggen, t],
+  )
+  return <RealmBadge realmInfo={selfRealmInfo} />
+})
 
 const buildingGroupLabelKey = (group: string): string =>
   group === 'production' ? 'combat.nearby.groupProduction'
@@ -107,26 +161,30 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
   const name = useGameStore(state => state.name)
   const world = useGameStore(state => state.world)
   const realmLevel = useGameStore(state => state.stats.realmLevel ?? 1)
-  const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
-  const experience = useGameStore(state => (tab === 'people' ? state.stats.experience : 0))
-  // 自身徽章按服务端权威瓶颈（含灵根乘区）折算；旁人与怪物没有该字段，保持纯等级展示。
-  const selfRealmInfo = useMemo(
-    () => calculateRealmInfo(experience ?? 0, realmLevel,
-      serverExpToNextCap(expToNextLinggen, realmLevel)),
-    [experience, realmLevel, expToNextLinggen, t],
-  )
   const buildingCatalog = useGameStore(state => state.buildings)
   const avatarId = useAvatarStore(state => state.avatarId)
-  const nearbyPlayers = useSocialStore(state => state.nearbyPlayers)
-  const myValuation = useSocialStore(state => state.myValuation)
-  const myValuationBreakdown = useSocialStore(state => state.myValuationBreakdown)
+  const isPeopleTab = tab === 'people'
+  const nearbyPlayers = useSocialStore(state => (isPeopleTab ? state.nearbyPlayers : EMPTY_NEARBY_PLAYERS))
+  const myValuation = useSocialStore(state => (isPeopleTab ? state.myValuation : 0))
+  const myValuationBreakdown = useSocialStore(state => (isPeopleTab ? state.myValuationBreakdown : undefined))
   const requestPlayerCard = useSocialStore(state => state.requestPlayerCard)
   const [buildPickerOpen, setBuildPickerOpen] = useState(false)
   const [detailBuildingId, setDetailBuildingId] = useState<string | null>(null)
   const [contributeBuildingId, setContributeBuildingId] = useState<string | null>(null)
   const [contributeDraft, setContributeDraft] = useState<Record<string, number>>({})
   const [contributeConfirming, setContributeConfirming] = useState(false)
-  const inventory = useGameStore(state => (contributeBuildingId !== null ? state.inventory : EMPTY_INVENTORY))
+
+  const locationContextKey = `${playerId}\0${world.nodeId ?? ''}`
+  const prevLocationContextRef = useRef(locationContextKey)
+  useEffect(() => {
+    if (prevLocationContextRef.current === locationContextKey) return
+    prevLocationContextRef.current = locationContextKey
+    setBuildPickerOpen(false)
+    setDetailBuildingId(null)
+    setContributeBuildingId(null)
+    setContributeDraft({})
+    setContributeConfirming(false)
+  }, [locationContextKey])
 
   const monsters = world.monsters ?? []
   const eliteEnemies = world.eliteEnemies ?? []
@@ -145,12 +203,26 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
   // 同节点在线修士来自服务端社交状态（含自己），这里排除自己后作为「附近修士」列表展示。
   const otherPlayers = nearbyPlayers.filter(player => player.playerId !== playerId)
 
-  // 背包材料存量（itemId → 数量），供材料提交输入框上限使用。
-  const inventoryAmounts = useMemo(() => {
-    const amounts = new Map<string, number>()
-    for (const item of inventory) amounts.set(item.itemId, (amounts.get(item.itemId) ?? 0) + item.amount)
-    return amounts
-  }, [inventory])
+  const detailBuilding = nodeBuildings.find(building => building.entityId === detailBuildingId) ?? null
+  const contributeBuilding = nodeBuildings.find(building => building.entityId === contributeBuildingId) ?? null
+  const contributeEntries = useMemo(
+    () => (contributeBuilding?.materials ?? []).filter(entry => entry.required - entry.contributed > 0),
+    [contributeBuilding],
+  )
+  const requiredContributeIds = useMemo(
+    () => new Set(contributeEntries.map(entry => entry.itemId)),
+    [contributeEntries],
+  )
+  const contributeMaterialSig = useGameStore(state =>
+    contributeBuildingId !== null && requiredContributeIds.size > 0
+      ? buildRequiredMaterialSignature(state.inventory, requiredContributeIds)
+      : '',
+  )
+  // 背包所需建材存量（仅按所需建材标量签名解码，隔离灵石/战利品跳变触发的无关重绘）。
+  const inventoryAmounts = useMemo(
+    () => parseRequiredMaterialSignature(contributeMaterialSig),
+    [contributeMaterialSig],
+  )
 
   // 建造候选：节点可建列表（buildableList/buildableTemplate 下发）∩ 建筑目录，
   // 排除已存在同类与未解锁图鉴的建筑（未达所需境界不出现在候选列表中）。null = 该节点不可建造（隐藏加号卡）。
@@ -169,9 +241,6 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
       .map(definition => ({ definition, locked: false }))
   }, [buildableIds, nodeBuildings, buildingCatalog, realmLevel, world.nodeId])
 
-  const detailBuilding = nodeBuildings.find(building => building.entityId === detailBuildingId) ?? null
-  const contributeBuilding = nodeBuildings.find(building => building.entityId === contributeBuildingId) ?? null
-  const contributeEntries = (contributeBuilding?.materials ?? []).filter(entry => entry.required - entry.contributed > 0)
   const contributeTotal = contributeEntries.reduce((sum, entry) => sum + (contributeDraft[entry.itemId] ?? 0), 0)
 
   const handleBuild = (definition: BuildingDefinition) => {
@@ -267,8 +336,18 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
               <h4>{t('combat.nearby.playersHeading')}</h4>
               <div className="nearby-grid">
                 <article
+                  aria-label={`${name} · ${t('social.card.viewDetail')}`}
                   className="nearby-card is-player is-interactive"
                   onClick={() => playerId && requestPlayerCard(playerId)}
+                  onKeyDown={e => {
+                    if (e.target !== e.currentTarget || isImeComposingKeyEvent(e)) return
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      if (playerId) requestPlayerCard(playerId)
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
                   title={t('social.card.viewDetail')}
                 >
                   <div className="nearby-card-self-ribbon" aria-label={t('combat.nearby.isSelf')}>
@@ -290,16 +369,26 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                   </div>
                   {/* 下部 20%：三段式牌匾 */}
                   <div className="nearby-player-bottom">
-                    <RealmBadge realmInfo={selfRealmInfo} />
+                    <SelfNearbyRealmBadge realmLevel={realmLevel} />
                   </div>
                 </article>
                 {otherPlayers.map(player => {
                   const playerRealmInfo = calculateRealmInfo(0, player.realmLevel ?? 1)
                   return (
                     <article
+                      aria-label={`${player.displayName} · ${t('social.card.viewDetail')}`}
                       className="nearby-card is-player is-interactive"
                       key={player.playerId}
                       onClick={() => requestPlayerCard(player.playerId)}
+                      onKeyDown={e => {
+                        if (e.target !== e.currentTarget || isImeComposingKeyEvent(e)) return
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          requestPlayerCard(player.playerId)
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
                       title={t('social.card.viewDetail')}
                     >
                       {/* 上部 80%：左 40% 形象，右 60% 名字与道行及操作 */}

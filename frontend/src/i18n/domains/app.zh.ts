@@ -1536,6 +1536,7 @@ export const appZh = {
       errorPasswordLength: '密码长度须在 6 至 24 个字符之间',
       errorPasswordMismatch: '两次输入的密码不一致，请核对后重新输入',
       errorLoginFailed: '登录失败，请检查账号和密码',
+      errorAccountDisabled: '该账号已被禁用',
       errorRegisterFailed: '注册失败，请更换账号或道号',
       errorDuplicateAccountOrName: '账号或修士道号已被占用，请更换后重试',
       errorInvalidInvitationCode: '邀请码无效，请核对后重试',
@@ -1548,6 +1549,8 @@ export const appZh = {
       tapTapLaunchFailed: '唤起 TapTap 授权失败，请稍后重试',
       tapTapCanceled: '您取消了 TapTap 授权登录',
       tapTapAuthFailed: 'TapTap 授权核验未通过，请重试',
+      errorTapTapConflict: '自动生成角色信息冲突，请重试登录',
+      errorTapTapDuplicate: '该 TapTap 账号已被使用',
     },
     // 连接状态屏幕
     connect: {

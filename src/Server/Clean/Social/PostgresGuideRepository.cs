@@ -147,15 +147,18 @@ public sealed partial class PostgresGuideRepository(
     }
 
     /// <summary>
-    /// 生成列表卡片摘要文本：付费帖严格只返回作者显式填写的导语（未填导语返回空串防剧透），
-    /// 仅剥离图片/表情等纯视觉标记与 Markdown 控制符，保留行内实体标记（如 <c>{{item:...}}</c>）供前端多语言还原。
+    /// 生成列表卡片摘要文本：付费帖严格只返回作者显式填写的导语（未填或仅含图片表情的导语返回空串防剧透），
+    /// 仅剥离图片/表情等纯视觉标记与 Markdown 控制符，保留行内实体标记（如 <c>{{item:...}}</c>）供前端多语言还原；
+    /// 免费帖若导语剥离纯视觉标记后为空，自动回退按正文提取摘要。
     /// </summary>
     public static string BuildSafeExcerpt(string summary, string body, double unlockPrice)
     {
         if (!string.IsNullOrWhiteSpace(summary))
         {
             var strippedSummary = MarkupStripRegex().Replace(summary, " ");
-            return string.Join(' ', strippedSummary.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            var collapsedSummary = string.Join(' ', strippedSummary.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (collapsedSummary.Length > 0)
+                return TruncateByRunes(collapsedSummary, 400);
         }
         if (unlockPrice > 0d)
             return string.Empty;
@@ -165,7 +168,11 @@ public sealed partial class PostgresGuideRepository(
         return TruncateByRunes(collapsed, 120);
     }
 
-    private static string TruncateByRunes(string input, int maxRunes)
+    /// <summary>
+    /// 按 Unicode Rune 预算截断富文本字符串，严格规避切在 <c>{{...}}</c> 胶囊开闭双括号边界或胶囊内部；
+    /// 若字符串从索引 0 起即为超出预算的超长单胶囊标签，回退提取胶囊内的可读纯文本标签再截断，避免产出裸省略号。
+    /// </summary>
+    public static string TruncateByRunes(string input, int maxRunes)
     {
         if (string.IsNullOrEmpty(input) || maxRunes <= 0) return string.Empty;
         var count = 0;
@@ -175,19 +182,167 @@ public sealed partial class PostgresGuideRepository(
             if (count >= maxRunes)
             {
                 var cut = byteOrCharIndex;
-                var lastOpen = cut > 0 ? input.LastIndexOf("{{", cut - 1, StringComparison.Ordinal) : -1;
-                if (lastOpen >= 0)
+                var searchFrom = Math.Min(input.Length - 1, cut);
+                var lastOpen = cut > 0 ? input.LastIndexOf("{{", searchFrom, StringComparison.Ordinal) : -1;
+                if (lastOpen >= 0 && lastOpen < cut)
                 {
                     var closeAfterOpen = input.IndexOf("}}", lastOpen + 2, StringComparison.Ordinal);
-                    if (closeAfterOpen >= cut)
-                        cut = lastOpen;
+                    if (closeAfterOpen < 0 || closeAfterOpen + 2 > cut)
+                    {
+                        if (lastOpen > 0)
+                        {
+                            cut = lastOpen;
+                        }
+                        else
+                        {
+                            var readable = ExtractReadableCapsuleText(
+                                closeAfterOpen >= 2 ? input.AsSpan(2, closeAfterOpen - 2) : input.AsSpan(2));
+                            if (string.IsNullOrWhiteSpace(readable))
+                                return "…";
+                            return string.Concat(TakePlainRunesPrefix(readable, maxRunes), "…");
+                        }
+                    }
                 }
-                return string.Concat(input.AsSpan(0, cut).TrimEnd(), "…");
+                var prefix = input.AsSpan(0, cut).TrimEnd();
+                return prefix.IsEmpty ? "…" : string.Concat(prefix, "…");
             }
             byteOrCharIndex += rune.Utf16SequenceLength;
             count++;
         }
         return input;
+    }
+
+    /// <summary>
+    /// 按胶囊类别从 <c>{{kind:payload}}</c> 内部载荷提取可读纯文本：
+    /// <c>tip</c> 取首个 <c>|</c> 前的可见标签；<c>item</c> 支持三段式强化/数量后缀规整与无别名 <c>:level</c> 剥离；其余类别取显示别名或回退实体 ID。
+    /// </summary>
+    public static string ExtractReadableCapsuleText(ReadOnlySpan<char> inner)
+    {
+        var trimmed = inner.Trim();
+        if (trimmed.IsEmpty) return string.Empty;
+
+        var colon = trimmed.IndexOf(':');
+        if (colon < 0)
+        {
+            var fallbackPipe = trimmed.IndexOf('|');
+            if (fallbackPipe >= 0)
+            {
+                var afterPipe = trimmed[(fallbackPipe + 1)..].Trim();
+                if (!afterPipe.IsEmpty) return afterPipe.ToString();
+                var beforePipe = trimmed[..fallbackPipe].Trim();
+                if (!beforePipe.IsEmpty) return beforePipe.ToString();
+            }
+            return trimmed.ToString();
+        }
+
+        var kind = trimmed[..colon].Trim();
+        var payload = trimmed[(colon + 1)..].Trim();
+        if (payload.IsEmpty) return kind.ToString();
+
+        if (kind.Equals("tip", StringComparison.OrdinalIgnoreCase))
+        {
+            var tipPipe = payload.IndexOf('|');
+            if (tipPipe >= 0)
+            {
+                var visibleLabel = payload[..tipPipe].Trim();
+                if (!visibleLabel.IsEmpty) return visibleLabel.ToString();
+                var fallbackTip = payload[(tipPipe + 1)..].Trim();
+                return fallbackTip.IsEmpty ? payload.ToString() : fallbackTip.ToString();
+            }
+            return payload.ToString();
+        }
+
+        if (kind.Equals("item", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = payload.ToString().Split('|');
+            var cleanItemId = StripTrailingNumericLevelSuffix(parts[0].AsSpan().Trim());
+            if (parts.Length >= 3)
+            {
+                var name = parts[1].Trim();
+                if (name.Length == 0) name = cleanItemId;
+                var extra = parts[2].Trim();
+                if (extra.Length == 0 || extra is "0" or "+0")
+                    return name;
+                if (IsPositiveAsciiDigits(extra))
+                    return $"{name} +{extra}";
+                return $"{name} {extra}";
+            }
+            if (parts.Length == 2)
+            {
+                var name = parts[1].Trim();
+                return name.Length > 0 ? name : cleanItemId;
+            }
+            return cleanItemId;
+        }
+
+        var firstPipe = payload.IndexOf('|');
+        if (firstPipe >= 0)
+        {
+            var label = payload[(firstPipe + 1)..].Trim();
+            if (!label.IsEmpty) return label.ToString();
+            var idBeforePipe = payload[..firstPipe].Trim();
+            return idBeforePipe.IsEmpty ? kind.ToString() : idBeforePipe.ToString();
+        }
+
+        var aliasSearchOffset = payload.StartsWith("ability-buff:", StringComparison.OrdinalIgnoreCase)
+            ? "ability-buff:".Length
+            : 0;
+        var relativeColon = payload[aliasSearchOffset..].IndexOf(':');
+        if (relativeColon >= 0)
+        {
+            var aliasColon = aliasSearchOffset + relativeColon;
+            var alias = payload[(aliasColon + 1)..].Trim();
+            if (!alias.IsEmpty) return alias.ToString();
+            var entityId = payload[..aliasColon].Trim();
+            if (!entityId.IsEmpty) return entityId.ToString();
+        }
+
+        return payload.ToString();
+    }
+
+    private static string StripTrailingNumericLevelSuffix(ReadOnlySpan<char> itemIdSpan)
+    {
+        if (itemIdSpan.IsEmpty) return string.Empty;
+        var lastColon = itemIdSpan.LastIndexOf(':');
+        if (lastColon > 0 && lastColon + 1 < itemIdSpan.Length)
+        {
+            var suffix = itemIdSpan[(lastColon + 1)..].Trim();
+            if (suffix.Length > 0 && suffix[0] == '+')
+                suffix = suffix[1..];
+            if (!suffix.IsEmpty && AllAsciiDigits(suffix))
+                return itemIdSpan[..lastColon].Trim().ToString();
+        }
+        return itemIdSpan.ToString();
+    }
+
+    private static bool AllAsciiDigits(ReadOnlySpan<char> span)
+    {
+        for (var i = 0; i < span.Length; i++)
+            if (span[i] is < '0' or > '9') return false;
+        return span.Length > 0;
+    }
+
+    private static bool IsPositiveAsciiDigits(ReadOnlySpan<char> span)
+    {
+        if (!AllAsciiDigits(span)) return false;
+        for (var i = 0; i < span.Length; i++)
+            if (span[i] != '0') return true;
+        return false;
+    }
+
+    internal static string TakePlainRunesPrefix(string input, int maxRunes)
+    {
+        if (string.IsNullOrEmpty(input) || maxRunes <= 0) return string.Empty;
+        var count = 0;
+        var index = 0;
+        foreach (var rune in input.EnumerateRunes())
+        {
+            if (count >= maxRunes)
+                return input[..index].TrimEnd();
+            index += rune.Utf16SequenceLength;
+            count++;
+        }
+        return input.TrimEnd();
     }
 
     /// <summary>读取玩家有效身份与机器人标记；角色不存在或封禁时返回 null。</summary>

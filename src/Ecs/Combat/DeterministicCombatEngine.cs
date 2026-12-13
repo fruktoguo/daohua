@@ -67,7 +67,7 @@ public static class DeterministicCombatEngine
     /// <param name="channel">随机通道号；多目标逐位递增以隔离抽样流。</param>
     /// <returns>按抽取顺序排列的不重复存活敌人。</returns>
     public static IReadOnlyList<CombatantState> SelectEnemyTargets(CombatEncounterState encounter, ulong side, int maxTargets, double attackerCount, ulong channel)
-        => SelectTargets(encounter.Enemies, maxTargets, encounter.Seed, side, attackerCount, channel);
+        => SelectTargets(encounter.Enemies, maxTargets, encounter.Seed, side, attackerCount, channel, encounter: encounter);
 
     /// <summary>按有效威胁权重从任意存活目标列表抽取单个目标；全零威胁或忽略威胁时退化为等概率。</summary>
     /// <remarks>

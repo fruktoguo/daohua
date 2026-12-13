@@ -967,10 +967,10 @@ public static class WebSocketEndpoint
                         var singleActiveGate = singleActive is not null
                             ? await singleActive.AcquireDeviceGateAsync(riskSignals, quotaKey, riskPolicy, cancellationToken)
                             : default;
-                        WebSocketSession? kickedSession;
-                        string? kickNoticeErrorCode;
-                        string? kickNoticeMessage;
-                        int? kickCloseCode;
+                        WebSocketSession? kickedSession = null;
+                        string? kickNoticeErrorCode = null;
+                        string? kickNoticeMessage = null;
+                        int? kickCloseCode = null;
                         try
                         {
                             if (singleActive is not null)
@@ -990,15 +990,21 @@ public static class WebSocketEndpoint
                                 return;
                             }
                             session.Admitted = true;
-                            singleActive?.TrackDevicePlayer(riskSignals, quotaKey, riskPolicy, session.PlayerId);
                             kickedSession = admit.KickedSession;
                             kickNoticeErrorCode = admit.KickNoticeErrorCode;
                             kickNoticeMessage = admit.KickNoticeMessage;
                             kickCloseCode = admit.KickCloseCode;
+                            singleActive?.TrackDevicePlayer(riskSignals, quotaKey, riskPolicy, session.PlayerId);
                         }
                         finally
                         {
                             singleActiveGate.Dispose();
+                            // 一旦 Admit 已将旧会话从 SessionRegistry 摘除，无论后续二次鉴权失败、异常还是握手取消，
+                            // 都必须保证向旧会话下发挤线通知并触发关闭，杜绝脱离注册表监管的幽灵连接常驻。
+                            if (kickedSession is { } kickedToClose)
+                            {
+                                NotifyAndCloseKickedSession(kickedToClose, kickNoticeErrorCode, kickNoticeMessage, kickCloseCode);
+                            }
                         }
                         // 入表后复核一次会话令牌：封堵 HTTP 升级后、Hello 准入登记前并发登出/改密吊销会话的时间窗。
                         if (!string.IsNullOrWhiteSpace(wsSessionToken)
@@ -1013,15 +1019,6 @@ public static class WebSocketEndpoint
                         var evictedAccounts = AccountAbuse.DeviceSingleActiveCoordinator.MergeEvicted(pendingEvicted, handshakeEvicted);
                         if (kickedSession is { } kicked)
                         {
-                            // 踢线通知取号-编码-入队在被踢会话锁内完成：与其推送生产者的序号次序保持一致；
-                            // 通知错误码/文案/关闭码由准入实现提供（主仓库不持有任何防线常量）。
-                            lock (kicked.OutboundSync)
-                            {
-                                kicked.TrySend(EncodeJson(WireMessageType.Error, Guid.NewGuid(), kicked.NextOutboundSequence(),
-                                    new ErrorDto(kickNoticeErrorCode ?? "SESSION_REPLACED",
-                                        kickNoticeMessage ?? "当前连接已被其他连接替换。", null)));
-                            }
-                            kicked.RequestClose(kickCloseCode ?? 1000, "Kicked by a newer session.");
                             // 等待旧会话完成拆除再加载 Actor：杜绝新旧会话并发驱动同一聚合、
                             // 以及旧会话 finally 误删新加载 Actor 的竞态。
                             try { await kicked.TeardownCompleted.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken); }
@@ -1436,6 +1433,24 @@ public static class WebSocketEndpoint
 
         ValueTask ReadAndSend<T>(WireMessageType type, Func<CancellationToken, ValueTask<T>> read, Func<T, ValueTask> send) =>
             ReadAndSendInitialViewAsync(InitialViewReadGate, read, send, type, logger, token);
+    }
+
+    /// <summary>向已被准入表摘除的旧连接同步入队挤线错误帧并请求关闭底层 WebSocket（不依赖握手取消令牌）。</summary>
+    internal static void NotifyAndCloseKickedSession(
+        WebSocketSession kicked,
+        string? kickNoticeErrorCode,
+        string? kickNoticeMessage,
+        int? kickCloseCode)
+    {
+        // 踢线通知取号-编码-入队在被踢会话锁内完成：与其推送生产者的序号次序保持一致；
+        // 通知错误码/文案/关闭码由准入实现提供（主仓库不持有任何防线常量）。
+        lock (kicked.OutboundSync)
+        {
+            kicked.TrySend(EncodeJson(WireMessageType.Error, Guid.NewGuid(), kicked.NextOutboundSequence(),
+                new ErrorDto(kickNoticeErrorCode ?? "SESSION_REPLACED",
+                    kickNoticeMessage ?? "当前连接已被其他连接替换。", null)));
+        }
+        kicked.RequestClose(kickCloseCode ?? 1000, "Kicked by a newer session.");
     }
 
     /// <summary>限制补充读取，不占用读取席位等待慢连接；单项展示错误不切断已认证连接。</summary>

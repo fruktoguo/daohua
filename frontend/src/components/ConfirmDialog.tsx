@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 import { useT } from '../i18n'
-import { hasOpenEscPopover, isTopModalLayer, Modal } from './Modal'
+import { hasOpenEscPopover, isImeComposingKeyEvent, isTopModalLayer, Modal } from './Modal'
 
 /**
  * 二次确认通用对话框 Props
@@ -58,7 +58,7 @@ export function ConfirmDialog({
         event.key !== 'Enter' ||
         event.repeat ||
         event.defaultPrevented ||
-        event.isComposing ||
+        isImeComposingKeyEvent(event) ||
         !isTopModalLayer(layerTokenRef.current) ||
         hasOpenEscPopover()
       ) {

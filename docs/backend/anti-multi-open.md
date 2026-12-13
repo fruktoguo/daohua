@@ -63,11 +63,11 @@
 
 ## 6. 前端接缝
 
-- `network/accountSignals.ts`（主仓库）统一采集安装 ID、配置摘要、网络类型及辅助指纹；音频指纹最多等待 2 秒，不可用时返回缺失值。浏览器指纹合成算法经 `src/private/` 契约出口取自私有实现（开源 stub 恒返回 null）。
+- `network/accountSignals.ts`（主仓库）统一采集安装 ID、配置摘要、网络类型及辅助指纹；音频指纹最多等待 2 秒，不可用时返回缺失值。浏览器指纹合成算法经 `frontend/src/private/` 契约出口取自私有实现（开源 stub 恒返回 null）。
 - `account.ts` 注册/登录发送 `riskSignals`；`gameClient.ts` Hello 发送 `deviceId`、`deviceConfigHash`、`deviceFingerprint` 与 `moduleDeclaration`（私有实现内嵌模块 ID，stub 恒 null）。
-- 私有实现（挂载于 `src/private-impl/`）：`tabGuard.ts` 使用 BroadcastChannel 竞逐，无该能力时使用 localStorage 租约。被阻断页可接管；拆除停止心跳并清除自身租约。
+- 私有实现（挂载于 `frontend/src/private-impl/`）：`tabGuard.ts` 使用 BroadcastChannel 竞逐，无该能力时使用 localStorage 租约。被阻断页可接管；拆除停止心跳并清除自身租约。
 - 私有 `index.ts` 安装/释放守卫，读取 HelloAck，并每 30 秒读取 `GET /api/v1/auth/client-policy`。关闭后已阻断标签页自动解除并连接；客户端只收到标签互斥布尔值，不获得服务端评分策略。
-- `App.tsx` 负责阻断页与解除事件，仅经 `src/private/` 稳定出口交互。无需新增游戏全局状态。
+- `App.tsx` 负责阻断页与解除事件，仅经 `frontend/src/private/` 稳定出口交互。无需新增游戏全局状态。
 
 ## 7. 运维与留存
 

@@ -1288,6 +1288,7 @@ export const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   PERSON_ACCOUNT_LIMIT: 'common.net.wsError.riskCheckFailed',
   RISK_SCORE_TOO_HIGH: 'common.net.wsError.riskCheckFailed',
   ACCOUNT_RISK_REJECTED: 'common.net.wsError.riskCheckFailed',
+  INVALID_RISK_SIGNALS: 'common.net.wsError.riskCheckFailed',
   DEDICATED_CLIENT_REQUIRED: 'common.net.dedicatedClientRequired',
   SESSION_EXPIRED: 'common.net.sessionExpired',
   SESSION_CLOSED: 'common.net.sessionExpired',

@@ -1,6 +1,6 @@
 import { memo, useState, useEffect } from 'react'
 import { isExternalLocaleActive } from '../game/entityNames'
-import { useAccountStore } from '../network/account'
+import { resolveTapTapLoginErrorKey, useAccountStore } from '../network/account'
 import { getApiUrl } from '../network/apiUrl'
 import { useT } from '../i18n'
 
@@ -94,7 +94,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
     } else if (params.get('login_error')) {
       const errCode = params.get('login_error')
       window.history.replaceState({}, document.title, window.location.pathname)
-      setError(errCode === 'taptap_canceled' ? t('app.login.tapTapCanceled') : t('app.login.tapTapAuthFailed'))
+      setError(t(resolveTapTapLoginErrorKey(errCode)))
     }
   }, [onLoggedIn, t])
 

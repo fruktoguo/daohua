@@ -174,25 +174,31 @@ internal sealed class ReferenceCombatConsumableWindow(PlayerAggregate player, Ga
     /// <summary>本窗口内已对持续消耗品槽完成时长扣减的战斗内时钟游标。</summary>
     internal double SustainedDrainedUntil { get; set; } = initialBattleSeconds;
 
-    /// <summary>先按需评估条件触发型持续消耗品补能，再以级联循环激活所有满足条件的即时消耗品（上限 256 趟防异常配表死循环），并累加资产差量。</summary>
+    /// <summary>以双向级联循环（上限 256 趟防异常配表死循环）依次评估持续消耗品耗尽补能与即时消耗品触发，并累加资产差量。</summary>
     internal void Evaluate(DateTimeOffset at, CombatEncounterState battle, CombatFactDelta? wake = null)
     {
-        if (!panelFrozen && CombatActionRules.HasRechargeableCombatSustainedCandidate(player, catalog, battle))
-        {
-            Dictionary<AssetKey, double>? sustainedDeltas = deltas;
-            SimulationEventTail? eventTail = events;
-            var stepConsumed = Math.Max(0, battle.ElapsedSeconds - SustainedDrainedUntil);
-            CombatSustainedItemSystem.Apply(null, player, catalog, wallet, battle,
-                actionInstanceId, actionId, at, ref sustainedDeltas, ref eventTail, stepConsumed);
-            SustainedDrainedUntil = battle.ElapsedSeconds;
-        }
         for (var pass = 0; pass < 256; pass++)
         {
-            // 首趟按边界事实增量定向唤醒；后续趟为级联自触发，执行全量条件复查。
+            var progressed = false;
+            var pendingBattleSeconds = Math.Max(0, battle.ElapsedSeconds - SustainedDrainedUntil);
+            if (!panelFrozen && CombatActionRules.HasRechargeableCombatSustainedCandidate(player, catalog, battle, pendingBattleSeconds))
+            {
+                Dictionary<AssetKey, double>? sustainedDeltas = deltas;
+                SimulationEventTail? eventTail = events;
+                var recharged = CombatSustainedItemSystem.Apply(null, player, catalog, wallet, battle,
+                    actionInstanceId, actionId, at, ref sustainedDeltas, ref eventTail, pendingBattleSeconds);
+                SustainedDrainedUntil = battle.ElapsedSeconds;
+                if (recharged)
+                    progressed = true;
+            }
+            // 首趟且持续槽未注入新状态时按边界事实增量定向唤醒；后续趟为级联自触发，执行全量条件复查。
             var spent = ActionExecutionRules.ActivateInstantConsumables(player, catalog, wallet, at, events, live, battle, deltas,
-                pass == 0 ? wake : null);
-            if (spent.Count == 0) break;
-            foreach (var delta in spent) deltas[delta.Asset] = deltas.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
+                pass == 0 && !progressed ? wake : null);
+            if (spent.Count > 0)
+            {
+                foreach (var delta in spent) deltas[delta.Asset] = deltas.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
+            }
+            if (!progressed && spent.Count == 0) break;
         }
     }
 

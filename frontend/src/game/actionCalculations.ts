@@ -205,14 +205,14 @@ interface CalculateActionParams {
   action: ActionDefinition
   inventory: readonly InventoryItem[] | InventoryItem[] | Record<string, number>
   items: readonly ItemDefinition[] | ItemDefinition[]
-  autoUseSlots?: Record<AutoUseBarType, AutoUseSlot[]>
+  autoUseSlots?: Partial<Record<AutoUseBarType, AutoUseSlot[]>>
   world?: {
     nodeId?: string | null
     locationName?: string
     cultivationMultiplier?: number
     buildingEffects?: NodeBuildingEffectSet
   }
-  stats?: Stats
+  stats?: Partial<Stats>
   /** 动态行动参数（如灵石注灵档位 spiritStone: 1/10/100 等） */
   parameters?: Record<string, number> | null
   /** 装配快照：技艺经验表与已装备列表（技艺等级/技艺工具耗时加成来源） */
@@ -227,6 +227,53 @@ interface CalculateActionParams {
     slot?: string
     techniqueBonus?: { technique: string; speedRatio: number; enhancementSuccessBonus?: number } | null
   }[]
+}
+
+/** 全局共享的空背包数量表（冻结对象） */
+const EMPTY_WATCHED_INVENTORY_MAP: Readonly<Record<string, number>> = Object.freeze({})
+
+/**
+ * 为行动弹窗按需提取关注物品（配方输入、灵石注灵、感悟成本、当前生效持续消耗品）的基础变体持有量签名，
+ * 使无关背包物品增减或高频状态刷新不会触发 ActionModal 重渲染。
+ */
+export function buildActionModalInventorySignature(
+  inventory: readonly InventoryItem[],
+  watchedItemIds: readonly string[],
+): string {
+  if (watchedItemIds.length === 0) return ''
+  const amounts = new Map<string, number>()
+  for (const id of watchedItemIds) {
+    amounts.set(id, 0)
+  }
+  const matched = new Set<string>()
+  for (const item of inventory) {
+    if (!item.variant && amounts.has(item.itemId) && !matched.has(item.itemId)) {
+      amounts.set(item.itemId, item.amount)
+      matched.add(item.itemId)
+      if (matched.size === amounts.size) break
+    }
+  }
+  let sig = ''
+  for (let i = 0; i < watchedItemIds.length; i++) {
+    const id = watchedItemIds[i]
+    if (i > 0) sig += '|'
+    sig += `${id}:${amounts.get(id) ?? 0}`
+  }
+  return sig
+}
+
+/** 将 buildActionModalInventorySignature 产出的标量签名还原为 {itemId: amount} 只读映射 */
+export function parseActionModalInventorySignature(signature: string): Readonly<Record<string, number>> {
+  if (!signature) return EMPTY_WATCHED_INVENTORY_MAP
+  const map: Record<string, number> = {}
+  for (const part of signature.split('|')) {
+    const sep = part.lastIndexOf(':')
+    if (sep <= 0) continue
+    const itemId = part.slice(0, sep)
+    const amount = Number(part.slice(sep + 1))
+    map[itemId] = Number.isFinite(amount) ? amount : 0
+  }
+  return map
 }
 
 /** 兼容背包数组与 {itemId: amount} 映射两种入参形态的持有量查询；数组形态只计基础变体行 */

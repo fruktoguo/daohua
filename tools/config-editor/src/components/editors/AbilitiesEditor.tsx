@@ -67,6 +67,7 @@ export function AbilitiesEditor() {
 
   const handleAdd = () => {
     const newId = `ability.new-${Date.now().toString(36)}`;
+    const inheritedSourceFile = currentAbility?._sourceFile || abilities[0]?._sourceFile;
     const newAbility: AbilityConfig = {
       id: newId,
       name: '新神通法诀',
@@ -84,7 +85,8 @@ export function AbilitiesEditor() {
       flatDamage: 0,
       defaultTriggers: [
         { dependency: 'target-enemy', condition: 'current-hp', comparator: 'greater-than-equal', value: 1, buffId: null }
-      ]
+      ],
+      ...(inheritedSourceFile ? { _sourceFile: inheritedSourceFile } : {})
     };
     updateConfig('abilities.json', prev => [newAbility, ...prev]);
     setSelectedId(newId);
@@ -489,6 +491,9 @@ export function AbilitiesEditor() {
             {(() => {
               const hasAttackConversion = Boolean(currentAbility.attackConversion);
               const multiBuffSummary = [
+                currentAbility.onHitBuff ? 'onHitBuff' : null,
+                currentAbility.selfBuff ? 'selfBuff' : null,
+                currentAbility.channelingAttackedBuff ? 'channelingAttackedBuff' : null,
                 Array.isArray(currentAbility.buffs) && currentAbility.buffs.length > 0
                   ? `buffs×${currentAbility.buffs.length}`
                   : null,

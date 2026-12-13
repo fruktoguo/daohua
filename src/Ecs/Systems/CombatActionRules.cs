@@ -406,9 +406,14 @@ internal static class CombatActionRules
         {
             var drainedFrom = sustainedDrainedUntil ?? execution?.BattleSustainedDrainedUntil ?? battleFrom;
             var tailConsumed = Math.Clamp(battleState.ElapsedSeconds - drainedFrom, 0, consumed);
-            var sustainedAt = from.AddSecondsExact(actionElapsedBeforeCombat + consumed);
-            CombatSustainedItemSystem.Apply(execution, player, gameData, assetBalances, battleState,
-                action.Id, definition.Id, sustainedAt, ref deltas, ref events, tailConsumed);
+            if (tailConsumed > 0
+                || drainedFrom <= battleFrom
+                || HasRechargeableCombatSustainedCandidate(player, gameData, battleState))
+            {
+                var sustainedAt = from.AddSecondsExact(actionElapsedBeforeCombat + consumed);
+                CombatSustainedItemSystem.Apply(execution, player, gameData, assetBalances, battleState,
+                    action.Id, definition.Id, sustainedAt, ref deltas, ref events, tailConsumed);
+            }
             if (execution is not null)
                 execution.BattleSustainedDrainedUntil = battleState.ElapsedSeconds;
         }
@@ -1906,24 +1911,31 @@ internal static class CombatActionRules
         }
         var effectiveCooldown = DeterministicCombatEngine.ResolveConsumableCooldownSeconds(
             item, consumable, player.Progression.TraitIds, traitLevels);
-        var matchIndex = -1;
+        var cooldownUntil = eventUnix + effectiveCooldown;
+        var uniqueEffect = consumable.UniqueEffect;
+        var settingsTouched = false;
         for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
         {
             var slot = player.Settings.AutoUseSlots[s];
-            if (!slot.Enabled || slot.ItemId != item.Id.Value
+            if (string.IsNullOrEmpty(slot.ItemId)
                 || !string.Equals(slot.ActionType, Domain.GameData.AutoUseBar.Combat, StringComparison.OrdinalIgnoreCase))
                 continue;
-            if (matchIndex < 0) matchIndex = s;
-            if (slot.CooldownUntilUnixSeconds <= eventUnix + 1e-9) { matchIndex = s; break; }
-        }
-        if (matchIndex >= 0)
-        {
-            player.Settings.AutoUseSlots[matchIndex] = player.Settings.AutoUseSlots[matchIndex] with
+            var sameItem = string.Equals(slot.ItemId, item.Id.Value, StringComparison.Ordinal);
+            var sameUniqueEffect = !sameItem
+                && uniqueEffect != ConsumableUniqueEffect.None
+                && gameData.Items.TryGetValue(new ItemId(slot.ItemId), out var slotItem)
+                && slotItem.Consumable?.UniqueEffect == uniqueEffect;
+            if (!sameItem && !sameUniqueEffect)
+                continue;
+            var mergedCooldown = Math.Max(slot.CooldownUntilUnixSeconds, cooldownUntil);
+            if (mergedCooldown != slot.CooldownUntilUnixSeconds)
             {
-                CooldownUntilUnixSeconds = eventUnix + effectiveCooldown
-            };
-            player.MarkDirty(PlayerSectionKind.Settings);
+                player.Settings.AutoUseSlots[s] = slot with { CooldownUntilUnixSeconds = mergedCooldown };
+                settingsTouched = true;
+            }
         }
+        if (settingsTouched)
+            player.MarkDirty(PlayerSectionKind.Settings);
         if (string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal))
         {
             player.Combat.TalismanCooldowns[item.Id.Value] = Math.Max(
@@ -2606,18 +2618,20 @@ internal static class CombatActionRules
     }
 
     /// <summary>
-    /// 零分配快检：当前单人战斗仍在运行、玩家存活，且至少存在一个待补能（<c>RemainingDurationSeconds &lt;= 0</c>）的战斗持续消耗品槽。
+    /// 零分配快检：当前单人战斗仍在运行、玩家存活，且至少存在一个已空或扣减本段未结战斗秒数后即耗尽（<c>RemainingDurationSeconds - step &lt;= 1e-7</c>）的战斗持续消耗品槽。
     /// </summary>
     internal static bool HasRechargeableCombatSustainedCandidate(
         IPlayerResourceContext player,
         GameDataCatalog gameData,
-        CombatEncounterState battle)
+        CombatEncounterState battle,
+        double pendingBattleSeconds = 0)
     {
         if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive) return false;
+        var step = Math.Max(0, pendingBattleSeconds);
         for (var index = 0; index < player.Settings.AutoUseSlots.Count; index++)
         {
             if (!TryGetCombatSustainedSlot(player, gameData, index, out var slot, out _, out _)) continue;
-            if (slot.RemainingDurationSeconds <= 0) return true;
+            if (slot.RemainingDurationSeconds - step <= 1e-7) return true;
         }
         return false;
     }
