@@ -477,7 +477,7 @@
           </div>
           <div class="monster-grid" id="monsterPreviewGrid"></div>
           <p class="hint">
-            注：此处按「新模块化基准玩家（含装备/特质/内功/灵根/Buff 提供的特殊增伤、暴伤与减伤）」对抗「以新基准为底座派生的同级怪物（妖兽 80%/300%HP、精英 120%/500%HP、妖王 150%/2000%HP）」估算单发伤害、减伤率、暴击率、闪避率与单怪估算 TTK。若把「保留旧 Lv18+ 怪物补偿」取消勾选，即可验证新基准在**零怪物外挂补丁**下的实战手感！
+            注：此处按「新模块化基准玩家（含装备/特质/内功/灵根/Buff 提供的特殊增伤、暴伤与减伤）」对抗「以新基准为底座派生的同级怪物（妖兽 70%/100%HP、精英 90%/200%HP、妖王 120%/500%HP）」估算单发伤害、减伤率、暴击率、闪避率与单怪估算 TTK。若把「保留旧 Lv18+ 怪物补偿」取消勾选，即可验证新基准在**零怪物外挂补丁**下的实战手感！
           </p>
         </div>
       </section>
@@ -1371,7 +1371,7 @@
       const p = playerRow.stats;
       const pm = playerRow.meta;
 
-      const attrMult = rankKind === 'boss' ? 1.5 : rankKind === 'elite' ? 1.2 : 0.8;
+      const attrMult = rankKind === 'boss' ? 1.2 : rankKind === 'elite' ? 0.9 : 0.7;
       const hpMult = rankKind === 'boss' ? (monsterOpts.hpBoss ?? 5.0) : rankKind === 'elite' ? (monsterOpts.hpElite ?? 2.0) : (monsterOpts.hpMinion ?? 1.0);
       const post18Step = rankKind === 'boss' ? 0.03 : 0.02;
       const post18Mult = monsterOpts.post18 ? (1 + post18Step * Math.max(0, lv - 18)) : 1.0;
@@ -2257,9 +2257,9 @@
 
       // 怪物同构 & 战斗手感验算
       const ranks = [
-        { key: 'minion', title: '同级妖兽 (Minion)', badge: `80% 全属性 / ${Math.round(state.monsterOpts.hpMinion * 100)}% HP`, color: '#3fb950' },
-        { key: 'elite',  title: '同级精英 (Elite)',  badge: `120% 全属性 / ${Math.round(state.monsterOpts.hpElite * 100)}% HP`, color: '#e3b341' },
-        { key: 'boss',   title: '同级妖王 (Boss)',   badge: `150% 全属性 / ${Math.round(state.monsterOpts.hpBoss * 100)}% HP`, color: '#f85149' },
+        { key: 'minion', title: '同级妖兽 (Minion)', badge: `70% 全属性 / ${Math.round(state.monsterOpts.hpMinion * 100)}% HP`, color: '#3fb950' },
+        { key: 'elite',  title: '同级精英 (Elite)',  badge: `90% 全属性 / ${Math.round(state.monsterOpts.hpElite * 100)}% HP`, color: '#e3b341' },
+        { key: 'boss',   title: '同级妖王 (Boss)',   badge: `120% 全属性 / ${Math.round(state.monsterOpts.hpBoss * 100)}% HP`, color: '#f85149' },
       ];
       document.getElementById('monsterPreviewGrid').innerHTML = ranks.map(rk => {
         const sim = simulateMatchup(cur, rk.key, state.monsterOpts);

@@ -281,7 +281,7 @@ export function resolveDungeonMonsterForDisplay(
     if (anchor) {
       resolvedTier = anchor.tier
       const rawRank = (monster.rank ?? 'normal').toLowerCase()
-      const attrMult = rawRank === 'boss' ? 1.5 : rawRank === 'elite' ? 1.2 : 0.8
+      const attrMult = rawRank === 'boss' ? 1.2 : rawRank === 'elite' ? 0.9 : 0.7
       const hpMult = rawRank === 'boss' ? 5.0 : rawRank === 'elite' ? 2.0 : 1.0
       const attackMult = dynLvl <= 1 ? 0.6 : dynLvl >= 24 ? 0.8 : 0.6 + (0.2 * (dynLvl - 1.0)) / 23.0
       const weights = ('weights' in monster ? monster.weights : null) ?? null

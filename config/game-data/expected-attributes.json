@@ -605,9 +605,9 @@
       "monstersPerWave": 3,
       "bossWaveFrequency": "每 20 波",
       "eliteWaveFrequency": "每 5 波 (非 Boss 波)",
-      "minionAttributes": "80% 全属性, 100% 生命值",
-      "eliteAttributes": "120% 全属性, 200% 生命值",
-      "bossAttributes": "150% 全属性, 500% 生命值"
+      "minionAttributes": "70% 全属性, 100% 生命值",
+      "eliteAttributes": "90% 全属性, 200% 生命值",
+      "bossAttributes": "120% 全属性, 500% 生命值"
     },
     "growthCurveModel": {
       "type": "quadratic",

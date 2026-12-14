@@ -135,9 +135,9 @@ test('模块化期望基准（TS 求解器）：怪物生命层次采用 1.0× /
   assert.equal(built.combatMonsters.get('enemy.t-lv30-m').stats.maxHitpoints, 1000)
   assert.equal(built.combatMonsters.get('enemy.t-lv30-e').stats.maxHitpoints, 2000)
   assert.equal(built.combatMonsters.get('enemy.t-lv30-b').stats.maxHitpoints, 5000)
-  assert.equal(built.combatMonsters.get('enemy.t-lv30-m').stats.defense, 80)
-  assert.equal(built.combatMonsters.get('enemy.t-lv30-e').stats.defense, 120)
-  assert.equal(built.combatMonsters.get('enemy.t-lv30-b').stats.defense, 150)
+  assert.equal(built.combatMonsters.get('enemy.t-lv30-m').stats.defense, 70)
+  assert.equal(built.combatMonsters.get('enemy.t-lv30-e').stats.defense, 90)
+  assert.equal(built.combatMonsters.get('enemy.t-lv30-b').stats.defense, 120)
 
   // 非法通道快失败
   const badModel = structuredClone(liveCatalogJson.expectedConfig.baselineModel)

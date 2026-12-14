@@ -678,7 +678,7 @@ function buildMonsterDefinition(
         ? CombatMonsterRank.Boss
         : CombatMonsterRank.Minion;
   const attrMultiplier =
-    rank === CombatMonsterRank.Elite ? 1.2 : rank === CombatMonsterRank.Boss ? 1.5 : 0.8;
+    rank === CombatMonsterRank.Elite ? 0.9 : rank === CombatMonsterRank.Boss ? 1.2 : 0.7;
   // 怪物生命层次倍率（TASK-20261213-01）：普通 1.0× / 精英 2.0× / 妖王 5.0×；原 Lv.18+ 外挂补丁已移除。
   const hpMultiplier =
     rank === CombatMonsterRank.Elite ? 2.0 : rank === CombatMonsterRank.Boss ? 5.0 : 1.0;

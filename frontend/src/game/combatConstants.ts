@@ -296,15 +296,15 @@ export function getAbilityCumulativeExpForLevel(level: number): number {
  */
 export const NON_PLAYER_UNIT_TIERS = {
   normal: {
-    allStatsMultiplier: 0.8,
+    allStatsMultiplier: 0.7,
     hpMultiplier: 1.0,
   },
   elite: {
-    allStatsMultiplier: 1.2,
+    allStatsMultiplier: 0.9,
     hpMultiplier: 2.0,
   },
   boss: {
-    allStatsMultiplier: 1.5,
+    allStatsMultiplier: 1.2,
     hpMultiplier: 5.0,
   },
 } as const

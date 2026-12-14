@@ -64,12 +64,12 @@ public sealed class MonsterDropTableValidationTests
         var palmCost = JsonRead.Number(wood.Skills[0].Ability, "manaCost", 0);
         Assert.True(wood.Stats.MaxManapoints >= palmCost && wood.Stats.MaxManapoints < palmCost * 2,
             $"木灵 MP={wood.Stats.MaxManapoints} 应落在 [{palmCost}, {palmCost * 2}) 以恰好施放一次掌心雷。");
-        Assert.Equal(7, wood.Stats.MaxManapoints, 0);
+        Assert.Equal(6, wood.Stats.MaxManapoints, 0);
 
         Assert.True(catalog.CombatMonsters.TryGetValue("enemy.fire-spirit", out var fire));
         var blastCost = JsonRead.Number(fire.Skills[0].Ability, "manaCost", 0);
         Assert.True(fire.Stats.MaxManapoints >= blastCost && fire.Stats.MaxManapoints < blastCost * 2,
             $"火灵 MP={fire.Stats.MaxManapoints} 应落在 [{blastCost}, {blastCost * 2}) 以恰好施放一次轰炎。");
-        Assert.Equal(28, fire.Stats.MaxManapoints, 0);
+        Assert.Equal(24, fire.Stats.MaxManapoints, 0);
     }
 }

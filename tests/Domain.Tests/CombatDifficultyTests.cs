@@ -176,7 +176,7 @@ public sealed class CombatDifficultyTests
         Assert.Equal(new CombatEffectProfile(12, 7, 15, 22, 35), monster.Stats.Effects);
     }
 
-    /// <summary>怪物生命层次按 1.0× / 2.0× / 5.0× 推导，且不再对 18 级后额外施加旧线性补丁。</summary>
+    /// <summary>怪物全属性按 70% / 90% / 120%、生命层次按 1.0× / 2.0× / 5.0× 推导，且不再对 18 级后额外施加旧线性补丁。</summary>
     [Fact]
     public void ParseMonsterDefinitions_AppliesRankHpMultipliersWithoutPost18Patch()
     {
@@ -206,25 +206,25 @@ public sealed class CombatDifficultyTests
         var lv30Elite = catalog.CombatMonsters["enemy.lv30-elite"].Stats;
         var lv30Boss = catalog.CombatMonsters["enemy.lv30-boss"].Stats;
 
-        // 18 级普通怪：HP = 1000 * 1.0 = 1000，AD = ceil(100 * 0.8 * (0.6 + 0.2*17/23)) = 60，Armor = 100 * 0.8 = 80
+        // 18 级普通怪：HP = 1000 * 1.0 = 1000，AD = ceil(100 * 0.7 * (0.6 + 0.2*17/23)) = 53，Armor = 100 * 0.7 = 70
         Assert.Equal(1000, lv18Minion.MaxHitpoints);
-        Assert.Equal(60, lv18Minion.AttackPower);
-        Assert.Equal(80, lv18Minion.Defense);
+        Assert.Equal(53, lv18Minion.AttackPower);
+        Assert.Equal(70, lv18Minion.Defense);
 
-        // 30 级普通怪（无 18 级后线性补丁；>=24 级攻击阶梯满额 0.8 -> AD = 100 * 0.8 * 0.8 = 64）
+        // 30 级普通怪（无 18 级后线性补丁；>=24 级攻击阶梯满额 0.8 -> AD = 100 * 0.7 * 0.8 = 56）
         Assert.Equal(1000, lv30Minion.MaxHitpoints);
-        Assert.Equal(64, lv30Minion.AttackPower);
-        Assert.Equal(80, lv30Minion.Defense);
+        Assert.Equal(56, lv30Minion.AttackPower);
+        Assert.Equal(70, lv30Minion.Defense);
 
-        // 30 级精英：HP = 1000 * 2.0 = 2000，AD = 100 * 1.2 * 0.8 = 96，Armor = 100 * 1.2 = 120
+        // 30 级精英：HP = 1000 * 2.0 = 2000，AD = 100 * 0.9 * 0.8 = 72，Armor = 100 * 0.9 = 90
         Assert.Equal(2000, lv30Elite.MaxHitpoints);
-        Assert.Equal(96, lv30Elite.AttackPower);
-        Assert.Equal(120, lv30Elite.Defense);
+        Assert.Equal(72, lv30Elite.AttackPower);
+        Assert.Equal(90, lv30Elite.Defense);
 
-        // 30 级妖王：HP = 1000 * 5.0 = 5000，AD = 100 * 1.5 * 0.8 = 120，Armor = 100 * 1.5 = 150
+        // 30 级妖王：HP = 1000 * 5.0 = 5000，AD = 100 * 1.2 * 0.8 = 96，Armor = 100 * 1.2 = 120
         Assert.Equal(5000, lv30Boss.MaxHitpoints);
-        Assert.Equal(120, lv30Boss.AttackPower);
-        Assert.Equal(150, lv30Boss.Defense);
+        Assert.Equal(96, lv30Boss.AttackPower);
+        Assert.Equal(120, lv30Boss.Defense);
 
         // 点数通道按 CombatGrowthCurve 随等级统一注入，同级各层次一致
         Assert.Equal(lv30Minion.CriticalDamagePoints, lv30Boss.CriticalDamagePoints);

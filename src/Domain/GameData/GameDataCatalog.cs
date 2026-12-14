@@ -1510,9 +1510,9 @@ public sealed class GameDataCatalog
             "boss" => CombatMonsterRank.Boss,
             _ => CombatMonsterRank.Minion
         };
-        var attrMultiplier = rank switch { CombatMonsterRank.Elite => 1.2, CombatMonsterRank.Boss => 1.5, _ => 0.8 };
-        // 怪物生命层次倍率（TASK-20261213-01 / 总纲 §7.3.1）：普通 1.0× / 精英 2.0× / 妖王 5.0×。
+        // 怪物全属性倍率（普通 70% / 精英 90% / 妖王 120%）与生命层次倍率（1.0× / 2.0× / 5.0×），
         // 原 Lv.18+ 外挂线性补丁已由模块化 baselineModel 替代并移除。
+        var attrMultiplier = rank switch { CombatMonsterRank.Elite => 0.9, CombatMonsterRank.Boss => 1.2, _ => 0.7 };
         var hpMultiplier = rank switch { CombatMonsterRank.Elite => 2.0, CombatMonsterRank.Boss => 5.0, _ => 1.0 };
         // 成长点数全单位同构：与玩家属性解析共用 CombatGrowthCurve 单点实现，
         // 折算为点数注入对应通道（下方与 modifiers 同池相加）。
