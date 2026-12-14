@@ -114,6 +114,8 @@ internal static class CombatItemTags
     {
         if (medicine.Unit is { } unit)
         {
+            // 战内倒地单位不得被丹药直接奶活（复活仅由复活相位统一结算），避免出现存活但残留 RespawnAtSeconds 的矛盾态。
+            if (!unit.IsAlive) return (0, 0);
             var hpBefore = unit.Hitpoints;
             var mpBefore = unit.Manapoints;
             unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + medicine.Hitpoints);

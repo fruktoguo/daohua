@@ -122,7 +122,7 @@ public sealed class PvePhaseRuntimeTests
     }
 
     [Fact]
-    public async Task LethalDungeonBoundaryLetsTalismanClearOverruleNaturalLoss()
+    public async Task LethalDungeonBoundaryBlocksDownedTalismanAndMatchesInlineAdvance()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var (snapshot, balance, target) = await PrepareTalismanDoubleDown(catalog);
@@ -133,26 +133,20 @@ public sealed class PvePhaseRuntimeTests
         await runtime.RunPlayerOnceAsync(id, target);
         var result = Assert.IsType<Domain.Simulation.SimulationResult>(runtime.DrainSimulationResult(id));
         var atOne = observer.Frames.Where(frame => frame.At == 1).ToArray();
-        Assert.Equal([CombatOutcome.EnemyWon, CombatOutcome.PlayerWon], atOne.Select(frame => frame.Outcome));
-        Assert.All(atOne, frame => Assert.Equal(0, frame.PlayerHp));
+        // 玩家在 t=1 被击倒进入团灭终局后，不得再经滞后资源池激活即时消耗品翻盘或诈尸。
+        Assert.Equal([CombatOutcome.EnemyWon], atOne.Select(frame => frame.Outcome));
+        Assert.Equal(0, atOne[0].PlayerHp);
         Assert.True(atOne[0].EnemyHp > 0);
-        Assert.Equal(0, atOne[1].EnemyHp);
-        Assert.Equal(atOne[0].Sequence, atOne[1].Sequence);
-        // A 保留原倒地、复活、胜利业务事件；终局 Tag 不新增战斗帧。
-        Assert.Equal(["auto-use.activated", "combat.lost", "combat.respawned", "combat.won"],
-            result.Events.Select(e => e.Code));
-        Assert.All(result.Events, e => Assert.Equal(target, e.At));
-        Assert.Equal(-1, Assert.Single(result.AssetDeltas, d => d.Asset == balance.Asset).QuantityDelta);
-        var next = Assert.Single(runtime.ExportSnapshot(id).State.Actions).Expedition!;
-        Assert.Equal(CombatExpeditionPhase.Search, next.Phase);
-        Assert.Equal(2, next.WaveNumber);
+        Assert.DoesNotContain(result.Events, e => e.Code == "auto-use.activated");
+        Assert.Contains(result.Events, e => e.Code == "combat.lost");
+        Assert.DoesNotContain(result.AssetDeltas, d => d.Asset == balance.Asset);
+        Assert.Equal(1, runtime.GetAssetBalances(id)[balance.Asset]);
 
         var aggregate = PlayerAggregate.Restore(snapshot);
         var wallet = new AssetWallet(aggregate.PlayerId);
         wallet.Apply(new AssetDelta(balance.PlayerId, balance.Asset, balance.Quantity, "test"));
         var inline = SimulationEngine.AdvanceTo(aggregate, target, catalog, wallet);
         Assert.Equal(result.Events.Select(e => (e.At, e.Code, e.Message)), inline.Events.Select(e => (e.At, e.Code, e.Message)));
-        // 两个 A 入口的差量枚举顺序原本不同，只比较资产条目；事件仍逐条对序。
         Assert.Equal(OrderedAssets(result.AssetDeltas), OrderedAssets(inline.AssetDeltas));
 
         static IEnumerable<AssetDelta> OrderedAssets(IEnumerable<AssetDelta> deltas)

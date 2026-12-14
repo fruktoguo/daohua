@@ -549,7 +549,7 @@ internal static partial class ActionExecutionRules
         CombatFactDelta? wakeDelta = null)
     {
         RuntimeInstrumentation.Count("consumable.eval_calls");
-        if (player.Actions.Count == 0 || player.Resources.Hitpoints <= 0) return [];
+        if (player.Actions.Count == 0) return [];
         // 参与会话期间不激活即时消耗品：共享剧本的全部输入必须来自开打定格 spec
         // （含检查点恢复与计算节点重放验算）；成员钱包/槽位不在定格公共输入内，
         // 实时扣件会使同一剧本的推演输入不可复现 → 状态分歧。
@@ -572,15 +572,27 @@ internal static partial class ActionExecutionRules
         }
         if (!anyEnabled && !anyAbilityTalisman) return [];
         // 存活战斗态直取：战斗用品相位经 liveState 传入正在推进的遭遇，绕开 TryReuse
-        // 的文档时钟守卫——窗口中段行动文档快照天然滞后于内存态，守卫失配只是「尚未回写」
-        // 而非真错位；守卫仍保留给跨步复用场景，live 未持会话时退回文档快照路径。
+        // 的文档时钟守卫——窗口中段行动文档快照与 player.Resources 天然滞后于内存态，
+        // 存活与时间冻结判定必须以 liveBattle.Player 为唯一权威，防止刚倒地进入复活读条的单位
+        // 误读窗口起点残留正血量而激活丹药「诈尸」并留下与存活状态矛盾的 RespawnAtSeconds。
         CombatEncounterState? liveBattle = liveState;
         if (liveBattle is null && live is not null && player.Actions[0] is QueuedAction liveAction
             && liveAction.Expedition is { } liveExpedition
             && live.TryReuse(liveAction, liveExpedition, out var liveEntry))
             liveBattle = liveEntry!.Battle;
-        // 通用单位级时间冻结（如「归寂」）：玩家时间静止期间暂停主动触发即时消耗品（含冷恢复 liveBattle == null 快照回查）。
-        if (liveBattle is not null ? liveBattle.Player.IsTimeFrozen : IsSnapshotPlayerTimeFrozen(player)) return [];
+        if (liveBattle is not null)
+        {
+            if (!liveBattle.Player.IsAlive || liveBattle.Player.IsTimeFrozen) return [];
+        }
+        else
+        {
+            if (player.Resources.Hitpoints <= 0 || IsSnapshotPlayerTimeFrozen(player)) return [];
+            if (player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat } snapExpedition
+                && (snapExpedition.PlayerHitpoints <= 1e-12
+                    || snapExpedition.PlayerState?.Hitpoints <= 1e-12
+                    || snapExpedition.PlayerRespawnAtSeconds is not null))
+                return [];
+        }
         var actionBarId = Domain.GameData.AutoUseBar.For(catalog.Actions.Get(player.Actions[0].Intent.ActionId));
         List<AssetDelta>? deltas = null;
         var now = at.ToUnixTimeMilliseconds() / 1000d;
@@ -600,6 +612,8 @@ internal static partial class ActionExecutionRules
         var totalCandidateCount = slots.Count + (anyAbilityTalisman ? Math.Max(0, abilitySlotCount - firstAbilitySlot) : 0);
         for (var i = 0; i < totalCandidateCount; i++)
         {
+            if (liveBattle is not null ? !liveBattle.Player.IsAlive : player.Resources.Hitpoints <= 0)
+                break;
             var isAbilityTalismanSlot = i >= slots.Count;
             AutoUseSlotState slot = default!;
             var abilitySlotIdx = -1;

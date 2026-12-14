@@ -199,4 +199,117 @@ public sealed class ConsumableTriggerRegressionTests
         second.AssetDeltas.ToList().ForEach(wallet.Apply);
         Assert.DoesNotContain(player.Buffs.Active, b => b.BuffId == "buff.zhixue");
     }
+
+    [Fact]
+    public async Task InstantHealPill_DoesNotReviveDownedPlayerMidWindowOrCorruptRespawnSnapshot()
+    {
+        var healPill = new ItemId("item.test-dahuan");
+        var buffPill = new ItemId("item.test-huangya");
+        var healPillJson = """
+            {"id":"item.test-dahuan","name":"测试大还丹","kind":"consumable","category":"consumable","subCategory":"pill",
+             "consumable":{"usableInActionTypes":["combat"],"cooldownSeconds":60,"hitpointRestore":500,
+             "triggers":[{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than-equal","value":70}]}}
+            """;
+        var buffPillJson = """
+            {"id":"item.test-huangya","name":"测试黄芽丹","kind":"consumable","category":"consumable","subCategory":"pill",
+             "consumable":{"usableInActionTypes":["combat"],"cooldownSeconds":60,
+             "buffs":[{"buffId":"buff.huangya","name":"黄芽丹·润脉","durationSeconds":30,"hpRegen":150}],
+             "triggers":[{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than-equal","value":70}]}}
+            """;
+        var actions = new ActionCatalog([
+            new ActionDefinition(new ActionId("combat.lethal"), "致命讨伐", ActionKind.Combat, 0,
+                new Dictionary<ItemId, double>(), [],
+                ExecutionKind: ActionExecutionKind.CombatEncounter, CombatEncounterId: "encounter.lethal")
+        ]);
+        var items = new Dictionary<ItemId, ItemDefinition>
+        {
+            [healPill] = new(healPill, "测试大还丹", "", true, 0,
+                new ConsumableDefinition(new HashSet<string> { "combat" },
+                    CooldownSeconds: 60,
+                    Triggers: [Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than-equal","value":70}""")]),
+                "consumable", SubCategory: "pill"),
+            [buffPill] = new(buffPill, "测试黄芽丹", "", true, 0,
+                new ConsumableDefinition(new HashSet<string> { "combat" },
+                    CooldownSeconds: 60,
+                    Triggers: [Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than-equal","value":70}""")]),
+                "consumable", SubCategory: "pill"),
+        };
+        var rawItems = new Dictionary<string, JsonElement>
+        {
+            [healPill.Value] = Json(healPillJson),
+            [buffPill.Value] = Json(buffPillJson),
+        };
+        var monsters = new Dictionary<string, CombatMonsterDefinition>
+        {
+            // 高攻强敌：入战首击即把满血玩家打至 0 HP 倒地，进入 180 秒原地复活倒计时。
+            ["enemy.lethal"] = new("enemy.lethal", "绝命妖王", 1, 1, CombatMonsterRank.Boss,
+                CombatantStats.Create(1_000_000, 50_000, 0, 2), [], [])
+        };
+        var encounter = new CombatEncounterDefinition("encounter.lethal", "绝命遭遇", 1, 1, 1, 1, 1, 180,
+            [new CombatSpawnDefinition("enemy.lethal", 1, 1)], [], [], 0);
+        var catalog = new GameDataCatalog("test-lethal", "test-lethal-fp", actions,
+            items: items, rawItems: rawItems,
+            combatMonsters: monsters,
+            combatEncounters: new Dictionary<string, CombatEncounterDefinition> { [encounter.Id] = encounter });
+
+        // 离线推进路径（ReferenceCombatConsumableWindow）与常驻 ECS 宿主路径（CombatPveConsumableSystem）双轨验证。
+        foreach (var useEcsRuntime in new[] { false, true })
+        {
+            var player = CreatePlayer(useEcsRuntime ? "ECS倒地防诈尸" : "离线倒地防诈尸");
+            var buffKey = new AssetKey(buffPill);
+            var healKey = new AssetKey(healPill);
+            var wallet = CreateWallet(player, (buffKey, 2), (healKey, 2));
+            player.ConfigureAutoUse("combat", 0, buffPill.Value, 1, true, AutoUseSlotState.SlotGroupPotion);
+            player.ConfigureAutoUse("combat", 1, healPill.Value, 1, true, AutoUseSlotState.SlotGroupPotion);
+            player.Enqueue(new ActionIntent(new ActionId("combat.lethal"), -1), Baseline, catalog.Actions);
+
+            double buffQty, healQty;
+            if (useEcsRuntime)
+            {
+                using var runtime = new EcsGameRuntime(catalog, Baseline);
+                var id = runtime.CreatePlayer(player.ExportState(), [
+                    new AssetBalance(player.PlayerId, buffKey, 2, 0),
+                    new AssetBalance(player.PlayerId, healKey, 2, 0),
+                ]);
+                // 跨过 1 秒初搜与 2 秒敌方致命一击，且停在倒地复活读条窗口内（5 秒 < 180 秒）。
+                await runtime.RunPlayerOnceAsync(id, Baseline.AddSeconds(5), CancellationToken.None);
+                var snap = runtime.ExportSnapshot(id);
+                var balances = runtime.GetAssetBalances(id);
+                buffQty = balances.GetValueOrDefault(buffKey);
+                healQty = balances.GetValueOrDefault(healKey);
+                player = PlayerAggregate.Restore(snap.State);
+
+                // 模拟重启/重登冷装载：新 EcsGameRuntime 装入持久化态并继续推进，必须无异常通过恢复校验。
+                using var reloaded = new EcsGameRuntime(catalog, Baseline.AddSeconds(5));
+                var reloadedId = reloaded.CreatePlayer(snap.State, [
+                    new AssetBalance(player.PlayerId, buffKey, buffQty, 0),
+                    new AssetBalance(player.PlayerId, healKey, healQty, 0),
+                ]);
+                await reloaded.RunPlayerOnceAsync(reloadedId, Baseline.AddSeconds(6), CancellationToken.None);
+            }
+            else
+            {
+                var r1 = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(1), catalog, wallet);
+                r1.AssetDeltas.ToList().ForEach(wallet.Apply);
+                var r2 = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(5), catalog, wallet);
+                r2.AssetDeltas.ToList().ForEach(wallet.Apply);
+                buffQty = wallet.Get(buffKey);
+                healQty = wallet.Get(healKey);
+            }
+
+            var exp = Assert.IsType<CombatExpeditionState>(player.Actions[0].Expedition);
+            Assert.Equal(CombatExpeditionPhase.Combat, exp.Phase);
+            Assert.Equal(0, exp.PlayerHitpoints);
+            Assert.Equal(0, player.Resources.Hitpoints);
+            Assert.NotNull(exp.PlayerRespawnAtSeconds);
+            Assert.Equal(2, buffQty);
+            Assert.Equal(2, healQty);
+            Assert.DoesNotContain(player.Buffs.Active, b => b.BuffId == "buff.huangya");
+
+            // 显式冷恢复校验：必须能无异常恢复倒地战斗态（不再抛出「持久化复活截止点与生命状态不一致」）。
+            var restored = CombatActionRules.RestoreCombatBattle(player, player.Actions[0], encounter, catalog);
+            Assert.False(restored.Player.IsAlive);
+            Assert.True(double.IsFinite(restored.PlayerRespawnAtSeconds));
+        }
+    }
 }
