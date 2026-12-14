@@ -95,3 +95,19 @@ test('主副标签筛选按 AND 联合匹配并在目录缺席或标签失效时
   assert.equal(matchesTraitTags(hybrid, 'spell', 'extra-tag'), true)
   assert.equal(matchesTraitTags(hybrid, 'spell', 'untested-tag'), false)
 })
+
+test('觉醒石使用弹窗必须以 isAwakeningStone 激活 useTraitCatalog 订阅与重验，防止首次打开卡在加载态', async () => {
+  const fs = await import('node:fs/promises')
+  const path = await import('node:path')
+  const src = await fs.readFile(path.resolve('frontend/src/components/InventoryItemCell.tsx'), 'utf8')
+  assert.doesNotMatch(
+    src,
+    /useTraitCatalog\(\s*false\b/,
+    'ItemQuantityDialog 不得传 useTraitCatalog(false)，否则使用 noopSubscribe 导致首次拉取特质目录完成后无法触发弹窗重绘',
+  )
+  assert.match(
+    src,
+    /useTraitCatalog\(\s*isAwakeningStone\s*,\s*true\s*\)/,
+    '觉醒石弹窗须通过 useTraitCatalog(isAwakeningStone, true) 同步订阅状态并在打开时重验目录',
+  )
+})

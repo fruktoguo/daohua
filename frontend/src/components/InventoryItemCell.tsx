@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
@@ -67,7 +67,7 @@ function ItemQuantityDialog({
   const isZhujiPill = isUse && item.itemId === 'item.zhuji-pill'
   const isSuilingPill = isUse && item.itemId === 'item.suiling-pill'
   const isGanwu = isUse && item.itemId === 'item.ganwu'
-  const { catalog, status: catalogStatus } = useTraitCatalog(false)
+  const { catalog, status: catalogStatus } = useTraitCatalog(isAwakeningStone, true)
   const playerId = useGameStore(state => state.playerId)
   const stats = useGameStore(state => (isSuilingPill ? state.stats : null))
   const canUseSuilingPill = !isSuilingPill || (
@@ -80,9 +80,6 @@ function ItemQuantityDialog({
   const [mainTagIds, setMainTagIds] = useState<string[]>([])
   const [pending, setPending] = useState(false)
   const [staleRevision, setStaleRevision] = useState<string | null>(null)
-  useEffect(() => {
-    if (isAwakeningStone) void refreshTraitCatalog()
-  }, [isAwakeningStone])
   const max = Math.max(1, Math.min(Math.floor(item.amount), isAwakeningStone ? catalog?.maxBatchQuantity ?? 1 : isMonthlyCard ? 12 : isSuilingPill ? 1 : Infinity))
   const useQuantity = Math.min(max, quantity)
   const presets = isGanwu
