@@ -898,7 +898,9 @@ export function calculateSecretArtYields(itemLevel: number, durationSeconds: num
  * 境界展示信息结构体（用于 UI 渲染境界文本、颜色与徽章字形）
  */
 export interface RealmInfo {
-  /** 境界精确总等级 (带小数位，如 19.3) */
+  /** 真实整数境界等级 (1..127)，满修未破境前保持当前层不变 */
+  level: number
+  /** 境界精确总等级 (带小数位，如 19.3；满修时为 level + 1) */
   totalLevel: number
   /** 当前层进度百分比 (0 - 100) */
   layerProgress: number
@@ -1015,6 +1017,7 @@ export function calculateRealmInfo(experience = 0, explicitRealmLevel?: number, 
   const fullDisplayName = t('game.realm.fullDisplay', { stage: stageName, rank: rankChar, minor: minorName })
 
   return {
+    level,
     totalLevel,
     layerProgress,
     stageName,

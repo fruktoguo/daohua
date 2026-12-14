@@ -1,6 +1,9 @@
 import '../../test-loader.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
 
 const {
   calculateRealmInfo,
@@ -126,7 +129,27 @@ test('入天门乘区瓶颈：进度与满修判定必须用服务端权威 expT
   const full = calculateRealmProgress(1456551, 18, cap)
   assert.equal(full.currentLayerExp, 1456551)
   assert.equal(full.progressPercentage, 100)
+  assert.equal(full.level, 18)
   assert.equal(full.totalLevel, 19)
+
+  // 满修为未突破时，RealmInfo.level 仍保持真实等级 18（不得随 totalLevel 虚高为 19）
+  const fullInfo = calculateRealmInfo(1456551, 18, cap)
+  assert.equal(fullInfo.level, 18)
+  assert.equal(fullInfo.totalLevel, 19)
+  assert.equal(fullInfo.layerProgress, 100)
+  assert.equal(fullInfo.minorName, '叩天门')
+
+  // 无灵根显式边界下满修同样保持真实等级不虚高
+  const bareFullInfo = calculateRealmInfo(500, 1)
+  assert.equal(bareFullInfo.level, 1)
+  assert.equal(bareFullInfo.totalLevel, 2)
+  assert.equal(bareFullInfo.layerProgress, 100)
+
+  // RealmBadge 悬浮提示必须读取真实整数境界 level，而非连续插值 totalLevel
+  const testDir = dirname(fileURLToPath(import.meta.url))
+  const badgeSource = readFileSync(resolve(testDir, '../components/RealmBadge.tsx'), 'utf8')
+  assert.match(badgeSource, /realmInfo\.level/)
+  assert.doesNotMatch(badgeSource, /realmInfo\.totalLevel/)
 
   // 缺省/非法授权值回退本地曲线：老快照或满级时不得把进度算成 0 或 NaN
   assert.equal(serverExpToNextCap(undefined, 18), undefined)

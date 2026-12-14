@@ -24,7 +24,8 @@ export interface RealmBadgeProps {
  */
 export function RealmBadge({ realmInfo, className = '', disablePopover = false }: RealmBadgeProps): React.JSX.Element {
   const t = useT()
-  const lv = Math.floor(realmInfo.totalLevel)
+  // 使用真实整数境界等级，避免满修未突破时连续插值 totalLevel 达到 N+1 导致悬浮提示虚高 1 级
+  const lv = Math.floor(realmInfo.level)
 
   const frame = (
     <div
