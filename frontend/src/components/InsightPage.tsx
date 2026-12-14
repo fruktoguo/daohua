@@ -61,7 +61,7 @@ import {
   resolveJindanExtraTraitCapacity,
   shouldShowCondenseJindanForBreakthrough,
 } from '../game/jindanCalculations'
-import { JindanPanel } from './JindanPanel'
+import { JindanPanel, JindanTribulationConfirmModal } from './JindanPanel'
 import { StatGlyph } from './StatGlyph'
 import { TraitBarItem } from './TraitBarItem'
 import { ItemIcon } from './ItemDisplay'
@@ -96,6 +96,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const [traitSecondaryTagFilter, setTraitSecondaryTagFilter] = useState('all')
   const [rootsSubTab, setRootsSubTab] = useState<RootsSubTab>('sixDimensions')
   const [isBreakthroughModalOpen, setIsBreakthroughModalOpen] = useState(false)
+  const [isJindanTribulationModalOpen, setIsJindanTribulationModalOpen] = useState(false)
   const [isHeavenGateModalOpen, setIsHeavenGateModalOpen] = useState(false)
   const [isGenjiHighlighted, setIsGenjiHighlighted] = useState(false)
   const [useZhujiPill, setUseZhujiPill] = useState(false)
@@ -238,9 +239,13 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const breakthroughCapped = realmLevel >= HALF_STEP_JINDAN_REALM_LEVEL
   const expFull = isPendingBreakthrough || realmProgress.progressPercentage >= 99.99
   const hasAnyJindan = Boolean(jindanPathGrades && Object.keys(jindanPathGrades).length > 0)
+  const showJindanSubTab = hasAnyJindan || (realmLevel >= JINDAN_REALM_LEVEL && expFull)
   const showOpenGateBtn = shouldShowOpenHeavenGate(realmLevel, heavenGateEntered, expFull)
   const showCondenseJindanBtn = !showOpenGateBtn
     && shouldShowCondenseJindanForBreakthrough(realmLevel, hasAnyJindan, expFull)
+  useEffect(() => {
+    if (!showJindanSubTab && rootsSubTab === 'jindan') setRootsSubTab('sixDimensions')
+  }, [showJindanSubTab, rootsSubTab])
   const effectiveActiveGrade = jindanActivePathId
     ? (jindanPathGrades?.[jindanActivePathId] ?? jindanActiveGrade)
     : jindanActiveGrade
@@ -697,10 +702,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 >
                   <button
                     className="insight-breakthrough-btn"
-                    onClick={() => {
-                      setActiveTab('roots')
-                      setRootsSubTab('jindan')
-                    }}
+                    onClick={() => setIsJindanTribulationModalOpen(true)}
                     type="button"
                   >
                     {t('insight.jindan.openBtn')}
@@ -826,7 +828,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   {t('insight.subTab.linggen')}
                 </button>
               )}
-              {realmLevel >= JINDAN_REALM_LEVEL && (
+              {showJindanSubTab && (
                 <button
                   aria-selected={rootsSubTab === 'jindan'}
                   className={`insight-sub-tab-btn ${rootsSubTab === 'jindan' ? 'active' : ''}`}
@@ -1484,6 +1486,13 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
           setIsBreakthroughModalOpen(false)
         }}
         onClose={() => setIsBreakthroughModalOpen(false)}
+      />
+      {/* 半步金丹满修为突破按钮直连的金丹渡劫择道与二次确认弹窗：确认后直接引动天劫并切入战场 */}
+      <JindanTribulationConfirmModal
+        allowPathSelection
+        expFull={expFull}
+        onClose={() => setIsJindanTribulationModalOpen(false)}
+        open={isJindanTribulationModalOpen}
       />
     </section>
   )

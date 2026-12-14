@@ -3543,6 +3543,7 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
   const visibleActions = useMemo(() => actions.filter(action => (
     !action.hiddenFromCatalog
       && action.executionKind !== 'travel'
+      && action.executionKind !== 'tribulation'
       && (action.type === 'exploration' || action.type === 'combat' || action.type === 'cultivation')
       && isActionAvailableAtNode(action, worldNodeId)
   )), [actions, worldNodeId])

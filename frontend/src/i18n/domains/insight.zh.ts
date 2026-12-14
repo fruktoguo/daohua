@@ -32,7 +32,7 @@ export const insightZh = {
     },
     jindan: {
       openBtn: '凝成金丹',
-      openBtnTooltip: '突破至金丹一层前，需先前往内视「根基 → 金丹」渡过天劫证得任一道途金丹',
+      openBtnTooltip: '半步金丹修为已圆满，点击择定道途并二次确认引动九重天劫凝成金丹',
       sectionBadge: '金丹道果',
       unformedTitle: '尚未结丹',
       unformedDesc: '择一丹道引动九重天劫，破过第一重即可结丹破境；已证道途永久保留，随时免渡劫切换。',
@@ -66,6 +66,7 @@ export const insightZh = {
       blockedInTribulation: '当前已在渡劫之中。',
       blockedNeedFullExp: '需达半步金丹（Lv.42）且修为满层后方可首次引动天劫。',
       confirmTitle: '引动「{name}」金丹天劫',
+      confirmSelectPathLabel: '择定本次渡劫的金丹道途',
       confirmWaveLabel: '本次渡劫起止',
       confirmWaveValue: '第 {start} 重（{cloud}）→ 第 {total} 重',
       confirmBenefitLabel: '九品圆满道果',

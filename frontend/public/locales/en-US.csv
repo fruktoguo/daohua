@@ -3036,15 +3036,15 @@ game.ability.ability.tide.description,潮汐暗涌，巨浪滔天。,Hidden tide
 game.ability.ability.tide.name,潮汐,Tide
 game.ability.ability.tiebu-shan.description,筋骨如铁，刀枪不入。,"Sinews like iron, impervious to blade and spear."
 game.ability.ability.tiebu-shan.name,铁布衫,Iron Shirt
-game.ability.ability.tribulation-binghuo.description,天雷夹赤焰而降，道行愈深者业火焚身愈烈。,"Heavenly lightning descends wrapped in crimson flame; the deeper one's cultivation, the fiercer Karma Fire burns."
+game.ability.ability.tribulation-binghuo.description,天雷夹赤焰而降，道行愈深者业火焚身愈烈。,Tier II Tribulation Thunder: Scorching fire lightning inflicts Karma Fire burn and healing reduction.
 game.ability.ability.tribulation-binghuo.name,丙火劫雷,Bing-Fire Tribulation Thunder
-game.ability.ability.tribulation-dutian.description,雷眼洞开，破罡碎灵，催动万劫诸煞同刻反噬。,"The eye of thunder opens wide, shattering wards and draining spirit while igniting every tribulation curse at once."
+game.ability.ability.tribulation-dutian.description,雷眼洞开，破罡碎灵，催动万劫诸煞同刻反噬。,"Tier IV Tribulation Thunder: Deals 2x shield damage, drains 20% current MP as true damage, and adds 1 stack & refreshes all debuffs."
 game.ability.ability.tribulation-dutian.name,都天神雷,Dutian Divine Thunder
-game.ability.ability.tribulation-jimie.description,九霄云灭、天穹归墨，一道漆黑劫雷贯世而落，万法皆寂。,"Clouds vanish across the Nine Heavens as the sky turns ink-black; one pitch-black bolt pierces the world, silencing all laws."
+game.ability.ability.tribulation-jimie.description,九霄云灭、天穹归墨，一道漆黑劫雷贯世而落，万法皆寂。,"Tier V Apex Tribulation: Channels 5s stacking Karma, then strikes unavoidably with Pitch-Black Lightning and inflicts 3s Stasis time freeze."
 game.ability.ability.tribulation-jimie.name,寂灭黑雷,Annihilation Black Thunder
-game.ability.ability.tribulation-jiuxiao.description,紫霄雷海撕裂苍穹，三道神雷接踵劈落，印刻天道雷痕。,"A sea of violet lightning tears the firmament apart as three divine bolts strike in succession, branding Heavenly Thunder Marks."
+game.ability.ability.tribulation-jiuxiao.description,紫霄雷海撕裂苍穹，三道神雷接踵劈落，印刻天道雷痕。,Tier III Tribulation Thunder: Triple-hit barrage stacking Thunder Mark vulnerability on each strike.
 game.ability.ability.tribulation-jiuxiao.name,九霄天雷,Nine-Heavens Thunder
-game.ability.ability.tribulation-yimu.description,震雷初动，青冥电芒直贯灵台，锁滞周身经脉。,"First shock of thunder stirs; azure lightning pierces the Spirit Terrace, locking every meridian in the body."
+game.ability.ability.tribulation-yimu.description,震雷初动，青冥电芒直贯灵台，锁滞周身经脉。,Tier I Tribulation Thunder: Silver-emerald wood lightning strikes from above and stacks Paralysis.
 game.ability.ability.tribulation-yimu.name,乙木神雷,Yimu Divine Thunder
 game.ability.ability.tuna-gong.description,一呼一吸，气行周身。,"With every breath, Qi courses through the body."
 game.ability.ability.tuna-gong.name,吐纳功,Breathing Art
@@ -3256,8 +3256,8 @@ game.action.combat.hunt-qi-beast.description,在青云仙山各处搜寻妖兽�
 game.action.combat.hunt-qi-beast.name,讨伐 青云仙山,Crusade: Qingyun Immortal Mountain
 game.action.combat.hunt-trail-beast.description,在青云古道沿线搜寻凶兽踪迹——驿路苍狼、险栈暗涌、落石巨獠、古关暴猿，步步凶险。,"Hunt fierce beasts along Qingyun Ancient Trail—post-road wolves, cliffside currents, falling-rock tuskers, and ancient-pass apes."
 game.action.combat.hunt-trail-beast.name,讨伐 青云古道,Crusade: Qingyun Ancient Trail
-game.action.combat.jindan-tribulation.description,引动九重天劫淬炼道果，破劫方成无上金丹。,Invoke the Ninefold Heavenly Tribulation to temper your Dao fruit and forge a supreme Golden Core.
-game.action.combat.jindan-tribulation.name,金丹天劫,Golden Core Tribulation
+game.action.combat.jindan-tribulation.description,引动九重天劫淬炼道果，破劫方成无上金丹。,Invoke the Ninefold Heavenly Tribulation to temper your Golden Core path and ascend its grade.
+game.action.combat.jindan-tribulation.name,金丹天劫,Golden Core Ninefold Tribulation
 game.action.combat.sweep-cangwu-ruins.description,北越剑冢沉潭踏入苍梧玄墟——古阶石傀、玄矿镇兽、断霄雷傀与天枢玄傀，直面筑基后期试炼。,"Venture north from the Sword Tomb Abyss into Cangwu Xuan Ruins—face Stone Golems, Jade Mountain Beasts, Thunder Puppets, and the Supreme Guardian in late Foundation trials."
 game.action.combat.sweep-cangwu-ruins.name,讨伐 苍梧玄墟,Expedition: Cangwu Xuan Ruins
 game.action.combat.sweep-twilight-valley.description,深入星陨异境搜寻妖兽踪迹——界隙狼群、焦林火鸦、血池邪修、荒坑尸煞，各险地盘踞不同妖物。,"Venture deep into Starfall Domain—rift wolf packs, scorched-wood fire crows, blood-pool cultists, and wasteland corpse fiends."
@@ -6014,6 +6014,7 @@ insight.jindan.confirmQueueWarningTitle,注意：立即打断并清空当前行�
 insight.jindan.confirmRule1,无需门票，连续迎战至多九重天劫，波间固定凝聚 10 秒，不产出掉落与常规修为。,"No entry fee. Face up to 9 consecutive Heavenly Tribulations with 10s intervals, no item drops or regular cultivation EXP."
 insight.jindan.confirmRule2,每重天劫自带专属主题特质，每秒自动消散 1% 最大生命（可致死判胜），按血线轮转释放五阶 0 冷却天雷。,"Each tribulation carries themed combat traits, loses 1% Max HP per second (lethal), and cycles 0-CD Tier I-V thunders by HP phase."
 insight.jindan.confirmRule3,每击破一重天劫立即落盘保存品阶；若败北将保留 1 点气血自动出队，已破重数永久保留。,Each cleared wave saves your grade immediately; defeat exits with 1 HP while keeping all cleared grades.
+insight.jindan.confirmSelectPathLabel,择定本次渡劫的金丹道途,Choose Your Golden Core Path
 insight.jindan.confirmStartBtn,确认引动天劫,Invoke Tribulation
 insight.jindan.confirmTitle,引动「{name}」金丹天劫,"Invoke ""{name}"" Golden Core Tribulation"
 insight.jindan.confirmTrialLabel,专属天劫磨炼,Exclusive Path Tempering
@@ -6036,7 +6037,7 @@ insight.jindan.maxGradeLabel,最高品阶,Highest Grade
 insight.jindan.maxPreviewPrefix,九品圆满：,Grade 9 Max:
 insight.jindan.maxedStatus,九品圆满,Grade 9 Maxed
 insight.jindan.openBtn,凝成金丹,Form Golden Core
-insight.jindan.openBtnTooltip,突破至金丹一层前，需先前往内视「根基 → 金丹」渡过天劫证得任一道途金丹,"Before breaking into Golden Core Layer 1, visit Insight -> Foundation -> Golden Core and clear a tribulation."
+insight.jindan.openBtnTooltip,半步金丹修为已圆满，点击择定道途并二次确认引动九重天劫凝成金丹,"Half-Step Golden Core cultivation is full. Click to choose a path, confirm, and invoke the Ninefold Tribulation directly."
 insight.jindan.pathEffect.buxiu,总减伤 +{value} 点,Total Damage Reduction +{value} pts
 insight.jindan.pathEffect.cangming,最大灵力独立乘区 +{value}%,Max MP Independent +{value}%
 insight.jindan.pathEffect.changsheng,最大生命独立乘区 +{value}%,Max HP Independent +{value}%
@@ -6102,36 +6103,36 @@ insight.jindan.startTribulationBtn,引动天劫,Invoke Tribulation
 insight.jindan.switchBtn,激活此丹,Activate Core
 insight.jindan.switchTraitCapBlocked,当前已装配特质点数（{spent}）超出切换后上限（{cap}），请先卸下部分特质。,Equipped trait cost ({spent}) exceeds capacity after switching ({cap}). Unequip traits first.
 insight.jindan.titleFormat,丹成{grade}·{name},{grade} Core · {name}
-insight.jindan.trial.buxiu,【不朽磨炼】天劫获得 +900 总免伤（90% 减伤），且天雷无视目标 50% 护甲与法抗，专试纯粹总减伤之躯。,"[Buxiu Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation), and its lightning ignores 50% of your Armor & Spell Res."
-insight.jindan.trial.cangming,【沧溟磨炼】天劫获得 +900 总免伤（90% 减伤），全场常驻「噬灵雷域」每秒抽离（1.5% + 0.3% × 重数）最大灵力；灵力低于 10% 时承受一切伤害翻倍（2×）。,"[Cangming Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation); Spirit-Devouring Domain drains (1.5% + 0.3% × wave) Max MP/s, and damage taken doubles (2x) below 10% MP."
-insight.jindan.trial.changsheng,【长生磨炼】天劫获得 +900 总免伤（90% 减伤），每 5 秒对渡劫者降下基准血量（3% + 1.5% × 重数）的固定真实伤害，专试气血厚重。,[Changsheng Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation) and deals flat True Damage equal to (3% + 1.5% × wave) of realm baseline HP every 5s.
+insight.jindan.trial.buxiu,【不朽磨炼】天劫获得 +900 总免伤（90% 减伤），且天雷无视目标 50% 护甲与法抗，专试纯粹总减伤之躯。,"[Buxiu Trial] Tribulation Cloud gains +900 Total Damage Reduction, and its lightning ignores 50% of your Armor & Spell Res."
+insight.jindan.trial.cangming,【沧溟磨炼】天劫获得 +900 总免伤（90% 减伤），全场常驻「噬灵雷域」每秒抽离（1.5% + 0.3% × 重数）最大灵力；灵力低于 10% 时承受一切伤害翻倍（2×）。,"[Cangming Trial] Tribulation Cloud gains +900 Total Damage Reduction; Spirit-Devouring Domain drains (1.5% + 0.3% × wave) Max MP/s, and damage taken doubles (2x) below 10% MP."
+insight.jindan.trial.changsheng,【长生磨炼】天劫获得 +900 总免伤（90% 减伤），每 5 秒对渡劫者降下基准血量（3% + 1.5% × 重数）的固定真实伤害，专试气血厚重。,[Changsheng Trial] Tribulation Cloud gains +900 Total Damage Reduction and deals flat True Damage equal to (3% + 1.5% × wave) of realm baseline HP every 5s.
 insight.jindan.trial.hongjun,【鸿钧磨炼】在每重固有主题特质之上，再按重数额外叠加 1~3 项高阶机制特质（单挑王/初见/火神/燃魂/闪身步），并将全场所有特质等级提升至 Lv.10。,"[Hongjun Trial] Adds 1 to 3 extra high-tier mechanical traits (Duel King, First Sight, Fire God, Ranhun, Flashstep) on top of each wave's themed traits, and elevates all traits in the fight to Lv.10."
-insight.jindan.trial.liuguang,【流光磨炼】天劫开场自带 +30 行动速度，且每经过 10 秒叠加 1 层「疾雷」（每层行速 +10 点），唯快不破。,[Liuguang Trial] Tribulation starts with +30 Action Speed and gains 1 stack of Swift Thunder (+10 Action Speed pts) every 10s—strike fast.
+insight.jindan.trial.liuguang,【流光磨炼】天劫开场自带 +30 行动速度，且每经过 10 秒叠加 1 层「疾雷」（每层行速 +10 点），唯快不破。,[Liuguang Trial] Tribulation Cloud starts with +30 Action Speed and gains 1 stack of Swift Thunder (+10 Action Speed pts) every 10s—strike fast.
 insight.jindan.trial.qianren,【千刃磨炼】主动技能与符阵伤害衰减 80%；每次普攻命中为天劫叠加 1 层「碎云」（每层受普攻 +2%，上限 50 层），越斩越烈。,"[Qianren Trial] Active skill and talisman/formation damage is reduced by 80%; each basic hit inflicts 1 stack of Shattercloud (+2% basic damage taken, max 50)."
-insight.jindan.trial.qinghua,【青华磨炼】天劫获得 +900 总免伤（90% 减伤），全场常驻「枯荣劫气」每秒扣除最大生命（3% + 0.5% × 重数），逆境疗愈维系生机破劫。,[Qinghua Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation); Withering Aura drains (3% + 0.5% × wave) Max HP per second—sustain through healing.
-insight.jindan.trial.qisha,【七杀磨炼】天劫法术减伤 +400 点（法伤 -80%）且物理护甲 +25%，封禁术法攻势，唯极致物理杀伐可破天劫。,[Qisha Trial] Tribulation gains +400 Spell Damage Reduction (-80% spell dmg) and +25% Armor—only pure physical might breaks the tribulation.
-insight.jindan.trial.taixu,【太虚磨炼】天劫物理减伤 +400 点（物伤 -80%）且术法抗性 +25%，封禁物理攻势，唯极致术法神通可破天劫。,[Taixu Trial] Tribulation gains +400 Physical Damage Reduction (-80% physical dmg) and +25% Spell Resistance—only spell arts break the tribulation.
-insight.jindan.trial.taxu,【踏虚磨炼】天劫获得 +900 总免伤（90% 减伤）、命中降低 25%，但任意命中造成的最终伤害翻倍（2×），以身法闪避化解杀劫。,"[Taxu Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation) and -25% Accuracy, but every hit it lands deals double final damage (2x)."
-insight.jindan.trial.tianshang,【天殇磨炼】天劫获得 +900 总免伤（90% 减伤）且行动速度 +50 点；主动进攻收效甚微，唯反伤完全无视天劫总免伤，以敌之雷反噬天劫。,"[Tianshang Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation) and +50 Action Speed; direct hits falter, while reflected damage completely ignores its absorption."
+insight.jindan.trial.qinghua,【青华磨炼】天劫获得 +900 总免伤（90% 减伤），全场常驻「枯荣劫气」每秒扣除最大生命（3% + 0.5% × 重数），逆境疗愈维系生机破劫。,[Qinghua Trial] Tribulation Cloud gains +900 Total Damage Reduction; Withering Aura drains (3% + 0.5% × wave) Max HP per second—sustain through healing.
+insight.jindan.trial.qisha,【七杀磨炼】天劫法术减伤 +400 点（法伤 -80%）且物理护甲 +25%，封禁术法攻势，唯极致物理杀伐可破天劫。,[Qisha Trial] Tribulation Cloud gains +400 Spell Damage Reduction (-80% spell dmg) and +25% Armor—only pure physical might breaks the cloud.
+insight.jindan.trial.taixu,【太虚磨炼】天劫物理减伤 +400 点（物伤 -80%）且术法抗性 +25%，封禁物理攻势，唯极致术法神通可破天劫。,[Taixu Trial] Tribulation Cloud gains +400 Physical Damage Reduction (-80% physical dmg) and +25% Spell Resistance—only spell arts break the cloud.
+insight.jindan.trial.taxu,【踏虚磨炼】天劫获得 +900 总免伤（90% 减伤）、命中降低 25%，但任意命中造成的最终伤害翻倍（2×），以身法闪避化解杀劫。,"[Taxu Trial] Tribulation Cloud gains +900 Total Damage Reduction and -25% Accuracy, but every hit it lands deals double final damage (2x)."
+insight.jindan.trial.tianshang,【天殇磨炼】天劫获得 +900 总免伤（90% 减伤）且行动速度 +50 点；主动进攻收效甚微，唯反伤完全无视天劫总免伤，以敌之雷反噬天劫。,"[Tianshang Trial] Tribulation Cloud gains +900 Total Damage Reduction and +50 Action Speed; direct hits falter, while reflected damage completely ignores its absorption."
 insight.jindan.trial.tianzhu,【天诛磨炼】未暴击伤害衰减 80%（×0.20），触发暴击时伤害额外 +20%（×1.20），以极致暴击爆发试炼道心。,"[Tianzhu Trial] Non-critical damage is reduced by 80% (×0.20), while critical strikes deal +20% bonus damage (×1.20)."
 insight.jindan.trial.wanfa,【万法磨炼】天劫压制普攻、符阵与反伤（非主动技能最终伤害 -80%），唯万法神通主动功法可破天劫。,"[Wanfa Trial] All non-active-skill damage (basic attacks, talismans, formations, reflect) is reduced by 80%—only active skills prevail."
-insight.jindan.trial.wuji,【无极磨炼】天劫全基础属性 +10% 并获 +50 总免伤（33.3% 减伤），以全维度综合实力问鼎九重天劫。,[Wuji Trial] Tribulation gains +10% all base stats and +50 Total Damage Reduction (33.3% mitigation)—a balanced test of overall power.
-insight.jindan.trial.xumi,【须弥磨炼】天劫获得 +900 总免伤（90% 减伤）且双攻 +50%，以厚重双抗硬扛绝境雷威并借每秒 1% 劫气消散破劫。,[Xumi Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation) and +50% Attack & Spell Power—endure with twin defenses as it dissipates 1% HP/s.
+insight.jindan.trial.wuji,【无极磨炼】天劫全基础属性 +10% 并获 +50 总免伤（33.3% 减伤），以全维度综合实力问鼎九重天劫。,"[Wuji Trial] Tribulation Cloud gains +10% all base stats and +50 Total Damage Reduction—no gimmicks, pure all-round mastery."
+insight.jindan.trial.xumi,【须弥磨炼】天劫获得 +900 总免伤（90% 减伤）且双攻 +50%，以厚重双抗硬扛绝境雷威并借每秒 1% 劫气消散破劫。,[Xumi Trial] Tribulation Cloud gains +900 Total Damage Reduction (90% mitigation) and +50% Attack & Spell Power—endure with twin defenses.
 insight.jindan.trialHintLabel,天劫磨炼,Path Trial
 insight.jindan.trialShort.buxiu,天劫 +900 总免伤并穿 50% 双抗,+900 DR & 50% defense pierce
-insight.jindan.trialShort.cangming,天劫 +900 免伤，每秒抽灵 1.8%~4.2% 且 <10% 伤 2×,"+900 DR, 1.8%-4.2% MP/s drain & 2x dmg <10% MP"
-insight.jindan.trialShort.changsheng,天劫 +900 总免伤，每 5s 降 4.5%~16.5% 基准真伤,+900 DR & 4.5%-16.5% base HP true dmg / 5s
+insight.jindan.trialShort.cangming,天劫 +900 免伤，每秒抽灵 1.8%~4.2% 且 <10% 伤 2×,"+900 DR, MP drain & 2x dmg <10% MP"
+insight.jindan.trialShort.changsheng,天劫 +900 总免伤，每 5s 降 4.5%~16.5% 基准真伤,+900 DR & flat true dmg every 5s
 insight.jindan.trialShort.hongjun,额外叠加 1~3 项特质且全特质 Lv.10,+1-3 extra traits & all traits Lv.10
-insight.jindan.trialShort.liuguang,天劫 +30 行速且每 10s 叠 +10 行速,+30 Speed & +10 Speed every 10s
-insight.jindan.trialShort.qianren,主动技能与符阵 -80%，普攻叠碎云易伤,"Skills/talismans -80%, basic stacks vuln"
-insight.jindan.trialShort.qinghua,天劫 +900 总免伤，每秒扣 3.5%~7.5% 生命,+900 DR & 3.5%-7.5% Max HP/s drain
-insight.jindan.trialShort.qisha,天劫法减 +400、护甲 +25%，唯物理可破,+400 Spell DR & +25% Armor; physical only
-insight.jindan.trialShort.taixu,天劫物减 +400、法抗 +25%，唯术法可破,+400 Phys DR & +25% MR; spell only
-insight.jindan.trialShort.taxu,天劫 +900 总免伤，命中 -25% 但终伤 2×,"+900 DR, -25% Acc, hits deal 2x"
-insight.jindan.trialShort.tianshang,天劫 +900 免伤、行速 +50，反伤无视免伤,+900 DR & +50 Speed; reflect pierces DR
+insight.jindan.trialShort.liuguang,天劫 +30 行速且每 10s 叠 +10 行速,+30 Speed & Swift Thunder every 10s
+insight.jindan.trialShort.qianren,主动技能与符阵 -80%，普攻叠碎云易伤,Basic-only + Shattercloud stacks
+insight.jindan.trialShort.qinghua,天劫 +900 总免伤，每秒扣 3.5%~7.5% 生命,+900 DR & HP drain/s aura
+insight.jindan.trialShort.qisha,天劫法减 +400、护甲 +25%，唯物理可破,High Spell DR & Armor; physical only
+insight.jindan.trialShort.taixu,天劫物减 +400、法抗 +25%，唯术法可破,High Phys DR & MR; spell only
+insight.jindan.trialShort.taxu,天劫 +900 总免伤，命中 -25% 但终伤 2×,"+900 DR, lower Acc, hits deal 2x"
+insight.jindan.trialShort.tianshang,天劫 +900 免伤、行速 +50，反伤无视免伤,+900 DR & fast; reflect pierces all
 insight.jindan.trialShort.tianzhu,未暴击 -80%，暴击伤害 +20%,"Non-crit -80%, crit dmg +20%"
 insight.jindan.trialShort.wanfa,非主动技能伤害衰减 80%,Non-active-skill damage -80%
-insight.jindan.trialShort.wuji,天劫全属性 +10%、+50 总免伤,Tribulation +10% stats & +50 Total DR
+insight.jindan.trialShort.wuji,天劫全属性 +10%、+50 总免伤,Cloud +10% stats & +50 Total DR
 insight.jindan.trialShort.xumi,天劫 +900 总免伤，双攻 +50%,+900 DR & +50% dual attack
 insight.jindan.unformedDesc,择一丹道引动九重天劫，破过第一重即可结丹破境；已证道途永久保留，随时免渡劫切换。,Select a path and invoke the Ninefold Tribulation. Clear Wave 1 to form your Golden Core; proven paths remain permanent and can be switched freely.
 insight.jindan.unformedTitle,尚未结丹,Golden Core Unformed

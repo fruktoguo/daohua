@@ -2914,6 +2914,8 @@ export const CombatArena = memo(function CombatArena({
 
   const availableActions = useMemo(() => actions.filter(action => (
     action.type === 'combat'
+      && !action.hiddenFromCatalog
+      && action.executionKind !== 'tribulation'
       && (!action.availableNodeIds?.length || (world.nodeId !== null && action.availableNodeIds.includes(world.nodeId)))
   )), [actions, world.nodeId])
 

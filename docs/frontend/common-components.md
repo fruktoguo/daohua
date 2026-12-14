@@ -812,10 +812,11 @@
 
 ---
 
-## 50. 金丹十五道途面板与通用独立乘区展示 (`JindanPanel` / `independentMultiplierLayers`)
+## 50. 金丹十五道途面板、突破直连渡劫弹窗与通用独立乘区展示 (`JindanPanel` / `JindanTribulationConfirmModal` / `independentMultiplierLayers`)
 
 - **适用场景**：
-  - 内视「根基 → 金丹」子页（`Lv.42` 起可见）：复用 `OptionToggle`（四脉筛选：全部/攻伐/疾行/镇守/奇道）、`FloatingTooltip`（专属天劫磨炼与规则悬停长句收拢）与 `Modal`（引动天劫二次确认及队列清空警告） -> `JindanPanel`
+  - 内视顶部「凝成金丹」突破按钮（`Lv.42` 半步金丹满修为且未结丹时显现）：点击直接弹出 `JindanTribulationConfirmModal`（`allowPathSelection` 模式下支持弹窗内四脉筛选择定 15 道途 + 队列清空二次确认），确认后直接下发 `progression.jindan.tribulation` 并切入 `'combat'` 战斗舞台迎接天劫；天劫绝不进入历练或战斗快捷行动列表。
+  - 内视「根基 → 金丹」子页（仅在已结丹或 `Lv.42` 满修为后显示）：复用 `OptionToggle`（四脉筛选：全部/攻伐/疾行/镇守/奇道）、`FloatingTooltip`（专属天劫磨炼与规则悬停长句收拢）与 `JindanTribulationConfirmModal` -> `JindanPanel`
   - 通用基础属性独立乘区芯片组（`CombatAttributePanel` 基础属性区底部自动遍历 `attributes.independentMultiplierLayers`，当前承载「灵根」与「金丹」两层，未来新增境界独立乘区零改动自动展示） -> `.independent-layers-row` / `.independent-layer-chip`
   - 金丹道果牌匾徽章（内视头部与角色名片 `PlayerCardModal` 复用 `丹成九品·天诛` 牌匾） -> `.jindan-title-badge`
   - 战场九重天劫进度横幅（`CombatArena` 复用 `.arena-dungeon-banner` 结构，配 `.arena-tribulation-banner` 与九格进度灯珠；归寂时间冻结态挂接 `.arena-actor.is-time-frozen`）

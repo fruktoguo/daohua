@@ -63,3 +63,16 @@ test('鸿钧特质额外容量与模拟器档案校验边界', () => {
   }, 0, catalog))
   assert.ok(EMPTY_LINGGEN.fire === 0)
 })
+
+test('金丹天劫严格隐藏于历练与战斗快捷列表，且由半步金丹满修突破按钮经二次确认直入天劫战场', () => {
+  const arenaSrc = readFileSync(new URL('../components/CombatArena.tsx', import.meta.url), 'utf8')
+  const appSrc = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
+  const insightSrc = readFileSync(new URL('../components/InsightPage.tsx', import.meta.url), 'utf8')
+  const panelSrc = readFileSync(new URL('../components/JindanPanel.tsx', import.meta.url), 'utf8')
+
+  assert.match(arenaSrc, /const availableActions = useMemo\(\(\) => actions\.filter\(action => \([\s\S]*?!action\.hiddenFromCatalog[\s\S]*?action\.executionKind !== 'tribulation'/)
+  assert.match(appSrc, /const visibleActions = useMemo\(\(\) => actions\.filter\(action => \([\s\S]*?!action\.hiddenFromCatalog[\s\S]*?action\.executionKind !== 'tribulation'/)
+  assert.match(insightSrc, /const showJindanSubTab = hasAnyJindan \|\| \(realmLevel >= JINDAN_REALM_LEVEL && expFull\)/)
+  assert.match(insightSrc, /onClick=\{\(\) => setIsJindanTribulationModalOpen\(true\)\}/)
+  assert.match(panelSrc, /useUiStore\.getState\(\)\.setActiveTab\('combat'\)/)
+})

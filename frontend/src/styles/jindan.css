@@ -379,6 +379,71 @@
   font-size: 17px;
 }
 
+.jindan-confirm-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jindan-confirm-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jindan-confirm-picker-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.jindan-confirm-path-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+
+.jindan-confirm-path-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 22, 34, 0.58);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.jindan-confirm-path-chip:hover:not(:disabled) {
+  border-color: rgba(244, 211, 120, 0.48);
+  background: rgba(24, 34, 52, 0.8);
+}
+
+.jindan-confirm-path-chip.is-selected {
+  border-color: rgba(244, 211, 120, 0.85);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.2), rgba(15, 22, 34, 0.85));
+  box-shadow: 0 0 0 1px rgba(244, 211, 120, 0.35);
+}
+
+.jindan-confirm-path-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.jindan-confirm-path-chip .jindan-path-name {
+  font-size: 13.5px;
+}
+
+.jindan-confirm-chip-sub {
+  font-size: 10.5px;
+  color: var(--text-muted, #94a3b8);
+}
+
 .jindan-confirm-summary {
   display: flex;
   flex-direction: column;
@@ -673,6 +738,30 @@
 
 [data-theme='light'] .jindan-confirm-header {
   color: #92400e;
+}
+
+[data-theme='light'] .jindan-confirm-picker-label {
+  color: #443d34;
+}
+
+[data-theme='light'] .jindan-confirm-path-chip {
+  background: rgba(255, 252, 245, 0.9);
+  border-color: rgba(120, 100, 72, 0.22);
+}
+
+[data-theme='light'] .jindan-confirm-path-chip:hover:not(:disabled) {
+  border-color: rgba(161, 98, 7, 0.55);
+  background: rgba(250, 242, 222, 0.95);
+}
+
+[data-theme='light'] .jindan-confirm-path-chip.is-selected {
+  border-color: rgba(161, 98, 7, 0.85);
+  background: linear-gradient(135deg, rgba(217, 165, 32, 0.22), rgba(255, 251, 238, 0.98));
+  box-shadow: 0 0 0 1px rgba(161, 98, 7, 0.3);
+}
+
+[data-theme='light'] .jindan-confirm-chip-sub {
+  color: #6b6154;
 }
 
 [data-theme='light'] .jindan-confirm-summary {
