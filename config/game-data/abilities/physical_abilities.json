@@ -105,7 +105,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 1,
+    "manaCostFactor": 0.5,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -131,7 +131,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 2.5,
+    "manaCostFactor": 1.25,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -211,7 +211,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 0.5,
+    "manaCostFactor": 0.25,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -248,7 +248,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 1.5,
+    "manaCostFactor": 0.75,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -297,7 +297,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 1.5,
+    "manaCostFactor": 0.75,
     "rootAttribute": "stamina",
     "discipline": "spell"
   },
@@ -383,7 +383,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 5,
+    "manaCostFactor": 2.5,
     "rootAttribute": "stamina",
     "discipline": "spell"
   },
@@ -419,7 +419,7 @@
         "buffId": "buff.jinghong"
       }
     ],
-    "manaCostFactor": 1,
+    "manaCostFactor": 0.5,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -455,7 +455,7 @@
         "buffId": "buff.fuyue"
       }
     ],
-    "manaCostFactor": 1.5,
+    "manaCostFactor": 0.75,
     "rootAttribute": "stamina",
     "discipline": "spell"
   }

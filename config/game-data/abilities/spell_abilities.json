@@ -73,7 +73,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 2,
+    "manaCostFactor": 1,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -129,7 +129,7 @@
         "buffId": "buff.pozhen"
       }
     ],
-    "manaCostFactor": 4,
+    "manaCostFactor": 2,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -233,7 +233,7 @@
         "buffId": "buff.yixing"
       }
     ],
-    "manaCostFactor": 2.5,
+    "manaCostFactor": 1.25,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -261,7 +261,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 2,
+    "manaCostFactor": 1,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -299,7 +299,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 1,
+    "manaCostFactor": 0.5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -327,7 +327,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 1,
+    "manaCostFactor": 0.5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -361,7 +361,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 3.5,
+    "manaCostFactor": 1.75,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -396,7 +396,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 2.5,
+    "manaCostFactor": 1.25,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -424,7 +424,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 3,
+    "manaCostFactor": 1.5,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -459,7 +459,7 @@
         "buffId": "buff.guixu"
       }
     ],
-    "manaCostFactor": 1.5,
+    "manaCostFactor": 0.75,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -497,7 +497,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 1,
+    "manaCostFactor": 0.5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -529,7 +529,7 @@
         "buffId": null
       }
     ],
-    "manaCostFactor": 20,
+    "manaCostFactor": 5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -563,7 +563,7 @@
         "buffId": "buff.ranhun"
       }
     ],
-    "manaCostFactor": 10,
+    "manaCostFactor": 2.5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -579,7 +579,7 @@
     "cooldownMilliseconds": 60000,
     "targetType": "self",
     "attackConversion": "yin",
-    "manaCostFactor": 1,
+    "manaCostFactor": 0.5,
     "rootAttribute": "attack",
     "discipline": "spell"
   },
@@ -595,7 +595,7 @@
     "cooldownMilliseconds": 60000,
     "targetType": "self",
     "attackConversion": "yang",
-    "manaCostFactor": 1,
+    "manaCostFactor": 0.5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   }
