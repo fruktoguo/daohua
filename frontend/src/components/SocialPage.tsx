@@ -1,4 +1,5 @@
 import { ZongmenPage } from './ZongmenPage'
+import { DongfuPage } from './DongfuPage'
 import { GuidePage } from './GuidePage'
 import { RichTemplateText } from './EntityReference'
 import { DouDiZhuTable } from './doudizhu/DouDiZhuTable'
@@ -11,7 +12,7 @@ import { formatValuation } from '../game/format'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { getDifficultyBracket } from '../game/combatDifficulty'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
-import { isWorldNodePerceived, isZongmenResidenceNodeId } from '../game/queueLocation'
+import { isResidenceNodeId, isWorldNodePerceived } from '../game/queueLocation'
 import {
   MAX_DUNGEON_DIFFICULTY,
   TILI_MAX,
@@ -84,12 +85,13 @@ function nodeLabel(nodeId: string, nodeNames: ReadonlyMap<string, string>, anyLa
   const known = nodeNames.get(nodeId)
   if (known) return known
   if (nodeId.startsWith('node.zongmen.')) return t('social.zongmen.residenceLabel')
+  if (nodeId.startsWith('node.dongfu.')) return t('social.dongfu.residenceLabel')
   return resolveLocalizedEntityName(t, 'location', nodeId)
 }
 
-/** 表单默认目标节点：当前所在节点；行进在边上（nodeId=null）时回落「不限」。 */
+/** 表单默认目标节点：位于私有驻地时取挂靠大地图锚点；行进在边上时回落「不限」。 */
 function useDefaultNodeId(): string {
-  return useGameStore(state => state.world.nodeId) ?? ''
+  return useGameStore(state => state.world.anchorNodeId ?? state.world.nodeId) ?? ''
 }
 
 /** 表单节点字段默认值口径：activityKind 固定讨伐，nodeId 跟随玩家当前节点。 */
@@ -139,14 +141,14 @@ const PartyProfileFields = memo(function PartyProfileFields({
   const consciousnessLevel = useGameStore(state =>
     resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
   )
-  const currentWorldNodeId = useGameStore(state => state.world?.nodeId ?? null)
+  const currentWorldNodeId = useGameStore(state => state.world?.anchorNodeId ?? state.world?.nodeId ?? null)
   const perceivedMaps = useMemo(() => (
     maps
       .map(map => ({
         ...map,
         nodes: map.nodes.filter(node =>
           node.nodeId === value.nodeId
-          || (!isZongmenResidenceNodeId(node.nodeId) && isWorldNodePerceived(node, consciousnessLevel, currentWorldNodeId)),
+          || (!isResidenceNodeId(node.nodeId) && isWorldNodePerceived(node, consciousnessLevel, currentWorldNodeId)),
         ),
       }))
       .filter(map => map.nodes.length > 0)
@@ -1751,10 +1753,11 @@ export const SocialPage = memo(function SocialPage(): React.JSX.Element {
   const socialSubTab = useUiStore(state => state.socialSubTab)
   const douDiZhuGame = useSocialStore(state => state.douDiZhuGame)
   const isZongmen = socialSubTab === 'zongmen'
+  const isDongfu = socialSubTab === 'dongfu'
   const isDoudizhuTable = socialSubTab === 'doudizhu' && douDiZhuGame !== null
 
   return (
-    <section className={`panel social-page${isZongmen ? ' is-zongmen' : ''}${isDoudizhuTable ? ' is-doudizhu-table' : ''}`}>
+    <section className={`panel social-page${isZongmen || isDongfu ? ' is-zongmen' : ''}${isDoudizhuTable ? ' is-doudizhu-table' : ''}`}>
       {socialSubTab === 'party' && <PartyPage />}
       {socialSubTab === 'doudizhu' && (
         <div className={`social-page-body${douDiZhuGame !== null ? ' is-doudizhu-game' : ''}`}>
@@ -1762,6 +1765,7 @@ export const SocialPage = memo(function SocialPage(): React.JSX.Element {
         </div>
       )}
       {isZongmen && <div className="social-page-body"><ZongmenPage /></div>}
+      {isDongfu && <div className="social-page-body"><DongfuPage /></div>}
       {socialSubTab === 'guide' && <div className="social-page-body"><GuidePage /></div>}
       {socialSubTab === 'invite' && <div className="social-page-body"><InviteView /></div>}
     </section>

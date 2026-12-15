@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { withZongmenResidence } from './zongmenMap.ts'
+import { withPrivateResidences, withZongmenResidence } from './zongmenMap.ts'
+import { WORLD_UNIT_X, WORLD_UNIT_Y } from '../components/worldMapVisibility.ts'
 
 test('宗门地图只保留本宗节点，迁宗重建连线，离宗清除私密投影', () => {
   const maps = [{ mapId: 'map', nodes: [{ nodeId: 'a', x: 20, y: 60 }, { nodeId: 'b', x: 80, y: 40 }], edges: [] }]
@@ -36,4 +37,39 @@ test('宗门地图支持高坐标区域不钳位，并在默认方位拥挤时�
   assert.ok(sect.x > 100)
   // 已自动避开默认右下方向 [11, 10]，切换至 [11, -10]
   assert.deepEqual([sect.x, sect.y], [191, 78])
+})
+
+test('宗门与洞府同时挂靠同一大地图节点时自动对称避让且两两安全间距达标', () => {
+  const maps = [{
+    mapId: 'map.dual',
+    nodes: [
+      { nodeId: 'anchor', x: 60, y: 60, cultivationMultiplier: 1.5 },
+      { nodeId: 'other', x: 120, y: 60, cultivationMultiplier: 1.2 },
+    ],
+    edges: [],
+  }]
+  const sect = { nodeId: 'node.zongmen.one', anchorNodeId: 'anchor', name: '青云宗' }
+  const dongfu = { nodeId: 'node.dongfu.me', anchorNodeId: 'anchor', name: '青莲洞府' }
+
+  const projected = withPrivateResidences(maps, sect, dongfu)
+  assert.equal(projected[0].nodes.length, 4)
+  assert.equal(projected[0].edges.length, 2)
+
+  const anchorNode = projected[0].nodes.find(n => n.nodeId === 'anchor')
+  const sectNode = projected[0].nodes.find(n => n.nodeId === sect.nodeId)
+  const dongfuNode = projected[0].nodes.find(n => n.nodeId === dongfu.nodeId)
+  assert.ok(anchorNode && sectNode && dongfuNode)
+  // 宗门与洞府继承挂靠点灵脉倍率
+  assert.equal(sectNode.cultivationMultiplier, 1.5)
+  assert.equal(dongfuNode.cultivationMultiplier, 1.5)
+
+  const distPx = (a, b) => Math.hypot((a.x - b.x) * WORLD_UNIT_X, (a.y - b.y) * WORLD_UNIT_Y)
+  assert.ok(distPx(sectNode, anchorNode) >= 148)
+  assert.ok(distPx(dongfuNode, anchorNode) >= 148)
+  assert.ok(distPx(sectNode, dongfuNode) >= 148)
+
+  // 独立搬迁洞府至 other 不影响宗门连线
+  const moved = withPrivateResidences(projected, sect, { ...dongfu, anchorNodeId: 'other' })
+  assert.equal(moved[0].edges.find(e => e.toNodeId === sect.nodeId)?.fromNodeId, 'anchor')
+  assert.equal(moved[0].edges.find(e => e.toNodeId === dongfu.nodeId)?.fromNodeId, 'other')
 })

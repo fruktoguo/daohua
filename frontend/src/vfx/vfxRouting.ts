@@ -448,6 +448,9 @@ export function resolveRegisteredVfxId(
   if (!abilityId) return 'feedback.attack'
   const procId = FORMATION_PROC_MAP[abilityId]
   if (procId && hasVfx(procId)) return procId
+  if (abilityId === 'item.xueji-formation-disk' && hasVfx('item.xuesha-formation-disk.proc')) {
+    return 'item.xuesha-formation-disk.proc'
+  }
   if (abilityId === 'ability.zhanyu' && morphed && hasVfx('ability.zhanyu.tayun')) {
     return 'ability.zhanyu.tayun'
   }

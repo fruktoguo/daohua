@@ -137,7 +137,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         {
             var members = new List<ZongmenMemberDto>();
             await using (var command = Command(connection, readTransaction, """
-                SELECT m.player_id,p.display_name,m.role,j.offline_since,j.monthly_card_expires_at
+                SELECT m.player_id,p.display_name,m.role,j.offline_since,j.monthly_card_expires_at,m.can_manage_lingtian
                 FROM social.zongmen_members m
                 JOIN identity.players p ON p.player_id=m.player_id
                 LEFT JOIN game.player_projection j ON j.player_id=m.player_id
@@ -148,23 +148,28 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 {
                     var memberId = reader.GetGuid(0);
                     var isOnline = presence.IsOnline(memberId);
+                    var memberRole = reader.GetInt32(2);
                     var offlineSince = reader.IsDBNull(3) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(3);
                     var cardExpiresAt = reader.IsDBNull(4) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(4);
+                    var canManageLingtian = memberRole == 0 || reader.GetBoolean(5);
                     var (presenceStatus, offlineDurationSeconds) = ResolveMemberPresence(isOnline, offlineSince, currentTime, cardExpiresAt);
                     members.Add(new(
                         memberId.ToString("D"),
                         reader.GetString(1),
-                        reader.GetInt32(2),
+                        memberRole,
                         isOnline,
                         presenceStatus,
-                        offlineDurationSeconds));
+                        offlineDurationSeconds,
+                        canManageLingtian));
                 }
-            var role = (members.FirstOrDefault(member => member.PlayerId == playerId.ToString("D"))
-                ?? throw new InvalidOperationException("宗门成员名册缺少自身行。")).Role;
+            var selfMember = members.FirstOrDefault(member => member.PlayerId == playerId.ToString("D"))
+                ?? throw new InvalidOperationException("宗门成员名册缺少自身行。");
+            var role = selfMember.Role;
             var requests = ZongmenRules.CanManage(role)
                 ? await RequestsAsync(connection, readTransaction, "r.zongmen_id=$1", id, ct) : [];
             own = new(id.ToString("D"), record.Name, record.Prefix, record.LeaderId.ToString("D"), role,
-                record.AnchorNodeId, record.NodeId, record.HallLevel, record.Capacity, members, requests);
+                record.AnchorNodeId, record.NodeId, record.HallLevel, record.Capacity, members, requests,
+                selfMember.CanManageLingtian);
         }
         var directory = new List<ZongmenSummaryDto>();
         var safeSearch = Utf8TextSanitizer.TruncateSafe(Utf8TextSanitizer.SanitizeSingleLine(search), 64);
@@ -201,6 +206,19 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
     {
         var resolution = PlayerPresenceResolver.Resolve(online, offlineSince, now, monthlyCardExpiresAt);
         return (resolution.Status, resolution.OfflineDurationSeconds);
+    }
+
+    /// <summary>查询玩家在指定宗门是否拥有独立的灵田开垦/铲除管理权限（宗主恒为 true，其余按 can_manage_lingtian 列裁决）。</summary>
+    public async ValueTask<bool> CanManageLingtianAsync(Guid playerId, Guid zongmenId, CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = Command(connection, null, """
+            SELECT (m.role = 0 OR m.can_manage_lingtian)
+            FROM social.zongmen_members m
+            JOIN social.zongmen z ON z.zongmen_id = m.zongmen_id
+            WHERE m.player_id = $1 AND m.zongmen_id = $2 AND z.disbanded_at IS NULL
+            """, playerId, zongmenId);
+        return await command.ExecuteScalarAsync(ct) is true;
     }
 
     /// <summary>查询指定宗门当前全部在籍成员的玩家 ID 列表。</summary>
@@ -410,6 +428,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 await RunAsync(connection, transaction, "DELETE FROM social.zongmen_requests WHERE zongmen_id=$1", ct, zongmen.Id);
                 await RunAsync(connection, transaction, "DELETE FROM social.zongmen_members WHERE zongmen_id=$1", ct, zongmen.Id);
                 await RunAsync(connection, transaction, "DELETE FROM game.node_buildings WHERE node_id=$1", ct, zongmen.NodeId);
+                await RunAsync(connection, transaction, "DELETE FROM game.lingtian_slots WHERE node_id=$1", ct, zongmen.NodeId);
                 await RunAsync(connection, transaction, "UPDATE social.zongmen SET disbanded_at=$2 WHERE zongmen_id=$1", ct, zongmen.Id, now);
             }
             return (zongmen.Id, target);
@@ -452,11 +471,20 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
             Require(next is >= 1 and <= 6 && next > role && (next >= 4 || role == 0), "不能授予该职位。");
             await RunAsync(connection, transaction, "UPDATE social.zongmen_members SET role=$2 WHERE player_id=$1", ct, target, next);
         }
+        else if (action == "zongmen.set_lingtian_permission")
+        {
+            Require(role == 0, "仅宗主可调整成员灵田管理权限。");
+            var allowed = payload.TryGetProperty("allowed", out var allowedEl)
+                && allowedEl.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? allowedEl.GetBoolean()
+                : throw new DomainException(DomainErrorCode.InvalidArgument, "灵田权限开关参数无效。");
+            await RunAsync(connection, transaction, "UPDATE social.zongmen_members SET can_manage_lingtian=$2 WHERE player_id=$1", ct, target, allowed);
+        }
         else if (action == "zongmen.transfer")
         {
             Require(role == 0, "仅宗主可移交宗门。");
             await RunAsync(connection, transaction, "UPDATE social.zongmen_members SET role=1 WHERE player_id=$1", ct, playerId);
-            await RunAsync(connection, transaction, "UPDATE social.zongmen_members SET role=0 WHERE player_id=$1", ct, target);
+            await RunAsync(connection, transaction, "UPDATE social.zongmen_members SET role=0, can_manage_lingtian=true WHERE player_id=$1", ct, target);
             await RunAsync(connection, transaction, "UPDATE social.zongmen SET leader_id=$2 WHERE zongmen_id=$1", ct, zongmen.Id, target);
         }
         else throw new DomainException(DomainErrorCode.InvalidArgument, "宗门操作无效。");

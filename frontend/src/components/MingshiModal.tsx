@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { selectIsPlayerInCombat, useGameStore } from '../game/gameStore'
 import { DEFAULT_TRAVEL_LOCATION_ZH } from '../game/ids'
+import { isResidenceNodeId } from '../game/queueLocation'
 import type { InventoryItem, TeleportAnchor, WorldMapDefinition } from '../game/types'
 import { useT, type TFunction } from '../i18n'
 import { gameClient } from '../network/gameClient'
@@ -134,7 +135,7 @@ export function MingshiModal({
   }, [teleportAnchors])
 
   const isOnEdge = Boolean(worldEdgeId) || worldNodeId === null
-  const isInResidence = Boolean(worldNodeId && worldNodeId.startsWith('node.zongmen.'))
+  const isInResidence = isResidenceNodeId(worldNodeId)
   const canInscribeCurrent = !isOnEdge && !isInResidence && item.amount >= 1
   const inscribeDisabledReason = item.amount < 1
     ? t('app.mingshiModal.noStone')

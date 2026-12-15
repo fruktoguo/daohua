@@ -54,6 +54,7 @@ internal sealed class CombatSkillInboxComponent : YuoComponent
 {
     internal CombatSkillCast Cast;
     internal CombatActSystem.ActionDecisionPlan Start;
+    internal CombatEncounterState? StartEncounter;
     internal bool Consumed;
 }
 
@@ -65,14 +66,15 @@ internal static class CombatSkillTags
     {
         if (FindOwner(encounter) is not { } owner)
         {
-            CombatActSystem.ApplySkillStart(in plan);
+            CombatActSystem.ApplySkillStart(in plan, encounter);
             return;
         }
         var inbox = owner.GetOrAddComponent<CombatSkillInboxComponent>();
-        var previous = (inbox.Start, inbox.Consumed);
+        var previous = (inbox.Start, inbox.StartEncounter, inbox.Consumed);
         inbox.Start = plan;
+        inbox.StartEncounter = encounter;
         try { Dispatch<ICombatSkillStart>(owner, inbox); }
-        finally { (inbox.Start, inbox.Consumed) = previous; }
+        finally { (inbox.Start, inbox.StartEncounter, inbox.Consumed) = previous; }
     }
 
     /// <summary>按指定技能结算子相位 Tag（威胁/治疗/辅助/打击）派发施放工作区并回传新产生的事件列表引用。</summary>
@@ -119,7 +121,7 @@ internal sealed class CombatSkillStartSystem : YuoSystem<CombatSkillInboxCompone
 {
     public override void Run(CombatSkillInboxComponent inbox)
     {
-        CombatActSystem.ApplySkillStart(in inbox.Start);
+        CombatActSystem.ApplySkillStart(in inbox.Start, inbox.StartEncounter);
         inbox.Consumed = true;
     }
 }

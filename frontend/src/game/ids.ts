@@ -1,6 +1,6 @@
 import { getT, hasTranslation, type TFunction } from '../i18n'
 import { calculateAbilityLevelAndProgress, ENHANCE_ACTION_ID, ENHANCE_MAX_LEVEL } from './combatConstants'
-import { isDefaultZongmenResidenceLabel, isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
+import { isDefaultDongfuResidenceLabel, isDefaultZongmenResidenceLabel, isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
 import type { ActionDefinition, ActionType, AutoUseBarType, CombatAbilitySlot, CombatantDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition, MarketItemStats, QueueEntry, WorldMapDefinition, WorldNodeDefinition, WorldState } from './types'
 
 /**
@@ -541,7 +541,32 @@ export function resolveWorldLocationName(world: Pick<WorldState, 'nodeId' | 'loc
       return t('social.zongmen.residenceLabel')
     }
   }
+  if (world.nodeId.startsWith('node.dongfu.')) {
+    if (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || isDefaultDongfuResidenceLabel(world.locationName)) {
+      return t('social.dongfu.residenceLabel')
+    }
+  }
   return resolveLocalizedEntityName(t, 'location', world.nodeId, world.locationName)
+}
+
+/**
+ * 把世界锚点投影到指定节点：异地历练预览时按「所查看节点」本地化行动名称与描述。
+ * 目标节点缺省、与当前驻地相同或目录里查不到该节点时原样返回。
+ */
+export function projectWorldAnchorToNode(
+  world: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
+  nodeId?: string | null,
+  maps?: readonly (Pick<WorldMapDefinition, 'mapId' | 'name'> & {
+    nodes?: readonly Pick<WorldNodeDefinition, 'nodeId' | 'name'>[]
+  })[],
+): Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'> {
+  // 赶路途中 world.nodeId 为 null，此时异地预览仍须正常投影到目标节点以本地化行动名称。
+  if (!nodeId || !maps || nodeId === world.nodeId) return world
+  for (const map of maps) {
+    const node = map.nodes?.find(item => item.nodeId === nodeId)
+    if (node) return { mapId: map.mapId, nodeId, locationName: node.name }
+  }
+  return world
 }
 
 /**
@@ -564,7 +589,7 @@ export function resolveQueueEntryWorldAnchor(
         return { mapId: map.mapId, nodeId: node.nodeId, locationName: node.name }
       }
     }
-    if (anchorNodeId.startsWith('node.zongmen.') && world?.mapId) {
+    if ((anchorNodeId.startsWith('node.zongmen.') || anchorNodeId.startsWith('node.dongfu.')) && world?.mapId) {
       return { mapId: world.mapId, nodeId: anchorNodeId, locationName: '' }
     }
   }
@@ -1555,6 +1580,8 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.jingtao-talisman': { glyph: '涛', tone: 'cyan', rarity: 'mystic', level: 30, subCategory: 'talisman' },
   'item.xuandun-talisman': { glyph: '盾', tone: 'amber', rarity: 'mystic', level: 30, subCategory: 'talisman' },
   'item.pogang-talisman': { glyph: '破', tone: 'crimson', rarity: 'mystic', level: 30, subCategory: 'talisman' },
+  'item.jingsha-talisman': { glyph: '净', tone: 'cyan', rarity: 'mystic', level: 36, subCategory: 'talisman' },
+  'item.tiangang-huti-talisman': { glyph: '罡', tone: 'gold', rarity: 'mystic', level: 38, subCategory: 'talisman' },
   'item.juling-formation-disk': { glyph: '阵', tone: 'violet', rarity: 'mundane', level: 1, subCategory: 'formation' },
   'item.tianlei-formation-disk': { glyph: '阵', tone: 'cyan', rarity: 'mundane', level: 9, subCategory: 'formation' },
   'item.mizong-formation-disk': { glyph: '阵', tone: 'emerald', rarity: 'mundane', level: 9, subCategory: 'formation' },
@@ -1564,6 +1591,7 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.pojun-formation-disk': { glyph: '阵', tone: 'crimson', rarity: 'mystic', level: 30, subCategory: 'formation' },
   'item.fentian-formation-disk': { glyph: '阵', tone: 'crimson', rarity: 'mystic', level: 30, subCategory: 'formation' },
   'item.zhenyue-formation-disk': { glyph: '阵', tone: 'amber', rarity: 'mystic', level: 30, subCategory: 'formation' },
+  'item.xueji-formation-disk': { glyph: '祭', tone: 'crimson', rarity: 'earth', level: 40, subCategory: 'formation' },
   'item.broken-blade': { glyph: '材', tone: 'cyan', rarity: 'mystic', level: 20, subCategory: 'exoticMaterial' },
   'item.sha-bone': { glyph: '材', tone: 'cyan', rarity: 'mystic', level: 22, subCategory: 'exoticMaterial' },
   'item.demon-core': { glyph: '材', tone: 'cyan', rarity: 'mystic', level: 24, subCategory: 'exoticMaterial' },
@@ -1594,6 +1622,7 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.xuanyuan-pill': { glyph: '丹', tone: 'emerald', rarity: 'mystic', level: 30, subCategory: 'pill' },
   'item.peiyuan-pill': { glyph: '丹', tone: 'cyan', rarity: 'mystic', level: 30, subCategory: 'pill' },
   'item.jiuzhuan-pill': { glyph: '丹', tone: 'gold', rarity: 'mystic', level: 30, subCategory: 'pill' },
+  'item.taiqing-huajie-pill': { glyph: '丹', tone: 'cyan', rarity: 'earth', level: 42, subCategory: 'pill' },
   'item.yunling-pill': { glyph: '丹', tone: 'cyan', rarity: 'mystic', level: 30, subCategory: 'pill' },
   'item.xuanming-incense': { glyph: '香', tone: 'purple', rarity: 'mystic', level: 30, subCategory: 'explorationSupply' },
   'item.zhenling-sand': { glyph: '砂', tone: 'cyan', rarity: 'mystic', level: 30, subCategory: 'enhancementSupply' },
@@ -2645,6 +2674,8 @@ export function resolveDefaultItemDefinition(itemId: string): ItemDefinition | u
     hitpointRestoreRegenRatio: def.hitpointRestoreRegenRatio ?? 0,
     manapointRestore: def.manapointRestore ?? 0,
     shieldMaxHpRatio: def.shieldMaxHpRatio ?? 0,
+    cleanseDebuffCount: def.cleanseDebuffCount ?? 0,
+    cleanseAllDebuffs: def.cleanseAllDebuffs ?? false,
     buffEffects: def.buffEffects ?? null,
     durationSeconds: def.durationSeconds ?? 0,
     isContinuous: def.isContinuous ?? false,

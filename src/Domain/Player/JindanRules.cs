@@ -42,31 +42,42 @@ public sealed record JindanPathDefinition(
     bool IsTraitCapacityPath = false);
 
 /// <summary>
-/// 玩家金丹期多道途永久收录状态（总纲 §3.2.5）：
-/// 记录所有已证道途的历史最高品阶（1..9）及当前唯一激活生效的道途标识。
-/// 更换道途或开辟新道途绝不删除既有记录；同一时刻仅 ActivePathId 提供属性加成。
+/// 玩家金丹期多道途永久收录与二段式待凝丹状态（总纲 §3.2.5）：
+/// 1. 首次正式凝丹前（!HasAnyGrade）：通过 SelectedPathId 锁定当前备劫道途，
+///    击破第 1~9 重仅记入 PendingWaves（各道途独立保留、尚未成丹生效），待手动点击「突破」才正式凝入 PathGrades；
+/// 2. 首次正式凝丹后（HasAnyGrade）：PathGrades 永久保留所有已证道途的历史最高品阶（1..9），
+///    同一时刻仅 ActivePathId 提供属性加成；后续补劫/新开每破一重即时刷新 PathGrades。
 /// </summary>
 public sealed class PlayerJindanState
 {
     private readonly Dictionary<string, int> _pathGrades = new(StringComparer.Ordinal);
     private readonly ReadOnlyDictionary<string, int> _pathGradesView;
+    private readonly Dictionary<string, int> _pendingWaves = new(StringComparer.Ordinal);
+    private readonly ReadOnlyDictionary<string, int> _pendingWavesView;
 
     /// <summary>初始化空金丹状态（未结丹）。</summary>
     public PlayerJindanState()
     {
         _pathGradesView = new ReadOnlyDictionary<string, int>(_pathGrades);
+        _pendingWavesView = new ReadOnlyDictionary<string, int>(_pendingWaves);
     }
 
     /// <summary>当前激活生效的金丹道途 ID；未结丹时为 null。</summary>
     public string? ActivePathId { get; private set; }
 
-    /// <summary>全部已证道途的历史最高品阶只读映射（key = 道途 ID，value = 1..9）。</summary>
+    /// <summary>全部已证金丹道途的历史最高品阶只读映射（key = 道途 ID，value = 1..9）。</summary>
     public IReadOnlyDictionary<string, int> PathGrades => _pathGradesView;
+
+    /// <summary>首次凝丹前通过「选择道途 / 重新选择道途」选定的备劫道途 ID；未选或已成丹收尾后为 null。</summary>
+    public string? SelectedPathId { get; private set; }
+
+    /// <summary>尚未正式凝丹的各道途已渡天劫重数映射（key = 道途 ID，value = 1..9；重选道途时各道途进度独立保留）。</summary>
+    public IReadOnlyDictionary<string, int> PendingWaves => _pendingWavesView;
 
     /// <summary>本地状态版本号：任意写入递增，供属性解析缓存失效检测。</summary>
     public long Version { get; private set; }
 
-    /// <summary>是否已证得至少一条道途（品阶 ≥ 1，满足 Lv.42 → Lv.43 金丹破境前置）。</summary>
+    /// <summary>是否已证得至少一条正式金丹道途（品阶 ≥ 1，满足 Lv.42 → Lv.43 金丹破境前置）。</summary>
     public bool HasAnyGrade => _pathGrades.Count > 0;
 
     /// <summary>当前激活道途的已证品阶（0 表示未结丹）。</summary>
@@ -75,6 +86,13 @@ public sealed class PlayerJindanState
     /// <summary>查询指定道途的历史最高已证品阶（未证返回 0）。</summary>
     public int GradeOf(string? pathId)
         => pathId is { Length: > 0 } id && _pathGrades.TryGetValue(id, out var g) ? g : 0;
+
+    /// <summary>查询指定道途尚未正式凝丹的已渡天劫重数（未渡返回 0）。</summary>
+    public int PendingWaveOf(string? pathId)
+        => pathId is { Length: > 0 } id && _pendingWaves.TryGetValue(id, out var w) ? w : 0;
+
+    /// <summary>查询指定道途的综合已渡最高重数（已证品阶与待凝丹重数取较大值，供续渡起始重数与圆满校验使用）。</summary>
+    public int EffectiveWaveOf(string? pathId) => Math.Max(GradeOf(pathId), PendingWaveOf(pathId));
 
     /// <summary>全部已证道途中的最高单丹品阶（未结丹为 0；用于道行评分与九品首达判定）。</summary>
     public int MaxGrade
@@ -88,8 +106,12 @@ public sealed class PlayerJindanState
         }
     }
 
-    /// <summary>从快照批量还原金丹状态并推进版本号。</summary>
-    public void Apply(string? activePathId, IReadOnlyDictionary<string, int>? pathGrades)
+    /// <summary>从快照批量还原金丹状态（含备劫选道与待凝丹重数）并推进版本号。</summary>
+    public void Apply(
+        string? activePathId,
+        IReadOnlyDictionary<string, int>? pathGrades,
+        string? selectedPathId = null,
+        IReadOnlyDictionary<string, int>? pendingWaves = null)
     {
         _pathGrades.Clear();
         if (pathGrades is not null)
@@ -98,6 +120,18 @@ public sealed class PlayerJindanState
             {
                 if (JindanRules.TryGetPath(id, out _) && grade >= 1)
                     _pathGrades[id] = Math.Clamp(grade, 1, JindanRules.MaxGrade);
+            }
+        }
+        _pendingWaves.Clear();
+        if (pendingWaves is not null)
+        {
+            foreach (var (id, wave) in pendingWaves)
+            {
+                if (!JindanRules.TryGetPath(id, out _) || wave < 1) continue;
+                var clamped = Math.Clamp(wave, 1, JindanRules.MaxGrade);
+                // 若该道途已正式证得不低于此重数的品阶，则跳过冗余待凝丹条目
+                if (_pathGrades.TryGetValue(id, out var existingGrade) && existingGrade >= clamped) continue;
+                _pendingWaves[id] = clamped;
             }
         }
         if (activePathId is { Length: > 0 } active && _pathGrades.ContainsKey(active))
@@ -113,12 +147,80 @@ public sealed class PlayerJindanState
         {
             ActivePathId = null;
         }
+        SelectedPathId = _pathGrades.Count == 0 && selectedPathId is { Length: > 0 } selected && JindanRules.TryGetPath(selected, out _)
+            ? selected
+            : null;
         Version = checked(Version + 1);
     }
 
     /// <summary>
-    /// 登记一次指定道途渡劫通关重数：仅当新重数高于历史记录时刷新；
-    /// 若此前尚未激活任何道途，则自动激活本次道途。
+    /// 首次凝丹前择定或重选当前备劫道途：仅切换 SelectedPathId，不清空任何道途的待凝丹已渡重数。
+    /// </summary>
+    public bool SelectPendingPath(string pathId)
+    {
+        if (!JindanRules.TryGetPath(pathId, out _))
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"未知金丹道途：{pathId}。");
+        if (string.Equals(SelectedPathId, pathId, StringComparison.Ordinal))
+            return false;
+        SelectedPathId = pathId;
+        Version = checked(Version + 1);
+        return true;
+    }
+
+    /// <summary>
+    /// 首次正式凝丹前登记单重天劫击破成绩：仅刷新该道途的待凝丹重数（1..9 单调不降），
+    /// 不立即写入 PathGrades，不激活金丹属性，也不触发九品全服贺道。
+    /// </summary>
+    public bool RecordPendingWave(string pathId, int clearedWave)
+    {
+        if (!JindanRules.TryGetPath(pathId, out _))
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"未知金丹道途：{pathId}。");
+        var clamped = Math.Clamp(clearedWave, 1, JindanRules.MaxGrade);
+        var prev = PendingWaveOf(pathId);
+        var changed = false;
+        if (clamped > prev)
+        {
+            _pendingWaves[pathId] = clamped;
+            changed = true;
+        }
+        if (string.IsNullOrEmpty(SelectedPathId) && !HasAnyGrade)
+        {
+            SelectedPathId = pathId;
+            changed = true;
+        }
+        if (changed) Version = checked(Version + 1);
+        return changed;
+    }
+
+    /// <summary>
+    /// 将指定道途已积累的待凝丹重数正式凝成金丹写入 PathGrades：
+    /// 要求该道途存在 ≥ 1 重待凝丹进度；若此前尚未结丹，自动将其设为 ActivePathId 并清空 SelectedPathId；
+    /// 其余试水过的道途待凝丹重数保持独立留存，供后续在金丹面板续渡或补凝。
+    /// </summary>
+    public bool CondensePath(string pathId, out int condensedGrade, out bool isFirstNineGrade)
+    {
+        if (!JindanRules.TryGetPath(pathId, out _))
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"未知金丹道途：{pathId}。");
+        var pending = PendingWaveOf(pathId);
+        if (pending < 1)
+            throw new DomainException(DomainErrorCode.Conflict, "该道途尚未击破第一重天劫，无法凝丹。");
+        var hadNineBefore = MaxGrade >= JindanRules.MaxGrade;
+        var prevGrade = GradeOf(pathId);
+        condensedGrade = Math.Max(prevGrade, pending);
+        _pathGrades[pathId] = condensedGrade;
+        _pendingWaves.Remove(pathId);
+        if (ActivePathId is null)
+            ActivePathId = pathId;
+        if (string.Equals(SelectedPathId, pathId, StringComparison.Ordinal) || HasAnyGrade)
+            SelectedPathId = null;
+        isFirstNineGrade = !hadNineBefore && condensedGrade >= JindanRules.MaxGrade;
+        Version = checked(Version + 1);
+        return true;
+    }
+
+    /// <summary>
+    /// 登记一次指定道途渡劫通关重数（已成丹后的多道途补劫/开辟或测试直写）：
+    /// 仅当新重数高于历史记录时刷新；若此前尚未激活任何道途，则自动激活本次道途，并清理同名待凝丹缓存。
     /// </summary>
     /// <param name="pathId">所渡道途 ID。</param>
     /// <param name="clearedWave">本次击破的劫云重数（1..9）。</param>
@@ -137,9 +239,16 @@ public sealed class PlayerJindanState
             _pathGrades[pathId] = clamped;
             changed = true;
         }
+        if (_pendingWaves.Remove(pathId))
+            changed = true;
         if (ActivePathId is null)
         {
             ActivePathId = pathId;
+            changed = true;
+        }
+        if (SelectedPathId is not null)
+        {
+            SelectedPathId = null;
             changed = true;
         }
         isFirstNineGrade = !hadNineBefore && clamped >= JindanRules.MaxGrade;
@@ -161,9 +270,13 @@ public sealed class PlayerJindanState
         return true;
     }
 
-    /// <summary>导出用于持久化或快照的浅拷贝映射；未结丹返回 null 节省载荷。</summary>
+    /// <summary>导出用于持久化或快照的浅拷贝已证品阶映射；未结丹返回 null 节省载荷。</summary>
     public IReadOnlyDictionary<string, int>? ExportGrades()
         => _pathGrades.Count == 0 ? null : new Dictionary<string, int>(_pathGrades, StringComparer.Ordinal);
+
+    /// <summary>导出用于持久化或快照的浅拷贝待凝丹重数映射；无待凝丹记录返回 null 节省载荷。</summary>
+    public IReadOnlyDictionary<string, int>? ExportPendingWaves()
+        => _pendingWaves.Count == 0 ? null : new Dictionary<string, int>(_pendingWaves, StringComparer.Ordinal);
 
     /// <summary>恢复检查点时同步版本号（仅持久化恢复边界使用）。</summary>
     internal void RestoreVersion(long version) => Version = version;

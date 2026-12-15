@@ -516,14 +516,18 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     }
 
     /// <summary>落账一次技能起手决策：预扣灵力与气血代价、写入待施放槽位、下一次出手时刻及技能冷却。</summary>
-    internal static void ApplySkillStart(in ActionDecisionPlan plan)
+    internal static void ApplySkillStart(in ActionDecisionPlan plan, CombatEncounterState? encounter = null)
     {
         var unit = plan.Unit;
         unit.Manapoints = Math.Max(0, unit.Manapoints - plan.ManaCost);
         if (plan.HpCost > 0)
         {
+            var hpBefore = unit.Hitpoints;
             unit.Hitpoints = Math.Max(1e-9, unit.Hitpoints - plan.HpCost);
+            var hpLoss = hpBefore - unit.Hitpoints;
             unit.SyncDerivedStacks();
+            if (hpLoss > 0 && encounter is not null)
+                CombatFormationReactions.OnUnitHpLost(encounter, unit, hpLoss, encounter.ElapsedSeconds, allowXuejiAccumulate: true);
         }
         unit.PendingSkillIndex = plan.SkillIndex;
         unit.NextAttackAtSeconds = plan.NextAttackAtSeconds;
@@ -1150,7 +1154,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 target.Manapoints = Math.Max(0, target.Manapoints - burnedMana);
                 if (burnedMana > 1e-9)
                 {
-                    var trueSettled = CombatDamageSettlement.Apply(encounter, attacker, target, burnedMana);
+                    var trueSettled = CombatDamageSettlement.Apply(encounter, attacker, target, burnedMana, isDirectHit: false);
                     encounter.StatsBook?.RecordHit(attacker, target, CombatDamageKind.True,
                         trueSettled.Damage, 0, abilityId ?? CombatStatSources.BasicAttack);
                     events.Add(new CombatEvent(at, attacker.Id, target.Id, trueSettled.Damage, true,

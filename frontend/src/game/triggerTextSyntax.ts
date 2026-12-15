@@ -106,6 +106,8 @@ export const CONDITION_CANONICAL_LABEL: Record<CombatTriggerCondition, string> =
   'current-mana-percentage': '灵力百分比',
   'missing-mana-percentage': '灵力缺口百分比',
   'buff-stacks': '状态',
+  'debuff-count': '负面种类数',
+  'debuff-stacks': '负面总层数',
   'casting-ability': '施放技能',
   'casting-remaining-seconds': '剩余读条时间',
   'stun-status': '定身',
@@ -139,6 +141,8 @@ export const CONDITION_CANONICAL_LABEL_EN: Record<CombatTriggerCondition, string
   'current-mana-percentage': 'MP %',
   'missing-mana-percentage': 'Missing MP %',
   'buff-stacks': 'Status',
+  'debuff-count': 'Debuff Types',
+  'debuff-stacks': 'Debuff Stacks',
   'casting-ability': 'Casting',
   'casting-remaining-seconds': 'Remaining Cast Time',
   'stun-status': 'Stun',
@@ -229,6 +233,20 @@ const CONDITION_ALIAS_PAIRS: ReadonlyArray<readonly [string, CombatTriggerCondit
   ['status', 'buff-stacks'],
   ['buff stacks', 'buff-stacks'],
   ['status stacks', 'buff-stacks'],
+  ['负面种类数', 'debuff-count'],
+  ['负面状态种类', 'debuff-count'],
+  ['负面状态种类数', 'debuff-count'],
+  ['负面状态数', 'debuff-count'],
+  ['负面数量', 'debuff-count'],
+  ['debuff-count', 'debuff-count'],
+  ['debuff count', 'debuff-count'],
+  ['debuff types', 'debuff-count'],
+  ['负面总层数', 'debuff-stacks'],
+  ['负面状态总层数', 'debuff-stacks'],
+  ['负面层数', 'debuff-stacks'],
+  ['debuff-stacks', 'debuff-stacks'],
+  ['debuff stacks', 'debuff-stacks'],
+  ['total debuff stacks', 'debuff-stacks'],
   ['施放技能', CASTING_ABILITY_CONDITION],
   ['正在施放', CASTING_ABILITY_CONDITION],
   ['读条技能', CASTING_ABILITY_CONDITION],
@@ -466,7 +484,7 @@ export function matchNumericComparisonSyntax(rest: string):
 
   const rawNumPart = compMatch[2].trim()
   const numMatch =
-    /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%|秒|seconds?|secs?|s|层|stacks?|点|points?|pts?|个|units?)?$/i.exec(
+    /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%|秒|seconds?|secs?|s|层|stacks?|点|points?|pts?|个|units?|种|types?)?$/i.exec(
       rawNumPart,
     )
   if (!numMatch) return { kind: 'bad-number', rawNum: rawNumPart }

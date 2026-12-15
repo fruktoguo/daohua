@@ -19,6 +19,7 @@ internal sealed class SimultaneousCombatWave
         bool BypassShield,
         bool RageFollowup,
         bool CountQingtian,
+        bool AccumulateXueji,
         object? RecorderActionHandle);
 
     private readonly record struct PendingHealEntry(
@@ -43,6 +44,8 @@ internal sealed class SimultaneousCombatWave
 
     private readonly Dictionary<CombatantState, double> _localVirtualHp = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CombatantState, double> _localVirtualShield = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<CombatantState> _localBlockConsumed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<CombatantState> _blockBuffConsumed = new(ReferenceEqualityComparer.Instance);
     private readonly List<PendingDamageEntry> _damages = [];
     private readonly List<PendingHealEntry> _heals = [];
     private readonly Dictionary<CombatantState, double> _manaDeltas = new(ReferenceEqualityComparer.Instance);
@@ -56,6 +59,7 @@ internal sealed class SimultaneousCombatWave
     private readonly Dictionary<CombatantState, double> _shengjizhanfangGains = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<CombatantState> _downedRecorded = new(ReferenceEqualityComparer.Instance);
     private readonly int _eventsStartIndex;
+    private double _xuejiExternalGain;
 
     private sealed class PreviewBuffEntry(bool basePresent, double baseStacks)
     {
@@ -75,6 +79,7 @@ internal sealed class SimultaneousCombatWave
     {
         _localVirtualHp.Clear();
         _localVirtualShield.Clear();
+        _localBlockConsumed.Clear();
     }
 
     /// <summary>读取目标在当前出手者视角下的剩余气血（反映同一出手者多段连击的递减，不受同波其他出手者干扰）。</summary>
@@ -107,11 +112,27 @@ internal sealed class SimultaneousCombatWave
         bool accumulateXuyi,
         bool bypassShield = false,
         bool rageFollowup = false,
-        bool countQingtian = true)
+        bool countQingtian = true,
+        bool isDirectHit = true,
+        bool accumulateXueji = true)
     {
         var virtualHp = GetLocalVirtualHp(target);
         if (virtualHp <= 1e-12) return (0, 0, false);
         var remaining = Math.Max(0, damage);
+        // 同刻单次直接打击护体抵挡（如天罡护体符）：同一出手者连击仅首段消耗，波末统一移除状态，保持双侧镜像对称。
+        if (isDirectHit && remaining > 0 && target.Buffs.Count > 0 && !_localBlockConsumed.Contains(target))
+        {
+            var blockRatio = Math.Clamp(target.BuffTotal(BuffEffectChannel.NextHitDamageBlockRatio), 0d, 1d);
+            if (blockRatio > 1e-12)
+            {
+                var maxHpRatio = Math.Max(0d, target.BuffTotal(BuffEffectChannel.NextHitDamageBlockMaxHpRatio));
+                var maxBlock = maxHpRatio > 0d ? target.Stats.MaxHitpoints * maxHpRatio : remaining;
+                var blocked = Math.Min(remaining * blockRatio, maxBlock);
+                remaining = Math.Max(0d, remaining - blocked);
+                _localBlockConsumed.Add(target);
+                _blockBuffConsumed.Add(target);
+            }
+        }
         var shieldAbsorbed = 0d;
         if (!bypassShield)
         {
@@ -130,7 +151,7 @@ internal sealed class SimultaneousCombatWave
         var totalDealt = shieldAbsorbed + limitedHp;
         var handle = (encounter.ActionRecorder as DuelActionRecorder)?.CaptureActiveAction();
         _damages.Add(new PendingDamageEntry(attacker, target, totalDealt, accumulateXuyi, bypassShield,
-            rageFollowup, countQingtian, handle));
+            rageFollowup, countQingtian, accumulateXueji, handle));
         var localDowned = virtualHp > 1e-12 && nextVirtualHp <= 1e-12;
         if (localDowned) _downedRecorded.Add(target);
         return (totalDealt, actual, localDowned);
@@ -249,6 +270,13 @@ internal sealed class SimultaneousCombatWave
         _shengjizhanfangGains[caster] = _shengjizhanfangGains.GetValueOrDefault(caster) + stacks;
     }
 
+    /// <summary>登记同刻波次内非伤害路径产生的实际掉血层数（如技能自损气血），波末一并计入血祭阵。</summary>
+    public void AddXuejiGain(double stacks)
+    {
+        if (!double.IsFinite(stacks) || stacks <= 0) return;
+        _xuejiExternalGain += stacks;
+    }
+
     /// <summary>波末原子提交：先落全部伤害 → 再对存活者落治疗/吸血 → 落灵力/威胁/Buff → 刷新派生层数与事件尾帧。</summary>
     public void Commit(CombatEncounterState encounter, ref List<CombatEvent>? events)
     {
@@ -263,7 +291,10 @@ internal sealed class SimultaneousCombatWave
         // 1. 统一应用本波主动消耗护盾与全部同刻伤害（护盾先吸收，溢出遵守欲速则不达留一与蓄意积累）。
         foreach (var consumedUnit in _shieldConsumed)
             consumedUnit.Shield = 0;
+        foreach (var blockedUnit in _blockBuffConsumed)
+            blockedUnit.RemoveBuffsWhere(static b => b.EffectValue(BuffEffectChannel.NextHitDamageBlockRatio) > 0);
 
+        var xuejiDamageGain = 0d;
         for (var i = 0; i < _damages.Count; i++)
         {
             var entry = _damages[i];
@@ -280,6 +311,8 @@ internal sealed class SimultaneousCombatWave
             var before = entry.Target.Hitpoints;
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
+            if (entry.AccumulateXueji && actual > 0)
+                xuejiDamageGain += CombatBuffState.NormalizeStacks(actual);
             if (!entry.Target.IsAlive) entry.Target.Shield = 0;
             if (!entry.RageFollowup && !ReferenceEquals(entry.Attacker, entry.Target) && absorbed + applied > 0
                 && (entry.Target.Stats.EquipmentPassives & EquipmentPassives.Jianjue) != 0)
@@ -510,6 +543,10 @@ internal sealed class SimultaneousCombatWave
             }
         }
         if (aliveChanged) encounter.NotifyAliveCountsChanged();
+
+        var totalXuejiGain = xuejiDamageGain + _xuejiExternalGain;
+        if (totalXuejiGain > 0)
+            CombatFormationReactions.CommitWaveXueji(encounter, totalXuejiGain, encounter.ElapsedSeconds, ref events);
 
         // 4. 回填本波次事件的气血与灵力终态快照，保证回放资源条精确收敛至落账真值。
         if (events is not null)

@@ -408,7 +408,7 @@ public static class EcsActionSession
         e.Versions.Commit(e.Player);
         var result = new SimulationResult(e.Player.PlayerId, e.From, e.Target, (e.Target - e.From).TotalSeconds,
             e.Request.CompletedActions, e.Request.CompletedRepeats, deltas, e.Request.Events,
-            e.Player.StateVersion, e.Changed, e.Request.DroppedEventCount);
+            e.Player.StateVersion, e.Changed, e.Request.DroppedEventCount, e.Request.ToLingtianConsumptions());
         e.Committed = true;
         e.Detach();
         return result;

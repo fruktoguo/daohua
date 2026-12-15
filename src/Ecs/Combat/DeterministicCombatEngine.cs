@@ -358,10 +358,9 @@ public static class DeterministicCombatEngine
             }
             else if (context.Attacker.Side == CombatSide.SideB && target.Side == CombatSide.SideA)
             {
-                if (trial.EnemyFinalDamageMultiplier != 1.0)
-                    damage *= trial.EnemyFinalDamageMultiplier;
                 if (trial.LowManaDamageTakenMultiplier != 1.0 && target.Stats.MaxManapoints > 0
-                    && target.Manapoints < target.Stats.MaxManapoints * 0.10)
+                    && target.Manapoints < target.Stats.MaxManapoints * 0.10
+                    && context.Attacker.Manapoints > 1e-9)
                     damage *= trial.LowManaDamageTakenMultiplier;
             }
         }
@@ -619,10 +618,9 @@ public static class DeterministicCombatEngine
             }
             else if (target.Side == CombatSide.SideA)
             {
-                if (attacker?.Side == CombatSide.SideB && trial.EnemyFinalDamageMultiplier != 1.0)
-                    damage *= trial.EnemyFinalDamageMultiplier;
                 if (trial.LowManaDamageTakenMultiplier != 1.0 && target.Stats.MaxManapoints > 0
-                    && target.Manapoints < target.Stats.MaxManapoints * 0.10)
+                    && target.Manapoints < target.Stats.MaxManapoints * 0.10
+                    && encounter.Enemies.Count > 0 && encounter.Enemies[0].Manapoints > 1e-9)
                     damage *= trial.LowManaDamageTakenMultiplier;
             }
         }

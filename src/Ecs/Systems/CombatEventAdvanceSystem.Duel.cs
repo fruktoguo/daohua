@@ -49,6 +49,7 @@ public sealed partial class CombatEventAdvanceSystem
         {
             battle.Phase.EffectAt = effectAt;
             battle.DispatchCombatPhase<ICombatBuffTickPhase>();
+            encounter.DrainDerivedEvents(ref battle.Phase.Events);
             CombatActSystem.InterruptDeadUnits(encounter);
         }
 
@@ -78,6 +79,7 @@ public sealed partial class CombatEventAdvanceSystem
             battle.Due.Clear();
         }
 
+        encounter.DrainDerivedEvents(ref battle.Phase.Events);
         encounter.Sequence += 1;
         battle.DispatchCombatPhase<ICombatOutcomePhase>();
         return true;

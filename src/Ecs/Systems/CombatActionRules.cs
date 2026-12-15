@@ -130,7 +130,7 @@ internal static class CombatActionRules
         if (definition.ExecutionKind == ActionExecutionKind.Tribulation)
         {
             var pathId = JindanTribulationRules.ResolvePathIdFromIntent(action.Intent);
-            var startWave = Math.Clamp(player.Progression.Jindan.GradeOf(pathId) + 1, 1, JindanTribulationRules.TotalWaves);
+            var startWave = Math.Clamp(player.Progression.Jindan.EffectiveWaveOf(pathId) + 1, 1, JindanTribulationRules.TotalWaves);
             var realmLevel = Math.Max(JindanRules.JindanRealmLevel, player.Progression.RealmLevel);
             var tribEncounter = JindanTribulationRules.CreateEncounterShell(pathId);
             var pathName = JindanRules.TryGetPath(pathId, out var pathDef) ? pathDef.Name : pathId;
@@ -170,7 +170,7 @@ internal static class CombatActionRules
             || expedition.Phase is CombatExpeditionPhase.DuelPending or CombatExpeditionPhase.Duel)
             return true;
         var pool = player.NodeEncounterIds
-            ?? (gameData.WorldGraph.TryGetNode(player.World.NodeId, out var node) ? node.EncounterIds : []);
+            ?? (gameData.WorldGraph.TryGetNode(player.World.EffectiveWorldNodeId, out var node) ? node.EncounterIds : []);
         return pool.Count > 0 && string.IsNullOrWhiteSpace(player.World.EdgeId)
             ? pool.Contains(expedition.EncounterId)
             : string.Equals(expedition.EncounterId, definition.CombatEncounterId, StringComparison.Ordinal);
@@ -615,9 +615,13 @@ internal static class CombatActionRules
                 }
                 var cloudDef = JindanTribulationRules.CloudForWave(updatedBattle.WaveNumber);
                 var currentGrade = player.Progression.Jindan.GradeOf(tribPathId);
+                var currentPending = player.Progression.Jindan.PendingWaveOf(tribPathId);
+                var pathName = JindanRules.TryGetPath(tribPathId, out var pathDef) ? pathDef.Name : tribPathId;
                 var gradeNote = currentGrade > 0
                     ? $"已证「{JindanRules.FormatTitle(tribPathId, currentGrade)}」完整保留。"
-                    : "尚未凝成金丹，可整备后再启天劫。";
+                    : currentPending > 0
+                        ? $"「{pathName}」已渡第 {currentPending} 重进度完整保留，可继续渡劫或点击突破凝丹。"
+                        : "尚未击破首重天劫，可整备后再启天劫。";
                 AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.failed",
                     $"未能抵御第 {updatedBattle.WaveNumber}/{JindanTribulationRules.TotalWaves} 重天劫（{cloudDef.Name}），渡劫中止。{gradeNote}",
                     definition.Id);
@@ -681,12 +685,26 @@ internal static class CombatActionRules
         var challengeCultivation = CombatTraitRules.ChallengeCultivationPoints(spec is null ? battleState.Player.TraitState : null);
         if (isTribulation)
         {
-            // 金丹九重天劫单重通关：无常规掉落与修为产出，立即更新该道途永久最高品阶并落盘。
+            // 金丹九重天劫单重通关（总纲 §3.2.5）：无常规掉落与修为产出；
+            // 1. 首次正式凝丹前（!HasAnyGrade）：仅刷新该道途的待凝丹已渡重数（不立即成丹或生效属性），
+            //    须由玩家手动点击「突破」正式凝丹后方落入 PathGrades 与触发九品全服贺道；
+            // 2. 已正式凝丹后（HasAnyGrade）：后续补劫或开辟其余道途每击破 1 重即时更新永久最高品阶并落盘。
             var clearedWave = Math.Clamp(updatedBattle.WaveNumber, 1, JindanTribulationRules.TotalWaves);
             var cloudDef = JindanTribulationRules.CloudForWave(clearedWave);
-            var changed = player.Progression.Jindan.RecordGrade(tribPathId, clearedWave, out var isFirstNineGrade);
-            var title = JindanRules.FormatTitle(tribPathId, clearedWave);
+            var pathName = JindanRules.TryGetPath(tribPathId, out var pathDef) ? pathDef.Name : tribPathId;
             var isFinalWave = clearedWave >= JindanTribulationRules.TotalWaves;
+            var alreadyFormed = player.Progression.Jindan.HasAnyGrade;
+            bool changed;
+            var isFirstNineGrade = false;
+            var title = JindanRules.FormatTitle(tribPathId, clearedWave);
+            if (alreadyFormed)
+            {
+                changed = player.Progression.Jindan.RecordGrade(tribPathId, clearedWave, out isFirstNineGrade);
+            }
+            else
+            {
+                changed = player.Progression.Jindan.RecordPendingWave(tribPathId, clearedWave);
+            }
             player.RecordStats(action.Id, killAtUnix, new PlayerStatsDelta
             {
                 Cycles = isFinalWave ? 1 : 0,
@@ -695,13 +713,22 @@ internal static class CombatActionRules
             if (changed) player.MarkDirty(PlayerSectionKind.Progression);
             player.MarkDirty(PlayerSectionKind.Combat);
             player.MarkDirty(PlayerSectionKind.ActionQueue);
-            AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.wave_cleared",
-                $"度过第 {clearedWave}/{JindanTribulationRules.TotalWaves} 重天劫（{cloudDef.Name}），证得「{title}」！",
-                definition.Id);
-            if (isFirstNineGrade)
+            if (alreadyFormed)
             {
-                AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.nine_grade",
-                    $"天降祥瑞！{player.DisplayName} 渡过九重天劫，证得「{title}」！",
+                AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.wave_cleared",
+                    $"度过第 {clearedWave}/{JindanTribulationRules.TotalWaves} 重天劫（{cloudDef.Name}），证得「{title}」！",
+                    definition.Id);
+                if (isFirstNineGrade)
+                {
+                    AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.nine_grade",
+                        $"天降祥瑞！{player.DisplayName} 渡过九重天劫，证得「{title}」！",
+                        definition.Id);
+                }
+            }
+            else
+            {
+                AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.wave_cleared",
+                    $"度过第 {clearedWave}/{JindanTribulationRules.TotalWaves} 重天劫（{cloudDef.Name}），已积蓄「{pathName}」第 {clearedWave} 重劫力（可随时点击突破凝成「{title}」）！",
                     definition.Id);
             }
             if (!isFinalWave)
@@ -724,7 +751,10 @@ internal static class CombatActionRules
             player.Progression.CompletedActions += 1;
             player.MarkDirty(PlayerSectionKind.Progression);
             AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.completed",
-                $"九重天劫圆满！已成「{title}」！", definition.Id);
+                alreadyFormed
+                    ? $"九重天劫圆满！已成「{title}」！"
+                    : $"「{pathName}」九重天劫尽数渡过！请点击突破正式凝成「{title}」！",
+                definition.Id);
             action.RemainingRepeats = 0;
             player.FinishActionRound(action.Id, loopable: false, killAtUnix);
             return;
@@ -1235,7 +1265,7 @@ internal static class CombatActionRules
             waveNumber,
             null)
         {
-            OriginNodeId = isDungeon ? dungeon!.NodeId : spec?.NodeId ?? player.World.NodeId,
+            OriginNodeId = isDungeon ? dungeon!.NodeId : spec?.NodeId ?? player.World.EffectiveWorldNodeId,
             // 秘境、金丹天劫与组队远征钉死（不走节点池重锚）+ 本机成员下标 + 盟友镜像。
             IsPinned = isDungeon || isTribulation || spec is not null,
             SelfIndex = selfIndex,
@@ -1517,9 +1547,9 @@ internal static class CombatActionRules
         if (tribulationTrial is not null)
         {
             battle.TribulationTrial = tribulationTrial;
-            // 劫云开战自带「劫气消散」（每秒 -1% 最大生命值）；青华/沧溟按道途为玩家挂天象环境状态。
+            // 劫云开战自带「劫气消散」（常规 1%/s，须弥 2%/s）；青华/沧溟按道途为玩家挂天象环境状态。
             if (battle.Enemies.Count > 0)
-                CombatBuffTags.Set(battle, battle.Enemies[0], JindanTribulationRules.CreateCloudSelfDecayBuff(), entryOwner);
+                CombatBuffTags.Set(battle, battle.Enemies[0], JindanTribulationRules.CreateCloudSelfDecayBuff(tribulationTrial.CloudSelfDecayRatioPerSecond), entryOwner);
             if (JindanTribulationRules.CreatePlayerEnvironmentBuff(tribulationTrial) is { } playerEnvBuff)
                 CombatBuffTags.Set(battle, battle.Player, playerEnvBuff, entryOwner);
         }

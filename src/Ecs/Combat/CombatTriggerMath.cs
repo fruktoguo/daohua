@@ -74,14 +74,6 @@ public static class CombatTriggerMath
             * PercentValue.Multiplier(attackerStats.PhysicalDamageReductionPoints, PercentCurveMode.NonLinear);
         if (context.Encounter.TribulationTrial is { } trial && context.Attacker.Side == CombatSide.SideB)
         {
-            if (!trial.ReflectIgnoresEnemyAbsorption)
-            {
-                var absorptionPoints = attackerStats.DamageAbsorptionPoints
-                    + context.Attacker.BonusAbsorptionPoints
-                    + context.Attacker.BuffTotal(BuffEffectChannel.DamageAbsorptionPoints);
-                if (absorptionPoints != 0)
-                    damage *= PercentValue.Multiplier(absorptionPoints, PercentCurveMode.NonLinear);
-            }
             if (trial.NonActiveSkillDamageTakenRatio != 1.0)
                 damage *= trial.NonActiveSkillDamageTakenRatio;
             if (trial.NonCritDamageTakenRatio != 1.0)

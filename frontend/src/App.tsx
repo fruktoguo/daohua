@@ -1,4 +1,5 @@
 import { useZongmenStore } from './game/zongmenStore'
+import { useDongfuStore } from './game/dongfuStore'
 import { hasActionParticipation } from './game/types'
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PlayerCardModal } from './components/PlayerCardModal'
@@ -46,16 +47,18 @@ import { TopbarMailButton } from './components/TopbarMailButton'
 import { TutorialOverlay } from './tutorial/TutorialOverlay'
 import { TUTORIAL_DONE } from './tutorial/steps'
 import { dismissChangelogNotice, readDismissedNoticeIds, resolveLatestNoticeEntry, shouldShowChangelogNotice } from './data/changelog'
-import { describeAbility, formatAbilityCornerCost, formatChineseSplitNumber, formatNumber, formatProgressText, formatRemainingSeconds } from './game/format'
+import { describeAbility, formatAbilityCornerCost, formatChineseSplitNumber, formatInteger, formatNumber, formatProgressText, formatRemainingSeconds } from './game/format'
 import { UnitNumber } from './components/UnitNumber'
 import { StatGlyph } from './components/StatGlyph'
 import { Icon, type IconName } from './components/Icon'
 import { calculateRealmInfo, calculateRealmProgress, calculateTechniqueExperience, calculateTechniqueProgress, getTraitLevelScale, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './game/combatConstants'
 import { localeParens, resolveAssetName, resolveLocalizedEntityName } from './game/entityNames'
-import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, isGanwuCostAction, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveQueueEntryWorldAnchor, resolveWorldLocationName } from './game/ids'
+import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, isGanwuCostAction, learnedAbilityLevel, localizeActionDisplayText, projectWorldAnchorToNode, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveQueueEntryWorldAnchor, resolveWorldLocationName } from './game/ids'
 import { clampDifficultyTier, getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
+import { resolveEffectiveRootPoints } from './game/genjiCalculations'
 import { getJindanPathName, resolveTribulationQueuePathId } from './game/jindanCalculations'
+import { isResidenceNodeId, isWorldNodePerceived } from './game/queueLocation'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
 import { useDocumentVisible } from './game/combatVfxStore'
 import {
@@ -82,7 +85,7 @@ import {
   resolveLiveRemainingSeconds,
 } from './game/queueTimeEstimate'
 import { useSmoothProgressRef } from './game/useSmoothProgress'
-import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, CombatTrigger, EquipmentSlot, EquippedItem, InventoryItem, QueueEntry, WorldMapDefinition, WorldState } from './game/types'
+import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, CombatTrigger, EquipmentSlot, EquippedItem, InventoryItem, LingtianPoolView, QueueEntry, WorldMapDefinition, WorldState } from './game/types'
 import { gameClient, GAME_DATA_MISMATCH_EVENT } from './network/gameClient'
 import { installAntiMultiOpen, disposeAntiMultiOpen, useAntiMultiOpenStore, MultiTabBlockedPage } from './private'
 import { useAccountStore } from './network/account'
@@ -1656,6 +1659,7 @@ const SOCIAL_NAV_TABS: ReadonlyArray<{ id: SocialSubTab; icon: IconName }> = [
   { id: 'party', icon: 'social' },
   { id: 'doudizhu', icon: 'dice' },
   { id: 'zongmen', icon: 'gate' },
+  { id: 'dongfu', icon: 'building' },
   { id: 'guide', icon: 'codex' },
   { id: 'invite', icon: 'chat' },
 ]
@@ -1709,7 +1713,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
   if (!hidden && !hasBeenVisible) setHasBeenVisible(true)
   const actions = useGameStoreWhenVisible(hidden, state => state.actions)
   const equipment = useGameStoreWhenVisible(hidden, state => state.equipment)
-  const worldNodeId = useGameStoreWhenVisible(hidden, state => state.world.nodeId)
+  const worldNodeId = useGameStoreWhenVisible(hidden, state => state.world.anchorNodeId ?? state.world.nodeId)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats.realmLevel) ?? 1
   const techLevelsSig = useGameStoreWhenVisible(hidden, state => selectTechniqueLevelsSignature(state.combat?.techniqueExperiences, TECHNIQUE_IDS))
   const techLevels = useMemo(() => parseTechniqueLevelsSignature(techLevelsSig ?? ''), [techLevelsSig])
@@ -2198,7 +2202,8 @@ const AutoUse = memo(function AutoUse({ bar, hidden = false }: { bar: AutoUseBar
 /**
  * 单个行动卡片组件（制造配方呈现中型长方形图标瓦片；常规历练行动保留紧凑形态；右上角统一 Lv. 角标）
  */
-const ActionCard = memo(function ActionCard({ action, hidden = false, onOpen }: { action: ActionDefinition; hidden?: boolean; onOpen: (action: ActionDefinition) => void }): React.JSX.Element {
+const ActionCard = memo(function ActionCard({ action, nodeId, lingtianPool = null, hidden = false, onOpen }: { action: ActionDefinition; nodeId?: string | null; lingtianPool?: LingtianPoolView | null; hidden?: boolean; onOpen: (action: ActionDefinition) => void }): React.JSX.Element {
+  const t = useT()
   const isCrafting = action.type === 'alchemy' || action.id.startsWith('craft.') || action.id.startsWith('forge.') || action.id.startsWith('alchemy.')
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
@@ -2209,13 +2214,20 @@ const ActionCard = memo(function ActionCard({ action, hidden = false, onOpen }: 
   )) ?? 0
   const worldMapId = useGameStoreWhenVisible(hidden, state => state.world.mapId) ?? ''
   const worldNodeId = useGameStoreWhenVisible(hidden, state => state.world.nodeId) ?? null
+  const worldAnchorNodeId = useGameStoreWhenVisible(hidden, state => state.world.anchorNodeId ?? null)
   const worldLocationName = useGameStoreWhenVisible(hidden, state => state.world.locationName) ?? ''
   const maps = useGameStoreWhenVisible(hidden, state => state.maps)
+  const effectiveNodeId = nodeId ?? worldAnchorNodeId ?? worldNodeId
 
-  // 行动名按当前驻留地点本地化（「讨伐 青云仙山」→「讨伐 漱玉溪」），与节点生态实战语义一致
+  // 行动名按「所查看地点」本地化（异地历练预览时是地图上点选的节点，驻地内取挂靠大地图节点），
+  // 列表卡片在点开之前就应显示该地点的讨伐项目名，而不是玩家自己所在地的名字
   const displayName = useMemo(
-    () => localizeActionDisplayText(action.name, { mapId: worldMapId, nodeId: worldNodeId, locationName: worldLocationName }, maps),
-    [action.name, worldMapId, worldNodeId, worldLocationName, maps],
+    () => localizeActionDisplayText(
+      action.name,
+      projectWorldAnchorToNode({ mapId: worldMapId, nodeId: worldNodeId, locationName: worldLocationName }, effectiveNodeId, maps),
+      maps,
+    ),
+    [action.name, worldMapId, worldNodeId, worldLocationName, effectiveNodeId, maps],
   )
 
   const level = useMemo(
@@ -2281,6 +2293,31 @@ const ActionCard = memo(function ActionCard({ action, hidden = false, onOpen }: 
       )}
       <span className="action-card-content">
         <strong className="action-card-name">{displayName}</strong>
+        {lingtianPool && (
+          <span
+            className={`action-card-lingtian-chip${lingtianPool.totalStock < 1 ? ' is-depleted' : ''}`}
+            title={
+              lingtianPool.dongfuCapacity > 0 && lingtianPool.zongmenCapacity > 0
+                ? t('combat.lingtian.poolSplitTooltip', {
+                    dongfu: formatInteger(lingtianPool.dongfuStock),
+                    dongfuCap: formatInteger(lingtianPool.dongfuCapacity),
+                    zongmen: formatInteger(lingtianPool.zongmenStock),
+                    zongmenCap: formatInteger(lingtianPool.zongmenCapacity),
+                  })
+                : t('combat.lingtian.poolSingleTooltip', {
+                    stock: formatInteger(lingtianPool.totalStock),
+                    capacity: formatInteger(lingtianPool.totalCapacity),
+                  })
+            }
+          >
+            {lingtianPool.totalStock < 1
+              ? t('combat.lingtian.cardDepleted')
+              : t('combat.lingtian.cardStock', {
+                  stock: formatInteger(lingtianPool.totalStock),
+                  capacity: formatInteger(lingtianPool.totalCapacity),
+                })}
+          </span>
+        )}
       </span>
     </button>
   )
@@ -2333,7 +2370,7 @@ const EMPTY_WATCHED_ACTION_ITEMS: readonly string[] = Object.freeze([])
 /**
  * 行动执行配置模态弹窗（设置循环轮次、查看消耗产出并加入行动队列）
  */
-const ActionModal = memo(function ActionModal({ action, onClose }: { action: ActionDefinition; onClose: () => void }): React.JSX.Element {
+const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { action: ActionDefinition; nodeId?: string | null; onClose: () => void }): React.JSX.Element {
   const t = useT()
   const startsImmediately = action.executionKind === 'combat-encounter'
   // 制造类行动（炼丹/炼器/精炼/强化）默认单轮：材料逐轮消耗结算，无限默认会烧穿背包；
@@ -2349,6 +2386,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
   const maps = useGameStore(state => state.maps)
   const worldMapId = useGameStore(state => state.world.mapId)
   const worldNodeId = useGameStore(state => state.world.nodeId)
+  const worldAnchorNodeId = useGameStore(state => state.world.anchorNodeId ?? null)
   const worldLocationName = useGameStore(state => state.world.locationName)
   const worldCultivationMultiplier = useGameStore(state =>
     !startsImmediately && action.type === 'cultivation' ? state.world.cultivationMultiplier : undefined,
@@ -2390,6 +2428,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
     actionAutoUseBar ? state.queue.autoUseSlots?.[actionAutoUseBar] : undefined,
   )
   const queueLength = useGameStore(state => state.queue.entries.length)
+  const autoTravelEnabled = useGameStore(state => state.queue.autoTravelEnabled)
 
   const actionInputIds = useMemo(() => Object.keys(action.inputs ?? {}), [action.inputs])
   const occupiedSignature = useGameStore(state => {
@@ -2455,10 +2494,29 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
 
   const isUnlocked = isActionUnlocked(action, actionLevel, realmLevel, techLevel)
   const isLocked = !isUnlocked
+  const effectiveCurrentNodeId = worldAnchorNodeId ?? worldNodeId
   const worldAnchor = useMemo(
     () => ({ mapId: worldMapId, nodeId: worldNodeId, locationName: worldLocationName }),
     [worldMapId, worldNodeId, worldLocationName],
   )
+  // 行动目标地点：历练页异地预览时由页面传入；缺省取当前有效大地图节点（在宗门/洞府时自动对齐挂靠锚点）
+  const targetNodeId = nodeId ?? effectiveCurrentNodeId
+  const awayFromCurrentNode = Boolean(targetNodeId && targetNodeId !== worldNodeId && targetNodeId !== effectiveCurrentNodeId)
+  // 目标地点所在区域与节点定义：异地预览的名称本地化、生态与灵脉倍率一律以此为准
+  const targetLocation = useMemo(() => {
+    if (!targetNodeId || !awayFromCurrentNode) return null
+    for (const map of maps) {
+      const found = map.nodes.find(node => node.nodeId === targetNodeId)
+      if (found) return { mapId: map.mapId, node: found }
+    }
+    return null
+  }, [targetNodeId, awayFromCurrentNode, maps])
+  const targetLocationName = useMemo(() => (
+    targetNodeId
+      ? resolveLocalizedEntityName(t, 'location', targetNodeId, targetLocation?.node.name)
+      : ''
+  ), [targetNodeId, targetLocation, t])
+  const remoteNodeName = awayFromCurrentNode ? targetLocationName : ''
   const yieldPreview = useMemo(() => {
     if (startsImmediately) return EMPTY_ACTION_YIELD_PREVIEW
     return calculateActionYieldPreview({
@@ -2467,10 +2525,12 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
       items,
       autoUseSlots: actionAutoUseBar && barAutoUseSlots ? { [actionAutoUseBar]: barAutoUseSlots } : undefined,
       world: {
-        nodeId: worldNodeId,
-        locationName: worldLocationName,
-        cultivationMultiplier: worldCultivationMultiplier,
-        buildingEffects: worldBuildingEffects,
+        nodeId: targetNodeId,
+        locationName: awayFromCurrentNode ? targetLocationName : worldLocationName,
+        cultivationMultiplier: awayFromCurrentNode
+          ? (targetLocation?.node.cultivationMultiplier ?? 1)
+          : worldCultivationMultiplier,
+        buildingEffects: awayFromCurrentNode ? undefined : worldBuildingEffects,
       },
       stats: {
         realmLevel,
@@ -2499,6 +2559,10 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
     worldLocationName,
     worldCultivationMultiplier,
     worldBuildingEffects,
+    targetNodeId,
+    awayFromCurrentNode,
+    targetLocation,
+    targetLocationName,
     realmLevel,
     cultivationCapExp,
     expToNextLinggen,
@@ -2512,6 +2576,18 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
     equipmentCatalog,
     spiritStoneTier,
   ])
+  // 行动文案上下文：异地预览取预览节点，驻地内取挂靠锚点节点，保证讨伐名等按所属大地图节点本地化
+  const actionWorldAnchor = useMemo(
+    () => projectWorldAnchorToNode(worldAnchor, awayFromCurrentNode ? targetNodeId : worldAnchorNodeId, maps),
+    [worldAnchor, awayFromCurrentNode, targetNodeId, worldAnchorNodeId, maps],
+  )
+  const worldLingtianPools = useGameStore(state => (startsImmediately ? undefined : state.world.lingtianPools))
+  // 若该行动由当前同锚点灵田解锁（非锚点大地图原生采集），展示灵田存量池与消耗顺序说明
+  const activeLingtianPool = useMemo(() => {
+    if (awayFromCurrentNode || !worldLingtianPools?.length) return null
+    if (effectiveCurrentNodeId && isActionAvailableAtNode(action, effectiveCurrentNodeId)) return null
+    return worldLingtianPools.find(pool => pool.actionId === action.id) ?? null
+  }, [awayFromCurrentNode, worldLingtianPools, effectiveCurrentNodeId, action])
 
   // 耗时加速类加成不乘产出倍率：拆出单独徽标常显，不并入「总加成」构成明细
   const multiplierBonuses = useMemo(
@@ -2549,9 +2625,10 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
       gameClient.pingNow()
     }
   }, [startsImmediately])
-  // 行动名/描述按当前驻留地点本地化（「讨伐 青云仙山」→「讨伐 漱玉溪」）
-  const displayName = localizeActionDisplayText(action.name, worldAnchor, maps)
-  const displayDescription = action.description ? localizeActionDisplayText(action.description, worldAnchor, maps) : action.description
+  // 行动名/描述按所查看地点本地化（「讨伐 青云仙山」→「讨伐 漱玉溪」）；
+  // 异地预览时按目标节点替换区域名，否则面板会把讨伐项目显示成玩家自己所在地的名字
+  const displayName = localizeActionDisplayText(action.name, actionWorldAnchor, maps)
+  const displayDescription = action.description ? localizeActionDisplayText(action.description, actionWorldAnchor, maps) : action.description
   const isCrafting = action.type === 'alchemy' || action.id.startsWith('craft.') || action.id.startsWith('forge.') || action.id.startsWith('alchemy.')
   // 非战斗行动五段式归类：灵力入产出、修为与六维及生活技艺经验入感悟
   const spiritYields = yieldPreview.resourceYields.filter(entry => entry.kind === 'mana')
@@ -2827,6 +2904,30 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
               </div>
             )}
 
+        {activeLingtianPool && (
+          <div className="action-lingtian-row">
+            <dt>{t('combat.lingtian.modalStockLabel')}</dt>
+            <dd>
+              <span className={`action-lingtian-value${activeLingtianPool.totalStock < 1 ? ' is-depleted' : ''}`}>
+                {formatInteger(activeLingtianPool.totalStock)} / {formatInteger(activeLingtianPool.totalCapacity)}
+              </span>
+              {activeLingtianPool.dongfuCapacity > 0 && activeLingtianPool.zongmenCapacity > 0 && (
+                <small className="action-lingtian-split">
+                  {t('combat.lingtian.poolSplitTooltip', {
+                    dongfu: formatInteger(activeLingtianPool.dongfuStock),
+                    dongfuCap: formatInteger(activeLingtianPool.dongfuCapacity),
+                    zongmen: formatInteger(activeLingtianPool.zongmenStock),
+                    zongmenCap: formatInteger(activeLingtianPool.zongmenCapacity),
+                  })}
+                </small>
+              )}
+              {activeLingtianPool.totalStock < 1 && (
+                <small className="action-lingtian-warn">{t('combat.lingtian.modalDepletedHint')}</small>
+              )}
+            </dd>
+          </div>
+        )}
+
             <div>
               <dt>{t('app.action.repeats')}</dt>
               <dd>
@@ -2844,7 +2945,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
       )}
 
       <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
-      {startsImmediately && <CombatEcologyPanel action={action} difficulty={difficulty} />}
+      {startsImmediately && <CombatEcologyPanel action={action} difficulty={difficulty} nodeId={targetNodeId} />}
 
       {startsImmediately && (
         <section className="duel-option" aria-label={t('app.action.duel.title')}>
@@ -2902,7 +3003,8 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
             {duelCooldownRemaining > 0 && (
               <span className="duel-cooldown">{t('app.action.duel.cooldown', { time: formatRemainingSeconds(duelCooldownRemaining) })}</span>
             )}
-            {displayedDuelTeams !== null && (
+            {/* 参战队数只统计玩家当前驻留节点，异地预览没有目标节点的实时队伍数据，直接不显示 */}
+            {displayedDuelTeams !== null && !awayFromCurrentNode && (
               <span className="duel-node-teams">{t('app.action.duel.nodeTeams', { count: displayedDuelTeams })}</span>
             )}
           </div>
@@ -2937,6 +3039,38 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
               })
             : t('app.action.levelRequired', { level: actionLevel })}
         </button>
+      ) : awayFromCurrentNode ? (
+        // 异地历练：只允许常规加入队列并携带目标锚点，不提供「立即开始」；文案按自动移动开关分支展示，避免自相矛盾
+        <div className="action-modal-button-group is-remote">
+          <p className="action-modal-remote-hint">
+            {autoTravelEnabled ? (
+              <span>{t('app.action.remoteQueueHint', { name: remoteNodeName })}</span>
+            ) : (
+              <span className="action-modal-remote-warn">{t('app.action.remoteQueueManualHint', { name: remoteNodeName })}</span>
+            )}
+            <span className="action-modal-remote-note">{t('app.action.remotePreviewHint')}</span>
+          </p>
+          <button
+            className="action-modal-submit"
+            data-tour="action-submit"
+            onClick={() => {
+              if (gameClient.sendCommand('action.enqueue', {
+                actionId: action.id,
+                ...loadout.payload,
+                repeatCount: repeats,
+                pvpEnabled,
+                difficulty,
+                parameters: spiritStoneTier > 0 ? { spiritStone: spiritStoneTier } : undefined,
+                anchorNodeId: targetNodeId,
+              })) {
+                onClose()
+              }
+            }}
+            type="button"
+          >
+            {autoTravelEnabled ? t('app.action.enqueueRemoteTravel') : t('app.action.enqueueRemote')}
+          </button>
+        </div>
       ) : queueLength > 0 ? (
         <div className="action-modal-button-group">
           <button
@@ -3531,8 +3665,11 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
   const [hasBeenVisible, setHasBeenVisible] = useState(!hidden)
   if (!hidden && !hasBeenVisible) setHasBeenVisible(true)
   const actions = useGameStoreWhenVisible(hidden, state => state.actions)
+  const maps = useGameStoreWhenVisible(hidden, state => state.maps)
   const dungeons = useGameStoreWhenVisible(hidden, state => state.dungeons)
   const worldNodeId = useGameStoreWhenVisible(hidden, state => state.world.nodeId)
+  const worldAnchorNodeId = useGameStoreWhenVisible(hidden, state => state.world.anchorNodeId ?? null)
+  const worldLingtianPools = useGameStoreWhenVisible(hidden, state => state.world.lingtianPools)
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const encounters = useGameStoreWhenVisible(hidden, state => state.encounters)
@@ -3540,15 +3677,52 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
   const expTechLevelsSig = useGameStoreWhenVisible(hidden, state => selectTechniqueLevelsSignature(state.combat?.techniqueExperiences, TECHNIQUE_IDS))
   const expTechLevels = useMemo(() => parseTechniqueLevelsSignature(expTechLevelsSig ?? ''), [expTechLevelsSig])
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats.realmLevel)
+  const consciousness = useGameStoreWhenVisible(hidden, state => resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0))
   const [selectedAction, setSelectedAction] = useState<ActionDefinition | null>(null)
+  const effectiveCurrentNodeId = worldAnchorNodeId ?? worldNodeId
+  // 地图点选异地节点后跳转历练页的预览节点：校验节点存在、非异地私有驻地且已感知，防止陈旧焦点残留或越权预览隐藏点
+  const rawFocusNodeId = useUiStore(state => state.explorationFocusNodeId)
+  const setExplorationFocusNodeId = useUiStore(state => state.setExplorationFocusNodeId)
+  const focusedNode = useMemo(() => {
+    if (!rawFocusNodeId || rawFocusNodeId === worldNodeId || rawFocusNodeId === effectiveCurrentNodeId) return null
+    if (isResidenceNodeId(rawFocusNodeId)) return null
+    for (const map of maps) {
+      const found = map.nodes.find(node => node.nodeId === rawFocusNodeId)
+      if (found) return isWorldNodePerceived(found, consciousness, effectiveCurrentNodeId) ? found : null
+    }
+    return null
+  }, [rawFocusNodeId, worldNodeId, effectiveCurrentNodeId, maps, consciousness])
+  const focusNodeId = focusedNode?.nodeId ?? null
+  const viewingNodeId = focusNodeId ?? effectiveCurrentNodeId
+  const awayFromCurrentNode = focusNodeId !== null
+  const viewingNodeName = useMemo(() => (
+    focusedNode ? resolveLocalizedEntityName(t, 'location', focusedNode.nodeId, focusedNode.name) : ''
+  ), [focusedNode, t])
+  const anchorDisplayName = useMemo(() => {
+    if (!worldAnchorNodeId) return ''
+    for (const map of maps) {
+      const found = map.nodes.find(node => node.nodeId === worldAnchorNodeId)
+      if (found) return resolveLocalizedEntityName(t, 'location', found.nodeId, found.name)
+    }
+    return resolveLocalizedEntityName(t, 'location', worldAnchorNodeId)
+  }, [worldAnchorNodeId, maps, t])
+  const lingtianPoolByAction = useMemo(() => {
+    const map = new Map<string, LingtianPoolView>()
+    if (!awayFromCurrentNode && worldLingtianPools?.length) {
+      for (const pool of worldLingtianPools) {
+        map.set(pool.actionId, pool)
+      }
+    }
+    return map
+  }, [awayFromCurrentNode, worldLingtianPools])
 
   const visibleActions = useMemo(() => actions.filter(action => (
     !action.hiddenFromCatalog
       && action.executionKind !== 'travel'
       && action.executionKind !== 'tribulation'
       && (action.type === 'exploration' || action.type === 'combat' || action.type === 'cultivation')
-      && isActionAvailableAtNode(action, worldNodeId)
-  )), [actions, worldNodeId])
+      && (isActionAvailableAtNode(action, viewingNodeId) || (!awayFromCurrentNode && lingtianPoolByAction.has(action.id)))
+  )), [actions, viewingNodeId, awayFromCurrentNode, lingtianPoolByAction])
 
   // 分组顺序：常驻（cultivation）→ 技艺组（technique 归属，随技艺等级）→ 历练（无技艺探索）→ 讨伐（combat）→ 追忆副本（dungeon）
   const groups = useMemo(() => {
@@ -3619,7 +3793,27 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
       <header className="panel-header exploration-header">
         <div className="exploration-header-main">
           <h2>{t('app.nav.exploration')}</h2>
-          {worldLocationName && <span className="location-sub-badge">{resolveWorldLocationName({ nodeId: worldNodeId ?? null, locationName: worldLocationName })}</span>}
+          {awayFromCurrentNode ? (
+            <>
+              <span className="location-sub-badge is-remote">
+                {t('app.action.remoteLocationBadge', { name: viewingNodeName })}
+              </span>
+              <button
+                className="ghost-button exploration-back-btn"
+                onClick={() => setExplorationFocusNodeId(null)}
+                type="button"
+              >
+                <span>{t('app.action.backToCurrentLocation')}</span>
+              </button>
+            </>
+          ) : (
+            worldLocationName && (
+              <span className="location-sub-badge">
+                {resolveWorldLocationName({ nodeId: worldNodeId ?? null, locationName: worldLocationName })}
+                {anchorDisplayName ? ` · ${anchorDisplayName}` : ''}
+              </span>
+            )
+          )}
         </div>
         <TiliBadge active={!hidden} variant="panel" />
       </header>
@@ -3630,7 +3824,20 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
               <div className="action-group-section" key={group.key}>
                 <span className="slot-group-label">{group.label}</span>
                 <div className="action-group-list">
-                  {group.actions.map(action => <ActionCard action={action} hidden={hidden} key={action.id} onOpen={setSelectedAction} />)}
+                  {group.actions.map(action => {
+                    const isNative = isActionAvailableAtNode(action, viewingNodeId)
+                    const lingtianPool = !awayFromCurrentNode && !isNative ? (lingtianPoolByAction.get(action.id) ?? null) : null
+                    return (
+                      <ActionCard
+                        action={action}
+                        hidden={hidden}
+                        key={action.id}
+                        lingtianPool={lingtianPool}
+                        nodeId={awayFromCurrentNode ? viewingNodeId : undefined}
+                        onOpen={setSelectedAction}
+                      />
+                    )
+                  })}
                 </div>
               </div>
             ))}
@@ -3640,7 +3847,7 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
           {selectedAction && selectedAction.executionKind === 'dungeon' ? (
             <DungeonModal dungeon={selectedDungeon} onClose={closeModal} open={selectedDungeon !== null} />
           ) : (
-            selectedAction && <ActionModal action={selectedAction} onClose={closeModal} />
+            selectedAction && <ActionModal action={selectedAction} nodeId={awayFromCurrentNode ? viewingNodeId : undefined} onClose={closeModal} />
           )}
         </>
       )}
@@ -3976,11 +4183,16 @@ export default function App(): React.JSX.Element {
   const idleModeOpen = useUiStore(state => state.idleModeOpen)
   const setIdleModeOpen = useUiStore(state => state.setIdleModeOpen)
   useEffect(() => {
-    if (connection !== 'online' || !hasReceivedSnapshot) { useZongmenStore.getState().reset(); return }
+    if (connection !== 'online' || !hasReceivedSnapshot) {
+      useZongmenStore.getState().reset()
+      useDongfuStore.getState().reset()
+      return
+    }
     if (idleModeOpen) return
     const refresh = (): void => {
       if (document.visibilityState !== 'visible') return
       void useZongmenStore.getState().refresh(undefined, { silent: true })
+      void useDongfuStore.getState().refresh({ silent: true })
     }
     refresh()
     const timer = window.setInterval(refresh, 15_000)

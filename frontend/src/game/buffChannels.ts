@@ -47,6 +47,9 @@ export type BuffEffectChannel =
   | 'maxHpDecayPerSecondRatio'
   | 'maxMpDrainPerSecondRatio'
   | 'basicAttackDamageTakenBonusPoints'
+  | 'nextHitDamageBlockRatio'
+  | 'nextHitDamageBlockMaxHpRatio'
+  | 'delayedFlatHealOnExpire'
 
 /** 单条效果载荷：通道 + 每层基础值（resistancePoints 实例型通道为总值）。 */
 export interface BuffEffectEntry {
@@ -67,6 +70,7 @@ export type BuffChannelFormat =
   | 'perSecondRatio' // 每秒百分比（如 -1.0%/秒）
   | 'healingReduction' // NonLinear 受疗削减：x/(100+x) → -p%
   | 'freezeFlag' // 通用时间冻结开关（展示「时间静止」）
+  | 'unsignedPercentRaw' // 无符号百分比原值（如 0.8 → 80%，2 → 200%）
 
 /** 通道展示注册表条目：效果行 pill 的全部呈现元数据。 */
 export interface BuffChannelDisplay {
@@ -129,6 +133,9 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   maxHpDecayPerSecondRatio: { labelKey: 'market.effect.badgeMaxHpDecay', glyph: 'hp-regen', positiveTone: 'crimson', negativeTone: 'crimson', format: 'perSecondRatio', perStack: false },
   maxMpDrainPerSecondRatio: { labelKey: 'market.effect.badgeMaxMpDrain', glyph: 'mp-regen', positiveTone: 'cyan', negativeTone: 'cyan', format: 'perSecondRatio', perStack: false },
   basicAttackDamageTakenBonusPoints: { labelKey: 'market.effect.badgeBasicAttackTakenBonus', glyph: 'phys-atk', positiveTone: 'crimson', negativeTone: 'jade', format: 'percentPoint', perStack: true },
+  nextHitDamageBlockRatio: { labelKey: 'market.effect.badgeNextHitDamageBlock', glyph: 'armor', positiveTone: 'gold', negativeTone: 'crimson', format: 'unsignedPercentRaw', perStack: false },
+  nextHitDamageBlockMaxHpRatio: { labelKey: 'market.effect.badgeNextHitDamageBlockCap', glyph: 'max-hp', positiveTone: 'amber', negativeTone: 'crimson', format: 'unsignedPercentRaw', perStack: false },
+  delayedFlatHealOnExpire: { labelKey: 'market.effect.badgeDelayedFlatHeal', glyph: 'hp-regen', positiveTone: 'emerald', negativeTone: 'crimson', format: 'flat', perStack: false },
 }
 
 /** wire 通道名 → 是否已登记（未登记通道不参与展示渲染）。 */
@@ -209,6 +216,8 @@ export function formatBuffChannelValue(
     }
     case 'freezeFlag':
       return getT()('market.effect.freezeClockActive')
+    case 'unsignedPercentRaw':
+      return `${+(scaled * 100).toFixed(1)}%`
   }
 }
 
@@ -249,7 +258,10 @@ export function specToBuffEffects(
       key === 'freezeUnitClock' ||
       key === 'maxHpDecayPerSecondRatio' ||
       key === 'maxMpDrainPerSecondRatio' ||
-      key === 'basicAttackDamageTakenBonusPoints'
+      key === 'basicAttackDamageTakenBonusPoints' ||
+      key === 'nextHitDamageBlockRatio' ||
+      key === 'nextHitDamageBlockMaxHpRatio' ||
+      key === 'delayedFlatHealOnExpire'
         ? raw
         : raw * growth
     effects.push({ channel: key, value })

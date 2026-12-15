@@ -20,19 +20,19 @@ namespace Domain.Persistence;
 /// </summary>
 public static class SectionCodec
 {
-    /// <summary>当前分段编解码模式版本（v62：突破金丹 15 道途与九重天劫，新增 Progression 金丹状态、CombatantSnapshot 血线转阶段、CombatExpeditionState 渡劫元数据、PlayerLoadoutPresetConfig 可选金丹道途及 BuffEffectChannel 34..40；读者地板同步升至 v62）。
+    /// <summary>当前分段编解码模式版本（v65：金丹择道二段式凝丹与渡劫置顶插队，progression 分段新增 jindanSelectedPathId / jindanPendingWaves；读者地板同步升至 v65）。
     /// 历次版本变动与存量处理台账见 docs/backend/db-version-changes.md。
     /// 升级约定：每次 bump 时同步递增 PostgresSchema.Version，在 docs/backend/db-version-changes.md
     /// 登记字段变动、缺省语义、最低可读版本及存量处理，并随版本编写 migrations/ 单步脚本。
     /// 本地开发由 reset-outdated-players.sh 优先执行已有迁移；缺失时须交互确认重置。运行时只解码当前版本。</summary>
-    public const int CurrentSchemaVersion = 62;
+    public const int CurrentSchemaVersion = 65;
     /// <summary>
     /// 仍可解码当前快照载荷的最老客户端 schema 版本——快照协议随 DTO 下发的「读者地板」。
     /// 客户端按 <c>minReaderSchemaVersion &lt;= 自身版本</c> 判定可读性，替代旧的全等门禁：
     /// 可缺省字段（additive）升级维持本值不变，旧客户端透明续用；
     /// 破坏性变更必须把本值推进到 <see cref="CurrentSchemaVersion"/> 并同步强制客户端更新。
     /// </summary>
-    public const int MinReadableSchemaVersion = 62;
+    public const int MinReadableSchemaVersion = 65;
     /// <summary>未压缩 JSON 编码标识</summary>
     public const string RawJson = "json";
     /// <summary>Brotli 压缩 JSON 编码标识</summary>

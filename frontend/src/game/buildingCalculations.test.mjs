@@ -3,8 +3,13 @@ import assert from 'node:assert/strict'
 import {
   getBuildingBonusFormulas,
   getBuildingBonusItems,
+  getBuildingEffectScale,
   getBuildingUpgradeComparison,
   getBuildingSummaryBonusText,
+  getLingtianFullRecoveryHours,
+  getLingtianRecoveryMultiplier,
+  getLingtianUpgradeYunlingCost,
+  LINGTIAN_BUILDING_ID,
 } from './buildingCalculations.ts'
 
 test('buildingCalculations：未建成建筑（Lv.0）加成值为 0%', () => {
@@ -189,4 +194,57 @@ test('buildingCalculations：显式零增幅时不输出每级文案（图鉴不
   const formulas = getBuildingBonusFormulas(definition)
   assert.equal(formulas[0].baseText, '+5%')
   assert.equal(formulas[0].growthText, '')
+})
+
+test('buildingCalculations：宗门与洞府通用建筑按 1/4 生效值折算，灵田输出槽位与恢复倍率公式', () => {
+  const gathering = {
+    buildingId: 'building.gathering-tent',
+    name: '灵材坊',
+    description: '',
+    effect: '',
+    requiredRealmLevel: 1,
+    group: 'production',
+    baseModifiers: { gatheringSpeedRatio: 0.12 },
+    growthModifiers: { gatheringSpeedRatio: 0.02 },
+  }
+  const sectNode = 'node.zongmen.abc'
+  const dongfuNode = 'node.dongfu.def'
+
+  assert.equal(getBuildingEffectScale('node.yunxi-village', gathering.buildingId), 1)
+  assert.equal(getBuildingEffectScale(sectNode, gathering.buildingId), 0.25)
+  assert.equal(getBuildingEffectScale(dongfuNode, gathering.buildingId), 0.25)
+  assert.equal(getBuildingEffectScale(dongfuNode, LINGTIAN_BUILDING_ID), 1)
+
+  // Lv.1：12% × 0.25 = 3%；Lv.2：14% × 0.25 = 3.5%
+  assert.equal(getBuildingBonusItems(gathering, 1, undefined, dongfuNode)[0].valueText, '+3%')
+  const cmp = getBuildingUpgradeComparison(gathering, 1, 2, undefined, sectNode)
+  assert.equal(cmp[0].before, '+3%')
+  assert.equal(cmp[0].after, '+3.5%')
+  assert.equal(cmp[0].delta, '+0.5%')
+
+  // 灵田专属计算：1000 × N² 蕴灵石，每级 +1 槽 & +10% 恢复速度（10 级 = 2× = 36h 回满）
+  assert.equal(getLingtianUpgradeYunlingCost(1), 1000)
+  assert.equal(getLingtianUpgradeYunlingCost(2), 4000)
+  assert.equal(getLingtianUpgradeYunlingCost(3), 9000)
+  assert.equal(getLingtianUpgradeYunlingCost(4), 16000)
+  assert.equal(getLingtianRecoveryMultiplier(10), 2)
+  assert.equal(getLingtianFullRecoveryHours(10), 36)
+
+  const lingtianDef = {
+    buildingId: LINGTIAN_BUILDING_ID,
+    name: '灵田',
+    description: '',
+    effect: '',
+    requiredRealmLevel: 1,
+    group: 'production',
+  }
+  const lingtianItems = getBuildingBonusItems(lingtianDef, 3, undefined, dongfuNode)
+  assert.equal(lingtianItems.find(i => i.key === 'lingtianSlots')?.valueText, '3')
+  assert.equal(lingtianItems.find(i => i.key === 'lingtianRecoverySpeed')?.valueText, '+30%')
+  const lingtianFormulas = getBuildingBonusFormulas(lingtianDef)
+  assert.equal(lingtianFormulas.length, 2)
+  assert.equal(lingtianFormulas[0].baseText, '1')
+  assert.equal(lingtianFormulas[0].growthText, '+1')
+  assert.equal(lingtianFormulas[1].baseText, '+10%')
+  assert.equal(lingtianFormulas[1].growthText, '+10%')
 })

@@ -45,4 +45,5 @@ public sealed record SimulationResult(
     IReadOnlyList<SimulationEvent> Events,
     long StateVersion,
     bool Changed,
-    long DroppedEventCount = 0);
+    long DroppedEventCount = 0,
+    IReadOnlyList<Domain.World.LingtianConsumptionDelta>? LingtianConsumptions = null);

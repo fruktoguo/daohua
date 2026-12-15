@@ -6,7 +6,7 @@ import path from 'node:path'
 
 const root = process.cwd()
 const [
-  { resolveQueueActionName, resolveWorldLocationName, localizeActionDisplayText },
+  { resolveQueueActionName, resolveWorldLocationName, localizeActionDisplayText, projectWorldAnchorToNode },
   { resolveLocalizedEntityName },
   { localizeTriggerBuffs, localizeWorldState },
   { resolveTriggerBuffName },
@@ -600,7 +600,47 @@ test('第 25 轮全仓审查回归：WS/命令错误码双语化、斗法记录�
   )
   const worldMapSrc = fs.readFileSync(path.join(root, 'frontend/src/components/WorldMapPanel.tsx'), 'utf8')
   assert.ok(
-    worldMapSrc.includes("selectedNode.nodeId.startsWith('node.zongmen.') ? selectedNode.name : undefined"),
-    'WorldMapPanel 分享地点时仅宗门动态驻地携带自定义名，静态节点只写 nodeId',
+    worldMapSrc.includes('isResidenceNodeId(selectedNode.nodeId) ? selectedNode.name : undefined'),
+    'WorldMapPanel 分享地点时仅宗门/洞府动态驻地携带自定义名，静态节点只写 nodeId',
   )
+
+  // 异地历练锚点投影回归：无论驻留节点还是赶路途中（world.nodeId === null），均须投影到所查看目标节点
+  const sampleMaps = [
+    {
+      mapId: 'map.qingyun-mountains',
+      name: '青云仙山',
+      nodes: [
+        { nodeId: 'node.shuyu-brook', name: '漱玉溪' },
+        { nodeId: 'node.peach-forest', name: '落霞桃林' },
+      ],
+    },
+  ]
+  const standingAnchor = projectWorldAnchorToNode(
+    { mapId: 'map.qingyun-mountains', nodeId: 'node.shuyu-brook', locationName: '漱玉溪' },
+    'node.peach-forest',
+    sampleMaps,
+  )
+  assert.deepEqual(standingAnchor, { mapId: 'map.qingyun-mountains', nodeId: 'node.peach-forest', locationName: '落霞桃林' })
+  assert.equal(localizeActionDisplayText('讨伐 青云仙山', standingAnchor, sampleMaps), '讨伐 落霞桃林')
+
+  const travellingAnchor = projectWorldAnchorToNode(
+    { mapId: 'map.qingyun-mountains', nodeId: null, locationName: '旅途中' },
+    'node.peach-forest',
+    sampleMaps,
+  )
+  assert.deepEqual(travellingAnchor, { mapId: 'map.qingyun-mountains', nodeId: 'node.peach-forest', locationName: '落霞桃林' })
+  assert.equal(localizeActionDisplayText('讨伐 青云仙山', travellingAnchor, sampleMaps), '讨伐 落霞桃林')
+
+  // uiStore 异地焦点生命周期：地图专用入口写入焦点，常规切历练/移动端分组点击均清空焦点
+  const { useUiStore } = await import('../uiStore.ts')
+  useUiStore.getState().navigateToExplorationNode('node.peach-forest')
+  assert.equal(useUiStore.getState().activeTab, 'exploration')
+  assert.equal(useUiStore.getState().explorationFocusNodeId, 'node.peach-forest')
+  // 移动端在异地预览态再次点击同分组应一键回到当前地点
+  useUiStore.getState().activateMobileNavGroup('explore')
+  assert.equal(useUiStore.getState().explorationFocusNodeId, null)
+  // 常规 setActiveTab('exploration') 亦自动清空异地预览态
+  useUiStore.getState().navigateToExplorationNode('node.peach-forest')
+  useUiStore.getState().setActiveTab('exploration')
+  assert.equal(useUiStore.getState().explorationFocusNodeId, null)
 })

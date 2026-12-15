@@ -568,6 +568,27 @@ export function describeItemEffects(
       />
     )
   }
+  if (definition.cleanseAllDebuffs) {
+    lines.push(
+      <PillBonusLabel
+        key="item-cleanse-all"
+        icon={<StatGlyph glyph="hp-regen" size={14.5} />}
+        label={t('market.effect.cleanseDebuff')}
+        tone="cyan"
+        value={t('market.effect.cleanseAllValue')}
+      />
+    )
+  } else if (definition.cleanseDebuffCount && definition.cleanseDebuffCount > 0) {
+    lines.push(
+      <PillBonusLabel
+        key="item-cleanse-count"
+        icon={<StatGlyph glyph="hp-regen" size={14.5} />}
+        label={t('market.effect.cleanseDebuff')}
+        tone="cyan"
+        value={t('market.effect.cleanseCountValue', { count: definition.cleanseDebuffCount })}
+      />
+    )
+  }
   // 持续/技艺增益属性
   if (definition.techniqueSpeedRatio && definition.techniqueSpeedRatio > 0) {
     lines.push(
@@ -730,6 +751,16 @@ export function describeItemEffects(
         label={t('market.effect.strikeCost')}
         tone="cyan"
         value={`${formatNumber((definition.manaCostRatio ?? 0) * fufajiManaMult * 100, { maxDecimals: 1 })}%`}
+      />,
+    )
+  }
+  if ((definition.currentManaCostRatio ?? 0) > 0) {
+    lines.push(
+      <PillBonusLabel
+        key="item-current-mana-cost"
+        label={t('market.effect.currentManaCost')}
+        tone="cyan"
+        value={`${formatNumber((definition.currentManaCostRatio ?? 0) * 100, { maxDecimals: 1 })}%`}
       />,
     )
   }
@@ -915,6 +946,39 @@ export function describeItemEffects(
         label={t('market.effect.badgeZhenyueCost')}
         tone="crimson"
         value={t('market.effect.zhenyueCostValue')}
+      />,
+    )
+  } else if (definition.itemId === 'item.xueji-formation-disk') {
+    lines.push(
+      <PillBonusLabel
+        key="item-formation-scope"
+        icon={<StatGlyph glyph="realm" size={14.5} />}
+        label={t('market.effect.badgeFormationScope')}
+        tone="gold"
+        value={t('market.effect.formationScopePersonal')}
+      />,
+      <PillBonusLabel
+        key="item-xueji-charge"
+        icon={<StatGlyph glyph="hp" size={14.5} />}
+        label={t('market.effect.badgeXuejiCharge')}
+        tone="crimson"
+        value={t('market.effect.xuejiChargeValue')}
+      />,
+      <PillBonusLabel
+        key="item-xueji-burst"
+        icon={<StatGlyph glyph="spell-damage" size={14.5} />}
+        label={t('market.effect.badgeXuejiBurst')}
+        tone="purple"
+        value={t('market.effect.xuejiBurstFormula', {
+          pct: formatFormationCoefficient(100, formationScale),
+        })}
+      />,
+      <PillBonusLabel
+        key="item-xueji-persist"
+        icon={<StatGlyph glyph="realm" size={14.5} />}
+        label={t('market.effect.badgeXuejiPersist')}
+        tone="gold"
+        value={t('market.effect.xuejiPersistValue')}
       />,
     )
   } else if (
@@ -1129,6 +1193,8 @@ export function describeBuffEffectLines(buff: {
       'formation.pojun': 'market.effect.knownPojun',
       'formation.fentian': 'market.effect.knownFentian',
       'formation.zhenyue': 'market.effect.knownZhenyue',
+      'formation.xueji': 'market.effect.knownXueji',
+      'buff.xueji': 'market.effect.knownXuejiStacks',
     }
     const knownKey = KNOWN_BUFF_EFFECT_KEYS[buff.buffId]
     if (knownKey) {
@@ -1473,6 +1539,46 @@ export function extractBuffBonusItems(buff: {
         label: t('market.effect.badgeZhenyueCost'),
         tone: 'crimson',
         value: t('market.effect.zhenyueCostValue'),
+      },
+    ]
+  }
+  if (buff.buffId === 'formation.xueji') {
+    return [
+      {
+        glyph: 'realm',
+        label: t('market.effect.badgeFormationScope'),
+        tone: 'gold',
+        value: t('market.effect.formationScopePersonal'),
+      },
+      {
+        glyph: 'hp',
+        label: t('market.effect.badgeXuejiCharge'),
+        tone: 'crimson',
+        value: t('market.effect.xuejiChargeValue'),
+      },
+      {
+        glyph: 'spell-damage',
+        label: t('market.effect.badgeXuejiBurst'),
+        tone: 'purple',
+        value: t('market.effect.xuejiBurstFormula', {
+          pct: formatFormationCoefficient(100, formationScale),
+        }),
+      },
+      {
+        glyph: 'realm',
+        label: t('market.effect.badgeXuejiPersist'),
+        tone: 'gold',
+        value: t('market.effect.xuejiPersistValue'),
+      },
+    ]
+  }
+  if (buff.buffId === 'buff.xueji') {
+    return [
+      {
+        glyph: 'spell-damage',
+        label: t('market.effect.badgeXuejiBurst'),
+        tone: 'crimson',
+        value: t('market.effect.xuejiStacksDesc'),
       },
     ]
   }
@@ -2201,7 +2307,8 @@ export function resolveItemAsideCards(
       buff.buffId === 'formation.xuesha' ||
       buff.buffId === 'formation.gengjin' ||
       buff.buffId === 'formation.fentian' ||
-      buff.buffId === 'formation.zhenyue'
+      buff.buffId === 'formation.zhenyue' ||
+      buff.buffId === 'formation.xueji'
     ) {
       continue
     }

@@ -49,8 +49,8 @@ export interface ItemCodexTarget {
   tab?: ItemCodexTab
 }
 
-/** 同道页子选项卡：队伍、对弈、宗门、攻略与邀请。 */
-export type SocialSubTab = 'party' | 'doudizhu' | 'zongmen' | 'guide' | 'invite'
+/** 同道页子选项卡：队伍、对弈、宗门、洞府、论坛与邀请。 */
+export type SocialSubTab = 'party' | 'doudizhu' | 'zongmen' | 'dongfu' | 'guide' | 'invite'
 
 /** 地图页子选项卡：地图本体 vs 附近同域（妖兽、同道修士、灵地建筑） */
 export type MapSubTab = 'map' | 'monsters' | 'people' | 'buildings'
@@ -129,6 +129,12 @@ interface UiStore {
   clearEvictedDeviceAccounts: () => void
   /** 切换主页签 */
   setActiveTab: (tab: TabId) => void
+  /** 历练页异地预览节点：非空时历练页展示该地点的行动（地图点选后跳转）；null 表示跟随实际所在地 */
+  explorationFocusNodeId: string | null
+  /** 设置或清除历练页异地预览节点 */
+  setExplorationFocusNodeId: (nodeId: string | null) => void
+  /** 快捷直达历练页并聚焦预览指定大世界节点 */
+  navigateToExplorationNode: (nodeId: string) => void
   /** 技艺当前模式：炼丹 vs 炼器 */
   craftingMode: CraftingMode
   /** 切换技艺模式 */
@@ -290,6 +296,17 @@ const CLOSED_NAVIGATION_OVERLAYS = {
  */
 export const useUiStore = create<UiStore>(set => ({
   activeTab: 'exploration',
+  explorationFocusNodeId: null,
+  setExplorationFocusNodeId: nodeId => set({ explorationFocusNodeId: nodeId }),
+  navigateToExplorationNode: (nodeId: string) => {
+    const targetTab: TabId = 'exploration'
+    set(state => ({
+      ...CLOSED_NAVIGATION_OVERLAYS,
+      activeTab: targetTab,
+      explorationFocusNodeId: nodeId,
+      mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf(targetTab)]: targetTab },
+    }))
+  },
   setActiveTab: activeTab => {
     // 'help' 与 'checkin' 以独立弹窗展示，不替换底层正在查看的主视图与导航记忆
     if (activeTab === 'help') {
@@ -312,10 +329,12 @@ export const useUiStore = create<UiStore>(set => ({
       }))
       return
     }
-    // 任何页签跳转（含代码直跳、引导驱动）都记录该分组的落点，切回分组时直达上次所见，并收起顶栏全局遮罩弹窗
+    // 任何页签跳转（含代码直跳、引导驱动、侧边栏/底栏点击）都记录该分组落点并收起全局遮罩；
+    // 常规直达历练页统一清掉异地预览焦点（大地图「查看此地历练」走 navigateToExplorationNode 专用通道）。
     set(state => ({
       ...CLOSED_NAVIGATION_OVERLAYS,
       activeTab,
+      ...(activeTab === 'exploration' ? { explorationFocusNodeId: null } : {}),
       mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf(activeTab)]: activeTab },
     }))
   },
@@ -445,14 +464,20 @@ export const useUiStore = create<UiStore>(set => ({
   mobileNavMemory: INITIAL_NAV_MEMORY,
   activateMobileNavGroup: group => set(state => {
     // 已在该分组且传书弹窗未打开：子行本就展开，重复点击不再改签，避免误触把玩家从子页签踢回首项；
-    // 若传书弹窗处于打开态，则先收起弹窗回到该分组当前页签
+    // 若传书弹窗处于打开态，则先收起弹窗回到该分组当前页签；
+    // 若当前停留在异地历练预览态，重复点击该分组快捷清除异地预览回到当前所在地。
     if (mobileNavGroupIdOf(state.activeTab) === group) {
-      return state.mailOpen ? { mailOpen: false } : {}
+      if (state.mailOpen) return { mailOpen: false }
+      if (state.activeTab === 'exploration' && state.explorationFocusNodeId !== null) {
+        return { explorationFocusNodeId: null }
+      }
+      return {}
     }
     const target = state.mobileNavMemory[group] ?? MOBILE_NAV_GROUP_DEFS[group].tabs[0]
     return {
       ...CLOSED_NAVIGATION_OVERLAYS,
       activeTab: target,
+      ...(target === 'exploration' ? { explorationFocusNodeId: null } : {}),
       mobileNavMemory: { ...state.mobileNavMemory, [group]: target },
     }
   }),
@@ -527,6 +552,7 @@ export const useUiStore = create<UiStore>(set => ({
     return {
       ...CLOSED_NAVIGATION_OVERLAYS,
       activeTab: target.tab,
+      ...(target.tab === 'exploration' ? { explorationFocusNodeId: null } : {}),
       ...(target.tab === 'shop' || target.tab === 'market' ? { marketNavExpanded: true } : {}),
       ...(target.tab === 'codex' ? { otherNavExpanded: true } : {}),
       mobileNavMemory: baseMemory,

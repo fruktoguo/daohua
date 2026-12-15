@@ -17,10 +17,14 @@ import { RealmBadge } from './RealmBadge'
 import { ValuationHoverTarget } from './ValuationDisplay'
 import {
   getBuildingBonusItems,
+  getBuildingEffectScale,
   getBuildingUpgradeComparison,
   getBuildingSummaryBonusText,
+  LINGTIAN_BUILDING_ID,
 } from '../game/buildingCalculations'
 import { resolveBuildingIconUrl } from '../game/buildingIcons'
+import { isDongfuResidenceNodeId } from '../game/queueLocation'
+import { LingtianSlotsSection } from './LingtianSlotsSection'
 
 // 地点/NPC/建筑/怪物名称来自服务端数据，面板框架文本走 i18n。
 
@@ -198,7 +202,9 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
   const hasMonsters = monsters.length > 0 || eliteEnemies.length > 0 || bossEnemies.length > 0
   const hasBudget = (world.maxBudget ?? 0) > 0
   const onEdge = world.edgeId !== null
+  const isDongfuNode = Boolean(world.nodeId && isDongfuResidenceNodeId(world.nodeId))
   const nodeBuildings = world.nodeBuildings ?? []
+  const lingtianBuildingLevel = nodeBuildings.find(b => b.entityId === LINGTIAN_BUILDING_ID)?.level ?? 0
   const buildableIds = world.buildableBuildingIds ?? null
   // 同节点在线修士来自服务端社交状态（含自己），这里排除自己后作为「附近修士」列表展示。
   const otherPlayers = nearbyPlayers.filter(player => player.playerId !== playerId)
@@ -454,8 +460,10 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
               ))}
               {nodeBuildings.map(building => {
                 const definition = buildingCatalog.find(d => d.buildingId === building.entityId)
-                const bonusSummary = getBuildingSummaryBonusText(definition, building.level, (key, def) => t(key) || def)
-                const isOverloaded = building.activeUsers > building.capacity || building.efficiency < 1
+                const bonusSummary = getBuildingSummaryBonusText(definition, building.level, (key, def) => t(key) || def, world.nodeId)
+                const isLingtian = building.entityId === LINGTIAN_BUILDING_ID
+                const noCrowdDecay = isDongfuNode || isLingtian
+                const isOverloaded = !noCrowdDecay && (building.activeUsers > building.capacity || building.efficiency < 1)
                 const isConstructing = building.level === 0 && building.targetLevel > 0
                 const isUpgrading = building.level > 0 && building.targetLevel > 0
                 return (
@@ -508,7 +516,11 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                         <small>{building.effect}</small>
                       )}
                       <small className="building-usage">
-                        <span>{t('combat.nearby.buildingUsage', { users: formatInteger(building.activeUsers), capacity: formatInteger(building.capacity) })}</span>
+                        {noCrowdDecay ? (
+                          <span>{t(isLingtian ? 'combat.nearby.buildingLingtianExclusive' : 'combat.nearby.buildingDongfuExclusive')}</span>
+                        ) : (
+                          <span>{t('combat.nearby.buildingUsage', { users: formatInteger(building.activeUsers), capacity: formatInteger(building.capacity) })}</span>
+                        )}
                         <span className={isOverloaded ? 'building-usage-overload' : 'building-usage-idle'}>
                           {isOverloaded
                             ? t('combat.nearby.buildingEfficiencyReduced', { percent: Math.round(building.efficiency * 100) })
@@ -554,6 +566,9 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                 </button>
               )}
             </div>
+            {!onEdge && (
+              <LingtianSlotsSection lingtianLevel={lingtianBuildingLevel} nodeId={world.nodeId} />
+            )}
           </section>
         )}
       </div>
@@ -621,9 +636,12 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
         const definition = buildingCatalog.find(d => d.buildingId === detailBuilding.entityId)
         const isUpgrading = detailBuilding.targetLevel > 0
         const targetLevel = isUpgrading ? detailBuilding.targetLevel : detailBuilding.level + 1
-        const bonusItems = getBuildingBonusItems(definition, detailBuilding.level, (key, def) => t(key) || def)
-        const comparisonRows = getBuildingUpgradeComparison(definition, detailBuilding.level, targetLevel, (key, def) => t(key) || def)
-        const isOverloaded = detailBuilding.activeUsers > detailBuilding.capacity || detailBuilding.efficiency < 1
+        const bonusItems = getBuildingBonusItems(definition, detailBuilding.level, (key, def) => t(key) || def, world.nodeId)
+        const comparisonRows = getBuildingUpgradeComparison(definition, detailBuilding.level, targetLevel, (key, def) => t(key) || def, world.nodeId)
+        const isLingtian = detailBuilding.entityId === LINGTIAN_BUILDING_ID
+        const isScaledResidence = getBuildingEffectScale(world.nodeId, detailBuilding.entityId) < 1
+        const noCrowdDecay = isDongfuNode || isLingtian
+        const isOverloaded = !noCrowdDecay && (detailBuilding.activeUsers > detailBuilding.capacity || detailBuilding.efficiency < 1)
         const efficiencyPercent = Math.round(detailBuilding.efficiency * 100)
         const overUsers = Math.max(0, Math.round(detailBuilding.activeUsers - detailBuilding.capacity))
 
@@ -674,6 +692,16 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                     <small className="building-bonus-empty">{t(detailBuilding.level > 0 ? 'combat.nearby.buildingNoAttributeBonus' : 'combat.nearby.buildingBonusNone')}</small>
                   )}
                 </div>
+                {isScaledResidence && (
+                  <small className="building-load-hint" style={{ marginTop: 6, display: 'block' }}>
+                    {t('combat.nearby.buildingResidenceScaleHint')}
+                  </small>
+                )}
+                {isLingtian && (
+                  <small className="building-load-hint" style={{ marginTop: 6, display: 'block' }}>
+                    {t('combat.nearby.buildingLingtianFormulaHint')}
+                  </small>
+                )}
               </section>
 
               {/* 二、升级 */}
@@ -704,7 +732,9 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                           <span className="breakthrough-modal-row-before">{row.before}</span>
                           <span aria-hidden="true" className="breakthrough-modal-row-arrow underlined-value">→</span>
                           <span className="breakthrough-modal-row-after underlined-value">{row.after}</span>
-                          <span className="breakthrough-modal-row-gain underlined-value">+{row.delta}</span>
+                          <span className="breakthrough-modal-row-gain underlined-value">
+                            {row.delta.startsWith('+') || row.delta.startsWith('-') ? row.delta : `+${row.delta}`}
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -775,36 +805,44 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
               {/* 三、负载 */}
               <section className="building-section-card">
                 <h4 className="building-section-title">{t('combat.nearby.buildingSectionLoad')}</h4>
-                <div className="building-load-grid">
-                  <div className="building-load-item">
-                    <span className="building-load-item-label">{t('combat.nearby.buildingCapacityDesc')}</span>
-                    <span className="building-load-item-value">
-                      <strong>{formatInteger(detailBuilding.activeUsers)}</strong>
-                      <span className="building-load-sep">/</span>
-                      <span>{t('combat.nearby.peopleCount', { count: formatInteger(detailBuilding.capacity) })}</span>
-                    </span>
+                {noCrowdDecay ? (
+                  <div className="building-load-status-bar is-normal">
+                    <p>{t(isLingtian ? 'combat.nearby.buildingLingtianNoCrowdDesc' : 'combat.nearby.buildingDongfuNoCrowdDesc')}</p>
                   </div>
-                  <div className="building-load-item">
-                    <span className="building-load-item-label">{t('combat.nearby.buildingEfficiencyLabel')}</span>
-                    <span className={`building-load-item-value ${isOverloaded ? 'is-overload' : 'is-normal'}`}>
-                      <strong>{isOverloaded ? t('combat.nearby.buildingEfficiencyReduced', { percent: efficiencyPercent }) : t('combat.nearby.buildingEfficiencyFull')}</strong>
-                    </span>
-                  </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="building-load-grid">
+                      <div className="building-load-item">
+                        <span className="building-load-item-label">{t('combat.nearby.buildingCapacityDesc')}</span>
+                        <span className="building-load-item-value">
+                          <strong>{formatInteger(detailBuilding.activeUsers)}</strong>
+                          <span className="building-load-sep">/</span>
+                          <span>{t('combat.nearby.peopleCount', { count: formatInteger(detailBuilding.capacity) })}</span>
+                        </span>
+                      </div>
+                      <div className="building-load-item">
+                        <span className="building-load-item-label">{t('combat.nearby.buildingEfficiencyLabel')}</span>
+                        <span className={`building-load-item-value ${isOverloaded ? 'is-overload' : 'is-normal'}`}>
+                          <strong>{isOverloaded ? t('combat.nearby.buildingEfficiencyReduced', { percent: efficiencyPercent }) : t('combat.nearby.buildingEfficiencyFull')}</strong>
+                        </span>
+                      </div>
+                    </div>
 
-                <div className={`building-load-status-bar ${isOverloaded ? 'is-overload' : 'is-normal'}`}>
-                  {isOverloaded ? (
-                    <p>
-                      {t('combat.nearby.buildingEfficiencyReducedDesc', {
-                        overUsers: formatInteger(overUsers),
-                        percent: efficiencyPercent,
-                      })}
-                    </p>
-                  ) : (
-                    <p>{t('combat.nearby.buildingEfficiencyNormalDesc')}</p>
-                  )}
-                </div>
-                <small className="building-load-hint">{t('combat.nearby.buildingLoadHint')}</small>
+                    <div className={`building-load-status-bar ${isOverloaded ? 'is-overload' : 'is-normal'}`}>
+                      {isOverloaded ? (
+                        <p>
+                          {t('combat.nearby.buildingEfficiencyReducedDesc', {
+                            overUsers: formatInteger(overUsers),
+                            percent: efficiencyPercent,
+                          })}
+                        </p>
+                      ) : (
+                        <p>{t('combat.nearby.buildingEfficiencyNormalDesc')}</p>
+                      )}
+                    </div>
+                    <small className="building-load-hint">{t('combat.nearby.buildingLoadHint')}</small>
+                  </>
+                )}
               </section>
             </div>
           </Modal>

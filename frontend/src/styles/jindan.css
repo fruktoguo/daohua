@@ -260,6 +260,46 @@
   color: #fef08a;
 }
 
+.jindan-grade-badge.is-pending {
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #7dd3fc;
+  background: rgba(14, 116, 144, 0.22);
+}
+
+.jindan-pending-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(14, 116, 144, 0.2);
+}
+
+.jindan-grade-pip.is-pending {
+  background: linear-gradient(90deg, #38bdf8, #7dd3fc);
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.45);
+}
+
+.jindan-path-card.is-pending {
+  border-color: rgba(56, 189, 248, 0.36);
+}
+
+/* 内视顶部金丹三阶段操作组（重新选择道途 / 渡劫 / 突破） */
+.insight-jindan-action-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.insight-jindan-reselect-btn,
+.insight-jindan-tribulate-top-btn {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
 .jindan-path-body {
   display: flex;
   flex-direction: column;
@@ -430,6 +470,11 @@
   box-shadow: 0 0 0 1px rgba(244, 211, 120, 0.35);
 }
 
+.jindan-confirm-path-chip.is-current:not(.is-selected) {
+  border-color: rgba(56, 189, 248, 0.52);
+  background: rgba(14, 116, 144, 0.16);
+}
+
 .jindan-confirm-path-chip:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -497,6 +542,27 @@
 }
 
 .jindan-confirm-warning p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.jindan-confirm-info {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(14, 116, 144, 0.16);
+  color: #e0f2fe;
+}
+
+.jindan-confirm-info strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+  color: #7dd3fc;
+}
+
+.jindan-confirm-info p {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
@@ -777,6 +843,32 @@
   background: rgba(220, 38, 38, 0.1);
   border-color: rgba(185, 28, 28, 0.42);
   color: #991b1b;
+}
+
+[data-theme='light'] .jindan-confirm-info {
+  background: rgba(14, 116, 144, 0.08);
+  border-color: rgba(14, 116, 144, 0.36);
+  color: #0c4a6e;
+}
+
+[data-theme='light'] .jindan-confirm-info strong {
+  color: #0369a1;
+}
+
+[data-theme='light'] .jindan-grade-badge.is-pending,
+[data-theme='light'] .jindan-pending-pill {
+  color: #0369a1;
+  border-color: rgba(14, 116, 144, 0.36);
+  background: rgba(14, 116, 144, 0.1);
+}
+
+[data-theme='light'] .jindan-path-card.is-pending {
+  border-color: rgba(14, 116, 144, 0.38);
+}
+
+[data-theme='light'] .jindan-confirm-path-chip.is-current:not(.is-selected) {
+  border-color: rgba(14, 116, 144, 0.46);
+  background: rgba(224, 242, 254, 0.65);
 }
 
 [data-theme='light'] .jindan-title-badge {

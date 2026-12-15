@@ -261,7 +261,8 @@ public static class SkillTriggerEvaluator
     /// <summary>单体数值条件词表。</summary>
     private static bool IsNumericUnitCondition(string? condition) => condition is "current-hp" or "missing-hp"
         or "current-hp-percentage" or "missing-hp-percentage" or "current-mana" or "missing-mana"
-        or "current-mana-percentage" or "missing-mana-percentage" or "buff-stacks";
+        or "current-mana-percentage" or "missing-mana-percentage" or "buff-stacks"
+        or "debuff-count" or "debuff-stacks";
 
     /// <summary>单体 Boolean 条件词表（身份与状态，is-active 是 / is-inactive 否）。</summary>
     private static bool IsBoolUnitCondition(string? condition) => condition is "is-player" or "is-elite" or "is-boss" or "is-summon"
@@ -876,6 +877,9 @@ public static class SkillTriggerEvaluator
             "missing-mana-percentage" => maxMana > 0 ? (maxMana - unit.Manapoints) / maxMana * 100 : 0,
             // Buff 层数经单位注入的 Buff 视图求值（战内 Buff + 宿主注入的战外视图）。
             "buff-stacks" => ReadBuffStacks(unit, JsonRead.Text(trigger, "buffId")),
+            // 可驱散负面状态种类数与总层数（走 CombatDebuffRules.IsDebuff，自动排除天象环境与规则状态）。
+            "debuff-count" => unit.CountDistinctDebuffKinds(),
+            "debuff-stacks" => unit.CountTotalDebuffStacks(),
             // 控制类状态条件为预留词表：当前战斗模型无眩晕/致盲/沉默实现，恒按 0 层处理。
             "stun-status" or "blind-status" or "silence-status" => 0d,
             _ => double.NaN

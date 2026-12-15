@@ -39,11 +39,11 @@ public static class MingshiRules
         return remaining > 0d ? remaining : 0d;
     }
 
-    /// <summary>校验节点是否允许被命石刻印（须为非空且非宗门动态驻地的静态大地图节点 ID）。</summary>
+    /// <summary>校验节点是否允许被命石刻印（须为非空且非宗门/洞府动态驻地的静态大地图节点 ID）。</summary>
     public static bool IsInscribableNodeId(string? nodeId)
         => !string.IsNullOrWhiteSpace(nodeId)
            && nodeId.Trim().Length <= 128
-           && !ZongmenRules.TryResidenceId(nodeId.Trim(), out _);
+           && !DongfuRules.IsResidenceNodeId(nodeId.Trim());
 }
 
 /// <summary>

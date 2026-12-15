@@ -190,6 +190,8 @@ public sealed class PostgresRetentionRepository(
                       OR t.transaction_type LIKE 'market.%'
                       OR t.transaction_type LIKE 'invitation.%'
                       OR t.transaction_type LIKE 'zongmen.%'
+                      OR t.transaction_type LIKE 'dongfu.%'
+                      OR t.transaction_type LIKE 'lingtian.%'
                       OR t.transaction_type LIKE 'ops.%'
                   )
                   AND NOT EXISTS (SELECT 1 FROM social.party_session_inbox i WHERE i.consumed_transaction_id = t.transaction_id)
@@ -208,6 +210,8 @@ public sealed class PostgresRetentionRepository(
                       OR t.transaction_type LIKE 'market.%'
                       OR t.transaction_type LIKE 'invitation.%'
                       OR t.transaction_type LIKE 'zongmen.%'
+                      OR t.transaction_type LIKE 'dongfu.%'
+                      OR t.transaction_type LIKE 'lingtian.%'
                       OR t.transaction_type LIKE 'ops.%'
                   )
                   AND NOT EXISTS (SELECT 1 FROM social.party_session_inbox i WHERE i.consumed_transaction_id = t.transaction_id)

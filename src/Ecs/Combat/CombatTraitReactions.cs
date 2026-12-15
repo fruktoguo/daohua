@@ -165,7 +165,7 @@ internal static class CombatTraitReactions
         var threshold = unit.Stats.MaxHitpoints * 0.20;
         if (unit.Hitpoints <= threshold + 1e-9) return 0;
         var excess = unit.Hitpoints - threshold;
-        var settled = CombatDamageSettlement.Apply(encounter, unit, unit, excess, accumulateXuyi: true, bypassShield: true);
+        var settled = CombatDamageSettlement.Apply(encounter, unit, unit, excess, accumulateXuyi: true, bypassShield: true, isDirectHit: false);
         if (settled.Actual <= 0 || !unit.IsAlive) return 0;
         var threatOnTaken = unit.Stats.Effects.ThreatOnTakenPoints;
         if (threatOnTaken > 0)
@@ -261,7 +261,7 @@ internal static class CombatTraitReactions
             var wasAlive = target.IsAlive;
             var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
             var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, encounter: encounter, attacker: source);
-            var settled = CombatDamageSettlement.Apply(encounter, source, target, damage);
+            var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false);
             // 友方燃烧（如雷劫友伤施加）跳伤不计威胁（总纲 §7.8.1）。
             if (source.Side != target.Side) source.Threat += settled.Damage;
             encounter.StatsBook?.RecordHit(source, target, CombatDamageKind.Spell, settled.Damage, Math.Max(0, power - settled.Damage), CombatTraitRules.RanhunTraitId);
@@ -319,7 +319,7 @@ internal static class CombatTraitReactions
         var wasAlive = target.IsAlive;
         var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
         var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, encounter: encounter, attacker: source);
-        var settled = CombatDamageSettlement.Apply(encounter, source, target, damage);
+        var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false);
         if (source.Side != target.Side) source.Threat += settled.Damage;
         encounter.StatsBook?.RecordHit(source, target, CombatDamageKind.Spell, settled.Damage, Math.Max(0, power - settled.Damage), yehuo.BuffId);
         (events ??= []).Add(new CombatEvent(at, source.Id, target.Id, settled.Damage, true, CombatDamageKind.Spell, target.Hitpoints)

@@ -126,13 +126,20 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 && string.Equals(current.NodeBuildingNodeId, projection.NodeId, StringComparison.Ordinal)
                 && current.NodeBuildingEffects == projection.Effects
                 && current.NodeBuildings.SequenceEqual(projection.Buildings)
-                && current.NodeBuildingUsages.SequenceEqual(projection.Usages);
+                && current.NodeBuildingUsages.SequenceEqual(projection.Usages)
+                && string.Equals(current.AnchorNodeId, projection.AnchorNodeId, StringComparison.Ordinal)
+                && string.Equals(current.LingtianPoolAnchorNodeId, projection.LingtianPoolAnchorNodeId, StringComparison.Ordinal)
+                && current.LingtianPools.SequenceEqual(projection.LingtianPools ?? []);
             if (same) return false;
             current.NodeBuildings = projection.Buildings.ToList();
             current.NodeBuildingEffects = projection.Effects;
             current.NodeBuildingNodeId = projection.NodeId;
             current.NodeBuildingUsages = projection.Usages.ToList();
+            current.AnchorNodeId = projection.AnchorNodeId;
+            current.LingtianPools = (projection.LingtianPools ?? []).ToList();
+            current.LingtianPoolAnchorNodeId = projection.LingtianPoolAnchorNodeId;
             world.NodeBuildingProjectionVersion = projection.Version;
+            SyncNodeMembership(entity);
             // 节点实体侧镜像：MapNodeEntity.NodeBuildingComponent 承载公共建筑投影，
             // 供节点实体查询/驻留统计使用；权威状态仍在宿主侧 NodeBuildingRegistry。
             if (projection.NodeId is not null
@@ -1064,6 +1071,19 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             : next.Events.Count == 0 ? prev.Events
             : prev.Events.Concat(next.Events).TakeLast(maxEvents).ToArray();
 
+        IReadOnlyList<LingtianConsumptionDelta>? mergedLingtian = null;
+        if (prev.LingtianConsumptions is { Count: > 0 } prevLt || next.LingtianConsumptions is { Count: > 0 } nextLt)
+        {
+            var ltMap = new Dictionary<(string NodeId, string ItemId), double>();
+            if (prev.LingtianConsumptions is { Count: > 0 } pList)
+                foreach (var c in pList)
+                    ltMap[(c.NodeId, c.ItemId)] = ltMap.GetValueOrDefault((c.NodeId, c.ItemId)) + c.Quantity;
+            if (next.LingtianConsumptions is { Count: > 0 } nList)
+                foreach (var c in nList)
+                    ltMap[(c.NodeId, c.ItemId)] = ltMap.GetValueOrDefault((c.NodeId, c.ItemId)) + c.Quantity;
+            mergedLingtian = ltMap.Select(static pair => new LingtianConsumptionDelta(pair.Key.NodeId, pair.Key.ItemId, pair.Value)).ToArray();
+        }
+
         return new SimulationResult(
             next.PlayerId,
             prev.From,
@@ -1075,7 +1095,8 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             events,
             next.StateVersion,
             prev.Changed || next.Changed,
-            prev.DroppedEventCount + next.DroppedEventCount + overflow);
+            prev.DroppedEventCount + next.DroppedEventCount + overflow,
+            mergedLingtian);
     }
 
     /// <summary>安全格式化下一边界用于诊断输出；未运行准备阶段或边界异常时不抛二次异常覆盖真实错误。</summary>
@@ -1169,9 +1190,10 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         var world = playerEntity.GetComponent<PlayerWorldComponent>();
         if (world is null) return;
         var targetNodeEntityId = 0L;
+        var effectiveNodeId = world.World.EffectiveWorldNodeId;
         if (world.World.EdgeId is null
-            && !string.IsNullOrEmpty(world.World.NodeId)
-            && _nodes.TryGetValue(world.World.NodeId, out var nodeEntityId))
+            && !string.IsNullOrEmpty(effectiveNodeId)
+            && _nodes.TryGetValue(effectiveNodeId, out var nodeEntityId))
             targetNodeEntityId = nodeEntityId;
         if (world.CurrentNodeEntityId == targetNodeEntityId) return;
         if (world.CurrentNodeEntityId != 0
@@ -1508,7 +1530,10 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 world.World.NodeBuildingEffects, world.World.NodeBuildingNodeId,
                 world.World.NodeBuildingUsages.Count > 0 ? world.World.NodeBuildingUsages.ToArray() : [],
                 world.World.TeleportAnchors.Count > 0 ? world.World.TeleportAnchors.ToArray() : null,
-                world.World.MingshiTeleportCooldownUntilUnixSeconds),
+                world.World.MingshiTeleportCooldownUntilUnixSeconds,
+                world.World.AnchorNodeId,
+                world.World.LingtianPools.Count > 0 ? world.World.LingtianPools.ToArray() : null,
+                world.World.LingtianPoolAnchorNodeId),
             new PlayerCombatStateDocument(resources.Hitpoints, resources.MaxHitpoints, resources.Manapoints, resources.MaxManapoints, combat.AttackPower, combat.Defense, resources.Resources.RegenCarrySeconds) { Skills = CloneCombatSkills(combat.Combat.Skills), Buffs = CloneCombatBuffs(combat.Combat.Buffs), TalismanCooldowns = combat.Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(combat.Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
             CloneActiveBuffs(buffs.Active), loadout.Loadout.EquippedInstances.ToArray(), loadout.Loadout.LearnedAbilities.ToArray(), new PlayerSettingsStateDocument(settings.Settings.Locale, settings.Settings.NotificationsEnabled, settings.Settings.LoopEnabled, settings.Settings.AutoTravelEnabled, settings.Settings.AutoUseSlots.ToArray(), settings.Settings.RenameCooldownUntilUnixSeconds, settings.Settings.QueuePaused, settings.Settings.TutorialStep, settings.Settings.TutorialRewardsStep, settings.Settings.Avatar, settings.Settings.UnlockedAvatars.ToArray(), settings.Settings.RespawnPolicy, settings.Settings.RespawnTargetPlayerId, settings.Settings.PublicLoadoutVisible, settings.Settings.LoadoutInspectPrice, settings.Settings.AppliedPresetActionId, settings.Settings.MonthlyCardExpiresAtUnixSeconds), actions, loadout.Loadout.Export(), duel.Document,
             loadout.Loadout.EquippedItemIds.ToArray());
@@ -1608,7 +1633,10 @@ public sealed record EcsNodeBuildingProjection(
     IReadOnlyList<NodeBuildingState> Buildings,
     BuildingEffectSet Effects,
     string? NodeId,
-    IReadOnlyList<NodeBuildingUsage> Usages);
+    IReadOnlyList<NodeBuildingUsage> Usages,
+    string? AnchorNodeId = null,
+    IReadOnlyList<PlayerLingtianPoolState>? LingtianPools = null,
+    string? LingtianPoolAnchorNodeId = null);
 
 /// <summary>战斗单位属性辅助扩展。</summary>
 internal static class CombatantStatsExtensions

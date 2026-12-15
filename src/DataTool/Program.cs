@@ -504,6 +504,23 @@ static void ValidateReferences(string directory)
                         && double.IsFinite(shieldMaxHpRatio.GetDouble())
                         && shieldMaxHpRatio.GetDouble() >= 0),
                 $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 shieldMaxHpRatio 必须为非负有限数。");
+            var cleanseDebuffCount = Property(consumable, "cleanseDebuffCount");
+            Require(cleanseDebuffCount.ValueKind == JsonValueKind.Undefined
+                    || (cleanseDebuffCount.ValueKind == JsonValueKind.Number
+                        && cleanseDebuffCount.TryGetInt32(out var parsedCleanseCount)
+                        && parsedCleanseCount >= 0),
+                $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 cleanseDebuffCount 必须为非负整数。");
+            var cleanseAllDebuffs = Property(consumable, "cleanseAllDebuffs");
+            Require(cleanseAllDebuffs.ValueKind == JsonValueKind.Undefined
+                    || cleanseAllDebuffs.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 cleanseAllDebuffs 必须为布尔值。");
+            var currentManaCostRatio = Property(consumable, "currentManaCostRatio");
+            Require(currentManaCostRatio.ValueKind == JsonValueKind.Undefined
+                    || (currentManaCostRatio.ValueKind == JsonValueKind.Number
+                        && double.IsFinite(currentManaCostRatio.GetDouble())
+                        && currentManaCostRatio.GetDouble() >= 0
+                        && currentManaCostRatio.GetDouble() <= 1),
+                $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 currentManaCostRatio 必须为 [0, 1] 范围内的有限数。");
             foreach (var bar in StringArray(consumable, "usableInActionTypes"))
                 Require(AutoUseBarVocabulary().Contains(bar),
                     $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 usableInActionTypes.{bar} 不是合法物品栏域。");
@@ -1229,7 +1246,8 @@ static HashSet<string> AbilityBuffKeys() => new(StringComparer.Ordinal)
     "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints", "skillBonusPoints", "spellAttackPower",
     "convertedAttackPower", "spellAttackPostRatio",
     "yehuoBurnPerSecond", "healingReceivedReductionPoints", "damageTakenBonusPoints",
-    "freezeUnitClock", "maxHpDecayPerSecondRatio", "maxMpDrainPerSecondRatio", "basicAttackDamageTakenBonusPoints"
+    "freezeUnitClock", "maxHpDecayPerSecondRatio", "maxMpDrainPerSecondRatio", "basicAttackDamageTakenBonusPoints",
+    "nextHitDamageBlockRatio", "nextHitDamageBlockMaxHpRatio", "delayedFlatHealOnExpire"
 };
 
 /// <summary>消耗品战外 Buff 授权键（含 statRatios 通用比率字典与回复后段乘区）。</summary>
@@ -1240,7 +1258,8 @@ static HashSet<string> ConsumableBuffKeys() => new(StringComparer.Ordinal)
     "hpRegenPostRatio", "mpRegenPostRatio", "evasion", "evasionPostRatio", "parryPostRatio", "decayStacksPerSecond",
     "actionSpeedPoints", "criticalDamagePoints", "healingBonusPoints", "fireSpellDamagePerSecond", "teamWide",
     "attackPowerPostRatio", "criticalPostRatio", "defensePostRatio", "magicResistancePostRatio",
-    "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints", "skillBonusPoints", "spellAttackPower"
+    "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints", "skillBonusPoints", "spellAttackPower",
+    "nextHitDamageBlockRatio", "nextHitDamageBlockMaxHpRatio", "delayedFlatHealOnExpire"
 };
 
 /// <summary>消耗品顶层授权键（durable 阵盘与 strike 雷击符规格）。</summary>
@@ -1248,7 +1267,8 @@ static HashSet<string> ConsumableKeys() => new(StringComparer.Ordinal)
 {
     "usableInActionTypes", "durationSeconds", "isContinuous", "durable",
     "cultivationMultiplier", "gatheringMultiplier", "alchemyMultiplier",
-    "cooldownSeconds", "manaCostRatio", "hitpointRestore", "hitpointRestoreRegenRatio", "manapointRestore", "shieldMaxHpRatio", "buffs", "triggers", "strike",
+    "cooldownSeconds", "manaCostRatio", "currentManaCostRatio", "hitpointRestore", "hitpointRestoreRegenRatio", "manapointRestore", "shieldMaxHpRatio",
+    "cleanseDebuffCount", "cleanseAllDebuffs", "buffs", "triggers", "strike",
     "techniqueSpeedRatio", "enhancementSuccessBonus", "stackableSlotCount", "uniqueEffectType"
 };
 

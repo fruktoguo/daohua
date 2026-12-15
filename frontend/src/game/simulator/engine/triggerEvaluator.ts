@@ -345,6 +345,10 @@ function readCondition(trigger: TriggerConditionJson, unit: CombatantState): num
     case 'buff-stacks':
       if (trigger.buffId === SHIELD_STATUS_ID) return unit.shield > 0 ? 1 : 0
       return unit.buffStacks(typeof trigger.buffId === 'string' ? trigger.buffId : null)
+    case 'debuff-count':
+      return unit.countDebuffs()
+    case 'debuff-stacks':
+      return unit.countTotalDebuffStacks()
     case 'stun-status':
     case 'blind-status':
     case 'silence-status':

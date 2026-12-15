@@ -56,12 +56,21 @@ import {
   shouldShowOpenHeavenGate,
 } from '../game/linggenCalculations'
 import {
+  JINDAN_MAX_GRADE,
   JINDAN_REALM_LEVEL,
+  formatJindanTitle,
+  getJindanPathName,
+  getTribulationCloudName,
   resolveJindanDisplayTitle,
   resolveJindanExtraTraitCapacity,
   shouldShowCondenseJindanForBreakthrough,
 } from '../game/jindanCalculations'
-import { JindanPanel, JindanTribulationConfirmModal } from './JindanPanel'
+import {
+  JindanChoosePathModal,
+  JindanCondenseConfirmModal,
+  JindanPanel,
+  JindanTribulationConfirmModal,
+} from './JindanPanel'
 import { StatGlyph } from './StatGlyph'
 import { TraitBarItem } from './TraitBarItem'
 import { ItemIcon } from './ItemDisplay'
@@ -96,7 +105,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const [traitSecondaryTagFilter, setTraitSecondaryTagFilter] = useState('all')
   const [rootsSubTab, setRootsSubTab] = useState<RootsSubTab>('sixDimensions')
   const [isBreakthroughModalOpen, setIsBreakthroughModalOpen] = useState(false)
+  const [isJindanChooseModalOpen, setIsJindanChooseModalOpen] = useState(false)
   const [isJindanTribulationModalOpen, setIsJindanTribulationModalOpen] = useState(false)
+  const [isJindanCondenseModalOpen, setIsJindanCondenseModalOpen] = useState(false)
   const [isHeavenGateModalOpen, setIsHeavenGateModalOpen] = useState(false)
   const [isGenjiHighlighted, setIsGenjiHighlighted] = useState(false)
   const [useZhujiPill, setUseZhujiPill] = useState(false)
@@ -120,9 +131,14 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const rawGenjiNextCost = useGameStore(state => state.stats.genjiNextCost)
   const jindanActivePathId = useGameStore(state => state.stats.jindanActivePathId ?? null)
   const jindanPathGrades = useGameStore(state => state.stats.jindanPathGrades ?? null)
+  const jindanSelectedPathId = useGameStore(state => state.stats.jindanSelectedPathId ?? null)
+  const jindanPendingWaves = useGameStore(state => state.stats.jindanPendingWaves ?? null)
   const jindanActiveGrade = useGameStore(state => state.stats.jindanActiveGrade ?? 0)
   const jindanTitle = useGameStore(state => state.stats.jindanTitle ?? '')
   const jindanExtraTraitCapacityRaw = useGameStore(state => state.stats.jindanExtraTraitCapacity)
+  const inTribulation = useGameStore(state =>
+    state.queue.entries.some(entry => entry.executionKind === 'tribulation'),
+  )
   const needHeavenGateFields = isHeavenGateModalOpen || (activeTab === 'roots' && rootsSubTab === 'linggen')
   const heavenGateRolled = useGameStore(state => isHeavenGateModalOpen ? state.stats.heavenGateRolled : undefined)
   const heavenGateConfirmed = useGameStore(state => needHeavenGateFields ? state.stats.heavenGateConfirmed : undefined)
@@ -243,6 +259,10 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const showOpenGateBtn = shouldShowOpenHeavenGate(realmLevel, heavenGateEntered, expFull)
   const showCondenseJindanBtn = !showOpenGateBtn
     && shouldShowCondenseJindanForBreakthrough(realmLevel, hasAnyJindan, expFull)
+  const jindanSelectedPendingWave = jindanSelectedPathId ? (jindanPendingWaves?.[jindanSelectedPathId] ?? 0) : 0
+  const jindanSelectedPathName = jindanSelectedPathId ? getJindanPathName(jindanSelectedPathId) : ''
+  const jindanSelectedMaxed = jindanSelectedPendingWave >= JINDAN_MAX_GRADE
+  const jindanNextWave = Math.min(JINDAN_MAX_GRADE, jindanSelectedPendingWave + 1)
   useEffect(() => {
     if (!showJindanSubTab && rootsSubTab === 'jindan') setRootsSubTab('sixDimensions')
   }, [showJindanSubTab, rootsSubTab])
@@ -693,21 +713,93 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   </button>
                 </FloatingTooltip>
               )}
-              {showCondenseJindanBtn && (
+              {showCondenseJindanBtn && !jindanSelectedPathId && (
                 <FloatingTooltip
                   placement="top"
-                  title={t('insight.jindan.openBtnTooltip')}
+                  title={t('insight.jindan.chooseBtnTooltip')}
                   tone="gold"
                   triggerClassName="insight-breakthrough-tooltip-trigger"
                 >
                   <button
                     className="insight-breakthrough-btn"
-                    onClick={() => setIsJindanTribulationModalOpen(true)}
+                    onClick={() => setIsJindanChooseModalOpen(true)}
                     type="button"
                   >
-                    {t('insight.jindan.openBtn')}
+                    {t('insight.jindan.chooseBtn')}
                   </button>
                 </FloatingTooltip>
+              )}
+              {showCondenseJindanBtn && jindanSelectedPathId && (
+                <div className="insight-jindan-action-group">
+                  <FloatingTooltip
+                    placement="top"
+                    title={inTribulation
+                      ? t('insight.jindan.blockedChooseInTribulation')
+                      : t('insight.jindan.reselectBtnTooltip', { name: jindanSelectedPathName })}
+                    tone={inTribulation ? 'danger' : 'gold'}
+                    triggerClassName={`insight-breakthrough-tooltip-trigger${inTribulation ? ' is-disabled' : ''}`}
+                  >
+                    <button
+                      className="ghost-button insight-jindan-reselect-btn"
+                      disabled={inTribulation}
+                      onClick={() => {
+                        if (!inTribulation) setIsJindanChooseModalOpen(true)
+                      }}
+                      type="button"
+                    >
+                      {t('insight.jindan.reselectBtn')}
+                    </button>
+                  </FloatingTooltip>
+
+                  <FloatingTooltip
+                    placement="top"
+                    title={jindanSelectedMaxed
+                      ? t('insight.jindan.tribulateBtnMaxedTooltip', { name: jindanSelectedPathName })
+                      : t('insight.jindan.tribulateBtnTooltip', {
+                          name: jindanSelectedPathName,
+                          wave: jindanNextWave,
+                          total: JINDAN_MAX_GRADE,
+                          cloud: getTribulationCloudName(jindanNextWave),
+                        })}
+                    tone="gold"
+                    triggerClassName={`insight-breakthrough-tooltip-trigger${jindanSelectedMaxed ? ' is-disabled' : ''}`}
+                  >
+                    <button
+                      className={jindanSelectedPendingWave >= 1 ? 'ghost-button insight-jindan-tribulate-top-btn' : 'insight-breakthrough-btn'}
+                      disabled={jindanSelectedMaxed}
+                      onClick={() => {
+                        if (!jindanSelectedMaxed) setIsJindanTribulationModalOpen(true)
+                      }}
+                      type="button"
+                    >
+                      {t('insight.jindan.tribulateBtn')}
+                    </button>
+                  </FloatingTooltip>
+
+                  {jindanSelectedPendingWave >= 1 && (
+                    <FloatingTooltip
+                      placement="top"
+                      title={inTribulation
+                        ? t('insight.jindan.blockedCondenseInTribulation')
+                        : t('insight.jindan.condenseTopBtnTooltip', {
+                            title: formatJindanTitle(jindanSelectedPathId, jindanSelectedPendingWave),
+                          })}
+                      tone={inTribulation ? 'danger' : 'gold'}
+                      triggerClassName={`insight-breakthrough-tooltip-trigger${inTribulation ? ' is-disabled' : ''}`}
+                    >
+                      <button
+                        className="insight-breakthrough-btn"
+                        disabled={inTribulation}
+                        onClick={() => {
+                          if (!inTribulation) setIsJindanCondenseModalOpen(true)
+                        }}
+                        type="button"
+                      >
+                        {t('insight.breakthroughBtn')}
+                      </button>
+                    </FloatingTooltip>
+                  )}
+                </div>
               )}
               {!showOpenGateBtn && !showCondenseGenjiBtn && !showCondenseJindanBtn && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && currentExp > 0)) && (
                 <FloatingTooltip
@@ -1487,12 +1579,24 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         }}
         onClose={() => setIsBreakthroughModalOpen(false)}
       />
-      {/* 半步金丹满修为突破按钮直连的金丹渡劫择道与二次确认弹窗：确认后直接引动天劫并切入战场 */}
+      {/* 半步金丹满修为：选择 / 重新选择金丹道途弹窗（含二次确认） */}
+      <JindanChoosePathModal
+        isReselect={Boolean(jindanSelectedPathId)}
+        onClose={() => setIsJindanChooseModalOpen(false)}
+        open={isJindanChooseModalOpen}
+      />
+      {/* 半步金丹满修为：渡劫二次确认弹窗（确认后置顶加入队列并切入战场） */}
       <JindanTribulationConfirmModal
-        allowPathSelection
         expFull={expFull}
+        initialPathId={jindanSelectedPathId}
         onClose={() => setIsJindanTribulationModalOpen(false)}
         open={isJindanTribulationModalOpen}
+      />
+      {/* 半步金丹满修为：击破至少 1 重后解锁的突破凝丹二次确认弹窗 */}
+      <JindanCondenseConfirmModal
+        onClose={() => setIsJindanCondenseModalOpen(false)}
+        open={isJindanCondenseModalOpen}
+        pathId={jindanSelectedPathId}
       />
     </section>
   )

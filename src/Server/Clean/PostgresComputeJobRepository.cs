@@ -590,6 +590,7 @@ public sealed class PostgresComputeJobRepository(NpgsqlDataSource dataSource)
               AND p.offline_since IS NOT NULL
               AND h.state_version > 0
               AND COALESCE(p.current_node_id, '') NOT LIKE 'node.zongmen.%'
+              AND COALESCE(p.current_node_id, '') NOT LIKE 'node.dongfu.%'
               AND date_trunc('milliseconds', h.last_simulated_at) < LEAST(
                     date_trunc('milliseconds', $1),
                     date_trunc('milliseconds', p.offline_since + CASE WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since THEN interval '72 hours' ELSE interval '48 hours' END))

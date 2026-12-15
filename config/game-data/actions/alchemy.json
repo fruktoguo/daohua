@@ -613,5 +613,33 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "alchemy.refine-taiqing-huajie-pill",
+    "name": "太清化劫丹",
+    "description": "以雾灵精华合苍梧灵锦为药引、熔炼十枚蕴灵石太清灵韵九转成丹，服之可尽化周身诸煞负面。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "item.wuling-essence": 3,
+      "item.cangwu-brocade": 2,
+      "item.yunling-stone": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.taiqing-huajie-pill",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

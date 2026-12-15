@@ -379,4 +379,39 @@ public sealed class FrontendContractTests
         Assert.Equal(0.3, hoeBonus.GetProperty("speedRatio").GetDouble(), precision: 4);
         Assert.Equal(0, hoeBonus.GetProperty("enhancementSuccessBonus").GetDouble(), precision: 4);
     }
+
+    /// <summary>
+    /// 大地图静态目录节点必须按 encounterIds 聚合 minBudget/maxBudget/eliteInterval/bossInterval，
+    /// 保证异地生态面板读取目标节点自身危险预算与周期，不回退串台为玩家当前所在地数据；同时校验望云茶肆讨伐配表对齐。
+    /// </summary>
+    [Fact]
+    public void MapsMapperAggregatesEncounterBudgetsAndIntervalsForRemotePreview()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var mapsJson = JsonSerializer.Serialize(StaticGameCatalogMapper.Maps(catalog), ProtocolJson.Options);
+        using var mapsDoc = JsonDocument.Parse(mapsJson);
+        var nodesById = mapsDoc.RootElement.EnumerateArray()
+            .SelectMany(map => map.GetProperty("nodes").EnumerateArray())
+            .ToDictionary(node => node.GetProperty("nodeId").GetString()!);
+
+        Assert.True(nodesById.TryGetValue("node.tea-house", out var teaHouse), "地图目录缺少望云茶肆");
+        Assert.Equal(30, teaHouse.GetProperty("minBudget").GetDouble(), precision: 4);
+        Assert.Equal(60, teaHouse.GetProperty("maxBudget").GetDouble(), precision: 4);
+        Assert.Equal(5, teaHouse.GetProperty("eliteInterval").GetDouble(), precision: 4);
+        Assert.Equal(20, teaHouse.GetProperty("bossInterval").GetDouble(), precision: 4);
+        var teaActions = teaHouse.GetProperty("availableActionIds").EnumerateArray().Select(e => e.GetString()).ToArray();
+        Assert.Contains("combat.hunt-qi-beast", teaActions);
+
+        // 异地高阶节点（坠星天坑）预算应显著高于青云仙山，证明确实按各自遭遇独立聚合
+        Assert.True(nodesById.TryGetValue("node.meteor-crater", out var meteorCrater), "地图目录缺少坠星天坑");
+        Assert.True(meteorCrater.GetProperty("maxBudget").GetDouble() > teaHouse.GetProperty("maxBudget").GetDouble());
+        Assert.True(meteorCrater.GetProperty("minBudget").GetDouble() > 0);
+        Assert.True(meteorCrater.GetProperty("eliteInterval").GetDouble() > 0);
+        Assert.True(meteorCrater.GetProperty("bossInterval").GetDouble() > 0);
+
+        // 行动目录中 combat.hunt-qi-beast 白名单亦包含望云茶肆
+        var huntDef = catalog.Actions.Get(new Domain.Common.ActionId("combat.hunt-qi-beast"));
+        Assert.NotNull(huntDef.AllowedNodeIds);
+        Assert.Contains("node.tea-house", huntDef.AllowedNodeIds!);
+    }
 }

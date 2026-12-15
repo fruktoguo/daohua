@@ -91,12 +91,80 @@ export function buffEffectValue(buff: CombatBuffState, channel: BuffEffectChanne
   return sum
 }
 
+export function baseBuffId(buffId: string | null | undefined): string {
+  if (!buffId) return ''
+  const colon = buffId.indexOf(':')
+  return colon > 0 ? buffId.slice(0, colon) : buffId
+}
+
 export function isEnvironmentRuleBuff(buffId: string): boolean {
+  const baseId = baseBuffId(buffId)
   return (
-    buffId === BuffIds.JieyunDecay ||
-    buffId === BuffIds.KurongJieqi ||
-    buffId === BuffIds.ShilingLeiyu
+    baseId === BuffIds.JieyunDecay ||
+    baseId === BuffIds.KurongJieqi ||
+    baseId === BuffIds.ShilingLeiyu ||
+    baseId === BuffIds.ChangshengReturn
   )
+}
+
+/** 判定一条战内 Buff 是否属于可驱散负面状态（Debuff，严格对应 Domain.Combat.CombatDebuffRules.IsDebuff）。 */
+export function isDebuff(buff: CombatBuffState | null | undefined): boolean {
+  if (!buff || buff.stacks <= 0 || !buff.buffId || buff.buffId.trim().length === 0) return false
+  const baseId = baseBuffId(buff.buffId)
+  if (
+    baseId === BuffIds.JieyunDecay ||
+    baseId === BuffIds.KurongJieqi ||
+    baseId === BuffIds.ShilingLeiyu ||
+    baseId === BuffIds.ChangshengReturn ||
+    baseId === BuffIds.ShuangjiYinSuppression ||
+    baseId === BuffIds.ShuangjiYangSuppression ||
+    baseId === BuffIds.Xueji ||
+    baseId === BuffIds.Haste
+  ) {
+    return false
+  }
+  if (
+    baseId === BuffIds.Mabi ||
+    baseId === BuffIds.Yehuo ||
+    baseId === BuffIds.Leiyin ||
+    baseId === BuffIds.Guiji ||
+    baseId === BuffIds.Suiyun ||
+    baseId === BuffIds.Ranhun ||
+    baseId === 'buff.shanqing'
+  ) {
+    return true
+  }
+  if (!Number.isFinite(buff.expiresAtSeconds) || buff.expiresAtSeconds >= BATTLE_LIFETIME_SECONDS) {
+    return false
+  }
+  const effects = buff.effects
+  if (!effects) return false
+  for (let i = 0; i < effects.length; i++) {
+    const e = effects[i]
+    switch (e.channel) {
+      case BuffEffectChannel.FireSpellDamagePerSecond:
+      case BuffEffectChannel.YehuoBurnPerSecond:
+      case BuffEffectChannel.HealingReceivedReductionPoints:
+      case BuffEffectChannel.DamageTakenBonusPoints:
+      case BuffEffectChannel.FreezeUnitClock:
+      case BuffEffectChannel.BasicAttackDamageTakenBonusPoints:
+        if (e.value > 0) return true
+        break
+      case BuffEffectChannel.ActionSpeedPoints:
+      case BuffEffectChannel.AttackSpeedPoints:
+      case BuffEffectChannel.EvasionPostRatio:
+      case BuffEffectChannel.ParryPostRatio:
+      case BuffEffectChannel.ResistancePoints:
+      case BuffEffectChannel.DamageAbsorptionPoints:
+      case BuffEffectChannel.DamageBonusPoints:
+      case BuffEffectChannel.HealingBonusPoints:
+      case BuffEffectChannel.DefensePostRatio:
+      case BuffEffectChannel.MagicResistancePostRatio:
+        if (e.value < 0) return true
+        break
+    }
+  }
+  return false
 }
 
 export interface CombatantTemplate {
@@ -602,6 +670,115 @@ export class CombatantState {
       this.invalidateBuffAggregates()
     }
   }
+
+  /** 统计目标当前携带的可驱散负面状态种类数（同一 perCaster 基础 ID 计 1 种）。 */
+  countDebuffs(): number {
+    if (this._buffs.length === 0) return 0
+    const seen = new Set<string>()
+    for (let i = 0; i < this._buffs.length; i++) {
+      const buff = this._buffs[i]
+      if (!isDebuff(buff)) continue
+      seen.add(baseBuffId(buff.buffId))
+    }
+    return seen.size
+  }
+
+  /** 统计目标当前携带的可驱散负面状态总层数（排除天象环境状态）。 */
+  countTotalDebuffStacks(): number {
+    if (this._buffs.length === 0) return 0
+    let total = 0
+    for (let i = 0; i < this._buffs.length; i++) {
+      const buff = this._buffs[i]
+      if (!isDebuff(buff)) continue
+      total += buff.stacks
+    }
+    return total
+  }
+
+  /**
+   * 净化自身可驱散负面状态：全解模式移除全部负面；定额模式按「层数最高 → 剩余时长最长 → 列表先见」确定性移除。
+   */
+  cleanseDebuffs(maxCount: number, cleanseAll: boolean): string[] {
+    const removed: string[] = []
+    if (this._buffs.length === 0 || (!cleanseAll && maxCount <= 0)) return removed
+    if (cleanseAll) {
+      for (let i = this._buffs.length - 1; i >= 0; i--) {
+        if (!isDebuff(this._buffs[i])) continue
+        removed.push(this._buffs[i].name)
+        this._buffs.splice(i, 1)
+      }
+      if (removed.length > 1) removed.reverse()
+      if (removed.length > 0) this.invalidateBuffAggregates()
+      return removed
+    }
+    for (let step = 0; step < maxCount; step++) {
+      let bestIdx = -1
+      let bestStacks = -1
+      let bestExpires = Number.NEGATIVE_INFINITY
+      for (let i = 0; i < this._buffs.length; i++) {
+        const buff = this._buffs[i]
+        if (!isDebuff(buff)) continue
+        if (
+          bestIdx < 0 ||
+          buff.stacks > bestStacks + 1e-12 ||
+          (Math.abs(buff.stacks - bestStacks) <= 1e-12 && buff.expiresAtSeconds > bestExpires + 1e-12)
+        ) {
+          bestIdx = i
+          bestStacks = buff.stacks
+          bestExpires = buff.expiresAtSeconds
+        }
+      }
+      if (bestIdx < 0) break
+      removed.push(this._buffs[bestIdx].name)
+      this._buffs.splice(bestIdx, 1)
+    }
+    if (removed.length > 0) this.invalidateBuffAggregates()
+    return removed
+  }
+}
+
+/** 在离线快照 Buff 列表上执行与 CombatantState.cleanseDebuffs 同口径的负面净化。 */
+export function cleanseSnapshotDebuffs(
+  buffs: readonly CombatBuffState[] | null | undefined,
+  maxCount: number,
+  cleanseAll: boolean,
+): { nextBuffs: CombatBuffState[] | null; removedNames: string[] } {
+  const removedNames: string[] = []
+  if (!buffs || buffs.length === 0 || (!cleanseAll && maxCount <= 0)) {
+    return { nextBuffs: (buffs as CombatBuffState[] | null) ?? null, removedNames }
+  }
+  const list = buffs.slice()
+  if (cleanseAll) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (!isDebuff(list[i])) continue
+      removedNames.push(list[i].name)
+      list.splice(i, 1)
+    }
+    if (removedNames.length > 1) removedNames.reverse()
+    return { nextBuffs: removedNames.length > 0 ? list : (buffs as CombatBuffState[]), removedNames }
+  }
+  for (let step = 0; step < maxCount; step++) {
+    let bestIdx = -1
+    let bestStacks = -1
+    let bestExpires = Number.NEGATIVE_INFINITY
+    for (let i = 0; i < list.length; i++) {
+      const buff = list[i]
+      if (!isDebuff(buff)) continue
+      if (
+        bestIdx < 0 ||
+        buff.stacks > bestStacks + 1e-12 ||
+        (Math.abs(buff.stacks - bestStacks) <= 1e-12 && buff.expiresAtSeconds > bestExpires + 1e-12)
+      ) {
+        bestIdx = i
+        bestStacks = buff.stacks
+        bestExpires = buff.expiresAtSeconds
+      }
+    }
+    if (bestIdx < 0) break
+    removedNames.push(list[bestIdx].name)
+    list.splice(bestIdx, 1)
+  }
+  return { nextBuffs: removedNames.length > 0 ? list : (buffs as CombatBuffState[]), removedNames }
 }
 
 export function syncDerivedBuffStacks(
@@ -1191,6 +1368,17 @@ export class CombatEncounterState {
   waveEndShieldsSettled = false
   readonly pendingTriggers: PendingCombatTrigger[] = []
   statsBook: CombatUnitStatsBook | null = null
+  /** 当前推进边界外挂的衍生事件暂存队列（例如血祭阵满额爆发）；无触发时保持 null。 */
+  derivedEvents: CombatEvent[] | null = null
+
+  /** 将暂存的衍生事件并入外部事件数组并清空暂存。 */
+  drainDerivedEvents(target: CombatEvent[]): void {
+    if (!this.derivedEvents || this.derivedEvents.length === 0) return
+    for (let i = 0; i < this.derivedEvents.length; i++) {
+      target.push(this.derivedEvents[i])
+    }
+    this.derivedEvents.length = 0
+  }
 
   private constructor(
     encounterId: string,

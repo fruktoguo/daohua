@@ -100,7 +100,7 @@ internal static partial class ActionExecutionRules
         var multiplier = PrepareSustainedAutoUse(player, definition, isActionStart, gameData,
             assets, at, action.Id, ref deltas, ref events);
         if (definition.Kind == ActionKind.Cultivation && gameData is not null)
-            multiplier *= CultivationMultiplier(gameData, player.World.NodeId);
+            multiplier *= CultivationMultiplier(gameData, player.World.EffectiveWorldNodeId);
         multiplier *= 1 + player.World.EffectiveNodeBuildingEffects.OutputRatioFor(definition.Kind);
         return multiplier;
     }
@@ -144,7 +144,8 @@ internal static partial class ActionExecutionRules
         ActionDefinition definition, double multiplier, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ActionMutationBatch mutations)
         => CompleteRepeat(player, action, definition, multiplier, gameData, assets, at,
-            ref mutations.Deltas, ref mutations.EventTail, ref mutations.ActionCount, ref mutations.RepeatCount);
+            ref mutations.Deltas, ref mutations.EventTail, ref mutations.ActionCount, ref mutations.RepeatCount,
+            ref mutations.LingtianConsumptions);
 
     /// <summary>
     /// 把任意切分的模拟秒数累进持久化进位余数（carry）并取整整秒。
@@ -267,6 +268,25 @@ internal static partial class ActionExecutionRules
         ref double completedActions,
         ref double completedRepeats)
     {
+        Dictionary<(string NodeId, string ItemId), double>? ignoredLingtian = null;
+        CompleteRepeat(player, action, definition, autoUseMultiplier, gameData, assets, target,
+            ref deltas, ref events, ref completedActions, ref completedRepeats, ref ignoredLingtian);
+    }
+
+    internal static void CompleteRepeat(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        ActionDefinition definition,
+        double autoUseMultiplier,
+        GameDataCatalog? gameData,
+        AssetWallet? assets,
+        DateTimeOffset target,
+        ref Dictionary<AssetKey, double>? deltas,
+        ref SimulationEventTail? events,
+        ref double completedActions,
+        ref double completedRepeats,
+        ref Dictionary<(string NodeId, string ItemId), double>? lingtianConsumptions)
+    {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.action.yield");
         if (definition.Kind == ActionKind.Enhancement)
         {
@@ -367,6 +387,38 @@ internal static partial class ActionExecutionRules
             events.Add(new SimulationEvent(target, "action.blocked", "感悟不足，行动受阻。", definition.Id));
             return;
         }
+        // 灵田采集前置校验：仅当该采集/挖掘行动并非当前大地图锚点原生出产（即依靠同锚点灵田解锁）时，
+        // 按实际获得数量扣减灵田存量（优先消耗洞府，再消耗宗门）；存量耗尽时阻断行动，不产出也不扣减。
+        var usesLingtianPool = LingtianRules.TryResolveEligibleCrop(definition, out var lingtianCropItem)
+            && !LingtianRules.IsNativeAtWorldNode(definition, player.World.EffectiveWorldNodeId);
+        var lingtianPoolIdx = -1;
+        PlayerLingtianPoolState? lingtianPool = null;
+        if (usesLingtianPool)
+        {
+            if (!player.World.TryFindEffectiveLingtianPool(definition.Id.Value, out lingtianPoolIdx, out lingtianPool))
+            {
+                action.ProgressSeconds = 0;
+                action.LockedTechniqueTraits = null;
+                action.Status = ActionQueueStatus.Blocked;
+                player.MarkDirty(PlayerSectionKind.ActionQueue);
+                events ??= new SimulationEventTail();
+                events.Add(new SimulationEvent(target, "action.blocked", "当前位置不允许执行该行动。", definition.Id));
+                return;
+            }
+            var (resolvedPool, _, _, availFloor) = lingtianPool!.ResolveAt(target.ToUnixTimeMilliseconds() / 1000d);
+            lingtianPool = resolvedPool;
+            if (availFloor < 1.0)
+            {
+                player.World.LingtianPools[lingtianPoolIdx] = resolvedPool;
+                action.ProgressSeconds = 0;
+                action.LockedTechniqueTraits = null;
+                action.Status = ActionQueueStatus.Blocked;
+                player.MarkDirty(PlayerSectionKind.ActionQueue);
+                events ??= new SimulationEventTail();
+                events.Add(new SimulationEvent(target, "action.blocked", "灵田存量不足，无法继续采集。", definition.Id));
+                return;
+            }
+        }
         if (!double.IsFinite(experienceGain) || !double.IsFinite(manaGain) || !double.IsFinite(hitpointGain)
             || !double.IsFinite(player.Progression.Experience + 3 * experienceGain)
             || !double.IsFinite(player.Progression.Foundation + experienceGain))
@@ -394,9 +446,33 @@ internal static partial class ActionExecutionRules
                     var scaled = ScaleOutput(baseAmount, autoUseMultiplier);
                     if (slowCraftExtraRatio > 0)
                         scaled = ApplySlowCraftExtraOutput(action, yield.Item!.Value, scaled, slowCraftExtraRatio);
-                    AddDelta(deltas, new AssetKey(yield.Item!.Value), scaled);
-                    (itemRewards ??= new Dictionary<ItemId, double>())[yield.Item.Value] =
-                        itemRewards.GetValueOrDefault(yield.Item.Value) + scaled;
+                    if (usesLingtianPool && lingtianPool is not null && yield.Item!.Value == lingtianCropItem)
+                    {
+                        var (updatedPool, actualConsumed, dongfuConsumed, zongmenConsumed) =
+                            lingtianPool.Consume(scaled, target.ToUnixTimeMilliseconds() / 1000d);
+                        lingtianPool = updatedPool;
+                        player.World.LingtianPools[lingtianPoolIdx] = updatedPool;
+                        player.MarkDirty(PlayerSectionKind.World);
+                        scaled = actualConsumed;
+                        if (dongfuConsumed > 0 && !string.IsNullOrWhiteSpace(updatedPool.DongfuNodeId))
+                        {
+                            lingtianConsumptions ??= new();
+                            var key = (updatedPool.DongfuNodeId!, lingtianCropItem.Value);
+                            lingtianConsumptions[key] = lingtianConsumptions.GetValueOrDefault(key) + dongfuConsumed;
+                        }
+                        if (zongmenConsumed > 0 && !string.IsNullOrWhiteSpace(updatedPool.ZongmenNodeId))
+                        {
+                            lingtianConsumptions ??= new();
+                            var key = (updatedPool.ZongmenNodeId!, lingtianCropItem.Value);
+                            lingtianConsumptions[key] = lingtianConsumptions.GetValueOrDefault(key) + zongmenConsumed;
+                        }
+                    }
+                    if (scaled > 0)
+                    {
+                        AddDelta(deltas, new AssetKey(yield.Item!.Value), scaled);
+                        (itemRewards ??= new Dictionary<ItemId, double>())[yield.Item.Value] =
+                            itemRewards.GetValueOrDefault(yield.Item.Value) + scaled;
+                    }
                     break;
                 case ActionYieldKind.Buff:
                     var grant = yield.Buff!;

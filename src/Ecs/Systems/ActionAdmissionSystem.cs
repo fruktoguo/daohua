@@ -87,11 +87,24 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         bool commitHandoff = true, EcsActionExecutionComponent? execution = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.action.start");
-        var availableHere = (definition.AllowedNodeIds is null || definition.AllowedNodeIds.Count == 0
-            || (player.World.EdgeId is null && definition.AllowedNodeIds.Contains(player.World.NodeId)))
+        var effectiveNodeId = player.World.EffectiveWorldNodeId;
+        var nativeAvailableHere = (definition.AllowedNodeIds is null || definition.AllowedNodeIds.Count == 0
+            || (player.World.EdgeId is null && definition.AllowedNodeIds.Contains(effectiveNodeId)))
             && (definition.ExcludedNodeIds is not { Count: > 0 } excludedNodes
                 || player.World.EdgeId is not null
-                || !excludedNodes.Contains(player.World.NodeId));
+                || !excludedNodes.Contains(effectiveNodeId));
+        var lingtianDepleted = false;
+        var availableHere = nativeAvailableHere;
+        if (!availableHere && player.World.EdgeId is null
+            && LingtianRules.TryResolveEligibleCrop(definition, out _)
+            && player.World.TryFindEffectiveLingtianPool(definition.Id.Value, out _, out var lingtianPool))
+        {
+            var (_, _, _, totalFloor) = lingtianPool!.ResolveAt(at.ToUnixTimeMilliseconds() / 1000d);
+            if (totalFloor >= 1.0)
+                availableHere = true;
+            else
+                lingtianDepleted = true;
+        }
         // 感悟成本（逆命丹/筑基丹等特殊配方）：与材料同为准入前置，不足时按「感悟不足」阻断而非扣成负数。
         var ganwuCost = ResolveActionFoundationCost(player, definition, gameData);
         var totalRequiredGanwu = ResolveTotalRequiredGanwu(definition, ganwuCost);
@@ -110,10 +123,10 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 tribulationReady = false;
                 tribulationBlockedReason = "金丹道途标识无效，行动受阻。";
             }
-            else if (player.Progression.Jindan.GradeOf(pathId!) >= JindanRules.MaxGrade)
+            else if (player.Progression.Jindan.EffectiveWaveOf(pathId!) >= JindanRules.MaxGrade)
             {
                 tribulationReady = false;
-                tribulationBlockedReason = "该金丹道途已证得九品圆满，无需再次渡劫。";
+                tribulationBlockedReason = "该金丹道途已渡过九重圆满，无需再次渡劫。";
             }
             else if (gameData?.RealmProgression is not null)
             {
@@ -168,6 +181,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 : !tribulationReady ? tribulationBlockedReason!
                 : !hasInputs ? inputsBlockedReason
                 : "感悟不足，行动受阻。"
+            : lingtianDepleted
+                ? "灵田存量不足，无法继续采集。"
             : definition.ExecutionKind == ActionExecutionKind.CombatEncounter
                 ? "条件不足，行动受阻。"
                 : "当前位置不允许执行该行动。";
@@ -221,8 +236,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         var nonLocationReady = hasInputs && hasFoundation && levelUnlocked && tribulationReady;
         if (!availableHere || !nonLocationReady)
         {
-            // 地点不符且其他前置全部满足、自动移动开启：插队赶路至指定开始地点替代 Blocked；任一前置不满足回落原语义。
-            if (!availableHere && nonLocationReady
+            // 地点不符且其他前置全部满足、自动移动开启：插队赶路至指定开始地点替代 Blocked；灵田存量耗尽时留原地等待恢复不擅自赶路。
+            if (!availableHere && !lingtianDepleted && nonLocationReady
                 && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events, availableHere: false))
                 return false;
             // 已是停泊状态的行动每轮复核准入：仍不满足时静默维持，不重复刷阻塞事件。
@@ -245,7 +260,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         if (player.Settings.AutoTravelEnabled
             && definition.ExecutionKind != ActionExecutionKind.Travel
             && !string.IsNullOrWhiteSpace(specifiedAnchor)
-            && (player.World.EdgeId is not null || !string.Equals(player.World.NodeId, specifiedAnchor, StringComparison.Ordinal))
+            && (player.World.EdgeId is not null || !string.Equals(effectiveNodeId, specifiedAnchor, StringComparison.Ordinal))
             && IsReadyForRelocation(action, definition)
             && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events, availableHere: true))
             return false;
@@ -309,17 +324,22 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
     {
         if (definition.ExecutionKind == ActionExecutionKind.Travel)
             return false;
+        var effectiveNodeId = player.World.EffectiveWorldNodeId;
         var availableHere = (definition.AllowedNodeIds is null || definition.AllowedNodeIds.Count == 0
-                || (player.World.EdgeId is null && definition.AllowedNodeIds.Contains(player.World.NodeId)))
+                || (player.World.EdgeId is null && definition.AllowedNodeIds.Contains(effectiveNodeId)))
             && (definition.ExcludedNodeIds is not { Count: > 0 } excludedNodes
                 || player.World.EdgeId is not null
-                || !excludedNodes.Contains(player.World.NodeId));
+                || !excludedNodes.Contains(effectiveNodeId));
+        if (!availableHere && player.World.EdgeId is null
+            && LingtianRules.TryResolveEligibleCrop(definition, out _)
+            && player.World.TryFindEffectiveLingtianPool(definition.Id.Value, out _, out _))
+            availableHere = true;
         if (!availableHere)
             return true;
         var specifiedAnchor = action.Intent.AnchorNodeId;
         if (!player.Settings.AutoTravelEnabled
             || string.IsNullOrWhiteSpace(specifiedAnchor)
-            || (player.World.EdgeId is null && string.Equals(player.World.NodeId, specifiedAnchor, StringComparison.Ordinal))
+            || (player.World.EdgeId is null && string.Equals(effectiveNodeId, specifiedAnchor, StringComparison.Ordinal))
             || !IsReadyForRelocation(action, definition))
             return false;
         return TryPlanAutoTravel(player, action, definition, gameData, out _, out _, out _);
@@ -532,14 +552,14 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             var levels = player.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
                 .WithGenjiBonus(player.Progression.Genji.Points);
             if (levels.Consciousness <= anchorNode.RequiredConsciousness
-                && !string.Equals(player.World.NodeId, anchor, StringComparison.Ordinal))
+                && !string.Equals(player.World.EffectiveWorldNodeId, anchor, StringComparison.Ordinal))
                 return false;
         }
         try
         {
             var travelSpeed = WorldTravelRules.SpeedMultiplier(player.Progression.RealmLevel);
             plan = worldGraph.PlanFromPosition(player.World.EdgeId, player.World.EdgeProgress,
-                player.World.NodeId, anchor, travelSpeed);
+                player.World.EffectiveWorldNodeId, anchor, travelSpeed);
         }
         catch (DomainException)
         {

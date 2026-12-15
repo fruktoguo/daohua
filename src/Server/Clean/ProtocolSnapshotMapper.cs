@@ -381,9 +381,11 @@ public static class ProtocolSnapshotMapper
                 effectiveExpCap,
                 state.Progression.GenjiPoints,
                 genjiCap),
-            // 金丹期十五道途与品阶投影（总纲 §3.2.5）：当前激活道途、全道途永久最高品阶、称号、鸿钧额外特质容量与渡劫准入态。
+            // 金丹期十五道途、二段式待凝丹进度与品阶投影（总纲 §3.2.5）：当前激活道途、全道途永久最高品阶、备劫选道与待凝丹重数、称号、鸿钧额外特质容量与渡劫准入态。
             jindanActivePathId = state.Progression.JindanActivePathId,
             jindanPathGrades = state.Progression.JindanPathGrades,
+            jindanSelectedPathId = state.Progression.JindanSelectedPathId,
+            jindanPendingWaves = state.Progression.JindanPendingWaves,
             jindanActiveGrade = Domain.Player.JindanRules.ResolveActiveGrade(
                 state.Progression.JindanActivePathId, state.Progression.JindanPathGrades),
             jindanTitle = Domain.Player.JindanRules.FormatTitle(
@@ -1460,34 +1462,54 @@ public static class ProtocolSnapshotMapper
         var worldIndex = gameData is null
             ? null
             : s_worldProjections.GetValue(gameData, static catalog => WorldStaticProjectionIndex.Build(catalog));
-        var projection = worldIndex?.ByNodeId.GetValueOrDefault(world.NodeId ?? string.Empty);
+        var isZongmen = Domain.World.ZongmenRules.TryResidenceId(world.NodeId, out _);
+        var isDongfu = Domain.World.DongfuRules.TryResidenceId(world.NodeId, out _);
+        var residence = isZongmen || isDongfu;
+        var effectiveAnchorNodeId = world.EffectiveWorldNodeId;
+        var projection = worldIndex?.ByNodeId.GetValueOrDefault(effectiveAnchorNodeId ?? string.Empty);
 
-        var residence = Domain.World.ZongmenRules.TryResidenceId(world.NodeId, out _);
-        var residenceMapId = residence && worldIndex is not null
+        var residenceMapId = residence && projection is null && worldIndex is not null
             ? worldIndex.ByNodeId.Values.FirstOrDefault(node =>
                     node.X is { } anchorX && node.Y is { } anchorY
-                    && Domain.World.ZongmenRules.ResidenceCoordinates(anchorX, anchorY) == (world.X, world.Y))?.MapId : null;
+                    && ((isZongmen && Domain.World.ZongmenRules.ResidenceCoordinates(anchorX, anchorY) == (world.X, world.Y))
+                        || (isDongfu && Domain.World.DongfuRules.ResidenceCoordinates(anchorX, anchorY) == (world.X, world.Y))))?.MapId
+            : null;
         var edgeId = world.EdgeId;
         var edgeProgress = world.EdgeProgress;
         var onEdge = !string.IsNullOrWhiteSpace(edgeId);
-        var x = onEdge ? world.X : projection?.X ?? world.X;
-        var y = onEdge ? world.Y : projection?.Y ?? world.Y;
+        var x = onEdge || residence ? world.X : projection?.X ?? world.X;
+        var y = onEdge || residence ? world.Y : projection?.Y ?? world.Y;
         var nowUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d;
         // 拥挤使用快照按 buildingId 建索引：与建筑投影同节拍下发，缺失条目按零拥挤展示。
         var usageIndex = world.NodeBuildingUsages?.ToDictionary(
             usage => usage.BuildingId, StringComparer.Ordinal);
+        // 同锚点灵田合并池：仅在锚点匹配且未在赶路边上时透传，供历练页展示灵田采集项与实时剩余存量。
+        var activeLingtianPools = !onEdge
+            && world.LingtianPools is { Count: > 0 }
+            && string.Equals(world.LingtianPoolAnchorNodeId, effectiveAnchorNodeId, StringComparison.Ordinal)
+                ? world.LingtianPools
+                : Array.Empty<Domain.World.PlayerLingtianPoolState>();
+        var availableActions = onEdge || projection is null
+            ? Array.Empty<string>()
+            : activeLingtianPools.Count == 0
+                ? projection.AvailableActionIds
+                : projection.AvailableActionIds
+                    .Concat(activeLingtianPools.Select(p => p.ActionId))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
         return new
         {
-            mapId = residenceMapId ?? projection?.MapId ?? "map.qingyun-mountains",
+            mapId = projection?.MapId ?? residenceMapId ?? "map.qingyun-mountains",
             nodeId = onEdge ? null : world.NodeId,
+            anchorNodeId = onEdge || !residence ? null : effectiveAnchorNodeId,
+            residenceKind = onEdge ? null : isZongmen ? "zongmen" : isDongfu ? "dongfu" : null,
             edgeId,
             edgeProgress,
             x,
             y,
-            locationName = onEdge ? "旅途中" : projection?.Name ?? (residence ? "宗门驻地" : world.NodeId),
+            locationName = onEdge ? "旅途中" : isDongfu ? "个人洞府" : isZongmen ? "宗门驻地" : projection?.Name ?? world.NodeId,
             cultivationMultiplier = projection?.CultivationMultiplier ?? 1d,
-            // 当前节点公共建筑生效效果汇总（聚合侧同一口径）：前端行动产出预览按此计入
-            // 产出/耗时加成；跨节点投影泄漏由 EffectiveNodeBuildingEffects 统一拦截。
+            // 当前三域同锚点叠加后的生效建筑效果汇总：大地图 + max(宗门, 洞府)。
             buildingEffects = new
             {
                 explorationSpeedRatio = world.EffectiveNodeBuildingEffects.ExplorationSpeedRatio,
@@ -1506,22 +1528,45 @@ public static class ProtocolSnapshotMapper
                 combatDamageReductionRatio = world.EffectiveNodeBuildingEffects.CombatDamageReductionRatio,
                 monsterWeakenRatio = world.EffectiveNodeBuildingEffects.MonsterWeakenRatio,
             },
-            availableActionIds = residence && gameData is not null
-                ? gameData.Actions.All.Where(action => action.Kind is ActionKind.Cultivation or ActionKind.Alchemy or ActionKind.Enhancement).Select(action => action.Id.Value).ToArray()
-                : onEdge || projection is null ? Array.Empty<string>() : projection.AvailableActionIds,
+            availableActionIds = availableActions,
             encounterIds = onEdge || projection is null ? Array.Empty<string>() : projection.EncounterIds,
             dungeonIds = onEdge || projection is null ? Array.Empty<string>() : projection.DungeonIds,
             npcs = onEdge || projection is null ? Array.Empty<object>() : projection.Npcs,
             buildings = onEdge || projection is null ? Array.Empty<object>() : projection.Buildings,
-            // 节点可建列表：buildableList/buildableTemplate 二选一解析；null 表示该节点不可建（前端隐藏加号卡）。
-            buildableBuildingIds = residence && gameData is not null ? gameData.Buildings.Keys.ToArray() : onEdge ? null : projection?.BuildableBuildingIds,
-            // 节点公共建筑：共享注册表投影随 world 分段持久化，快照映射按当前时刻推算双进度。
+            // 节点可建列表：驻地按宗门/洞府专属集合下发（均含灵田，洞府不含宗门大殿）；公共节点按配表解析（排除大殿与灵田）。
+            buildableBuildingIds = onEdge
+                ? null
+                : residence && gameData is not null
+                    ? Domain.World.NodeBuildingRules.ResolveResidenceBuildableIds(world.NodeId ?? string.Empty, gameData.Buildings)
+                        .OrderBy(value => value, StringComparer.Ordinal).ToArray()
+                    : projection?.BuildableBuildingIds,
+            // 节点公共建筑：物理所在节点的建筑清单，保证人站哪儿就给哪儿建造/升级/投料。
             nodeBuildings = onEdge
                 ? Array.Empty<object>()
                 : (world.NodeBuildings ?? [])
                     .Select(entry => ToNodeBuilding(gameData, entry, nowUnixSeconds, usageIndex, world.NodeId))
                     .Where(entry => entry is not null)
                     .ToArray(),
+            lingtianPools = activeLingtianPools
+                .Select(pool =>
+                {
+                    var (adv, dFloor, zFloor, totalFloor) = pool.ResolveAt(nowUnixSeconds);
+                    return new
+                    {
+                        actionId = adv.ActionId,
+                        itemId = adv.ItemId,
+                        dongfuStock = dFloor,
+                        dongfuCapacity = adv.DongfuCapacity,
+                        dongfuHourlyRecovery = adv.DongfuHourlyRecovery,
+                        zongmenStock = zFloor,
+                        zongmenCapacity = adv.ZongmenCapacity,
+                        zongmenHourlyRecovery = adv.ZongmenHourlyRecovery,
+                        totalStock = totalFloor,
+                        totalCapacity = adv.DongfuCapacity + adv.ZongmenCapacity,
+                        totalHourlyRecovery = adv.DongfuHourlyRecovery + adv.ZongmenHourlyRecovery
+                    };
+                })
+                .ToArray(),
             minBudget = projection?.MinBudget ?? 0.0,
             maxBudget = projection?.MaxBudget ?? 0.0,
             eliteInterval = projection is not null && projection.EliteInterval > 0 ? projection.EliteInterval : 5.0,

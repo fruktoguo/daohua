@@ -6,7 +6,7 @@ import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, findActionInCatalog, registerCa
 import { localizeAbilities, localizeActions, localizeBuildings, localizeDungeons, localizeEncounters, localizeEquipment, localizeItems, localizeMaps, localizeTriggerBuffs, localizeWorldState } from './catalogLocalization'
 import { mergeBattleReportHistory } from './battleReportStore'
 import { ingestStagedEnhancements } from './enhancementRecordStore'
-import { withZongmenResidence } from './zongmenMap'
+import { withPrivateResidences } from './zongmenMap'
 import { useUiStore } from '../uiStore'
 import type { ActionDefinition, AutoUseBarType, AutoUseSlot, BuildingDefinition, CombatAbilityDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ItemDefinition, MarketItemStats, PlayerPatch, PlayerSnapshot, QueueState, TriggerBuffOption, TriggerSpec, WorldMapDefinition, WorldState } from './types'
 import { DEFAULT_TRIGGER_SPEC } from './types'
@@ -22,6 +22,8 @@ const rawCatalogCache: {
   maps: readonly WorldMapDefinition[] | null
   zongmenOwn: { nodeId: string; anchorNodeId: string; name: string } | null
   zongmenSignature: string
+  dongfuOwn: { nodeId: string; anchorNodeId: string; name: string } | null
+  dongfuSignature: string
   buildings: readonly BuildingDefinition[] | null
   triggerBuffs: readonly TriggerBuffOption[] | null
   world: WorldState | null
@@ -35,6 +37,8 @@ const rawCatalogCache: {
   maps: null,
   zongmenOwn: null,
   zongmenSignature: '',
+  dongfuOwn: null,
+  dongfuSignature: '',
   buildings: null,
   triggerBuffs: null,
   world: null,
@@ -181,6 +185,8 @@ interface GameStore {
   setMaps: (maps: readonly WorldMapDefinition[]) => void
   /** 按本宗驻地投影个人地图（签名未变时零克隆短路，不污染原始目录缓存） */
   syncZongmenResidence: (own: { nodeId: string; anchorNodeId: string; name: string } | null) => void
+  /** 按个人洞府投影个人地图（与宗门联合避让排布，签名未变时零克隆短路） */
+  syncDongfuResidence: (own: { nodeId: string; anchorNodeId: string; name: string } | null) => void
   /** 更新可建造建筑目录 */
   setBuildings: (buildings: readonly BuildingDefinition[]) => void
   /** 更新触发条件 Buff 词表（配表派生） */
@@ -767,8 +773,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   setMaps: (maps) => {
     rawCatalogCache.maps = maps
-    const projected = rawCatalogCache.zongmenOwn
-      ? withZongmenResidence(maps, rawCatalogCache.zongmenOwn)
+    const projected = rawCatalogCache.zongmenOwn || rawCatalogCache.dongfuOwn
+      ? withPrivateResidences(maps, rawCatalogCache.zongmenOwn, rawCatalogCache.dongfuOwn)
       : maps
     set({ maps: localizeMaps(projected, getT()) })
   },
@@ -779,7 +785,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
     rawCatalogCache.zongmenOwn = normalized
     rawCatalogCache.zongmenSignature = nextSig
     if (!rawCatalogCache.maps) return
-    const projected = normalized ? withZongmenResidence(rawCatalogCache.maps, normalized) : rawCatalogCache.maps
+    const projected = normalized || rawCatalogCache.dongfuOwn
+      ? withPrivateResidences(rawCatalogCache.maps, normalized, rawCatalogCache.dongfuOwn)
+      : rawCatalogCache.maps
+    set({ maps: localizeMaps(projected, getT()) })
+  },
+  syncDongfuResidence: (own) => {
+    const normalized = own ? { nodeId: own.nodeId, anchorNodeId: own.anchorNodeId, name: own.name } : null
+    const nextSig = normalized ? `${normalized.nodeId}|${normalized.anchorNodeId}|${normalized.name}` : ''
+    if (nextSig === rawCatalogCache.dongfuSignature) return
+    rawCatalogCache.dongfuOwn = normalized
+    rawCatalogCache.dongfuSignature = nextSig
+    if (!rawCatalogCache.maps) return
+    const projected = rawCatalogCache.zongmenOwn || normalized
+      ? withPrivateResidences(rawCatalogCache.maps, rawCatalogCache.zongmenOwn, normalized)
+      : rawCatalogCache.maps
     set({ maps: localizeMaps(projected, getT()) })
   },
   setBuildings: (buildings) => {
@@ -970,6 +990,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     rawCatalogCache.world = null
     rawCatalogCache.zongmenOwn = null
     rawCatalogCache.zongmenSignature = ''
+    rawCatalogCache.dongfuOwn = null
+    rawCatalogCache.dongfuSignature = ''
     const restoredMaps = rawCatalogCache.maps ? localizeMaps(rawCatalogCache.maps, getT()) : get().maps
     set({
     playerId: initial.playerId,
@@ -1037,8 +1059,8 @@ if (typeof useI18nStore?.subscribe === 'function') {
     if (rawCatalogCache.dungeons) patch.dungeons = localizeDungeons(rawCatalogCache.dungeons, t)
     if (rawCatalogCache.equipment) patch.equipment = localizeEquipment(rawCatalogCache.equipment, t)
     if (rawCatalogCache.maps) {
-      const projected = rawCatalogCache.zongmenOwn
-        ? withZongmenResidence(rawCatalogCache.maps, rawCatalogCache.zongmenOwn)
+      const projected = rawCatalogCache.zongmenOwn || rawCatalogCache.dongfuOwn
+        ? withPrivateResidences(rawCatalogCache.maps, rawCatalogCache.zongmenOwn, rawCatalogCache.dongfuOwn)
         : rawCatalogCache.maps
       patch.maps = localizeMaps(projected, t)
     }

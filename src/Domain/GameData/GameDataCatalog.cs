@@ -256,7 +256,10 @@ public sealed record ConsumableDefinition(
     ConsumableUniqueEffect UniqueEffect = ConsumableUniqueEffect.None,
     double ManaCostRatio = 0,
     double HitpointRestoreRegenRatio = 0,
-    double ShieldMaxHpRatio = 0)
+    double ShieldMaxHpRatio = 0,
+    int CleanseDebuffCount = 0,
+    bool CleanseAllDebuffs = false,
+    double CurrentManaCostRatio = 0)
 {
     /// <summary>药品类消耗品分类键：战斗域药品栏仅接受本分类的即时消耗品。</summary>
     public const string CategoryPill = "pill";
@@ -812,6 +815,7 @@ public sealed class GameDataCatalog
         Add(Combat.CombatDebuffRules.JileiBuffId, "疾雷");
         Add(Combat.CombatDebuffRules.KurongJieqiBuffId, "枯荣劫气");
         Add(Combat.CombatDebuffRules.ShilingLeiyuBuffId, "噬灵雷域");
+        Add(Combat.CombatFormationRules.XuejiStackBuffId, Combat.CombatFormationRules.XuejiStackBuffName);
         // 保留词观察护盾资源，不能被真实 Buff 占用。
         if (!buffs.TryAdd(SkillTriggerEvaluator.ShieldStatusId, "护盾"))
             throw new DomainException(DomainErrorCode.InvalidArgument, $"状态标识 {SkillTriggerEvaluator.ShieldStatusId} 为护盾保留。");
@@ -1325,6 +1329,14 @@ public sealed class GameDataCatalog
             var shieldMaxHpRatio = JsonRead.Number(consumableProperty, "shieldMaxHpRatio");
             if (!double.IsFinite(shieldMaxHpRatio) || shieldMaxHpRatio < 0)
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"消耗品 {id} 的 shieldMaxHpRatio 必须为非负有限数。");
+            var cleanseDebuffCount = 0;
+            if (consumableProperty.TryGetProperty("cleanseDebuffCount", out var cleanseCountProp)
+                && (!cleanseCountProp.TryGetInt32(out cleanseDebuffCount) || cleanseDebuffCount < 0))
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"消耗品 {id} 的 cleanseDebuffCount 必须为非负整数。");
+            var cleanseAllDebuffs = JsonRead.Boolean(consumableProperty, "cleanseAllDebuffs");
+            var currentManaCostRatio = JsonRead.Number(consumableProperty, "currentManaCostRatio");
+            if (!double.IsFinite(currentManaCostRatio) || currentManaCostRatio < 0 || currentManaCostRatio > 1)
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"消耗品 {id} 的 currentManaCostRatio 必须为 [0, 1] 范围内的有限数。");
             consumable = new ConsumableDefinition(
                 new ReadOnlySet<string>(usableBars),
                 JsonRead.Number(consumableProperty, "durationSeconds"),
@@ -1342,7 +1354,10 @@ public sealed class GameDataCatalog
                 uniqueEffect,
                 JsonRead.Number(consumableProperty, "manaCostRatio"),
                 hitpointRestoreRegenRatio,
-                shieldMaxHpRatio);
+                shieldMaxHpRatio,
+                cleanseDebuffCount,
+                cleanseAllDebuffs,
+                currentManaCostRatio);
         }
         var category = entry.TryGetProperty("category", out var categoryProperty)
             ? categoryProperty.GetString() ?? "general" : "general";

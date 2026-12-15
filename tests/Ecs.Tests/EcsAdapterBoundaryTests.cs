@@ -1184,6 +1184,115 @@ public sealed class EcsAdapterBoundaryTests
         }
     }
 
+    /// <summary>
+    /// 异地历练预约入队（action.enqueue 携带 AnchorNodeId）端到端回归：
+    /// 1. 未显式指定 AnchorNodeId 的异地专属行动仍按原规约返回 WRONG_LOCATION；
+    /// 2. 携带合法异地 AnchorNodeId 的常规入队放行并保留锚点，开启 AutoTravelEnabled 后自动插队 world.travel 赶路；
+    /// 3. 异地优先插队、白名单外节点、宗门驻地节点、神识不足隐藏节点与赶路行动指定锚点均准确拒绝。
+    /// </summary>
+    [Fact]
+    public async Task ActionEnqueue_ExplicitRemoteAnchorNodeId_ValidatesAndTriggersAutoTravel()
+    {
+        var fixture = CreateFixtureCore(Epoch, null);
+        await using var adapter = fixture.Adapter;
+        var loaded = await adapter.LoadAsync(fixture.PlayerId);
+        var originNodeId = loaded.State.World.NodeId;
+
+        // 选取一个不在当前节点执行的专属计时采集行动及其首个允许节点作为异地预约目标
+        var remoteAction = fixture.Catalog.Actions.All.First(a =>
+            a.ExecutionKind == ActionExecutionKind.Timed
+            && a.AllowedNodeIds is { Count: > 0 }
+            && !a.AllowedNodeIds.Contains(originNodeId)
+            && a.AllowedNodeIds.Any(id => fixture.Catalog.WorldGraph.TryGetNode(id, out var n) && !n.Hidden)
+            && (a.Level ?? 1) <= loaded.State.Progression.RealmLevel);
+        var remoteNodeId = remoteAction.AllowedNodeIds!.First(id =>
+            fixture.Catalog.WorldGraph.TryGetNode(id, out var n) && !n.Hidden);
+
+        // 1. 不带 AnchorNodeId 直接入队异地行动 => 仍拒 WRONG_LOCATION
+        var plainReq = Guid.NewGuid();
+        var plainRes = await adapter.ExecuteAsync(fixture.PlayerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(plainReq.ToString("D"), remoteAction.Id.Value, 1), ProtocolJson.Options),
+            0, plainReq);
+        Assert.False(plainRes.Success);
+        Assert.Equal("WRONG_LOCATION", plainRes.Code);
+
+        // 2. 异地预约禁止优先插队
+        var prioReq = Guid.NewGuid();
+        var prioRes = await adapter.ExecuteAsync(fixture.PlayerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                prioReq.ToString("D"), remoteAction.Id.Value, 1, Priority: true, AnchorNodeId: remoteNodeId), ProtocolJson.Options),
+            0, prioReq);
+        Assert.False(prioRes.Success);
+        Assert.Equal("INVALID_PAYLOAD", prioRes.Code);
+
+        // 3. 锚点不在白名单内 => NODE_ACTION_UNAVAILABLE
+        var badAnchorReq = Guid.NewGuid();
+        var badAnchorRes = await adapter.ExecuteAsync(fixture.PlayerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                badAnchorReq.ToString("D"), remoteAction.Id.Value, 1, AnchorNodeId: originNodeId), ProtocolJson.Options),
+            0, badAnchorReq);
+        Assert.False(badAnchorRes.Success);
+        Assert.Equal("NODE_ACTION_UNAVAILABLE", badAnchorRes.Code);
+
+        // 4. 宗门驻地不可作为预约锚点 => INVALID_TARGET
+        var zongmenReq = Guid.NewGuid();
+        var zongmenRes = await adapter.ExecuteAsync(fixture.PlayerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                zongmenReq.ToString("D"), "cultivation.draw-qi", 1,
+                AnchorNodeId: Domain.World.ZongmenRules.ResidenceNodeId(Guid.NewGuid())), ProtocolJson.Options),
+            0, zongmenReq);
+        Assert.False(zongmenRes.Success);
+        Assert.Equal("INVALID_TARGET", zongmenRes.Code);
+
+        // 5. 赶路行动不可指定开始地点 => INVALID_ACTION_TYPE
+        var travelReq = Guid.NewGuid();
+        var travelRes = await adapter.ExecuteAsync(fixture.PlayerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                travelReq.ToString("D"), "world.travel", 1, TargetNodeId: remoteNodeId, AnchorNodeId: originNodeId), ProtocolJson.Options),
+            0, travelReq);
+        Assert.False(travelRes.Success);
+        Assert.Equal("INVALID_ACTION_TYPE", travelRes.Code);
+
+        // 6. 隐藏节点神识不足 => CONSCIOUSNESS_TOO_LOW
+        var hiddenNode = fixture.Catalog.WorldGraph.Nodes.FirstOrDefault(n => n.Hidden && n.RequiredConsciousness > 0);
+        if (hiddenNode is not null)
+        {
+            var hiddenReq = Guid.NewGuid();
+            var hiddenRes = await adapter.ExecuteAsync(fixture.PlayerId, "action.enqueue",
+                JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                    hiddenReq.ToString("D"), "cultivation.draw-qi", 1, AnchorNodeId: hiddenNode.Id), ProtocolJson.Options),
+                0, hiddenReq);
+            Assert.False(hiddenRes.Success);
+            Assert.Equal("CONSCIOUSNESS_TOO_LOW", hiddenRes.Code);
+        }
+
+        // 7. 开启自动移动后，合法异地预约入队成功保存 AnchorNodeId 并在推进模拟时自动插队 world.travel 前往目标地点
+        var cfgRes = await adapter.ExecuteAsync(fixture.PlayerId, "queue.configure",
+            JsonSerializer.SerializeToElement(new { autoTravelEnabled = true }, ProtocolJson.Options),
+            0, Guid.NewGuid());
+        Assert.True(cfgRes.Success, cfgRes.Message);
+
+        var okReq = Guid.NewGuid();
+        var okRes = await adapter.ExecuteAsync(fixture.PlayerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                okReq.ToString("D"), remoteAction.Id.Value, 1, AnchorNodeId: remoteNodeId), ProtocolJson.Options),
+            0, okReq);
+        Assert.True(okRes.Success, okRes.Message);
+        var queued = Assert.Single(okRes.Snapshot.State.Actions);
+        Assert.Equal(remoteAction.Id.Value, queued.Intent.ActionId.Value);
+        Assert.Equal(remoteNodeId, queued.Intent.AnchorNodeId);
+
+        // 推进 1 秒唤醒队首准入：自动在队首插队赶往 remoteNodeId 的 world.travel，原预约行动挂起紧随其后
+        var advanced = await AdvanceAsync(fixture, Epoch.AddSeconds(1), batch: false);
+        Assert.NotNull(advanced);
+        Assert.True(advanced!.Success, advanced.Message);
+        Assert.Equal(2, advanced.Snapshot.State.Actions.Count);
+        Assert.Equal("world.travel", advanced.Snapshot.State.Actions[0].Intent.ActionId.Value);
+        Assert.Equal(remoteNodeId, advanced.Snapshot.State.Actions[0].Intent.TargetNodeId);
+        Assert.Equal(remoteAction.Id.Value, advanced.Snapshot.State.Actions[1].Intent.ActionId.Value);
+        Assert.Equal(remoteNodeId, advanced.Snapshot.State.Actions[1].Intent.AnchorNodeId);
+    }
+
     private static async Task<PlayerRuntimeSnapshot> EnqueueGatheringAsync(Fixture fixture)
     {
         var requestId = Guid.Parse("10000000-0000-4000-8000-000000000025");

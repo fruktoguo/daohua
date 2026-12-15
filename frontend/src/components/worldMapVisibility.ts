@@ -395,5 +395,8 @@ export function lookupNodeIconFromMap(
   if (nodeId.startsWith('node.zongmen.')) {
     return iconMap.get('node.zongmen') ?? null
   }
+  if (nodeId.startsWith('node.dongfu.')) {
+    return iconMap.get('node.dongfu') ?? null
+  }
   return null
 }

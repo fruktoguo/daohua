@@ -128,7 +128,13 @@ public enum BuffEffectChannel : byte
     /// <summary>每秒灵力流失比例（Instance，Tick1s）：每秒扣除 Value×MaxManapoints（如沧溟噬灵雷域）。</summary>
     MaxMpDrainPerSecondRatio = 39,
     /// <summary>承受普攻易伤点数（PerStack，Linear 1+点数/100；如千刃碎云每层 2 点）。</summary>
-    BasicAttackDamageTakenBonusPoints = 40
+    BasicAttackDamageTakenBonusPoints = 40,
+    /// <summary>单次直接打击抵挡比率（Instance，[0, 1]；如天罡护体 0.80）：在最终待承伤落账扣盾扣血前截断，生效一次即消散。</summary>
+    NextHitDamageBlockRatio = 41,
+    /// <summary>单次直接打击抵挡上限系数（Instance，乘自身最大生命；如天罡护体 2.0 即 MaxHP×200%）。</summary>
+    NextHitDamageBlockMaxHpRatio = 42,
+    /// <summary>到期直接返还气血量（Instance，环境规则通道；如长生道途「长生返元」到期瞬间直接返还气血，不吃治疗增幅/减疗/生机绽放）。</summary>
+    DelayedFlatHealOnExpire = 43
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -243,6 +249,12 @@ public static class BuffEffectRegistry
             BuffEffectStackMode.Instance, false, BuffEffectTickGroup.Tick1s, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.BasicAttackDamageTakenBonusPoints, "basicAttackDamageTakenBonusPoints",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.NextHitDamageBlockRatio, "nextHitDamageBlockRatio",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.NextHitDamageBlockMaxHpRatio, "nextHitDamageBlockMaxHpRatio",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.DelayedFlatHealOnExpire, "delayedFlatHealOnExpire",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 
     private static readonly BuffEffectChannelInfo[] ChannelIndex = BuildChannelIndex();

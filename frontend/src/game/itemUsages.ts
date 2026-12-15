@@ -519,6 +519,8 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
       || (itemDef.hitpointRestoreRegenRatio ?? 0) > 0
       || itemDef.manapointRestore > 0
       || (itemDef.shieldMaxHpRatio ?? 0) > 0
+      || (itemDef.cleanseDebuffCount ?? 0) > 0
+      || Boolean(itemDef.cleanseAllDebuffs)
       || itemDef.buffEffects
     ) {
       generals.push({

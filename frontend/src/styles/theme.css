@@ -3006,3 +3006,38 @@
   border-color: rgba(180, 42, 52, 0.42);
   color: #961e2a;
 }
+
+/* 浅色主题大地图「查看此地历练」与异地历练提示条对比度加固 */
+:root[data-theme="light"] .world-explore-btn {
+  border-color: rgba(125, 82, 26, 0.42);
+  color: #6b4512;
+  background: rgba(125, 82, 26, 0.09);
+}
+
+:root[data-theme="light"] .world-explore-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  color: #4a2f08;
+  background: rgba(125, 82, 26, 0.17);
+}
+
+:root[data-theme="light"] .location-sub-badge.is-remote {
+  border-color: rgba(154, 78, 22, 0.45);
+  color: #8a4514;
+  background: rgba(154, 78, 22, 0.1);
+}
+
+:root[data-theme="light"] .action-modal-remote-hint,
+:root[data-theme="light"] .dungeon-remote-hint {
+  border-left-color: rgba(154, 78, 22, 0.68);
+  background: rgba(154, 78, 22, 0.08);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .action-modal-remote-warn {
+  color: #8a4514;
+}
+
+:root[data-theme="light"] .action-modal-remote-note {
+  color: var(--text-dim);
+  opacity: 1;
+}

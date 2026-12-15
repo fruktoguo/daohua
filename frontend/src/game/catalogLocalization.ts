@@ -1,5 +1,5 @@
 import { hasTranslation, type TFunction } from '../i18n/index.ts'
-import { isDefaultZongmenResidenceLabel, isExternalLocaleActive, resolveLocalizedEntityName } from './entityNames.ts'
+import { isDefaultDongfuResidenceLabel, isDefaultZongmenResidenceLabel, isExternalLocaleActive, resolveLocalizedEntityName } from './entityNames.ts'
 import { DEFAULT_TRAVEL_LOCATION_ZH } from './ids.ts'
 import type {
   ActionDefinition,
@@ -188,7 +188,11 @@ export function localizeWorldState(world: WorldState, t: TFunction): WorldState 
       ? (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || isDefaultZongmenResidenceLabel(world.locationName)
           ? tr(t, 'social.zongmen.residenceLabel', world.locationName)
           : world.locationName)
-      : tr(t, `game.node.${world.nodeId}.name`, world.locationName)
+      : world.nodeId.startsWith('node.dongfu.')
+        ? (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || isDefaultDongfuResidenceLabel(world.locationName)
+            ? tr(t, 'social.dongfu.residenceLabel', world.locationName)
+            : world.locationName)
+        : tr(t, `game.node.${world.nodeId}.name`, world.locationName)
   const npcs = mapIfChanged(world.npcs, npc => localizeNearbyEntity(npc, 'npc', t)) ?? world.npcs
   const buildings = mapIfChanged(world.buildings, b => localizeNearbyEntity(b, 'building', t)) ?? world.buildings
   const nodeBuildings = mapIfChanged(world.nodeBuildings, b => localizeNodeBuilding(b, t))

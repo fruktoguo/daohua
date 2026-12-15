@@ -42,6 +42,8 @@ import {
   XINGYUN_TRIGGER_AT_SECONDS,
   XUANSHU_MAX_STACKS,
   XUANSHU_PER_STACK_SKILL_BONUS_POINTS,
+  XUEJI_FORMATION_ITEM_ID,
+  XUEJI_STACK_BUFF_NAME,
   canTalismanCrit,
   containsTrait,
   isAttackConversionBuff,
@@ -748,13 +750,35 @@ export function applyCombatDamage(
   accumulateXuyi = true,
   bypassShield = false,
   basicHit: BasicHitDamageSegment | null = null,
+  isDirectHit = true,
+  accumulateXueji = true,
 ): { damage: number; actual: number } {
   const wave = getActiveWave(encounter)
   if (wave) {
-    return wave.recordDamage(attacker, target, damage, accumulateXuyi, bypassShield, basicHit)
+    return wave.recordDamage(
+      attacker,
+      target,
+      damage,
+      accumulateXuyi,
+      bypassShield,
+      basicHit,
+      isDirectHit,
+      accumulateXueji,
+    )
   }
   if (!target.isAlive) return { damage: 0, actual: 0 }
   let remaining = Math.max(0, damage)
+  // 单次直接打击按比例抵挡（如天罡护体符）：位于抗性减伤后、护盾扣减前，且仅抵抗直接打击；一经触发立即消耗。
+  if (isDirectHit && remaining > 0) {
+    const blockRatio = target.buffTotal(BuffEffectChannel.NextHitDamageBlockRatio)
+    if (blockRatio > 0) {
+      const capRatio = target.buffTotal(BuffEffectChannel.NextHitDamageBlockMaxHpRatio)
+      const maxBlock = capRatio > 0 ? target.stats.maxHitpoints * capRatio : Number.POSITIVE_INFINITY
+      const blocked = Math.min(remaining * Math.min(1, blockRatio), maxBlock)
+      remaining = Math.max(0, remaining - blocked)
+      target.removeBuffsWhere((b) => buffEffectValue(b, BuffEffectChannel.NextHitDamageBlockRatio) > 0)
+    }
+  }
   let shieldAbsorbed = 0
   if (!bypassShield && target.shield > 0 && remaining > 0) {
     shieldAbsorbed = Math.min(target.shield, remaining)
@@ -801,7 +825,206 @@ export function applyCombatDamage(
     target.removeBuffsWhere((b) => isQingtianBuff(b.buffId) || b.buffId === BuffIds.Shengjizhanfang)
     if (encounter) encounter.notifyAliveCountsChanged()
   }
+  if (accumulateXueji && actual > 0 && encounter) {
+    onUnitHpLost(encounter, target, actual, encounter.elapsedSeconds, true)
+  }
   return { damage: totalDealt, actual }
+}
+
+interface PlannedXuejiBurst {
+  caster: CombatantState
+  target: CombatantState
+  damage: number
+  unmitigated: number
+  element: CombatElement
+}
+
+function addXuejiStacks(caster: CombatantState, gain: number): number {
+  const nextStacks = caster.buffStacks(BuffIds.Xueji) + gain
+  caster.setBuff({
+    buffId: BuffIds.Xueji,
+    expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+    stacks: nextStacks,
+    name: XUEJI_STACK_BUFF_NAME,
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: null,
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  return nextStacks
+}
+
+function selectHighestAbsoluteHpOpponent(
+  encounter: CombatEncounterState,
+  caster: CombatantState,
+): CombatantState | null {
+  const opponents = encounter.opponentsOf(caster)
+  let best: CombatantState | null = null
+  let highestHp = -1
+  for (let i = 0; i < opponents.length; i++) {
+    const foe = opponents[i]
+    if (!foe.isAlive) continue
+    if (foe.hitpoints > highestHp) {
+      highestHp = foe.hitpoints
+      best = foe
+    }
+  }
+  return best
+}
+
+function prepareXuejiBurst(
+  caster: CombatantState,
+  target: CombatantState,
+  stacks: number,
+): PlannedXuejiBurst {
+  caster.removeBuffsWhere((b) => b.buffId === BuffIds.Xueji)
+  const rawDamage =
+    stacks * percentMultiplier(caster.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+  const strikeElement = resolveDamageElement(caster.stats.traits, CombatElement.None)
+  const damageBonusPoints =
+    caster.stats.totalDamageBonusPoints + caster.buffTotal(BuffEffectChannel.DamageBonusPoints)
+  const strikeStats: CombatantStats = {
+    ...caster.effectiveStats,
+    attackPower: rawDamage,
+    damageKind: CombatDamageKind.Spell,
+    element: strikeElement,
+    totalDamageBonusPoints: damageBonusPoints,
+  }
+  const unmitigated = rawDamage * percentMultiplier(damageBonusPoints, PercentCurveMode.Linear)
+  const damage = Math.max(0, resolveStrikeDamage(strikeStats, target, false, true))
+  return { caster, target, damage, unmitigated, element: strikeElement }
+}
+
+function executePlannedXuejiBurst(
+  encounter: CombatEncounterState,
+  burst: PlannedXuejiBurst,
+  atSeconds: number,
+  directEvents: CombatEvent[] | null,
+): void {
+  if (!(burst.damage > 0)) return
+  const { caster, target } = burst
+  const settled = applyCombatDamage(
+    encounter,
+    caster,
+    target,
+    burst.damage,
+    true,
+    false,
+    null,
+    true,
+    false,
+  )
+  applyRanhun(caster, target, burst.element, settled.actual, atSeconds, encounter)
+  caster.threat += settled.damage
+  encounter.statsBook?.recordHitUnit(
+    caster,
+    target,
+    CombatDamageKind.Spell,
+    settled.damage,
+    Math.max(0, burst.unmitigated - settled.damage),
+    burst.element,
+    XUEJI_FORMATION_ITEM_ID,
+  )
+  const ev: CombatEvent = {
+    atSeconds,
+    attackerId: caster.id,
+    targetId: target.id,
+    damage: settled.damage,
+    hit: true,
+    damageKind: CombatDamageKind.Spell,
+    targetHitpointsAfter: target.hitpoints,
+    critical: false,
+    break: false,
+    parried: false,
+    abilityId: XUEJI_FORMATION_ITEM_ID,
+    healing: 0,
+    attackerManapointsAfter: caster.manapoints,
+    targetManapointsAfter: target.manapoints,
+    attackerShieldAfter: caster.shield,
+    targetShieldAfter: target.shield,
+  }
+  if (directEvents !== null) {
+    directEvents.push(ev)
+  } else {
+    ;(encounter.derivedEvents ??= []).push(ev)
+  }
+}
+
+/**
+ * 任意战斗单位发生实际气血扣除后调用（严格对应 DaoHua.Ecs.CombatFormationReactions.OnUnitHpLost）：
+ * 为全场存活、未时间冻结的「血祭阵」布阵者叠加「血祭」层数，并在层数严格超过自身最大生命值时立即爆发。
+ */
+export function onUnitHpLost(
+  encounter: CombatEncounterState | null,
+  _victim: CombatantState,
+  actualLoss: number,
+  atSeconds: number,
+  allowXuejiAccumulate = true,
+  directEvents: CombatEvent[] | null = null,
+): void {
+  if (!allowXuejiAccumulate || !encounter || !(actualLoss > 0)) return
+  const gain = normalizeBuffStacks(actualLoss)
+  if (gain <= 0) return
+
+  const wave = getActiveWave(encounter)
+  if (wave) {
+    wave.addXuejiGain(gain)
+    return
+  }
+
+  const flip = encounter.isSymmetric && (encounter.seed & 1n) !== 0n
+  const firstSide = flip ? encounter.sideB : encounter.sideA
+  const secondSide = flip ? encounter.sideA : encounter.sideB
+  const processSide = (side: readonly CombatantState[]) => {
+    for (let i = 0; i < side.length; i++) {
+      const caster = side[i]
+      if (!caster.isAlive || caster.isTimeFrozen || caster.buffStacks(BuffIds.XuejiFormation) <= 0) {
+        continue
+      }
+      const nextStacks = addXuejiStacks(caster, gain)
+      if (!(nextStacks > caster.stats.maxHitpoints)) continue
+      const target = selectHighestAbsoluteHpOpponent(encounter, caster)
+      if (!target) continue
+      const burst = prepareXuejiBurst(caster, target, nextStacks)
+      executePlannedXuejiBurst(encounter, burst, atSeconds, directEvents)
+    }
+  }
+  processSide(firstSide)
+  processSide(secondSide)
+}
+
+/** 对称同刻波次收尾时统一结算本波累积的全场血祭层数与爆发（严格对应 CombatFormationReactions.CommitWaveXueji）。 */
+function commitWaveXueji(
+  encounter: CombatEncounterState,
+  totalGain: number,
+  atSeconds: number,
+  events: CombatEvent[],
+): void {
+  if (!(totalGain > 0)) return
+  const flip = encounter.isSymmetric && (encounter.seed & 1n) !== 0n
+  const firstSide = flip ? encounter.sideB : encounter.sideA
+  const secondSide = flip ? encounter.sideA : encounter.sideB
+  const planned: PlannedXuejiBurst[] = []
+  const collectSide = (side: readonly CombatantState[]) => {
+    for (let i = 0; i < side.length; i++) {
+      const caster = side[i]
+      if (!caster.isAlive || caster.isTimeFrozen || caster.buffStacks(BuffIds.XuejiFormation) <= 0) {
+        continue
+      }
+      const nextStacks = addXuejiStacks(caster, totalGain)
+      if (!(nextStacks > caster.stats.maxHitpoints)) continue
+      const target = selectHighestAbsoluteHpOpponent(encounter, caster)
+      if (!target) continue
+      planned.push(prepareXuejiBurst(caster, target, nextStacks))
+    }
+  }
+  collectSide(firstSide)
+  collectSide(secondSide)
+  for (let i = 0; i < planned.length; i++) {
+    if (!planned[i].target.isAlive) continue
+    executePlannedXuejiBurst(encounter, planned[i], atSeconds, events)
+  }
 }
 
 function buildStrikeStats(
@@ -880,7 +1103,7 @@ export function applyXueqihuadun(
   const threshold = unit.stats.maxHitpoints * 0.2
   if (unit.hitpoints <= threshold + 1e-9) return 0
   const excess = unit.hitpoints - threshold
-  const settled = applyCombatDamage(encounter, unit, unit, excess, true, true)
+  const settled = applyCombatDamage(encounter, unit, unit, excess, true, true, null, false)
   if (settled.actual <= 0 || !unit.isAlive) return 0
   const threatOnTaken = unit.stats.effects.threatOnTakenPoints
   if (threatOnTaken > 0) {
@@ -1126,7 +1349,7 @@ function tickRanhun(
     }
     const attack = buildStrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire)
     const damage = resolveStrikeDamage(attack, target)
-    const settled = applyCombatDamage(encounter, source, target, damage)
+    const settled = applyCombatDamage(encounter, source, target, damage, true, false, null, false)
     // 友方燃烧（如雷劫友伤施加）跳伤不计威胁（总纲 §7.8.1）。
     if (source.side !== target.side) source.threat += settled.damage
     encounter.statsBook?.recordHitUnit(
@@ -1217,7 +1440,7 @@ function tickYehuo(
     (encounter.enemies.length > 0 ? encounter.enemies[0] : target)
   const attack = buildStrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire)
   const damage = resolveStrikeDamage(attack, target)
-  const settled = applyCombatDamage(encounter, source, target, damage)
+  const settled = applyCombatDamage(encounter, source, target, damage, true, false, null, false)
   if (source.side !== target.side) source.threat += settled.damage
   encounter.statsBook?.recordHitUnit(
     source,
@@ -1833,7 +2056,7 @@ function tickPeriodicFormations(
     } finally {
       encounter.activeWave = null
     }
-    wave.commit(encounter, events)
+    wave.commit(encounter, events, (gain) => commitWaveXueji(encounter, gain, at, events))
     return
   }
 
@@ -2979,6 +3202,7 @@ export function decideNextAction(
   allies: readonly CombatantState[],
   opponents: readonly CombatantState[],
   target: CombatantState | null,
+  dryRun = false,
 ): void {
   const skills = unit.skills
   // 引导中（引导状态仍有剩余跳数）不再评估任何技能或普攻，直接续排下一跳（总纲 §7.8.4）。
@@ -3049,8 +3273,13 @@ export function decideNextAction(
       if (unit.manapoints < manaCost) continue
       unit.manapoints -= manaCost
       if (hpCost > 0) {
+        const hpBefore = unit.hitpoints
         unit.hitpoints = Math.max(1e-9, unit.hitpoints - hpCost)
+        const hpLoss = hpBefore - unit.hitpoints
         unit.syncDerivedStacks()
+        if (!dryRun && hpLoss > 0) {
+          onUnitHpLost(encounter, unit, hpLoss, encounter.elapsedSeconds, true)
+        }
       }
       const cdMs = abilityNumber(slot.ability, 'cooldownMilliseconds')
       const castSeconds = Math.max(
@@ -3137,7 +3366,7 @@ function decideNextActionsSimultaneously(
       const c = abilityChannel(s.ability)
       return c !== null && unit.buffStacks(c.buffId) > 0
     })
-    decideNextAction(encounter, unit, allies, opponents, target)
+    decideNextAction(encounter, unit, allies, opponents, target, true)
     const chosenSkill = unit.pendingSkillIndex
     // 规划阶段不得落账引导状态：起手引导的状态在统一提交阶段才挂上（与服务端 ApplySkillStart 同序）。
     const startedChannel =
@@ -3174,8 +3403,13 @@ function decideNextActionsSimultaneously(
     if (p.skillIndex >= 0) {
       p.unit.manapoints -= p.manaCost
       if (p.hpCost > 0) {
+        const hpBefore = p.unit.hitpoints
         p.unit.hitpoints = Math.max(1e-9, p.unit.hitpoints - p.hpCost)
+        const hpLoss = hpBefore - p.unit.hitpoints
         p.unit.syncDerivedStacks()
+        if (hpLoss > 0) {
+          onUnitHpLost(encounter, p.unit, hpLoss, encounter.elapsedSeconds, true)
+        }
       }
       p.unit.pendingSkillIndex = p.skillIndex
       p.unit.nextAttackAtSeconds = p.nextAttackAt
@@ -3233,10 +3467,12 @@ export function decideInitialActions(encounter: CombatEncounterState): void {
 // ---------- 相位系统（BuffTick / AllyRespawn / AllyAct / EnemyAct / AllyDowned / Outcome） ----------
 
 function tickUnitBuffEffects(
+  encounter: CombatEncounterState,
   unit: CombatantState,
   statsBook: CombatUnitStatsBook | null,
   regenTick: boolean,
   secondTick: boolean,
+  effectAt: number,
 ): void {
   const buffs = unit.buffs
   if (secondTick) {
@@ -3313,7 +3549,11 @@ function tickUnitBuffEffects(
   if (unit.isAlive && unit.buffStacks('formation.xuesha') > 0 && unit.hitpoints > 1) {
     const hpBefore = unit.hitpoints
     unit.hitpoints = Math.max(1, unit.hitpoints - unit.stats.maxHitpoints * 0.01)
-    if (hpBefore - unit.hitpoints > 0) unit.syncDerivedStacks()
+    const loss = hpBefore - unit.hitpoints
+    if (loss > 0) {
+      unit.syncDerivedStacks()
+      onUnitHpLost(encounter, unit, loss, effectAt, true)
+    }
   }
 }
 
@@ -3434,7 +3674,7 @@ function tickXingyun(
     } finally {
       encounter.activeWave = null
     }
-    wave.commit(encounter, events)
+    wave.commit(encounter, events, (gain) => commitWaveXueji(encounter, gain, at, events))
     return
   }
 
@@ -3557,7 +3797,7 @@ function tickShengjiZhanfang(
     } finally {
       encounter.activeWave = null
     }
-    wave.commit(encounter, events)
+    wave.commit(encounter, events, (gain) => commitWaveXueji(encounter, gain, at, events))
     return
   }
 
@@ -3604,6 +3844,7 @@ function applyEnvironmentSecondChannels(
         attackerShieldAfter: unit.shield,
         targetShieldAfter: unit.shield,
       })
+      onUnitHpLost(encounter, unit, loss, at, true, events)
     }
   }
   const mpDrainRatio = unit.buffTotal(BuffEffectChannel.MaxMpDrainPerSecondRatio)
@@ -3612,7 +3853,7 @@ function applyEnvironmentSecondChannels(
   }
 }
 
-function expireUnitBuffs(unit: CombatantState, effectAt: number): void {
+function expireUnitBuffs(unit: CombatantState, effectAt: number, events: CombatEvent[]): void {
   if (unit.buffs.length === 0) return
   if (unit.isTimeFrozen) {
     unit.removeBuffsWhere(
@@ -3620,6 +3861,42 @@ function expireUnitBuffs(unit: CombatantState, effectAt: number): void {
     )
   }
   if (!unit.isTimeFrozen && unit.buffs.length > 0) {
+    // 到期直接返还气血通道（如长生返元）：不吃治疗增幅、不受减疗影响、不触发生机绽放。
+    if (unit.isAlive) {
+      let delayedHeal = 0
+      const buffs = unit.buffs
+      for (let i = 0; i < buffs.length; i++) {
+        const buff = buffs[i]
+        if (buff.expiresAtSeconds > effectAt + 1e-9) continue
+        const amount = buffEffectValue(buff, BuffEffectChannel.DelayedFlatHealOnExpire)
+        if (amount > 0) delayedHeal += amount
+      }
+      if (delayedHeal > 1e-9) {
+        const healed = Math.min(unit.stats.maxHitpoints - unit.hitpoints, delayedHeal)
+        if (healed > 1e-9) {
+          unit.hitpoints = Math.min(unit.stats.maxHitpoints, unit.hitpoints + healed)
+          unit.syncDerivedStacks()
+          events.push({
+            atSeconds: effectAt,
+            attackerId: unit.id,
+            targetId: unit.id,
+            damage: 0,
+            hit: true,
+            damageKind: CombatDamageKind.True,
+            targetHitpointsAfter: unit.hitpoints,
+            critical: false,
+            break: false,
+            parried: false,
+            abilityId: BuffIds.ChangshengReturn,
+            healing: healed,
+            attackerManapointsAfter: unit.manapoints,
+            targetManapointsAfter: unit.manapoints,
+            attackerShieldAfter: unit.shield,
+            targetShieldAfter: unit.shield,
+          })
+        }
+      }
+    }
     unit.removeBuffsWhere((b) => b.expiresAtSeconds <= effectAt + 1e-9)
   }
 }
@@ -3642,7 +3919,7 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
           const unit = side[i]
           if (unit.isTimeFrozen) continue
           const aliveBefore = unit.isAlive
-          tickUnitBuffEffects(unit, statsBook, regenTick, secondTick)
+          tickUnitBuffEffects(encounter, unit, statsBook, regenTick, secondTick, effectAt)
           if (secondTick && unit.buffs.length > 0) {
             applyEnvironmentSecondChannels(encounter, unit, effectAt, events)
           }
@@ -3676,10 +3953,10 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
       tickXingyun(encounter, effectAt, events)
     }
     for (let i = 0; i < firstSide.length; i++) {
-      expireUnitBuffs(firstSide[i], effectAt)
+      expireUnitBuffs(firstSide[i], effectAt, events)
     }
     for (let i = 0; i < secondSide.length; i++) {
-      expireUnitBuffs(secondSide[i], effectAt)
+      expireUnitBuffs(secondSide[i], effectAt, events)
     }
   } finally {
     if (encounter.isSymmetric) encounter.flushAliveCountNotifications()
@@ -4039,6 +4316,7 @@ function advanceCombatBoundary(
     ) {
       advanceEncounterClock(encounter, Math.min(castingWake, targetSeconds))
       hook.onOutcome(encounter, false)
+      encounter.drainDerivedEvents(events)
       applyOutcomePhase(encounter, events)
       return true
     }
@@ -4052,6 +4330,7 @@ function advanceCombatBoundary(
   let acted = false
   if (effectAt <= encounter.elapsedSeconds + 1e-12) {
     applyBuffTickPhase(encounter, effectAt, events)
+    encounter.drainDerivedEvents(events)
     if (encounter.isSymmetric) {
       interruptDeadUnits(encounter)
     } else {
@@ -4191,7 +4470,9 @@ function advanceCombatBoundary(
         }
       } finally {
         encounter.activeWave = null
-        wave.commit(encounter, events)
+        wave.commit(encounter, events, (gain) =>
+          commitWaveXueji(encounter, gain, encounter.elapsedSeconds, events),
+        )
         encounter.flushAliveCountNotifications()
       }
       interruptDeadUnits(encounter)
@@ -4270,9 +4551,11 @@ function advanceCombatBoundary(
     interruptDeadUnits(encounter)
   }
 
+  encounter.drainDerivedEvents(events)
   encounter.sequence += 1
   applyOutcomePhase(encounter, events)
   hook?.onOutcome(encounter, acted)
+  encounter.drainDerivedEvents(events)
   return true
 }
 

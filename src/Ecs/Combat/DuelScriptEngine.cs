@@ -65,6 +65,8 @@ public static partial class DuelScriptEngine
         double HpRestore,
         double MpRestore,
         double ShieldGain,
+        int CleanseDebuffCount,
+        bool CleanseAllDebuffs,
         bool HasBuffs,
         JsonElement BuffsEl);
 

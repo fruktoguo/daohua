@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react'
+import { resolveLocalizedEntityName } from '../game/entityNames'
 import { formatInteger } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { findEncounterInCatalog, resolveWorldLocationName } from '../game/ids'
@@ -66,30 +67,42 @@ const EcologyMonsterTile = memo(function EcologyMonsterTile({ entry, difficulty 
 /**
  * 讨伐行动节点生态面板 (CombatEcologyPanel)
  *
- * 展示当前驻留地点的栖息妖兽：数据取静态目录中当前节点按 `encounterIds` 预解析的
+ * 展示目标地点的栖息妖兽：数据取静态目录中目标节点按 `encounterIds` 预解析的
  * monsters/eliteEnemies/bossEnemies（与服务端 ResolveCombatEncounter 实战遭遇同根同源），
  * 替代旧版按行动固定 `combatEncounterId` 平铺全部数值的遭遇面板。
+ * 目标节点由 `nodeId` 显式指定（异地历练预览）；缺省取玩家当前驻留节点。
  * 行进在道路上或节点未配置生态时，回退展示行动钉死遭遇的怪群。
  */
 export const CombatEcologyPanel = memo(function CombatEcologyPanel({
   action,
   difficulty = 0,
+  nodeId,
 }: {
   /** 当前打开配置弹窗的讨伐行动定义 */
   action: ActionDefinition
   /** 当前选中的历练难度等级 */
   difficulty?: number
+  /** 生态取样节点：异地面板传入所查看节点，缺省为玩家当前驻留节点 */
+  nodeId?: string | null
 }): React.JSX.Element {
   const t = useT()
   const world = useGameStore(state => state.world)
   const maps = useGameStore(state => state.maps)
   const encounters = useGameStore(state => state.encounters)
 
+  // 异地预览必须按目标节点取生态，不能用 world.nodeId（否则显示的是自己所在地的怪群）
+  const viewNodeId = nodeId ?? world.nodeId
+  const isCurrentWorldNode = viewNodeId !== null && viewNodeId === world.nodeId
   const node = useMemo(() => (
-    world.nodeId === null
+    viewNodeId === null
       ? undefined
-      : maps.find(map => map.mapId === world.mapId)?.nodes.find(item => item.nodeId === world.nodeId)
-  ), [maps, world.mapId, world.nodeId])
+      : maps.find(map => map.nodes.some(item => item.nodeId === viewNodeId))?.nodes.find(item => item.nodeId === viewNodeId)
+  ), [maps, viewNodeId])
+  // 仅查看当前驻留节点时才允许回退 world 快照字段；异地预览严禁回退 world.*，避免串台显示自己所在地的预算与周期
+  const eliteInterval = node?.eliteInterval ?? (isCurrentWorldNode ? world.eliteInterval : undefined)
+  const bossInterval = node?.bossInterval ?? (isCurrentWorldNode ? world.bossInterval : undefined)
+  const minBudget = node?.minBudget ?? (isCurrentWorldNode ? world.minBudget : undefined)
+  const maxBudget = node?.maxBudget ?? (isCurrentWorldNode ? world.maxBudget : undefined)
 
   const hasEcology = (node?.monsters?.length ?? 0)
     + (node?.eliteEnemies?.length ?? 0)
@@ -106,12 +119,12 @@ export const CombatEcologyPanel = memo(function CombatEcologyPanel({
         ...(node.eliteEnemies ?? []).map(enemy => ({
           enemy,
           rank: 'elite' as const,
-          intervalHint: t('combat.nearby.eliteIntervalHint', { count: (world.eliteInterval && world.eliteInterval > 0) ? world.eliteInterval : 5 }),
+          intervalHint: t('combat.nearby.eliteIntervalHint', { count: (eliteInterval && eliteInterval > 0) ? eliteInterval : 5 }),
         })),
         ...(node.bossEnemies ?? []).map(enemy => ({
           enemy,
           rank: 'boss' as const,
-          intervalHint: t('combat.nearby.bossIntervalHint', { count: (world.bossInterval && world.bossInterval > 0) ? world.bossInterval : 20 }),
+          intervalHint: t('combat.nearby.bossIntervalHint', { count: (bossInterval && bossInterval > 0) ? bossInterval : 20 }),
         })),
       ]
     }
@@ -133,7 +146,7 @@ export const CombatEcologyPanel = memo(function CombatEcologyPanel({
       }
     }
     return list
-  }, [node, hasEcology, world.eliteInterval, world.bossInterval, action.combatEncounterId, encounters, t])
+  }, [node, hasEcology, eliteInterval, bossInterval, action.combatEncounterId, encounters, t])
 
   // 遭遇来源名：节点生态取节点 encounterIds 解析名，回退取行动遭遇名
   const encounterNames = useMemo(() => {
@@ -145,9 +158,12 @@ export const CombatEcologyPanel = memo(function CombatEcologyPanel({
       .filter((name): name is string => typeof name === 'string' && name.length > 0)
   }, [node, hasEcology, action.combatEncounterId, encounters])
 
-  const locationName = resolveWorldLocationName(world)
+  // 标题与预算一律取目标节点，异地预览才能显示所查看地点的名字与刷怪预算
+  const locationName = node
+    ? resolveLocalizedEntityName(t, 'location', node.nodeId, node.name)
+    : resolveWorldLocationName(world)
   const heading = node && hasEcology ? locationName : (encounterNames[0] ?? locationName)
-  const hasBudget = node && hasEcology && (world.maxBudget ?? 0) > 0
+  const hasBudget = Boolean(node && hasEcology && (maxBudget ?? 0) > 0)
   const fallbackEncounter = !hasEcology && action.combatEncounterId
     ? findEncounterInCatalog(encounters, action.combatEncounterId)
     : undefined
@@ -166,7 +182,7 @@ export const CombatEcologyPanel = memo(function CombatEcologyPanel({
           {hasBudget && (
             <div>
               <dt>{t('combat.nearby.dangerBudget')}</dt>
-              <dd>{formatInteger(world.minBudget ?? 0)} ~ {formatInteger(world.maxBudget ?? 0)}</dd>
+              <dd>{formatInteger(minBudget ?? 0)} ~ {formatInteger(maxBudget ?? 0)}</dd>
             </div>
           )}
           {fallbackEncounter && (fallbackEncounter.maxTotalStrength ?? 0) > 0 && (

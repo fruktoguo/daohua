@@ -37,6 +37,7 @@ public sealed class SocialRuntime
     private const int MaxPartyNameLength = 32;
 
     private readonly PostgresZongmenRepository? _zongmen;
+    private readonly PostgresDongfuRepository? _dongfu;
     private readonly PostgresGuideRepository? _guides;
     private readonly ISocialRepository _repository;
     private readonly OnlinePresenceRegistry _presence;
@@ -148,10 +149,12 @@ public sealed class SocialRuntime
         PostgresZongmenRepository? zongmen = null,
         PostgresGuideRepository? guides = null,
         PostgresPlayerCardAccessRepository? playerCardAccess = null,
-        IHostApplicationLifetime? lifetime = null)
+        IHostApplicationLifetime? lifetime = null,
+        PostgresDongfuRepository? dongfu = null)
     {
         _applicationStopping = lifetime?.ApplicationStopping ?? CancellationToken.None;
         _zongmen = zongmen;
+        _dongfu = dongfu;
         _guides = guides;
         _playerCardAccess = playerCardAccess;
         _repository = repository;
@@ -2084,20 +2087,30 @@ public sealed class SocialRuntime
             [.. party.Members.Select(member => member.PlayerId)], cancellationToken);
         var target = party.Profile.NodeId.Length > 0
             ? party.Profile.NodeId
-            : ResolveMemberNode(party.LeaderId, nodeMap);
+            : await ResolveMemberEffectiveNodeAsync(party.LeaderId, nodeMap, cancellationToken);
         if (string.IsNullOrEmpty(target)) return null;
         foreach (var member in party.Members)
-            if (!string.Equals(ResolveMemberNode(member.PlayerId, nodeMap), target, StringComparison.Ordinal))
+            if (!string.Equals(await ResolveMemberEffectiveNodeAsync(member.PlayerId, nodeMap, cancellationToken), target, StringComparison.Ordinal))
                 return null;
         return target;
     }
 
-    /// <summary>成员节点口径：已装载实体以内存态为准（快照比投影新）；未装载成员走持久化投影（迁地途中为缺席）。</summary>
-    private string? ResolveMemberNode(Guid memberId, IReadOnlyDictionary<Guid, string> projections)
+    /// <summary>
+    /// 成员有效大地图锚点口径：已装载实体直取内存 EffectiveWorldNodeId（身处宗门/洞府视为驻留挂靠锚点，组队直放行）；
+    /// 未装载成员从投影表读取并在命中动态驻地时反查挂靠大地图锚点。
+    /// </summary>
+    private async ValueTask<string?> ResolveMemberEffectiveNodeAsync(
+        Guid memberId, IReadOnlyDictionary<Guid, string> projections, CancellationToken ct)
     {
         if (_players?.TryGetLoaded(memberId) is { } live)
-            return live.State.World.EdgeId is null ? live.State.World.NodeId : null;
-        return projections.TryGetValue(memberId, out var nodeId) ? nodeId : null;
+            return live.State.World.EdgeId is null ? live.State.World.EffectiveWorldNodeId : null;
+        if (!projections.TryGetValue(memberId, out var rawNodeId) || string.IsNullOrEmpty(rawNodeId))
+            return null;
+        if (Domain.World.ZongmenRules.TryResidenceId(rawNodeId, out var zongmenId) && _zongmen is not null)
+            return (await _zongmen.FindAsync(zongmenId, ct))?.AnchorNodeId;
+        if (Domain.World.DongfuRules.TryResidenceId(rawNodeId, out var ownerId) && _dongfu is not null)
+            return (await _dongfu.FindForPlayerAsync(ownerId, ct))?.AnchorNodeId;
+        return rawNodeId;
     }
 
     private IPartyOpeningPlayerBoundary PartyOpeningPlayers => _players as IPartyOpeningPlayerBoundary
@@ -2362,7 +2375,8 @@ public sealed class SocialRuntime
         var bundle = await _sections!.LoadAsync(member.PlayerId, cancellationToken);
         if (bundle is null) return null;
         var state = DecodePartyMember(bundle);
-        if (state.World.EdgeId is not null || !string.Equals(state.World.NodeId, targetNode, StringComparison.Ordinal))
+        var effectiveMemberNode = state.World.EdgeId is null ? state.World.EffectiveWorldNodeId : null;
+        if (effectiveMemberNode is null || !string.Equals(effectiveMemberNode, targetNode, StringComparison.Ordinal))
             return null;
         var pending = await _participation!.LoadPendingForOpeningAsync(member.PlayerId, cancellationToken);
         var projected = new Dictionary<Domain.Economy.AssetKey, double>();
@@ -2413,7 +2427,7 @@ public sealed class SocialRuntime
             state = DecodePartyMember(bundle);
         }
 
-        if (state.World.EdgeId is null && string.Equals(state.World.NodeId, nodeId, StringComparison.Ordinal))
+        if (state.World.EdgeId is null && string.Equals(state.World.EffectiveWorldNodeId, nodeId, StringComparison.Ordinal))
             return true;
 
         var levels = state.Loadout.CoreAttributes

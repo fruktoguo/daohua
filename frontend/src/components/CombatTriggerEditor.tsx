@@ -867,6 +867,8 @@ function CombatTriggerEditorOpen({
           {triggers.map((trigger, index) => {
             const percentage = trigger.condition.includes('percentage')
             const isBuff = trigger.condition === 'buff-stacks'
+            const isDebuffCount = trigger.condition === 'debuff-count'
+            const isDebuffStacks = trigger.condition === 'debuff-stacks'
             const isCasting = trigger.condition === CASTING_ABILITY_CONDITION
             const isCastingRemaining = trigger.condition === CASTING_REMAINING_SECONDS_CONDITION
             const isBool = BOOL_CONDITIONS.includes(trigger.condition)
@@ -874,13 +876,15 @@ function CombatTriggerEditorOpen({
             const isCount = trigger.condition.endsWith('-count')
             const unit = percentage
               ? '%'
-              : isBuff
+              : isBuff || isDebuffStacks
                 ? t('combat.trigger.buffStackUnit')
                 : isTime
                   ? t('combat.trigger.secondUnit')
-                  : isCount
-                    ? t('combat.trigger.unitUnit')
-                    : t('combat.trigger.pointUnit')
+                  : isDebuffCount
+                    ? t('combat.trigger.debuffCountUnit')
+                    : isCount
+                      ? t('combat.trigger.unitUnit')
+                      : t('combat.trigger.pointUnit')
 
             // 规范化当前 dependency，保证选中回显匹配
             const depValue = normalizeDep(trigger.dependency)
@@ -917,6 +921,8 @@ function CombatTriggerEditorOpen({
                 { id: 'current-mana', label: t('game.trigger.condition.current-mana') },
                 { id: 'missing-mana', label: t('game.trigger.condition.missing-mana') },
                 { id: 'buff-stacks', label: t('game.trigger.condition.buff-stacks'), subtitle: t('combat.trigger.subtitle.buffStacks') },
+                { id: 'debuff-count', label: t('game.trigger.condition.debuff-count'), subtitle: t('combat.trigger.subtitle.debuffCount') },
+                { id: 'debuff-stacks', label: t('game.trigger.condition.debuff-stacks'), subtitle: t('combat.trigger.subtitle.debuffStacks') },
                 ...(depValue === 'self' || depValue === 'target-enemy'
                   ? [
                       { id: CASTING_ABILITY_CONDITION, label: t('game.trigger.condition.casting-ability') },

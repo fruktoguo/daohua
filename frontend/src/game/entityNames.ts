@@ -10,6 +10,12 @@ export const DEFAULT_ZONGMEN_RESIDENCE_ZH = zhDict?.social.zongmen.residenceLabe
 /** 宗门驻地默认英文名（与 en-US social.zongmen.residenceLabel 同源，供跨语言双向识别映射） */
 export const DEFAULT_ZONGMEN_RESIDENCE_EN = 'Sect Grounds'
 
+/** 服务端个人洞府默认中文名（与 social.dongfu.residenceLabel 同源，供外语态识别映射） */
+export const DEFAULT_DONGFU_RESIDENCE_ZH = zhDict?.social.dongfu.residenceLabel ?? ''
+
+/** 个人洞府默认英文名（供跨语言双向识别映射） */
+export const DEFAULT_DONGFU_RESIDENCE_EN = 'Personal Cave'
+
 /** 判断给定地点名称是否为默认宗门驻地占位文案（支持中英文双向匹配） */
 export function isDefaultZongmenResidenceLabel(label: string | null | undefined): boolean {
   const trimmed = label?.trim()
@@ -17,6 +23,16 @@ export function isDefaultZongmenResidenceLabel(label: string | null | undefined)
   return (
     (Boolean(DEFAULT_ZONGMEN_RESIDENCE_ZH) && trimmed === DEFAULT_ZONGMEN_RESIDENCE_ZH)
     || trimmed.toLowerCase() === DEFAULT_ZONGMEN_RESIDENCE_EN.toLowerCase()
+  )
+}
+
+/** 判断给定地点名称是否为默认个人洞府占位文案（支持中英文双向匹配） */
+export function isDefaultDongfuResidenceLabel(label: string | null | undefined): boolean {
+  const trimmed = label?.trim()
+  if (!trimmed) return false
+  return (
+    (Boolean(DEFAULT_DONGFU_RESIDENCE_ZH) && trimmed === DEFAULT_DONGFU_RESIDENCE_ZH)
+    || trimmed.toLowerCase() === DEFAULT_DONGFU_RESIDENCE_EN.toLowerCase()
   )
 }
 
@@ -167,6 +183,9 @@ export function resolveLocalizedEntityName(
   if (!i18nCandidate && kind === 'location' && id.startsWith('node.zongmen.')) {
     i18nCandidate = t('social.zongmen.residenceLabel')
   }
+  if (!i18nCandidate && kind === 'location' && id.startsWith('node.dongfu.')) {
+    i18nCandidate = t('social.dongfu.residenceLabel')
+  }
   if (!i18nCandidate && kind === 'encounter' && id) {
     const tribMatch = /^tribulation\.jindan\.([a-z0-9-]+)$/.exec(id)
     if (tribMatch) {
@@ -186,9 +205,15 @@ export function resolveLocalizedEntityName(
   }
   const fallbackKind: EntityNameKind = kind === 'encounter' || kind === 'dungeon' ? 'location' : kind
   const normalizedCandidates = kind === 'location'
-    ? candidates.map(c => (isDefaultZongmenResidenceLabel(c) ? t('social.zongmen.residenceLabel') : c))
+    ? candidates.map(c => (
+        isDefaultZongmenResidenceLabel(c)
+          ? t('social.zongmen.residenceLabel')
+          : isDefaultDongfuResidenceLabel(c)
+            ? t('social.dongfu.residenceLabel')
+            : c
+      ))
     : candidates
-  const isStaticLocation = kind === 'location' && Boolean(id) && !id.startsWith('node.zongmen.')
+  const isStaticLocation = kind === 'location' && Boolean(id) && !id.startsWith('node.zongmen.') && !id.startsWith('node.dongfu.')
   if (isExternalLocaleActive()) {
     return resolveEntityName(t, fallbackKind, id, i18nCandidate, ...normalizedCandidates)
   }
@@ -334,6 +359,8 @@ export function resolvePartyLinkDisplay(
   if (link.nodeId) {
     if (link.nodeId.startsWith('node.zongmen.')) {
       nodeName = t('social.zongmen.residenceLabel')
+    } else if (link.nodeId.startsWith('node.dongfu.')) {
+      nodeName = t('social.dongfu.residenceLabel')
     } else {
       let matched = false
       for (const map of maps) {

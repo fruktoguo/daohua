@@ -244,6 +244,62 @@
     ]
   },
   {
+    "id": "talisman.draw-jingsha",
+    "name": "净煞符",
+    "description": "以苍梧灵锦为纸、残墟灵印研粉勾画清净符纹，成符一燃可驱散缠身煞厄。",
+    "type": "alchemy",
+    "technique": "talisman",
+    "executionKind": "timed",
+    "level": 36,
+    "durationSeconds": 35,
+    "inputs": {
+      "item.cangwu-brocade": 3,
+      "item.ruin-seal": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.jingsha-talisman",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "talisman.draw-tiangang-huti",
+    "name": "天罡护体符",
+    "description": "取玄玉精髓化墨、玄甲妖壳镇脉绘就天罡护敕，祭出五息之内可化消一次惊天重击。",
+    "type": "alchemy",
+    "technique": "talisman",
+    "executionKind": "timed",
+    "level": 38,
+    "durationSeconds": 36,
+    "inputs": {
+      "item.xuanyu-essence": 3,
+      "item.xuanjia-shell": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.tiangang-huti-talisman",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
     "id": "talisman.draw-mingshi",
     "name": "命石",
     "description": "以桃木晶刻画空间定脉灵纹，融破碎灵核锁气凝形，炼成可刻印传送点并瞬息传送的定命奇石。",

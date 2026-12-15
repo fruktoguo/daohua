@@ -221,6 +221,7 @@ internal static partial class ActionExecutionRules
             request.AddAsset(delta);
         }
         request.MergeEvents(core);
+        request.MergeLingtianConsumptions(core);
         request.ActionCount += core.ActionCount;
         request.RepeatCount += core.RepeatCount;
         changed |= CompleteResourceRegeneration(player, gameData, stepSeconds);
@@ -691,17 +692,30 @@ internal static partial class ActionExecutionRules
             var hpRegenRatio = Read(raw, "hitpointRestoreRegenRatio");
             var mp = Read(raw, "manapointRestore");
             var shieldMaxHpRatio = Read(raw, "shieldMaxHpRatio");
+            var hasCleanse = definition.CleanseAllDebuffs || definition.CleanseDebuffCount > 0;
             if (definition.CooldownSeconds <= 0) throw new DomainException(DomainErrorCode.InvalidArgument, "自动即时消耗品必须配置正冷却。");
             var hasBuffArray = raw.TryGetProperty("buffs", out var buffs) && buffs.ValueKind == JsonValueKind.Array;
-            if (!hasBuffArray && hp == 0 && hpRegenRatio == 0 && mp == 0 && shieldMaxHpRatio == 0 && definition.Strike is null) continue;
-            if (shieldMaxHpRatio > 0 && !hasBuffArray && hp == 0 && hpRegenRatio == 0 && mp == 0 && definition.Strike is null)
+            var hasCombatOnlyBlockBuff = false;
+            if (hasBuffArray)
+            {
+                foreach (var buff in buffs.EnumerateArray())
+                {
+                    if (Read(buff, "nextHitDamageBlockRatio") > 0)
+                    {
+                        hasCombatOnlyBlockBuff = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasBuffArray && hp == 0 && hpRegenRatio == 0 && mp == 0 && shieldMaxHpRatio == 0 && !hasCleanse && definition.Strike is null) continue;
+            if ((shieldMaxHpRatio > 0 || hasCleanse || hasCombatOnlyBlockBuff) && (!hasBuffArray || hasCombatOnlyBlockBuff) && hp == 0 && hpRegenRatio == 0 && mp == 0 && definition.Strike is null)
             {
                 var combatRunning = liveBattle is not null
                     ? liveBattle.Outcome == CombatOutcome.Running
                     : player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running };
                 if (!combatRunning) continue;
             }
-            if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0 || hpRegenRatio > 0 || shieldMaxHpRatio > 0
+            if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0 || definition.CurrentManaCostRatio > 0 || hpRegenRatio > 0 || shieldMaxHpRatio > 0 || hasCleanse
                 || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)
                 || (liveBattle is null && (hp > 0 || mp > 0) && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat })))
             {
@@ -770,8 +784,14 @@ internal static partial class ActionExecutionRules
                 {
                     if (evalTarget is null || evalEnemies!.IndexOf(evalTarget) < 0) continue;
                 }
-                CombatItemTags.PayTalisman(liveBattle, null, player, hpCost, manaCost);
+                var hpSpent = CombatItemTags.PayTalisman(liveBattle, null, player, hpCost, manaCost);
                 SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle, evalCaster.Stats.MaxHitpoints, evalCaster.Stats.MaxManapoints);
+                if (hpSpent > 0 && liveBattle is not null)
+                {
+                    CombatFormationReactions.OnUnitHpLost(liveBattle, liveBattle.Player, hpSpent, liveBattle.ElapsedSeconds, allowXuejiAccumulate: true);
+                    CombatActSystem.InterruptDeadUnits(liveBattle);
+                    CombatOutcomeSystem.ResolveConsumableClear(liveBattle);
+                }
                 if (hpCost > 0)
                 {
                     evalCaster.Hitpoints = player.Resources.Hitpoints;
@@ -878,16 +898,25 @@ internal static partial class ActionExecutionRules
             }
             var targetCombatUnit = liveBattle?.Player
                 ?? (player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat } ? evalCaster : null);
-            if (definition.ManaCostRatio > 0)
+            if (definition.ManaCostRatio > 0 || definition.CurrentManaCostRatio > 0)
             {
                 var manaStats = (targetCombatUnit ?? evalCaster)!.Stats;
-                var selfManaCost = DeterministicCombatEngine.ResolveConsumableManaCost(item, definition.ManaCostRatio, manaStats);
+                var fixedManaCost = definition.ManaCostRatio > 0
+                    ? DeterministicCombatEngine.ResolveConsumableManaCost(item, definition.ManaCostRatio, manaStats)
+                    : 0d;
                 var availableMana = targetCombatUnit?.Manapoints ?? player.Resources.Manapoints;
-                if (availableMana < selfManaCost - 1e-9) continue;
-                var nextMana = Math.Max(0, availableMana - selfManaCost);
-                player.Resources.Manapoints = nextMana;
-                if (targetCombatUnit is not null)
-                    targetCombatUnit.Manapoints = nextMana;
+                if (fixedManaCost > 0 && availableMana < fixedManaCost - 1e-9) continue;
+                var currentManaCost = definition.CurrentManaCostRatio > 0
+                    ? Math.Max(0d, availableMana) * definition.CurrentManaCostRatio
+                    : 0d;
+                var totalManaCost = fixedManaCost + currentManaCost;
+                if (totalManaCost > 0)
+                {
+                    var nextMana = Math.Max(0, availableMana - totalManaCost);
+                    player.Resources.Manapoints = nextMana;
+                    if (targetCombatUnit is not null)
+                        targetCombatUnit.Manapoints = nextMana;
+                }
             }
             var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster);
             var (healed, _) = CombatItemTags.RestoreMedicine(liveBattle, targetCombatUnit, player, totalHpRestore, mp);
@@ -951,10 +980,33 @@ internal static partial class ActionExecutionRules
                     player.MarkDirty(PlayerSectionKind.ActionQueue);
                 }
             }
+            List<string>? cleansedNames = null;
+            if (hasCleanse)
+            {
+                if (liveBattle is { Outcome: CombatOutcome.Running } cleanseBattle && cleanseBattle.Player.IsAlive)
+                    cleansedNames = cleanseBattle.Player.CleanseDebuffs(definition.CleanseDebuffCount, definition.CleanseAllDebuffs);
+                if (player.Actions[0] is QueuedAction cleanseAction
+                    && cleanseAction.Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running, PlayerState: { } cleansePlayerState } cleanseExpedition)
+                {
+                    var (nextBuffs, snapRemoved) = CombatantState.CleanseSnapshotDebuffs(
+                        cleansePlayerState.Buffs, definition.CleanseDebuffCount, definition.CleanseAllDebuffs);
+                    cleansedNames ??= snapRemoved;
+                    if (!ReferenceEquals(nextBuffs, cleansePlayerState.Buffs))
+                    {
+                        cleanseAction.Expedition = cleanseExpedition with
+                        {
+                            PlayerState = cleansePlayerState with { Buffs = nextBuffs }
+                        };
+                        player.MarkDirty(PlayerSectionKind.ActionQueue);
+                    }
+                }
+            }
             if (hasBuffArray)
             {
                 foreach (var buff in buffs.EnumerateArray())
                 {
+                    // 单次消耗型战内挡伤状态（如天罡护体）仅存战内，不写入战外 Active 池以防被打碎后换波复活。
+                    if (Read(buff, "nextHitDamageBlockRatio") > 0) continue;
                     var buffId = buff.GetProperty("buffId").GetString()!;
                     var proposedActiveExp = now + Read(buff, "durationSeconds");
                     var existingActive = player.Buffs.Active.FirstOrDefault(current => current.BuffId == buffId);
@@ -1020,7 +1072,9 @@ internal static partial class ActionExecutionRules
                 ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
                 : shieldGain > 0
                     ? $"自动使用 {item.Name}，获得 {shieldGain:0.##} 点护盾。"
-                    : $"自动使用 {item.Name}。";
+                    : cleansedNames is { Count: > 0 }
+                        ? $"自动使用 {item.Name}，解除 {string.Join("、", cleansedNames)}。"
+                        : $"自动使用 {item.Name}。";
             events.Add(new SimulationEvent(at, "auto-use.activated", potionMsg, ItemDeltas: new Dictionary<ItemId, double> { [id] = -1 }));
         }
         if (deltas is { Count: > 0 }) RuntimeInstrumentation.Count("consumable.activations", deltas.Count);

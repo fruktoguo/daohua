@@ -55,10 +55,13 @@ public static class StaticGameCatalogMapper
             var uniqueEffectType = hasConsumable ? ReadInt(consumable, "uniqueEffectType", 0) : 0;
             var cooldownSeconds = hasConsumable ? ReadDouble(consumable, "cooldownSeconds", 0) : 0;
             var manaCostRatio = hasConsumable ? ReadDouble(consumable, "manaCostRatio", 0) : 0;
+            var currentManaCostRatio = hasConsumable ? ReadDouble(consumable, "currentManaCostRatio", 0) : 0;
             var hitpointRestore = hasConsumable ? ReadDouble(consumable, "hitpointRestore", 0) : 0;
             var hitpointRestoreRegenRatio = hasConsumable ? ReadDouble(consumable, "hitpointRestoreRegenRatio", 0) : 0;
             var manapointRestore = hasConsumable ? ReadDouble(consumable, "manapointRestore", 0) : 0;
             var shieldMaxHpRatio = hasConsumable ? ReadDouble(consumable, "shieldMaxHpRatio", 0) : 0;
+            var cleanseDebuffCount = hasConsumable ? ReadInt(consumable, "cleanseDebuffCount", 0) : 0;
+            var cleanseAllDebuffs = hasConsumable && ReadBool(consumable, "cleanseAllDebuffs", false);
             // 出厂默认触发条件：玩家未配置该物品条件时的回退值；键存在即覆盖（含空数组），前端据此区分三态。
             var triggers = hasConsumable && consumable.TryGetProperty("triggers", out var triggerArray)
                 && triggerArray.ValueKind == JsonValueKind.Array
@@ -119,7 +122,9 @@ public static class StaticGameCatalogMapper
                     talismanFormationDamageReductionPoints = ReadDouble(b, "talismanFormationDamageReductionPoints", 0),
                     defensePostRatio = ReadDouble(b, "defensePostRatio", 0),
                     magicResistancePostRatio = ReadDouble(b, "magicResistancePostRatio", 0),
-                    threatPoints = ReadDouble(b, "threatPoints", 0)
+                    threatPoints = ReadDouble(b, "threatPoints", 0),
+                    nextHitDamageBlockRatio = ReadDouble(b, "nextHitDamageBlockRatio", 0),
+                    nextHitDamageBlockMaxHpRatio = ReadDouble(b, "nextHitDamageBlockMaxHpRatio", 0)
                 }).ToArray()
                 : [];
 
@@ -149,10 +154,13 @@ public static class StaticGameCatalogMapper
                 uniqueEffectType,
                 cooldownSeconds,
                 manaCostRatio,
+                currentManaCostRatio,
                 hitpointRestore,
                 hitpointRestoreRegenRatio,
                 manapointRestore,
                 shieldMaxHpRatio,
+                cleanseDebuffCount,
+                cleanseAllDebuffs,
                 durable,
                 strike,
                 triggers,
@@ -488,14 +496,46 @@ public static class StaticGameCatalogMapper
     private static object ToNode(JsonElement node, GameDataCatalog catalog)
     {
         var encounterIds = ReadStringArray(node, "encounterIds");
-        var monsterIds = encounterIds
-            .SelectMany(id => catalog.Encounters.FirstOrDefault(encounter => ReadString(encounter, "id") == id) is { } encounter
-                ? ReadArray(encounter, "randomSpawns").Select(spawn => ReadString(spawn, "enemyId"))
-                    .Concat(ReadStringArray(encounter, "eliteEnemyIds"))
-                    .Concat(ReadStringArray(encounter, "bossEnemyIds"))
-                : [])
+        var nodeEncounters = encounterIds
+            .Select(id => catalog.Encounters.FirstOrDefault(encounter => ReadString(encounter, "id") == id))
+            .Where(encounter => encounter.ValueKind == JsonValueKind.Object)
+            .ToArray();
+        var monsterIds = nodeEncounters
+            .SelectMany(encounter => ReadArray(encounter, "randomSpawns").Select(spawn => ReadString(spawn, "enemyId"))
+                .Concat(ReadStringArray(encounter, "eliteEnemyIds"))
+                .Concat(ReadStringArray(encounter, "bossEnemyIds")))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+        // 与 ProtocolSnapshotMapper 节点静态投影同口径：节点顶层未手配预算与精英/Boss 周期时，按 encounterIds 聚合派生，
+        // 避免异地历练生态预览回退到玩家当前驻留地的预算数值。
+        var encounterMinBudgets = nodeEncounters
+            .Select(encounter => ReadDoubleNullable(encounter, "minBudget"))
+            .Where(value => value.HasValue && double.IsFinite(value.Value))
+            .Select(value => value!.Value)
+            .ToArray();
+        var encounterMaxBudgets = nodeEncounters
+            .Select(encounter => ReadDoubleNullable(encounter, "maxBudget"))
+            .Where(value => value.HasValue && double.IsFinite(value.Value))
+            .Select(value => value!.Value)
+            .ToArray();
+        var eliteIntervals = nodeEncounters
+            .Select(encounter => ReadDoubleNullable(encounter, "battlesPerElite") ?? ReadDoubleNullable(encounter, "eliteInterval"))
+            .Where(value => value.HasValue && double.IsFinite(value.Value) && value.Value > 0)
+            .Select(value => value!.Value)
+            .ToArray();
+        var bossIntervals = nodeEncounters
+            .Select(encounter => ReadDoubleNullable(encounter, "battlesPerBoss") ?? ReadDoubleNullable(encounter, "bossInterval"))
+            .Where(value => value.HasValue && double.IsFinite(value.Value) && value.Value > 0)
+            .Select(value => value!.Value)
+            .ToArray();
+        var minBudget = ReadDoubleNullable(node, "minBudget")
+            ?? (encounterMinBudgets.Length > 0 ? encounterMinBudgets.Min() : (double?)null);
+        var maxBudget = ReadDoubleNullable(node, "maxBudget")
+            ?? (encounterMaxBudgets.Length > 0 ? encounterMaxBudgets.Max() : (double?)null);
+        var eliteInterval = ReadDoubleNullable(node, "eliteInterval")
+            ?? (eliteIntervals.Length > 0 ? eliteIntervals.Min() : (nodeEncounters.Length > 0 ? 5.0 : (double?)null));
+        var bossInterval = ReadDoubleNullable(node, "bossInterval")
+            ?? (bossIntervals.Length > 0 ? bossIntervals.Min() : (nodeEncounters.Length > 0 ? 20.0 : (double?)null));
         return new
         {
             nodeId = ReadString(node, "id"),
@@ -513,10 +553,10 @@ public static class StaticGameCatalogMapper
             dungeonIds = ReadStringArray(node, "dungeonIds"),
             npcs = ReadEntities(node, "npcs"),
             buildings = ReadEntities(node, "buildings"),
-            minBudget = ReadDoubleNullable(node, "minBudget"),
-            maxBudget = ReadDoubleNullable(node, "maxBudget"),
-            eliteInterval = ReadDoubleNullable(node, "eliteInterval"),
-            bossInterval = ReadDoubleNullable(node, "bossInterval"),
+            minBudget,
+            maxBudget,
+            eliteInterval,
+            bossInterval,
             monsters = monsterIds.Where(id => IsMonsterInRank(catalog, id, "normal")).Select(id => ResolveMonster(catalog, id)).ToArray(),
             eliteEnemies = monsterIds.Where(id => IsMonsterInRank(catalog, id, "elite")).Select(id => ResolveMonster(catalog, id)).ToArray(),
             bossEnemies = monsterIds.Where(id => IsMonsterInRank(catalog, id, "boss")).Select(id => ResolveMonster(catalog, id)).ToArray()

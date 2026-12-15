@@ -236,6 +236,8 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<IMarketPlayerOrderGateway>(sp => sp.GetRequiredService<EcsPlayerRuntimeAdapter>());
     // 节点建筑注册表与 TapTap 授权链只服务在线 API：PersistenceWorker 不解析它们，免建空转单例。
     builder.Services.AddSingleton<NodeBuildingRegistry>();
+    builder.Services.AddSingleton<PostgresLingtianRepository>();
+    builder.Services.AddSingleton<LingtianRegistry>();
     builder.Services.Configure<DaoHua.Server.Clean.TapTap.TapTapOptions>(
         builder.Configuration.GetSection(DaoHua.Server.Clean.TapTap.TapTapOptions.SectionName));
     builder.Services.AddSingleton<DaoHua.Server.Clean.TapTap.TapTapOAuthStateProtector>();
@@ -244,6 +246,7 @@ if (processRole == ServerProcessRole.Api)
     // 传音与社交：不属于玩家聚合，独立单例运行时；聊天记录落 PostgreSQL（每作用域保留 100 条）。
     builder.Services.AddSingleton<Server.Clean.Social.OnlinePresenceRegistry>();
     builder.Services.AddSingleton<Server.Clean.Social.PostgresZongmenRepository>();
+    builder.Services.AddSingleton<Server.Clean.Social.PostgresDongfuRepository>();
     // 在线断线宽限（总纲18 §14.3）：断线后在线位与实体常驻宽限期，到期按断线时刻收尾。
     builder.Services.AddSingleton<Server.Clean.DisconnectGraceRegistry>();
     builder.Services.AddSingleton<Server.Clean.Social.ISocialRepository>(sp =>
@@ -343,6 +346,7 @@ if (processRole == ServerProcessRole.Api)
         builder.Services.AddHostedService<Server.Clean.Social.ScheduledMailWorker>();
         builder.Services.AddHostedService<Server.Clean.Leaderboards.LeaderboardSnapshotWorker>();
     }
+    builder.Services.AddHostedService<LingtianFlushWorker>();
     // 同一宽限注册表单例兼任 hosted service：停机时立即收尾全部在途宽限条目。
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Server.Clean.DisconnectGraceRegistry>());
     builder.Services.AddHostedService(sp => sp.GetRequiredService<MarketRuntime>());
@@ -592,17 +596,19 @@ if (processRole == ServerProcessRole.Api)
 
     // 全图节点公共建筑索引：地图地点详情合并展示玩家建筑；
     // 数据来自注册表读路径（含惰性完工结算），不落任何玩家分段。
-    app.MapGet("/api/v1/world/node-buildings", async (ClaimsPrincipal user, NodeBuildingRegistry nodeBuildings, GameDataCatalog gameData, Server.Clean.Social.PostgresZongmenRepository zongmen, CancellationToken ct) =>
+    app.MapGet("/api/v1/world/node-buildings", async (ClaimsPrincipal user, NodeBuildingRegistry nodeBuildings, GameDataCatalog gameData, Server.Clean.Social.PostgresZongmenRepository zongmen, Server.Clean.Social.PostgresDongfuRepository dongfu, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
         var now = DateTimeOffset.UtcNow;
-        var own = await zongmen.FindForPlayerAsync(playerId, ct);
+        var ownZongmen = await zongmen.FindForPlayerAsync(playerId, ct);
+        var ownDongfu = await dongfu.FindForPlayerAsync(playerId, ct);
         var index = await nodeBuildings.AllBuildingsAsync(now, ct);
         var nowUnixSeconds = now.ToUnixTimeMilliseconds() / 1000d;
         var result = new Dictionary<string, object[]>(StringComparer.Ordinal);
         foreach (var (nodeId, snapshot) in index)
         {
-            if (ZongmenRules.TryResidenceId(nodeId, out _) && nodeId != own?.NodeId) continue;
+            if (ZongmenRules.TryResidenceId(nodeId, out _) && nodeId != ownZongmen?.NodeId) continue;
+            if (DongfuRules.TryResidenceId(nodeId, out _) && nodeId != ownDongfu?.NodeId) continue;
             var entries = snapshot.Buildings
                 .Select(state => gameData.Buildings.TryGetValue(state.BuildingId, out var definition)
                     ? new
@@ -971,6 +977,79 @@ if (processRole == ServerProcessRole.Api)
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
         return Results.Ok(await zongmen.StateAsync(playerId, presence, search ?? "", ct, clock.UtcNow));
+    }).RequireAuthorization().RequireRateLimiting("command");
+
+    // 个人洞府总览：名称、挂靠点、动态节点与 24h 搬迁剩余冷却。
+    app.MapGet("/api/v1/dongfu", async (ClaimsPrincipal user,
+        Server.Clean.Social.PostgresDongfuRepository dongfu,
+        Server.Clean.IPlayerSimulationClock clock, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        return Results.Ok(await dongfu.StateAsync(playerId, clock.UtcNow, ct));
+    }).RequireAuthorization().RequireRateLimiting("command");
+
+    // 专属灵田槽位详情：仅允许查询本人洞府或本宗门驻地，返回灵田等级、权限与全部已开垦槽位实时状态。
+    app.MapGet("/api/v1/lingtian/slots", async (ClaimsPrincipal user, string? nodeId,
+        LingtianRegistry lingtian,
+        NodeBuildingRegistry nodeBuildings,
+        Server.Clean.Social.PostgresZongmenRepository zongmen,
+        Server.Clean.Social.PostgresDongfuRepository dongfu,
+        Server.Clean.IPlayerSimulationClock clock, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        if (string.IsNullOrWhiteSpace(nodeId)) return Results.BadRequest(new { code = "INVALID_NODE", message = "节点标识无效。" });
+        var trimmed = nodeId.Trim();
+        bool canManage;
+        if (DongfuRules.TryResidenceId(trimmed, out var ownerId))
+        {
+            if (ownerId != playerId) return Results.Forbid();
+            var ownDongfu = await dongfu.FindForPlayerAsync(playerId, ct);
+            if (ownDongfu is null || ownDongfu.NodeId != trimmed) return Results.NotFound();
+            canManage = true;
+        }
+        else if (ZongmenRules.TryResidenceId(trimmed, out var zongmenId))
+        {
+            var ownZongmen = await zongmen.FindForPlayerAsync(playerId, ct);
+            if (ownZongmen is null || ownZongmen.Disbanded || ownZongmen.NodeId != trimmed) return Results.Forbid();
+            canManage = await zongmen.CanManageLingtianAsync(playerId, zongmenId, ct);
+        }
+        else
+        {
+            return Results.BadRequest(new { code = "INVALID_NODE", message = "只有宗门驻地与个人洞府支持灵田。" });
+        }
+
+        var now = clock.UtcNow;
+        var nowUnix = now.ToUnixTimeMilliseconds() / 1000d;
+        var buildingLevel = await nodeBuildings.EffectiveBuildingLevelAsync(trimmed, LingtianRules.BuildingId, now, ct);
+        var slots = await lingtian.SlotsForAsync(trimmed, buildingLevel, now, ct);
+        return Results.Ok(new
+        {
+            nodeId = trimmed,
+            lingtianLevel = buildingLevel,
+            recoverySpeedMultiplier = LingtianRules.RecoverySpeedMultiplier(buildingLevel),
+            fullRecoveryHours = LingtianRules.FullRecoveryHours(buildingLevel),
+            canManageSlots = canManage,
+            slots = slots.Select(slot =>
+            {
+                var (adv, capacity, hourly, nextRecovery) = LingtianRules.AdvanceSlot(slot, buildingLevel, nowUnix);
+                var nextTarget = adv.TargetLevel > adv.Level ? adv.TargetLevel : adv.Level + 1;
+                return new
+                {
+                    slotIndex = adv.SlotIndex,
+                    itemId = adv.ItemId,
+                    actionId = adv.ActionId,
+                    level = adv.Level,
+                    targetLevel = adv.TargetLevel,
+                    contributedAmount = adv.ContributedAmount,
+                    upgradeRequiredAmount = LingtianRules.SlotUpgradeCost(nextTarget),
+                    nextLevelCapacity = LingtianRules.SlotCapacity(nextTarget),
+                    stock = LingtianRules.AvailableIntegerStock(adv.Stock),
+                    capacity,
+                    hourlyRecovery = hourly,
+                    nextRecoveryUnixSeconds = nextRecovery
+                };
+            }).ToArray()
+        });
     }).RequireAuthorization().RequireRateLimiting("command");
 
     // 邀请总览：本人邀请码 + 被邀请人进度列表；低频拉取，不走 WebSocket 帧。

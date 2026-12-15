@@ -223,7 +223,8 @@ public static class PlayerActionQueueRules
                     if (priority && (isTravel || isReplacingExpedition))
                         for (var i = actions.Count - 1; i >= 0; i--)
                             if (actions[i].Intent.ActionId == intent.ActionId) work.ArchiveIds.Add(actions[i].Id);
-                    if (personalActionCount - work.ArchiveIds.Count >= PlayerAggregate.MaxActionQueueLength)
+                    var isTribulation = actionDef?.ExecutionKind == ActionExecutionKind.Tribulation;
+                    if (!isTribulation && personalActionCount - work.ArchiveIds.Count >= PlayerAggregate.MaxActionQueueLength)
                         throw new DomainException(DomainErrorCode.Conflict, $"个人行动队列最多只能包含 {PlayerAggregate.MaxActionQueueLength} 项。");
                 }
                 var instanceId = mutation.InstanceId == Guid.Empty ? Guid.NewGuid() : mutation.InstanceId;
@@ -336,6 +337,8 @@ public static class PlayerActionQueueRules
             throw new DomainException(DomainErrorCode.InvalidArgument, "行动意图无效。");
         if (intent.TargetNodeId is not null && (intent.TargetNodeId.Length == 0 || intent.TargetNodeId.Length > 128))
             throw new DomainException(DomainErrorCode.InvalidArgument, "行动目标节点无效。");
+        if (intent.AnchorNodeId is not null && (string.IsNullOrWhiteSpace(intent.AnchorNodeId) || intent.AnchorNodeId.Length > 128))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "行动开始地点无效。");
         if (intent.TargetItemId is not null && (intent.TargetItemId.Length == 0 || intent.TargetItemId.Length > 128))
             throw new DomainException(DomainErrorCode.InvalidArgument, "行动目标物品无效。");
         if (intent.AuxItemId is not null && (intent.AuxItemId.Length == 0 || intent.AuxItemId.Length > 128))

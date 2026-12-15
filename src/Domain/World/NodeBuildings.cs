@@ -65,6 +65,24 @@ public sealed record BuildingEffectSet(
         EnhancementSpeedRatio + other.EnhancementSpeedRatio,
         CombatManapointRegen + other.CombatManapointRegen);
 
+    /// <summary>逐项取较大值（同类建筑在宗门与洞府之间不互叠，仅取生效值更高者）。</summary>
+    public BuildingEffectSet Max(BuildingEffectSet other) => new(
+        Math.Max(ExplorationSpeedRatio, other.ExplorationSpeedRatio),
+        Math.Max(ExplorationOutputRatio, other.ExplorationOutputRatio),
+        Math.Max(AlchemySpeedRatio, other.AlchemySpeedRatio),
+        Math.Max(AlchemyOutputRatio, other.AlchemyOutputRatio),
+        Math.Max(CultivationOutputRatio, other.CultivationOutputRatio),
+        Math.Max(CombatHitpointRegen, other.CombatHitpointRegen),
+        Math.Max(CombatDamageReductionRatio, other.CombatDamageReductionRatio),
+        Math.Max(MonsterWeakenRatio, other.MonsterWeakenRatio),
+        Math.Max(GatheringSpeedRatio, other.GatheringSpeedRatio),
+        Math.Max(MiningSpeedRatio, other.MiningSpeedRatio),
+        Math.Max(ForgingSpeedRatio, other.ForgingSpeedRatio),
+        Math.Max(TalismanSpeedRatio, other.TalismanSpeedRatio),
+        Math.Max(FormationSpeedRatio, other.FormationSpeedRatio),
+        Math.Max(EnhancementSpeedRatio, other.EnhancementSpeedRatio),
+        Math.Max(CombatManapointRegen, other.CombatManapointRegen));
+
     /// <summary>行动类别与技艺对应的建造加速比率；显式指定技艺时严格隔离分支不穿透回退；未覆盖类别返回 0。</summary>
     public double SpeedRatioFor(ActionKind kind, string? technique = null)
     {
@@ -159,27 +177,46 @@ public static class NodeBuildingRules
     /// <summary>拥挤衰减幅度封顶 50%（超载 +500 人后效果恒为 50%，永不归零）。</summary>
     public const double CrowdMaxReduction = 0.5;
 
-    /// <summary>宗门驻地节点（node.zongmen.*）建筑的材料需求倍率：首建与升级统一半价。</summary>
+    /// <summary>宗门驻地节点（node.zongmen.*）通用建筑的材料需求倍率：首建与升级为大地图的 1/2。</summary>
     public const double ResidenceMaterialRatio = 0.5;
+    /// <summary>个人洞府节点（node.dongfu.*）通用建筑的材料需求倍率：首建与升级为大地图的 1/4。</summary>
+    public const double DongfuMaterialRatio = 0.25;
+    /// <summary>宗门驻地与个人洞府通用建筑的效果倍率：单座生效效果均为大地图原有公式的 1/4（与大地图叠加，宗门与洞府同类取高）。</summary>
+    public const double ResidenceEffectRatio = 0.25;
     /// <summary>宗门驻地节点建筑的拥挤承载除数：无损使用人数为公共节点公式的 1/20。</summary>
     public const double ResidenceCapacityDivisor = 20.0;
 
-    /// <summary>节点是否享受驻地材料半价：宗门驻地节点且非宗门大殿（大殿扩容节奏不提速）。</summary>
-    private static bool IsResidenceMaterialDiscounted(string? nodeId, string buildingId)
-        => ZongmenRules.TryResidenceId(nodeId, out _) && buildingId != ZongmenRules.HallBuildingId;
+    /// <summary>解析指定节点建造/升级某建筑的材料折扣倍率（灵田与宗门大殿不打折；宗门 1/2；洞府 1/4；大地图 1）。</summary>
+    public static double MaterialDiscountRatio(string? nodeId, string buildingId)
+    {
+        if (buildingId == ZongmenRules.HallBuildingId || buildingId == LingtianRules.BuildingId)
+            return 1.0;
+        if (ZongmenRules.TryResidenceId(nodeId, out _))
+            return ResidenceMaterialRatio;
+        if (DongfuRules.TryResidenceId(nodeId, out _))
+            return DongfuMaterialRatio;
+        return 1.0;
+    }
 
-    /// <summary>建筑有效等级的拥挤承载上限（人）；未建成（L≤0）按一级口径给出展示基数。宗门驻地节点整体 ÷20（保底 1）。</summary>
+    /// <summary>解析指定节点上单座通用建筑的效果缩放倍率（宗门与洞府为 1/4，大地图公共节点为 1）。</summary>
+    public static double EffectScaleForNode(string? nodeId)
+        => DongfuRules.IsResidenceNodeId(nodeId) ? ResidenceEffectRatio : 1.0;
+
+    /// <summary>建筑有效等级的拥挤承载上限（人）；未建成（L≤0）按一级口径给出展示基数。宗门驻地 ÷20（保底 1），个人洞府单人独享返回 1。</summary>
     public static int CrowdCapacity(int level, string? nodeId = null)
     {
+        if (DongfuRules.TryResidenceId(nodeId, out _))
+            return 1;
         var capacity = CrowdBaseCapacity + (int)Math.Round(CrowdBaseCapacity * CrowdCapacityGrowthPerLevel * Math.Max(0, level - 1));
         return ZongmenRules.TryResidenceId(nodeId, out _)
             ? Math.Max(1, (int)Math.Round(capacity / ResidenceCapacityDivisor))
             : capacity;
     }
 
-    /// <summary>拥挤效率系数：人数不超承载为 1；超载线性衰减（每超 1 人 -0.1%），减幅封顶 50%。</summary>
+    /// <summary>拥挤效率系数：个人洞府恒为 1（无拥挤衰减）；其余节点人数不超承载为 1，超载线性衰减（每超 1 人 -0.1%，封顶 50%）。</summary>
     public static double CrowdEfficiency(int level, double activeUsers, string? nodeId = null)
     {
+        if (DongfuRules.TryResidenceId(nodeId, out _)) return 1;
         var capacity = CrowdCapacity(level, nodeId);
         if (activeUsers <= capacity) return 1;
         return 1 - Math.Min(CrowdMaxReduction, (activeUsers - capacity) * CrowdReductionPerExtraUser);
@@ -240,12 +277,21 @@ public static class NodeBuildingRules
     public static double RequiredBuildSeconds(int targetLevel)
         => BaseBuildSeconds * (1 + TimeGrowthPerLevel * Math.Max(0, targetLevel - 1));
 
-    /// <summary>目标等级所需材料清单：基础数量 × 1.1^(N-1)，向下取整且保底为 1；宗门驻地节点建筑（大殿除外）在此基础上减半。</summary>
+    /// <summary>
+    /// 目标等级所需材料清单：
+    /// - 灵田（building.lingtian）：固定消耗 1000 × N² 蕴灵石（不打折、无上限）；
+    /// - 其余建筑：基础数量 × 1.1^(N-start)，向下取整且保底 1；宗门通用建筑 ×0.5、洞府通用建筑 ×0.25、宗门大殿豁免折扣。
+    /// </summary>
     public static IReadOnlyDictionary<string, double> RequiredMaterials(BuildingDefinition definition, int targetLevel, string? nodeId = null)
     {
-        var scale = Math.Pow(1 + MaterialGrowthPerLevel, Math.Max(0, targetLevel - definition.MaterialGrowthStartLevel))
-            * (IsResidenceMaterialDiscounted(nodeId, definition.Id) ? ResidenceMaterialRatio : 1.0);
         var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (definition.Id == LingtianRules.BuildingId)
+        {
+            result[LingtianRules.YunlingStoneItemId] = LingtianRules.RequiredYunlingStones(targetLevel);
+            return result;
+        }
+        var scale = Math.Pow(1 + MaterialGrowthPerLevel, Math.Max(0, targetLevel - definition.MaterialGrowthStartLevel))
+            * MaterialDiscountRatio(nodeId, definition.Id);
         if (definition.Materials is null) return result;
         foreach (var material in definition.Materials)
             result[material.ItemId] = Math.Max(1.0, Math.Floor(material.Quantity * scale));
@@ -316,10 +362,7 @@ public static class NodeBuildingRules
         => AggregateEffects(buildings, definitions, nowUnixSeconds, null);
 
     /// <summary>
-    /// 汇总一组节点建筑的当前效果：只计入已建成等级，效果 = 每级基准 × 等级 × 拥挤效率。
-    /// <paramref name="countsByKind"/> 为该节点各行动类别的正在使用人数（null 视为零拥挤，
-    /// 等价旧口径）；单座建筑使用人数按其服务类别计数求和后统一缩放全部修饰项。
-    /// <paramref name="nodeId"/> 为建筑所在节点标识，宗门驻地节点按差异化口径结算。
+    /// 汇总单节点建筑的当前生效效果：只计入已建成等级，效果 = (Base + Growth×(L-1)) × 节点倍率(驻地 1/4) × 拥挤效率。
     /// </summary>
     public static BuildingEffectSet AggregateEffects(
         IEnumerable<NodeBuildingState> buildings,
@@ -328,6 +371,7 @@ public static class NodeBuildingRules
         IReadOnlyDictionary<ActionKind, double>? countsByKind,
         string? nodeId = null)
     {
+        var nodeScale = EffectScaleForNode(nodeId);
         var total = BuildingEffectSet.Empty;
         foreach (var state in buildings)
         {
@@ -337,14 +381,83 @@ public static class NodeBuildingRules
             var efficiency = countsByKind is null ? 1
                 : CrowdEfficiency(level, ActiveUsers(definition.BaseModifiers, countsByKind), nodeId);
             var levelEffect = definition.EffectAtLevel(level);
-            total = total.Add(levelEffect.Scale(efficiency));
+            total = total.Add(levelEffect.Scale(nodeScale * efficiency));
         }
         return total;
     }
 
     /// <summary>
-    /// 解析节点可建造建筑集合：buildableList 自定义列表优先，否则按 buildableTemplate 模板映射分组；
-    /// 两者均未配置返回 null（该节点不可建造）。
+    /// 汇总三域同锚点叠加后的最终建筑效果（总纲 §9.3 / §25.3 / §25.7）：
+    /// 大地图锚点建筑按 1× 生效；同锚点宗门与洞府内通用建筑按 1/4 生效且同类建筑不互叠、逐种取生效值更高者，
+    /// 最终与大地图锚点建筑叠加：E_total(B) = E_world(B) + max(E_zongmen(B), E_dongfu(B))。
+    /// </summary>
+    public static BuildingEffectSet AggregateCombinedEffects(
+        IEnumerable<NodeBuildingState> worldAnchorBuildings,
+        IReadOnlyDictionary<ActionKind, double>? worldAnchorCounts,
+        string? worldAnchorNodeId,
+        IEnumerable<NodeBuildingState>? zongmenBuildings,
+        IReadOnlyDictionary<ActionKind, double>? zongmenCounts,
+        string? zongmenNodeId,
+        IEnumerable<NodeBuildingState>? dongfuBuildings,
+        string? dongfuNodeId,
+        IReadOnlyDictionary<string, BuildingDefinition> definitions,
+        double nowUnixSeconds)
+    {
+        var total = AggregateEffects(worldAnchorBuildings, definitions, nowUnixSeconds, worldAnchorCounts, worldAnchorNodeId);
+        if (zongmenBuildings is null && dongfuBuildings is null)
+            return total;
+
+        var privateByBuilding = new Dictionary<string, BuildingEffectSet>(StringComparer.Ordinal);
+        if (zongmenBuildings is not null)
+        {
+            var scale = EffectScaleForNode(zongmenNodeId);
+            foreach (var state in zongmenBuildings)
+            {
+                if (!definitions.TryGetValue(state.BuildingId, out var definition)) continue;
+                var level = EffectiveLevel(state, definition, nowUnixSeconds, zongmenNodeId);
+                if (level <= 0) continue;
+                var efficiency = zongmenCounts is null ? 1
+                    : CrowdEfficiency(level, ActiveUsers(definition.BaseModifiers, zongmenCounts), zongmenNodeId);
+                var effect = definition.EffectAtLevel(level).Scale(scale * efficiency);
+                privateByBuilding[state.BuildingId] = privateByBuilding.TryGetValue(state.BuildingId, out var prev)
+                    ? prev.Max(effect)
+                    : effect;
+            }
+        }
+        if (dongfuBuildings is not null)
+        {
+            var scale = EffectScaleForNode(dongfuNodeId);
+            foreach (var state in dongfuBuildings)
+            {
+                if (!definitions.TryGetValue(state.BuildingId, out var definition)) continue;
+                var level = EffectiveLevel(state, definition, nowUnixSeconds, dongfuNodeId);
+                if (level <= 0) continue;
+                var effect = definition.EffectAtLevel(level).Scale(scale);
+                privateByBuilding[state.BuildingId] = privateByBuilding.TryGetValue(state.BuildingId, out var prev)
+                    ? prev.Max(effect)
+                    : effect;
+            }
+        }
+        foreach (var bestPrivate in privateByBuilding.Values)
+            total = total.Add(bestPrivate);
+        return total;
+    }
+
+    /// <summary>判定建筑是否为驻地专属建筑（大地图公共节点不可建造）。</summary>
+    public static bool IsResidenceExclusiveBuilding(string buildingId)
+        => buildingId == ZongmenRules.HallBuildingId || buildingId == LingtianRules.BuildingId;
+
+    /// <summary>解析专属驻地（宗门或洞府）的可建建筑 ID 集合：宗门含全建筑（含大殿与灵田），洞府含全通用建筑与灵田（不含大殿）。</summary>
+    public static IReadOnlySet<string> ResolveResidenceBuildableIds(string nodeId, IReadOnlyDictionary<string, BuildingDefinition> definitions)
+    {
+        if (DongfuRules.TryResidenceId(nodeId, out _))
+            return new HashSet<string>(definitions.Keys.Where(id => id != ZongmenRules.HallBuildingId), StringComparer.Ordinal);
+        return new HashSet<string>(definitions.Keys, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// 解析公共地图节点可建造建筑集合：buildableList 自定义列表优先，否则按 buildableTemplate 模板映射分组；
+    /// 自动排除宗门大殿与灵田等驻地专属建筑；两者均未配置返回 null（该节点不可建造）。
     /// </summary>
     public static IReadOnlySet<string>? ResolveBuildableIds(JsonElement node, IReadOnlyDictionary<string, BuildingDefinition> definitions)
     {
@@ -355,7 +468,7 @@ public static class NodeBuildingRules
             foreach (var item in list.EnumerateArray())
             {
                 var id = item.GetString();
-                if (!string.IsNullOrWhiteSpace(id)) ids.Add(id.Trim());
+                if (!string.IsNullOrWhiteSpace(id) && !IsResidenceExclusiveBuilding(id.Trim())) ids.Add(id.Trim());
             }
             return ids;
         }
@@ -363,10 +476,10 @@ public static class NodeBuildingRules
         {
             var name = template.GetString() ?? string.Empty;
             if (string.Equals(name, TemplateAll, StringComparison.Ordinal))
-                return new HashSet<string>(definitions.Keys.Where(id => id != ZongmenRules.HallBuildingId), StringComparer.Ordinal);
+                return new HashSet<string>(definitions.Keys.Where(id => !IsResidenceExclusiveBuilding(id)), StringComparer.Ordinal);
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (id, definition) in definitions)
-                if (id != ZongmenRules.HallBuildingId && string.Equals(definition.Group, name, StringComparison.Ordinal)) ids.Add(id);
+                if (!IsResidenceExclusiveBuilding(id) && string.Equals(definition.Group, name, StringComparison.Ordinal)) ids.Add(id);
             return ids;
         }
         return null;

@@ -12,6 +12,7 @@ import {
   grantAbilityBuff,
   interruptDeadUnits,
   notifyUnitAttacked,
+  onUnitHpLost,
   resolveConsumableCooldownSeconds,
   resolveConsumableHitpointCost,
   resolveConsumableHitpointRestore,
@@ -27,6 +28,7 @@ import {
   CombatEncounterState,
   CombatOutcome,
   CombatantState,
+  cleanseSnapshotDebuffs,
   normalizeBuffStacks,
   scaleWaveMonsterStats,
   syncDerivedBuffStacks,
@@ -1424,14 +1426,32 @@ export function activateInstantConsumables(
     const mp = typeof rawCons.manapointRestore === 'number' ? rawCons.manapointRestore : 0
     const shieldMaxHpRatio =
       typeof rawCons.shieldMaxHpRatio === 'number' ? rawCons.shieldMaxHpRatio : 0
+    const hasCleanse = definition.cleanseAllDebuffs || definition.cleanseDebuffCount > 0
     const rawBuffs = Array.isArray(rawCons.buffs)
       ? (rawCons.buffs as Record<string, unknown>[])
       : null
+    let hasCombatOnlyBlockBuff = false
+    if (rawBuffs) {
+      for (let bIdx = 0; bIdx < rawBuffs.length; bIdx++) {
+        const ratio = rawBuffs[bIdx]?.nextHitDamageBlockRatio
+        if (typeof ratio === 'number' && ratio > 0) {
+          hasCombatOnlyBlockBuff = true
+          break
+        }
+      }
+    }
     if (definition.cooldownSeconds <= 0) {
       throw new Error('自动即时消耗品必须配置正冷却。')
     }
-    if (!rawBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && shieldMaxHpRatio === 0 && definition.strike === null) continue
-    if (shieldMaxHpRatio > 0 && !rawBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && definition.strike === null) {
+    if (!rawBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && shieldMaxHpRatio === 0 && !hasCleanse && definition.strike === null) continue
+    if (
+      (shieldMaxHpRatio > 0 || hasCleanse || hasCombatOnlyBlockBuff) &&
+      (!rawBuffs || hasCombatOnlyBlockBuff) &&
+      hp === 0 &&
+      hpRegenRatio === 0 &&
+      mp === 0 &&
+      definition.strike === null
+    ) {
       const combatRunning =
         liveBattle !== null
           ? liveBattle.outcome === CombatOutcome.Running
@@ -1446,6 +1466,7 @@ export function activateInstantConsumables(
       evalCaster === null &&
       (definition.strike !== null ||
         definition.manaCostRatio > 0 ||
+        definition.currentManaCostRatio > 0 ||
         hpRegenRatio > 0 ||
         shieldMaxHpRatio > 0 ||
         (inColdCombatSnapshot && (hp > 0 || mp > 0)) ||
@@ -1520,10 +1541,20 @@ export function activateInstantConsumables(
         if (evalTarget === null || evalEnemies!.indexOf(evalTarget) < 0) continue
       }
 
+      const hpBeforeStrikeCost = player.state.hitpoints
       player.state.manapoints = Math.max(0, player.state.manapoints - manaCost)
       player.state.hitpoints = Math.max(0, player.state.hitpoints - hpCost)
+      const hpSpentStrikeCost = hpBeforeStrikeCost - player.state.hitpoints
       const strikeCaster = evalCaster as ActiveCaster | null
       syncConsumableResourcesToBattle(player, head, liveBattle, strikeCaster?.stats.maxHitpoints, strikeCaster?.stats.maxManapoints)
+      if (hpSpentStrikeCost > 0 && liveBattle) {
+        onUnitHpLost(liveBattle, liveBattle.player, hpSpentStrikeCost, liveBattle.elapsedSeconds, true)
+        interruptDeadUnits(liveBattle)
+        if (liveBattle.enemies.every((e) => !e.isAlive) && liveBattle.outcome === CombatOutcome.Running) {
+          liveBattle.outcome = CombatOutcome.PlayerWon
+          settleWaveEndShields(liveBattle, null)
+        }
+      }
       if (hpCost > 0 && strikeCaster) {
         strikeCaster.hitpoints = player.state.hitpoints
         strikeCaster.manapoints = player.state.manapoints
@@ -1667,25 +1698,35 @@ export function activateInstantConsumables(
         ? (evalCaster as ActiveCaster | null)
         : null)
 
-    if (definition.manaCostRatio > 0) {
+    if (definition.manaCostRatio > 0 || definition.currentManaCostRatio > 0) {
       ensureEvalContext()
       targetCombatUnit =
         liveBattle?.player ??
         (head.expedition?.phase === CombatExpeditionPhase.Combat
           ? (evalCaster as ActiveCaster | null)
           : null)
-      const selfManaCost = resolveConsumableManaCost(
-        item,
-        definition.manaCostRatio,
-        (targetCombatUnit ?? evalCaster!).stats,
-      )
+      const fixedManaCost =
+        definition.manaCostRatio > 0
+          ? resolveConsumableManaCost(
+              item,
+              definition.manaCostRatio,
+              (targetCombatUnit ?? evalCaster!).stats,
+            )
+          : 0
       const availableMana = targetCombatUnit ? targetCombatUnit.manapoints : player.state.manapoints
-      if (availableMana < selfManaCost - 1e-9) continue
-      const nextMana = Math.max(0, availableMana - selfManaCost)
-      if (targetCombatUnit) {
-        targetCombatUnit.manapoints = nextMana
+      if (fixedManaCost > 0 && availableMana < fixedManaCost - 1e-9) continue
+      const currentManaCost =
+        definition.currentManaCostRatio > 0
+          ? Math.max(0, availableMana) * definition.currentManaCostRatio
+          : 0
+      const totalManaCost = fixedManaCost + currentManaCost
+      if (totalManaCost > 0) {
+        const nextMana = Math.max(0, availableMana - totalManaCost)
+        if (targetCombatUnit) {
+          targetCombatUnit.manapoints = nextMana
+        }
+        player.state.manapoints = nextMana
       }
-      player.state.manapoints = nextMana
     }
 
     const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster)
@@ -1775,8 +1816,53 @@ export function activateInstantConsumables(
         player.markDirty(PlayerSectionKind.ActionQueue)
       }
     }
+    let cleansedNames: string[] | null = null
+    if (hasCleanse) {
+      if (liveBattle && liveBattle.outcome === CombatOutcome.Running && liveBattle.player.isAlive) {
+        cleansedNames = liveBattle.player.cleanseDebuffs(
+          definition.cleanseDebuffCount,
+          definition.cleanseAllDebuffs,
+        )
+        if (cleansedNames.length > 0 && head.expedition?.playerState) {
+          head.expedition = {
+            ...head.expedition,
+            playerState: {
+              ...head.expedition.playerState,
+              buffs: liveBattle.player.buffs.map((b) => ({ ...b })),
+            },
+          }
+          player.markDirty(PlayerSectionKind.ActionQueue)
+        }
+      } else if (
+        head.expedition?.phase === CombatExpeditionPhase.Combat &&
+        head.expedition.outcome === CombatOutcome.Running &&
+        head.expedition.playerState
+      ) {
+        const res = cleanseSnapshotDebuffs(
+          head.expedition.playerState.buffs,
+          definition.cleanseDebuffCount,
+          definition.cleanseAllDebuffs,
+        )
+        cleansedNames = res.removedNames
+        if (res.removedNames.length > 0) {
+          head.expedition = {
+            ...head.expedition,
+            playerState: {
+              ...head.expedition.playerState,
+              buffs: res.nextBuffs,
+            },
+          }
+          player.markDirty(PlayerSectionKind.ActionQueue)
+        }
+      }
+    }
     if (rawBuffs) {
       for (const buff of rawBuffs) {
+        // 战内限定或单次挡伤状态（如天罡护体）不进入战外持久化 Buff 列表，防跨波或消耗后回写复活。
+        const isCombatOnly =
+          buff.resetOnWave === true ||
+          (typeof buff.nextHitDamageBlockRatio === 'number' && buff.nextHitDamageBlockRatio > 0)
+        if (isCombatOnly) continue
         const buffId = String(buff.buffId)
         const duration = typeof buff.durationSeconds === 'number' ? buff.durationSeconds : 0
         const name = typeof buff.name === 'string' ? buff.name : buffId
@@ -1864,7 +1950,9 @@ export function activateInstantConsumables(
         ? `自动使用 ${item.name}，恢复 ${formatTrimmedFixed(healed, 2)} 点气血。`
         : shieldGain > 0
           ? `自动使用 ${item.name}，获得 ${formatTrimmedFixed(shieldGain, 2)} 点护盾。`
-          : `自动使用 ${item.name}。`
+          : cleansedNames && cleansedNames.length > 0
+            ? `自动使用 ${item.name}，解除 ${cleansedNames.join('、')}。`
+            : `自动使用 ${item.name}。`
     events.add({
       atTicks,
       code: 'auto-use.activated',

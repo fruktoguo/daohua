@@ -8,6 +8,7 @@ import { useForumStore } from '../game/forumStore'
 import { useMarketStore } from '../game/marketStore'
 import { useSimulatorStore } from '../game/simulator/simulatorStore'
 import { useZongmenStore } from '../game/zongmenStore'
+import { useDongfuStore } from '../game/dongfuStore'
 import { gameLogService } from '../logging/gameLogService'
 import { useLogUnreadStore } from '../logging/logUnreadStore'
 import { useUiStore } from '../uiStore'
@@ -330,18 +331,21 @@ function activateSession(info: StoredAccountInfo | null): void {
   ui.setTutorialOverlayActive(false)
   ui.setTutorialMapFocusNodeId(null)
   ui.setMapFocusNodeId(null)
+  ui.setExplorationFocusNodeId(null)
   ui.setGuideFocusPostId(null)
   ui.clearEvictedDeviceAccounts()
   useMailStore.getState().reset()
   useCheckinStore.getState().reset()
   useForumStore.getState().reset()
   useZongmenStore.getState().reset()
+  useDongfuStore.getState().reset()
   useSimulatorStore.getState().resetSession()
   useAvatarStore.getState().reset(true)
   const market = useMarketStore.getState()
   market.setSelectedItemId(null)
   market.setActiveTab('browse')
   market.setNpcOfferBadgeCount(0)
+  market.resetTrackedOrders()
   market.resetFilters()
   useGameStore.getState().resetGameStore()
   // 不等 App 刷新才切换收藏归属，同角色重登也断开旧任务。

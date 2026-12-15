@@ -1,6 +1,7 @@
 import { normalizePlayerAvatarId, useAvatarStore } from '../game/avatarStore'
 import { useGameStore } from '../game/gameStore'
 import { useMailStore } from '../game/mailStore'
+import { useMarketStore } from '../game/marketStore'
 import { useCheckinStore } from '../game/checkinStore'
 import { useForumStore } from '../game/forumStore'
 import { useSocialStore } from '../game/socialStore'
@@ -447,6 +448,8 @@ export class GameClient {
    * @param requestId 需要独立核对原请求时由调用方先生成。
    */
   private readonly zongmenRequests = new Set<string>()
+  private readonly dongfuRequests = new Set<string>()
+  private readonly lingtianRequests = new Set<string>()
 
   sendCommand<T extends object>(command: string, payload: T, expectedStateVersion = 0,
     onResult?: (ok: boolean, code?: string) => void, requestId = createRequestId()): boolean {
@@ -468,6 +471,14 @@ export class GameClient {
         expectedStateVersion,
       }))
       if (command.startsWith('zongmen.')) this.zongmenRequests.add(requestId)
+      if (command.startsWith('dongfu.')) this.dongfuRequests.add(requestId)
+      if (command.startsWith('lingtian.')) this.lingtianRequests.add(requestId)
+      if (command === 'market.cancel') {
+        const orderId = (payload as { orderId?: unknown }).orderId
+        if (typeof orderId === 'string' && orderId.length > 0) {
+          useMarketStore.getState().markLocallyCancelledOrder(orderId)
+        }
+      }
       this.trackRequest(requestId, onResult, command === 'trait.awaken', command)
       return true
     } catch {
@@ -819,6 +830,8 @@ export class GameClient {
       this.finishRequest(requestId, false)
       this.awaitingReconnectRequests.set(requestId, command)
       if (this.zongmenRequests.delete(requestId)) window.dispatchEvent(new Event('daohua:zongmen-result'))
+      if (this.dongfuRequests.delete(requestId)) window.dispatchEvent(new Event('daohua:dongfu-result'))
+      if (this.lingtianRequests.delete(requestId)) window.dispatchEvent(new Event('daohua:lingtian-result'))
       useGameStore.getState().setNotice(getT()(isAwakening ? 'app.awakeningPool.pending' : 'common.net.requestTimeout'))
     }, GameClient.REQUEST_TIMEOUT_MS)
     this.pendingRequests.set(requestId, { timer, onResult, command })
@@ -847,6 +860,14 @@ export class GameClient {
       this.zongmenRequests.clear()
       window.dispatchEvent(new Event('daohua:zongmen-result'))
     }
+    if (this.dongfuRequests.size > 0) {
+      this.dongfuRequests.clear()
+      window.dispatchEvent(new Event('daohua:dongfu-result'))
+    }
+    if (this.lingtianRequests.size > 0) {
+      this.lingtianRequests.clear()
+      window.dispatchEvent(new Event('daohua:lingtian-result'))
+    }
   }
 
   private markPendingRequestsAwaitingReconnect(): void {
@@ -859,6 +880,14 @@ export class GameClient {
     if (this.zongmenRequests.size > 0) {
       this.zongmenRequests.clear()
       window.dispatchEvent(new Event('daohua:zongmen-result'))
+    }
+    if (this.dongfuRequests.size > 0) {
+      this.dongfuRequests.clear()
+      window.dispatchEvent(new Event('daohua:dongfu-result'))
+    }
+    if (this.lingtianRequests.size > 0) {
+      this.lingtianRequests.clear()
+      window.dispatchEvent(new Event('daohua:lingtian-result'))
     }
     if (this.awaitingReconnectRequests.size > 0) {
       useGameStore.getState().setNotice(getT()('common.net.requestAwaitingReconnect'))
@@ -1001,6 +1030,8 @@ export class GameClient {
             this.awaitingReconnectRequests.get(result.requestId)
           this.awaitingReconnectRequests.delete(result.requestId)
           if (this.zongmenRequests.delete(result.requestId)) window.dispatchEvent(new Event('daohua:zongmen-result'))
+          if (this.dongfuRequests.delete(result.requestId)) window.dispatchEvent(new Event('daohua:dongfu-result'))
+          if (this.lingtianRequests.delete(result.requestId)) window.dispatchEvent(new Event('daohua:lingtian-result'))
           // 超 15s 晚到的回执仍要合入快照：pending 计时器只负责超时提示，资产差额仅由回执
           // 携带（推送基线已前移后不再重发），整帧丢弃会造成永久缺失；过旧/重复内容
           // 由 applyPatch/applySnapshot 的版本门禁幂等丢弃，requestId 必须与信封一致。
@@ -1032,6 +1063,9 @@ export class GameClient {
           if (result.code !== 'AWAKENING_SETTLEMENT_UNKNOWN' && finishPendingAwakening(sourcePlayerId, result.requestId)
             && result.code === 'AWAKENING_CATALOG_CHANGED') void refreshTraitCatalog()
           this.finishRequest(result.requestId, result.succeeded, result.code)
+          if (result.succeeded && trackedCommand === 'market.place') {
+            useMarketStore.getState().bumpOrdersDirty()
+          }
           if (result.succeeded && result.data && typeof result.data === 'object') {
             const custom = result.data as Record<string, unknown>
             if (Array.isArray(custom.awakenedTraits) && custom.awakenedTraits.length > 0) {
@@ -1067,6 +1101,12 @@ export class GameClient {
             this.awaitingReconnectRequests.delete(error.requestId)
             if (this.zongmenRequests.delete(error.requestId)) {
               window.dispatchEvent(new Event('daohua:zongmen-result'))
+            }
+            if (this.dongfuRequests.delete(error.requestId)) {
+              window.dispatchEvent(new Event('daohua:dongfu-result'))
+            }
+            if (this.lingtianRequests.delete(error.requestId)) {
+              window.dispatchEvent(new Event('daohua:lingtian-result'))
             }
           }
           if (error.code === 'GAME_DATA_MISMATCH') {

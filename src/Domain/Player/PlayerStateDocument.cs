@@ -73,7 +73,11 @@ public sealed record PlayerProgressionState(
     /// <summary>当前生效的金丹道途标识（未结丹为 null；可缺省解码）。</summary>
     string? JindanActivePathId = null,
     /// <summary>全部已证金丹道途的永久最高品阶映射（道途 ID → 1..9；可缺省解码）。</summary>
-    IReadOnlyDictionary<string, int>? JindanPathGrades = null);
+    IReadOnlyDictionary<string, int>? JindanPathGrades = null,
+    /// <summary>首次凝丹前通过「选择道途」选定的备劫道途标识（未选或已成丹收尾后为 null；可缺省解码）。</summary>
+    string? JindanSelectedPathId = null,
+    /// <summary>尚未正式凝丹的各金丹道途已渡重数映射（道途 ID → 1..9；重选道途独立保留；可缺省解码）。</summary>
+    IReadOnlyDictionary<string, int>? JindanPendingWaves = null);
 
 /// <summary>世界地理坐标与探索种子快照 DTO</summary>
 public sealed record PlayerWorldStateDocument(
@@ -91,8 +95,21 @@ public sealed record PlayerWorldStateDocument(
     /// <summary>命石刻印的传送点槽位列表（支持多槽位扩展；可缺省解码为 null）。</summary>
     IReadOnlyList<Domain.World.TeleportAnchorState>? TeleportAnchors = null,
     /// <summary>命石瞬息传送独立冷却截止时刻（Unix 秒；可缺省解码为 0）。</summary>
-    double MingshiTeleportCooldownUntilUnixSeconds = 0)
+    double MingshiTeleportCooldownUntilUnixSeconds = 0,
+    /// <summary>身处宗门或洞府驻地时挂靠的大地图锚点节点 ID（公共大地图节点为 null；可缺省解码为 null）。</summary>
+    string? AnchorNodeId = null,
+    /// <summary>当前有效锚点下的灵田合并采集池投影（可缺省解码为 null）。</summary>
+    IReadOnlyList<Domain.World.PlayerLingtianPoolState>? LingtianPools = null,
+    /// <summary>灵田合并采集池投影所属大地图锚点 ID（防跨锚点泄漏；可缺省解码为 null）。</summary>
+    string? LingtianPoolAnchorNodeId = null)
 {
+    /// <summary>当前生效的大地图锚点节点 ID：身处宗门/洞府时返回挂靠大地图节点，其余返回物理 NodeId。</summary>
+    [JsonIgnore]
+    public string EffectiveWorldNodeId =>
+        !string.IsNullOrWhiteSpace(AnchorNodeId) && Domain.World.DongfuRules.IsResidenceNodeId(NodeId)
+            ? AnchorNodeId!
+            : NodeId;
+
     /// <summary>当前位置生效的节点建筑效果；投影属于其他节点或缺失时返回空集（与聚合侧同名语义一致）。计算属性不参与持久化。</summary>
     [JsonIgnore]
     public Domain.World.BuildingEffectSet EffectiveNodeBuildingEffects =>
@@ -269,10 +286,15 @@ public sealed partial class PlayerAggregate
                 Progression.TiliValue,
                 Progression.TiliUpdatedAtUnixSeconds,
                 Progression.Jindan.ActivePathId,
-                Progression.Jindan.ExportGrades()),
+                Progression.Jindan.ExportGrades(),
+                Progression.Jindan.SelectedPathId,
+                Progression.Jindan.ExportPendingWaves()),
             new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress, World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray(),
                 World.TeleportAnchors.Count > 0 ? World.TeleportAnchors.ToArray() : null,
-                World.MingshiTeleportCooldownUntilUnixSeconds),
+                World.MingshiTeleportCooldownUntilUnixSeconds,
+                World.AnchorNodeId,
+                World.LingtianPools.Count > 0 ? World.LingtianPools.ToArray() : null,
+                World.LingtianPoolAnchorNodeId),
             new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints, Combat.AttackPower, Combat.Defense, Resources.RegenCarrySeconds) { Skills = Combat.Skills, Buffs = Combat.Buffs, TalismanCooldowns = Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
             GetCachedBuffs(),
             GetCachedEquippedInstances(),
@@ -556,7 +578,9 @@ public sealed partial class PlayerAggregate
             state.Progression.GenjiUnlocked);
         aggregate.Progression.Jindan.Apply(
             state.Progression.JindanActivePathId,
-            state.Progression.JindanPathGrades);
+            state.Progression.JindanPathGrades,
+            state.Progression.JindanSelectedPathId,
+            state.Progression.JindanPendingWaves);
         aggregate.Progression.TiliValue = state.Progression.TiliValue;
         aggregate.Progression.TiliUpdatedAtUnixSeconds = state.Progression.TiliUpdatedAtUnixSeconds;
         if (state.Progression.TraitIds is { Count: > 0 } traitIds)
@@ -631,6 +655,18 @@ public sealed partial class PlayerAggregate
         if (!double.IsFinite(state.World.MingshiTeleportCooldownUntilUnixSeconds) || state.World.MingshiTeleportCooldownUntilUnixSeconds < 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "命石传送冷却时间无效。");
         aggregate.World.MingshiTeleportCooldownUntilUnixSeconds = state.World.MingshiTeleportCooldownUntilUnixSeconds;
+        aggregate.World.AnchorNodeId = !string.IsNullOrWhiteSpace(state.World.AnchorNodeId) && state.World.AnchorNodeId.Length <= 128
+            ? state.World.AnchorNodeId.Trim()
+            : null;
+        foreach (var pool in state.World.LingtianPools ?? [])
+        {
+            if (pool is null || !pool.IsValid)
+                throw new DomainException(DomainErrorCode.InvalidArgument, "灵田采集池投影记录无效。");
+            aggregate.World.LingtianPools.Add(pool);
+        }
+        aggregate.World.LingtianPoolAnchorNodeId = !string.IsNullOrWhiteSpace(state.World.LingtianPoolAnchorNodeId) && state.World.LingtianPoolAnchorNodeId.Length <= 128
+            ? state.World.LingtianPoolAnchorNodeId.Trim()
+            : null;
         aggregate.Resources.Hitpoints = hasParticipationReference
             ? Math.Max(0.0, state.Combat.Hitpoints)
             : Math.Clamp(state.Combat.Hitpoints, 0.0, state.Combat.MaxHitpoints);
@@ -797,7 +833,11 @@ public sealed partial class PlayerAggregate
             restored.Progression.HeavenGate.Entered,
             restored.Progression.HeavenGate.RerollCount);
         Progression.Genji.Apply(restored.Progression.Genji.Points, restored.Progression.Genji.Unlocked);
-        Progression.Jindan.Apply(restored.Progression.Jindan.ActivePathId, restored.Progression.Jindan.ExportGrades());
+        Progression.Jindan.Apply(
+            restored.Progression.Jindan.ActivePathId,
+            restored.Progression.Jindan.ExportGrades(),
+            restored.Progression.Jindan.SelectedPathId,
+            restored.Progression.Jindan.ExportPendingWaves());
         Progression.TiliValue = restored.Progression.TiliValue;
         Progression.TiliUpdatedAtUnixSeconds = restored.Progression.TiliUpdatedAtUnixSeconds;
         Progression.UnlockedTraits.Clear();
@@ -1044,7 +1084,9 @@ public sealed partial class PlayerAggregate
                 Progression.TiliValue,
                 Progression.TiliUpdatedAtUnixSeconds,
                 Progression.Jindan.ActivePathId,
-                Progression.Jindan.ExportGrades()),
+                Progression.Jindan.ExportGrades(),
+                Progression.Jindan.SelectedPathId,
+                Progression.Jindan.ExportPendingWaves()),
             Progression.RealmLevelVersion,
             Progression.TraitIds.Version,
             Progression.DefeatedMonsterIds.Version,
@@ -1057,7 +1099,10 @@ public sealed partial class PlayerAggregate
             new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress,
                 World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray(),
                 World.TeleportAnchors.Count > 0 ? World.TeleportAnchors.ToArray() : null,
-                World.MingshiTeleportCooldownUntilUnixSeconds),
+                World.MingshiTeleportCooldownUntilUnixSeconds,
+                World.AnchorNodeId,
+                World.LingtianPools.Count > 0 ? World.LingtianPools.ToArray() : null,
+                World.LingtianPoolAnchorNodeId),
             World.AttributeInputVersion),
         PlayerSectionKind.Combat => new CombatCheckpoint(
             new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints,

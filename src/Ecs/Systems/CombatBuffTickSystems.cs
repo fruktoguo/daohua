@@ -274,6 +274,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                     AttackerShieldAfter = unit.Shield,
                     TargetShieldAfter = unit.Shield
                 });
+                CombatFormationReactions.OnUnitHpLost(encounter, unit, loss, at, allowXuejiAccumulate: true, directEvents: events);
             }
         }
         var mpDrainRatio = unit.BuffTotal(BuffEffectChannel.MaxMpDrainPerSecondRatio);
@@ -283,15 +284,17 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
         }
     }
 
-    /// <summary>结算金丹天劫道途周期磨炼：流光每 10 秒劫云 +1 层「疾雷」、长生每 5 秒对玩家降固定真伤。</summary>
+    /// <summary>结算金丹天劫道途周期磨炼：流光每 10 秒叠「疾雷」、长生每 5 秒双方真伤并 2 秒后玩家全额返还、青华每秒 10% 当前血镜像伤劫云、沧溟劫云有蓝时每秒 10% 当前蓝镜像抽劫云蓝。</summary>
     private static void AdvanceTribulationTrialTicks(CombatEncounterState encounter, CombatTribulationTrial trial,
         double at, bool regenTick, bool secondTick, ref List<CombatEvent>? events)
     {
+        if (encounter.Enemies.Count == 0) return;
+        var cloud = encounter.Enemies[0];
+        var player = encounter.Player;
         if (secondTick && trial.GainJileiEvery10Seconds && at > 1e-9
             && Math.Abs(at / 10.0 - Math.Round(at / 10.0)) <= 1e-9
-            && encounter.Enemies.Count > 0 && encounter.Enemies[0].IsAlive)
+            && cloud.IsAlive)
         {
-            var cloud = encounter.Enemies[0];
             var cur = cloud.BuffStacks(CombatDebuffRules.JileiBuffId);
             var next = Math.Min(99.0, cur + 1.0);
             cloud.SetBuff(new CombatBuffState(
@@ -302,16 +305,88 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                 ResetOnWave: true,
                 Effects: [new BuffEffect(BuffEffectChannel.ActionSpeedPoints, 10.0)]));
         }
-        if (regenTick && trial.PeriodicTrueDamageEvery5Seconds > 0
-            && encounter.Player.IsAlive && encounter.Enemies.Count > 0 && encounter.Enemies[0].IsAlive)
+        // 青华道途（治疗）：每秒扣除玩家 10% 当前生命（绕盾不致死、不触发蓄意/反伤），将实际扣除量等额同步扣除劫云生命（无视劫云免伤）。
+        if (secondTick && trial.PlayerCurrentHpMirrorDrainPerSecondRatio > 0
+            && player.IsAlive && cloud.IsAlive)
         {
-            var cloud = encounter.Enemies[0];
-            var player = encounter.Player;
-            var settled = CombatDamageSettlement.Apply(encounter, cloud, player, trial.PeriodicTrueDamageEvery5Seconds);
-            if (settled.Damage > 0)
+            var loss = player.Hitpoints * trial.PlayerCurrentHpMirrorDrainPerSecondRatio;
+            if (loss > 1e-9)
             {
-                encounter.StatsBook?.RecordHit(cloud, player, CombatDamageKind.True, settled.Damage, 0, trial.PathId);
-                (events ??= []).Add(new CombatEvent(at, cloud.Id, player.Id, settled.Damage, true, CombatDamageKind.True, player.Hitpoints)
+                var playerBefore = player.Hitpoints;
+                player.Hitpoints = Math.Max(0, playerBefore - loss);
+                var actualLoss = playerBefore - player.Hitpoints;
+                player.SyncDerivedStacks();
+                if (actualLoss > 1e-9)
+                {
+                    encounter.StatsBook?.RecordHit(cloud, player, CombatDamageKind.True, actualLoss, 0, CombatDebuffRules.KurongJieqiBuffId);
+                    (events ??= []).Add(new CombatEvent(at, cloud.Id, player.Id, actualLoss, true, CombatDamageKind.True, player.Hitpoints)
+                    {
+                        AbilityId = CombatDebuffRules.KurongJieqiBuffId,
+                        AttackerManapointsAfter = cloud.Manapoints,
+                        TargetManapointsAfter = player.Manapoints,
+                        AttackerShieldAfter = cloud.Shield,
+                        TargetShieldAfter = player.Shield
+                    });
+                    CombatFormationReactions.OnUnitHpLost(encounter, player, actualLoss, at, allowXuejiAccumulate: true, directEvents: events);
+                    if (!cloud.IsAlive) return;
+                    var cloudBefore = cloud.Hitpoints;
+                    cloud.Hitpoints = Math.Max(0, cloudBefore - actualLoss);
+                    var cloudLoss = cloudBefore - cloud.Hitpoints;
+                    if (!cloud.IsAlive)
+                    {
+                        cloud.Shield = 0;
+                        CombatQingtianRules.ClearStacks(encounter, cloud);
+                        CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, cloud);
+                        encounter.NotifyAliveCountsChanged();
+                    }
+                    cloud.SyncDerivedStacks();
+                    if (cloudLoss > 1e-9)
+                    {
+                        encounter.StatsBook?.RecordHit(player, cloud, CombatDamageKind.True, cloudLoss, 0, CombatDebuffRules.KurongJieqiBuffId);
+                        events.Add(new CombatEvent(at, player.Id, cloud.Id, cloudLoss, true, CombatDamageKind.True, cloud.Hitpoints)
+                        {
+                            AbilityId = CombatDebuffRules.KurongJieqiBuffId,
+                            AttackerManapointsAfter = player.Manapoints,
+                            TargetManapointsAfter = cloud.Manapoints,
+                            AttackerShieldAfter = player.Shield,
+                            TargetShieldAfter = cloud.Shield
+                        });
+                        CombatFormationReactions.OnUnitHpLost(encounter, cloud, cloudLoss, at, allowXuejiAccumulate: true, directEvents: events);
+                    }
+                }
+            }
+        }
+        // 沧溟道途（灵力）：劫云当前灵力 > 0 时每秒扣除玩家 10% 当前灵力并等额同步扣除劫云灵力；劫云灵力归零后噬灵雷域立即失效。
+        if (secondTick && trial.PlayerCurrentMpMirrorDrainPerSecondRatio > 0
+            && player.IsAlive && cloud.IsAlive)
+        {
+            if (cloud.Manapoints <= 1e-9)
+            {
+                player.RemoveBuffsWhere(static b => CombatDebuffRules.BaseBuffId(b.BuffId) == CombatDebuffRules.ShilingLeiyuBuffId);
+            }
+            else if (player.Manapoints > 1e-9)
+            {
+                var drain = player.Manapoints * trial.PlayerCurrentMpMirrorDrainPerSecondRatio;
+                var beforeMp = player.Manapoints;
+                player.Manapoints = Math.Max(0, beforeMp - drain);
+                var actualDrain = beforeMp - player.Manapoints;
+                if (actualDrain > 1e-9)
+                    cloud.Manapoints = Math.Max(0, cloud.Manapoints - actualDrain);
+                if (cloud.Manapoints <= 1e-9)
+                    player.RemoveBuffsWhere(static b => CombatDebuffRules.BaseBuffId(b.BuffId) == CombatDebuffRules.ShilingLeiyuBuffId);
+            }
+        }
+        // 长生道途（生命）：每 5 秒对双方各造成 N×基准生命值真实伤害（绕盾、不触发蓄意/反伤），对玩家造成的伤害 2 秒后全额返还。
+        if (regenTick && trial.PeriodicTrueDamageEvery5Seconds > 0
+            && player.IsAlive && cloud.IsAlive)
+        {
+            var amount = trial.PeriodicTrueDamageEvery5Seconds;
+            var playerSettled = CombatDamageSettlement.Apply(encounter, cloud, player, amount,
+                accumulateXuyi: false, bypassShield: true, countQingtian: false, isDirectHit: false);
+            if (playerSettled.Damage > 0)
+            {
+                encounter.StatsBook?.RecordHit(cloud, player, CombatDamageKind.True, playerSettled.Damage, 0, trial.PathId);
+                (events ??= []).Add(new CombatEvent(at, cloud.Id, player.Id, playerSettled.Damage, true, CombatDamageKind.True, player.Hitpoints)
                 {
                     AbilityId = trial.PathId,
                     AttackerManapointsAfter = cloud.Manapoints,
@@ -319,6 +394,29 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                     AttackerShieldAfter = cloud.Shield,
                     TargetShieldAfter = player.Shield
                 });
+            }
+            if (player.IsAlive && playerSettled.Actual > 1e-9 && trial.PeriodicTrueDamageReturnDelaySeconds > 0)
+            {
+                var seq = (int)Math.Round(at);
+                player.SetBuff(JindanTribulationRules.CreateChangshengReturnBuff(
+                    playerSettled.Actual, at + trial.PeriodicTrueDamageReturnDelaySeconds, seq));
+            }
+            if (cloud.IsAlive)
+            {
+                var cloudSettled = CombatDamageSettlement.Apply(encounter, player, cloud, amount,
+                    accumulateXuyi: false, bypassShield: true, countQingtian: false, isDirectHit: false);
+                if (cloudSettled.Damage > 0)
+                {
+                    encounter.StatsBook?.RecordHit(player, cloud, CombatDamageKind.True, cloudSettled.Damage, 0, trial.PathId);
+                    (events ??= []).Add(new CombatEvent(at, player.Id, cloud.Id, cloudSettled.Damage, true, CombatDamageKind.True, cloud.Hitpoints)
+                    {
+                        AbilityId = trial.PathId,
+                        AttackerManapointsAfter = player.Manapoints,
+                        TargetManapointsAfter = cloud.Manapoints,
+                        AttackerShieldAfter = player.Shield,
+                        TargetShieldAfter = cloud.Shield
+                    });
+                }
             }
         }
     }
@@ -473,7 +571,11 @@ internal sealed class CombatXueshaUpkeepSystem : CombatBuffEffectSystem, ICombat
         }
         unit.Hitpoints = Math.Max(1d, before - unit.Stats.MaxHitpoints * 0.01);
         context.BuffTick.XueshaUpkeep = before - unit.Hitpoints;
-        if (context.BuffTick.XueshaUpkeep > 0) unit.SyncDerivedStacks();
+        if (context.BuffTick.XueshaUpkeep > 0)
+        {
+            unit.SyncDerivedStacks();
+            CombatFormationReactions.OnUnitHpLost(context.Encounter, unit, context.BuffTick.XueshaUpkeep, context.EffectAt, allowXuejiAccumulate: true);
+        }
     }
 }
 
@@ -537,11 +639,11 @@ internal sealed class CombatBuffExpirySystem : CombatBuffEffectSystem, ICombatBu
 
     internal static void Apply(CombatPhaseContext context)
     {
-        Expire(context.Encounter.PlayerAllies, context.EffectAt);
-        Expire(context.Encounter.Enemies, context.EffectAt);
+        Expire(context.Encounter.PlayerAllies, context.EffectAt, ref context.Events);
+        Expire(context.Encounter.Enemies, context.EffectAt, ref context.Events);
     }
 
-    private static void Expire(IReadOnlyList<CombatantState> side, double at)
+    private static void Expire(IReadOnlyList<CombatantState> side, double at, ref List<CombatEvent>? events)
     {
         for (var i = 0; i < side.Count; i++)
         {
@@ -552,6 +654,36 @@ internal sealed class CombatBuffExpirySystem : CombatBuffEffectSystem, ICombatBu
                 // 时间冻结单位仅允许冻结状态自身（如「归寂」）到期解除；若解除后已不再冻结，同刻到期的常规状态一并清理。
                 unit.RemoveBuffsWhere(buff => buff.EffectValue(BuffEffectChannel.FreezeUnitClock) > 0 && buff.ExpiresAtSeconds <= at + 1e-9);
                 if (unit.IsTimeFrozen) continue;
+            }
+            // 到期直接返还气血通道（如长生道途「长生返元」）：不吃治疗增幅、不受减疗影响、不触发生机绽放。
+            if (unit.IsAlive)
+            {
+                var delayedHeal = 0d;
+                for (var b = 0; b < unit.Buffs.Count; b++)
+                {
+                    var buff = unit.Buffs[b];
+                    if (buff.ExpiresAtSeconds > at + 1e-9) continue;
+                    var amount = buff.EffectValue(BuffEffectChannel.DelayedFlatHealOnExpire);
+                    if (amount > 0) delayedHeal += amount;
+                }
+                if (delayedHeal > 1e-9)
+                {
+                    var healed = Math.Min(unit.Stats.MaxHitpoints - unit.Hitpoints, delayedHeal);
+                    if (healed > 1e-9)
+                    {
+                        unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + healed);
+                        unit.SyncDerivedStacks();
+                        (events ??= []).Add(new CombatEvent(at, unit.Id, unit.Id, 0, true, CombatDamageKind.True, unit.Hitpoints)
+                        {
+                            AbilityId = CombatDebuffRules.ChangshengReturnBuffId,
+                            Healing = healed,
+                            AttackerManapointsAfter = unit.Manapoints,
+                            TargetManapointsAfter = unit.Manapoints,
+                            AttackerShieldAfter = unit.Shield,
+                            TargetShieldAfter = unit.Shield
+                        });
+                    }
+                }
             }
             unit.RemoveBuffsWhere(buff => buff.ExpiresAtSeconds <= at + 1e-9);
         }

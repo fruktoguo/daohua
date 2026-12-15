@@ -1,9 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { isActionAvailableAtNode } from '../game/actionCalculations'
 import { useGameStoreWhenVisible } from '../game/gameStore'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { formatNumber } from '../game/format'
 import { findEquipmentInCatalog, findItemInCatalog, resolveItemMetadata, resolveWorldLocationName } from '../game/ids'
+import { isResidenceNodeId } from '../game/queueLocation'
 import { applyWorldTravelSpeed, calculateWorldTravelSpeed } from '../game/worldTravelSpeed'
 import type { CombatantDefinition, MapNodeBuilding, TravelSegment, WorldEdgeDefinition, WorldNodeDefinition, WorldState } from '../game/types'
 import { useT } from '../i18n'
@@ -477,6 +479,7 @@ const MapNodeButton = memo(function MapNodeButton({
   const hasElite = (node.eliteEnemies?.length ?? 0) > 0
   const isSecret = Boolean(node.hidden)
   const isSect = nodeId.startsWith('node.zongmen.')
+  const isDongfu = nodeId.startsWith('node.dongfu.')
 
   const className = [
     'world-map-node',
@@ -488,6 +491,7 @@ const MapNodeButton = memo(function MapNodeButton({
     hasBoss ? 'has-boss' : '',
     isSecret ? 'is-secret' : '',
     isSect ? 'is-sect' : '',
+    isDongfu ? 'is-dongfu' : '',
     isDestination ? 'is-destination' : '',
   ]
     .filter(Boolean)
@@ -506,8 +510,14 @@ const MapNodeButton = memo(function MapNodeButton({
       style={{ left: `${xPx}px`, top: `${yPx}px` }}
       type="button"
     >
-      {(isGateway || hasElite || hasBoss) && (
+      {(isGateway || hasElite || hasBoss || isSect || isDongfu) && (
         <span aria-hidden="true" className="world-map-node-badges">
+          {isSect && (
+            <span className="world-map-node-badge is-sect">{t('combat.map.sectBadge')}</span>
+          )}
+          {isDongfu && (
+            <span className="world-map-node-badge is-dongfu">{t('combat.map.dongfuBadge')}</span>
+          )}
           {isGateway && (
             <span className="world-map-node-badge is-gateway">{t('combat.map.gatewayBadge')}</span>
           )}
@@ -603,6 +613,8 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   const pendingFocusNodeIdRef = useRef<string | null>(null)
   const [focusRequestSeq, setFocusRequestSeq] = useState(0)
   const mapFocusNodeId = useUiStore(state => state.mapFocusNodeId)
+  const setActiveTab = useUiStore(state => state.setActiveTab)
+  const navigateToExplorationNode = useUiStore(state => state.navigateToExplorationNode)
   useEffect(() => {
     if (hidden) {
       setTravelModalOpen(false)
@@ -1321,9 +1333,13 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
     const list: { itemId: string; name: string; quantity: number }[] = []
     const seen = new Set<string>()
 
-    for (const actionId of selectedNode.availableActionIds) {
-      const action = actions.find(a => a.id === actionId)
-      if (!action?.yields) continue
+    // 与历练页、服务端准入同源：按行动的地点白名单判定，而非节点 availableActionIds 声明，
+    // 避免节点漏声明时地图详情少显示此地可执行的项目（采集资源、讨伐等）；
+    // 全图常驻/制造行动（无白名单）不属于某地专属资源，照旧排除
+    for (const action of actions) {
+      if (!action.availableNodeIds?.length) continue
+      if (action.hiddenFromCatalog || !isActionAvailableAtNode(action, selectedNode.nodeId)) continue
+      if (!action.yields) continue
       for (const yieldEntry of action.yields) {
         if (yieldEntry.kind !== 'item' || !yieldEntry.id) continue
         const itemId = yieldEntry.id
@@ -1553,13 +1569,16 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
               const toPx = toWorldPixel(to.x, to.y)
               const isPlanned = plannedEdges.has(edge.edgeId)
               const isCrossing = worldIndex.nodeOwner.get(edge.fromNodeId) !== worldIndex.nodeOwner.get(edge.toNodeId)
+              const isSectEdge = edge.edgeId.startsWith('edge.zongmen.')
+              const isDongfuEdge = edge.edgeId.startsWith('edge.dongfu.')
+              const isInstantEdge = edge.durationSeconds <= 0 || isSectEdge || isDongfuEdge
               const curve = getEdgeCurve(fromPx, toPx, edge.edgeId)
               const curvePath = `M ${fromPx.x} ${fromPx.y} Q ${curve.controlX} ${curve.controlY} ${toPx.x} ${toPx.y}`
 
               return (
                 <g
-                  aria-label={t('combat.map.edgeAria', { from: from.name, to: to.name, distance: distance.toFixed(1) })}
-                  className={`world-map-edge-group${isPlanned ? ' is-planned' : ''}${isCrossing ? ' is-crossing' : ''}`}
+                  aria-label={t('combat.map.edgeAria', { from: from.name, to: to.name, distance: isInstantEdge ? '0' : distance.toFixed(1) })}
+                  className={`world-map-edge-group${isPlanned ? ' is-planned' : ''}${isCrossing ? ' is-crossing' : ''}${isSectEdge ? ' is-sect-edge' : ''}${isDongfuEdge ? ' is-dongfu-edge' : ''}`}
                   key={edge.edgeId}
                 >
                   {/* 宽容度高的透明交互拾取层 (28px) */}
@@ -1568,16 +1587,18 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                   <path className="world-map-edge-bg" d={curvePath} />
                   {/* 核心主路径 */}
                   <path className="world-map-edge-line" d={curvePath} />
-                  {/* 距离文字标注 */}
-                  <text
-                    className="world-map-edge-label-text"
-                    dominantBaseline="central"
-                    textAnchor="middle"
-                    x={curve.labelX}
-                    y={curve.labelY}
-                  >
-                    {t('combat.map.edgeDistance', { distance: distance.toFixed(1) })}
-                  </text>
+                  {/* 距离文字标注（宗门/洞府 0 秒直连边省略文字，避免双驻地同锚点叠字） */}
+                  {!isInstantEdge && (
+                    <text
+                      className="world-map-edge-label-text"
+                      dominantBaseline="central"
+                      textAnchor="middle"
+                      x={curve.labelX}
+                      y={curve.labelY}
+                    >
+                      {t('combat.map.edgeDistance', { distance: distance.toFixed(1) })}
+                    </text>
+                  )}
                 </g>
               )
             })}
@@ -1655,7 +1676,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                   onClick={() => {
                     const markup = buildLocationChatMarkup(
                       selectedNode.nodeId,
-                      selectedNode.nodeId.startsWith('node.zongmen.') ? selectedNode.name : undefined,
+                      isResidenceNodeId(selectedNode.nodeId) ? selectedNode.name : undefined,
                     )
                     shareToChat(markup)
                   }}
@@ -1665,7 +1686,14 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                   <Icon name="chat" size={13} /> {t('combat.chat.shareToChat')}
                 </button>
               </div>
-              <p>{selectedNode.description}</p>
+              <p>
+                {selectedNode.description
+                  || (isResidenceNodeId(selectedNode.nodeId)
+                    ? t(selectedNode.nodeId.startsWith('node.dongfu.')
+                      ? 'combat.map.dongfuResidenceDesc'
+                      : 'combat.map.sectResidenceDesc')
+                    : '')}
+              </p>
             </header>
 
             <div className="world-location-sections">
@@ -1816,9 +1844,9 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
               )}
             </div>
 
-            {/* 底部大横条按钮：仅在非当前地点显示 */}
-            {!atSelectedNode && (
-              <div className="world-location-actions">
+            {/* 底部操作区：赶路入口仅在非当前地点显示；「查看此地历练」对当前地点及大世界常规节点可用（异地宗门驻地不作为自动赶路预约点） */}
+            <div className="world-location-actions">
+              {!atSelectedNode && (
                 <button
                   className="confirm-primary world-travel-btn is-ready"
                   data-tour="travel-plan"
@@ -1830,17 +1858,30 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                     ? <><Icon name="hourglass" size={13} /> {t('combat.map.travelling')}</>
                     : <><Icon name="walk" size={13} /> {t('combat.map.planTravel')}</>}
                 </button>
-                {activeTravel && (
-                  <button
-                    className="danger world-stop-btn"
-                    onClick={() => setPendingStopTravelId(activeTravel.entryId)}
-                    type="button"
-                  >
-                    {t('combat.map.stopTravel')}
-                  </button>
-                )}
-              </div>
-            )}
+              )}
+              {(atSelectedNode || !isResidenceNodeId(selectedNode.nodeId)) && (
+                <button
+                  className={`world-explore-btn${atSelectedNode ? ' is-ready' : ''}`}
+                  onClick={() => {
+                    if (atSelectedNode) setActiveTab('exploration')
+                    else navigateToExplorationNode(selectedNode.nodeId)
+                  }}
+                  type="button"
+                >
+                  <Icon name="exploration" size={13} />
+                  {t('combat.map.viewLocationActions')}
+                </button>
+              )}
+              {!atSelectedNode && activeTravel && (
+                <button
+                  className="danger world-stop-btn"
+                  onClick={() => setPendingStopTravelId(activeTravel.entryId)}
+                  type="button"
+                >
+                  {t('combat.map.stopTravel')}
+                </button>
+              )}
+            </div>
           </>
         ) : (
           <p className="world-map-select-prompt">{t('combat.map.selectPrompt')}</p>

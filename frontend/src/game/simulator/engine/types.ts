@@ -564,8 +564,11 @@ export interface ConsumableDefinition {
   stackableSlotCount: number;
   uniqueEffectType: number;
   manaCostRatio: number;
+  currentManaCostRatio: number;
   hitpointRestoreRegenRatio: number;
   shieldMaxHpRatio: number;
+  cleanseDebuffCount: number;
+  cleanseAllDebuffs: boolean;
 }
 
 export interface ItemDefinition {

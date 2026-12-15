@@ -207,6 +207,7 @@ public static class TriggerWakePlanner
             "current-mana" or "missing-mana" => UnitChannel.Mana | UnitChannel.Stats,
             "current-mana-percentage" or "missing-mana-percentage" => UnitChannel.Mana | UnitChannel.Stats,
             "buff-stacks" => isShieldStatus ? UnitChannel.Hp : UnitChannel.Buff,
+            "debuff-count" or "debuff-stacks" => UnitChannel.Buff,
             SkillTriggerEvaluator.CastingAbilityCondition => UnitChannel.Casting | UnitChannel.Alive,
             SkillTriggerEvaluator.CastingRemainingSecondsCondition => UnitChannel.Casting | UnitChannel.Alive | UnitChannel.Buff,
             "is-player" or "is-elite" or "is-boss" or "is-summon"

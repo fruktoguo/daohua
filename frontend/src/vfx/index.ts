@@ -463,6 +463,8 @@ export class CombatVfxRuntime {
     'item.nuyan-talisman': { vfxId: 'item.nuyan-talisman', mode: 'all-enemies', element: 'fire' },
     'item.jingtao-talisman': { vfxId: 'item.jingtao-talisman', mode: 'all-enemies', element: 'water' },
     'item.xuandun-talisman': { vfxId: 'item.xuandun-talisman', mode: 'self', element: 'earth' },
+    'item.jingsha-talisman': { vfxId: 'item.shenxing-talisman', mode: 'self', element: 'water' },
+    'item.tiangang-huti-talisman': { vfxId: 'item.xuandun-talisman', mode: 'self', element: 'gold' },
     'item.shenxing-talisman': { vfxId: 'item.shenxing-talisman', mode: 'self', element: 'wood' },
     'item.yinshen-talisman': { vfxId: 'item.yinshen-talisman', mode: 'self', element: 'water' },
     'item.xuanyuan-pill': { vfxId: 'item.xuanyuan-pill', mode: 'self' },
@@ -471,6 +473,7 @@ export class CombatVfxRuntime {
     'item.xumai-balm': { vfxId: 'item.xumai-balm', mode: 'self' },
     'item.dahuan-pill': { vfxId: 'item.dahuan-pill', mode: 'self' },
     'item.jiuzhuan-pill': { vfxId: 'item.jiuzhuan-pill', mode: 'self' },
+    'item.taiqing-huajie-pill': { vfxId: 'item.jiuzhuan-pill', mode: 'self' },
   }
 
   /** 播放全部战斗符箓与丹药的即时 PixelFX 激活特效（支持本机/盟友与斗法敌方镜像双侧施放） */

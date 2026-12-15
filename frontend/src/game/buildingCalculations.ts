@@ -2,6 +2,50 @@ import { getT } from '../i18n/index.ts'
 import type { BuildingModifiers, BuildingDefinition, MapNodeBuilding, NodeBuildingEffectSet } from './types'
 import type { PillTone } from '../components/PillLabel'
 
+/** 专属建筑「灵田」配置 ID（与服务端 LingtianRules.BuildingId 一致）。 */
+export const LINGTIAN_BUILDING_ID = 'building.lingtian'
+/** 宗门大殿配置 ID（仅宗门可用，无 1/4 效果折算）。 */
+export const ZONGMEN_HALL_BUILDING_ID = 'building.zongmen-dadian'
+/** 宗门/洞府通用建筑效果倍率（与服务端 NodeBuildingRules.ResidenceEffectScale 一致）。 */
+export const RESIDENCE_BUILDING_EFFECT_SCALE = 0.25
+/** 灵田自动恢复基础回满小时数（3 天 = 72 小时）。 */
+export const LINGTIAN_BASE_FULL_RECOVERY_HOURS = 72
+/** 灵田每级自动恢复速度增量（+10%/级）。 */
+export const LINGTIAN_RECOVERY_SPEED_PER_LEVEL = 0.1
+/** 灵田升级蕴灵石基础系数（目标等级 N 消耗 1000 × N²）。 */
+export const LINGTIAN_BASE_YUNLING_COST = 1000
+
+/** 判定节点是否为私有驻地（宗门或洞府）。 */
+export function isResidenceBuildingNode(nodeId: string | null | undefined): boolean {
+  return Boolean(nodeId && (nodeId.startsWith('node.zongmen.') || nodeId.startsWith('node.dongfu.')))
+}
+
+/** 计算建筑在指定节点上的效果折算倍率（宗门/洞府通用建筑 0.25×，其余 1×）。 */
+export function getBuildingEffectScale(
+  nodeId: string | null | undefined,
+  buildingId?: string | null,
+): number {
+  if (!isResidenceBuildingNode(nodeId)) return 1
+  if (buildingId === ZONGMEN_HALL_BUILDING_ID || buildingId === LINGTIAN_BUILDING_ID) return 1
+  return RESIDENCE_BUILDING_EFFECT_SCALE
+}
+
+/** 计算灵田升至目标等级 N 所需的蕴灵石数量（1000 × N²，无折扣）。 */
+export function getLingtianUpgradeYunlingCost(targetLevel: number): number {
+  const n = Math.max(1, Math.floor(targetLevel))
+  return LINGTIAN_BASE_YUNLING_COST * n * n
+}
+
+/** 计算灵田当前等级对应的自动恢复速度倍率（1 + 0.1 × level）。 */
+export function getLingtianRecoveryMultiplier(level: number): number {
+  return 1 + Math.max(0, Math.floor(level)) * LINGTIAN_RECOVERY_SPEED_PER_LEVEL
+}
+
+/** 计算灵田当前等级对应的完整回满时长（小时）：72 / (1 + 0.1 × level)。 */
+export function getLingtianFullRecoveryHours(level: number): number {
+  return LINGTIAN_BASE_FULL_RECOVERY_HOURS / getLingtianRecoveryMultiplier(level)
+}
+
 /** 建筑修饰项元数据定义 */
 export interface BuildingBonusDescriptor {
   key: keyof BuildingModifiers
@@ -143,9 +187,12 @@ export const BUILDING_BONUS_DESCRIPTORS: readonly BuildingBonusDescriptor[] = [
   },
 ]
 
+/** 建筑展示项键名（含常规修饰器与灵田专属属性） */
+export type BuildingDisplayMetricKey = keyof BuildingModifiers | 'lingtianSlots' | 'lingtianRecoverySpeed'
+
 /** 单项生效加成展示数据 */
 export interface BuildingBonusItem {
-  key: keyof BuildingModifiers
+  key: BuildingDisplayMetricKey
   label: string
   tone: PillTone
   valueText: string
@@ -159,7 +206,7 @@ export interface BuildingBonusItem {
  * 因此图鉴等无等级上下文的位置必须同时给出基准值与每级增幅，缺一即误导。
  */
 export interface BuildingBonusFormula {
-  key: keyof BuildingModifiers
+  key: BuildingDisplayMetricKey
   label: string
   tone: PillTone
   /** 属性极简二值小图标 ID */
@@ -172,7 +219,7 @@ export interface BuildingBonusFormula {
 
 /** 升级对比展示行数据（参考境界突破） */
 export interface BuildingUpgradeComparisonRow {
-  key: keyof BuildingModifiers
+  key: BuildingDisplayMetricKey
   label: string
   tone: PillTone
   before: string
@@ -181,13 +228,14 @@ export interface BuildingUpgradeComparisonRow {
 }
 
 /**
- * 格式化数值为干净的文本（整数不带小数，小数保留最多 1 位）
+ * 格式化数值为干净的文本（整数不带小数，小数最多保留 2 位并去掉尾随零，兼顾 1/4 折算精度）
  */
 function formatCleanNumber(num: number): string {
-  const rounded = Math.round(num * 10) / 10
-  return Math.abs(rounded - Math.round(rounded)) < 0.001
-    ? String(Math.round(rounded))
-    : rounded.toFixed(1)
+  const rounded = Math.round(num * 100) / 100
+  if (Math.abs(rounded - Math.round(rounded)) < 0.0001) {
+    return String(Math.round(rounded))
+  }
+  return String(rounded)
 }
 
 /**
@@ -255,24 +303,71 @@ function extractModifiers(
   return { baseModifiers: definitionOrModifiers, growthModifiers: definitionOrModifiers }
 }
 
+function resolveCustomLabel(
+  key: string,
+  defaultText: string,
+  resolveLabel?: (k: string, fallback: string) => string,
+): string {
+  if (resolveLabel) return resolveLabel(key, defaultText)
+  const translated = getT()(key)
+  return translated && translated !== key ? translated : defaultText
+}
+
+function isLingtianDefinition(
+  definitionOrModifiers: BuildingDefinition | BuildingModifiers | undefined,
+): boolean {
+  return Boolean(definitionOrModifiers && 'buildingId' in definitionOrModifiers && definitionOrModifiers.buildingId === LINGTIAN_BUILDING_ID)
+}
+
+function resolveBuildingId(
+  definitionOrModifiers: BuildingDefinition | BuildingModifiers | undefined,
+): string | undefined {
+  return definitionOrModifiers && 'buildingId' in definitionOrModifiers ? definitionOrModifiers.buildingId : undefined
+}
+
 /**
- * 解析建筑在指定等级下的实际有效加成项列表
+ * 解析建筑在指定等级下的实际有效加成项列表（传入宗门/洞府 nodeId 时自动套用 1/4 折算；灵田输出专属指标）
  */
 export function getBuildingBonusItems(
   definitionOrModifiers: BuildingDefinition | BuildingModifiers | undefined,
   level: number,
-  resolveLabel?: (key: string, defaultText: string) => string
+  resolveLabel?: (key: string, defaultText: string) => string,
+  nodeId?: string | null,
 ): BuildingBonusItem[] {
   if (!definitionOrModifiers) return []
-  const effectiveLevel = Math.max(0, level)
+  const effectiveLevel = Math.max(0, Math.floor(level))
+
+  if (isLingtianDefinition(definitionOrModifiers)) {
+    const slotLabel = resolveCustomLabel('combat.nearby.attrLingtianSlots', '灵田槽位', resolveLabel)
+    const speedLabel = resolveCustomLabel('combat.nearby.attrLingtianRecovery', '灵田回复速度', resolveLabel)
+    const speedBonusPct = effectiveLevel * 10
+    return [
+      {
+        key: 'lingtianSlots',
+        label: slotLabel,
+        tone: 'emerald',
+        valueText: `${effectiveLevel}`,
+        numericValue: effectiveLevel,
+      },
+      {
+        key: 'lingtianRecoverySpeed',
+        label: speedLabel,
+        tone: 'cyan',
+        valueText: `+${speedBonusPct}%`,
+        numericValue: effectiveLevel * LINGTIAN_RECOVERY_SPEED_PER_LEVEL,
+      },
+    ]
+  }
+
   const { baseModifiers, growthModifiers } = extractModifiers(definitionOrModifiers)
+  const scale = getBuildingEffectScale(nodeId, resolveBuildingId(definitionOrModifiers))
 
   const items: BuildingBonusItem[] = []
   for (const descriptor of BUILDING_BONUS_DESCRIPTORS) {
     const baseVal = baseModifiers?.[descriptor.key] ?? 0
     if (baseVal <= 0) continue
 
-    const actualValue = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, effectiveLevel)
+    const actualValue = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, effectiveLevel) * scale
     const label = resolveModifierLabel(descriptor, resolveLabel)
     const valueText = effectiveLevel > 0
       ? formatBuildingModifierValue(descriptor, actualValue)
@@ -291,27 +386,53 @@ export function getBuildingBonusItems(
 }
 
 /**
- * 计算建筑从当前等级跃迁到目标等级的加成对比列表（参考境界突破）
+ * 计算建筑从当前等级跃迁到目标等级的加成对比列表（参考境界突破；支持驻地 1/4 折算与灵田专属对比）
  */
 export function getBuildingUpgradeComparison(
   definitionOrModifiers: BuildingDefinition | BuildingModifiers | undefined,
   currentLevel: number,
   targetLevel: number,
-  resolveLabel?: (key: string, defaultText: string) => string
+  resolveLabel?: (key: string, defaultText: string) => string,
+  nodeId?: string | null,
 ): BuildingUpgradeComparisonRow[] {
   if (!definitionOrModifiers) return []
-  const fromLevel = Math.max(0, currentLevel)
-  const toLevel = Math.max(fromLevel + 1, targetLevel)
+  const fromLevel = Math.max(0, Math.floor(currentLevel))
+  const toLevel = Math.max(fromLevel + 1, Math.floor(targetLevel))
+
+  if (isLingtianDefinition(definitionOrModifiers)) {
+    const slotLabel = resolveCustomLabel('combat.nearby.attrLingtianSlots', '灵田槽位', resolveLabel)
+    const speedLabel = resolveCustomLabel('combat.nearby.attrLingtianRecovery', '灵田回复速度', resolveLabel)
+    const slotDelta = toLevel - fromLevel
+    return [
+      {
+        key: 'lingtianSlots',
+        label: slotLabel,
+        tone: 'emerald',
+        before: `${fromLevel}`,
+        after: `${toLevel}`,
+        delta: `${slotDelta}`,
+      },
+      {
+        key: 'lingtianRecoverySpeed',
+        label: speedLabel,
+        tone: 'cyan',
+        before: `+${fromLevel * 10}%`,
+        after: `+${toLevel * 10}%`,
+        delta: `${slotDelta * 10}%`,
+      },
+    ]
+  }
 
   const { baseModifiers, growthModifiers } = extractModifiers(definitionOrModifiers)
+  const scale = getBuildingEffectScale(nodeId, resolveBuildingId(definitionOrModifiers))
 
   const rows: BuildingUpgradeComparisonRow[] = []
   for (const descriptor of BUILDING_BONUS_DESCRIPTORS) {
     const baseVal = baseModifiers?.[descriptor.key] ?? 0
     if (baseVal <= 0) continue
 
-    const beforeValue = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, fromLevel)
-    const afterValue = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, toLevel)
+    const beforeValue = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, fromLevel) * scale
+    const afterValue = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, toLevel) * scale
     const deltaValue = afterValue - beforeValue
 
     const label = resolveModifierLabel(descriptor, resolveLabel)
@@ -343,6 +464,26 @@ export function getBuildingBonusFormulas(
   resolveLabel?: (key: string, defaultText: string) => string
 ): BuildingBonusFormula[] {
   if (!definitionOrModifiers) return []
+  if (isLingtianDefinition(definitionOrModifiers)) {
+    return [
+      {
+        key: 'lingtianSlots',
+        label: resolveCustomLabel('combat.nearby.attrLingtianSlots', '灵田槽位', resolveLabel),
+        tone: 'emerald',
+        glyph: 'gathering',
+        baseText: '1',
+        growthText: '+1',
+      },
+      {
+        key: 'lingtianRecoverySpeed',
+        label: resolveCustomLabel('combat.nearby.attrLingtianRecovery', '灵田回复速度', resolveLabel),
+        tone: 'cyan',
+        glyph: 'action-speed',
+        baseText: '+10%',
+        growthText: '+10%',
+      },
+    ]
+  }
   const { baseModifiers, growthModifiers } = extractModifiers(definitionOrModifiers)
 
   const formulas: BuildingBonusFormula[] = []
@@ -366,24 +507,37 @@ export function getBuildingBonusFormulas(
 }
 
 /**
- * 列表卡片直显的主加成摘要文案
+ * 列表卡片直显的主加成摘要文案（传入宗门/洞府 nodeId 时套用 1/4 折算；灵田展示槽位与回复速度）
  */
 export function getBuildingSummaryBonusText(
   definitionOrModifiers: BuildingDefinition | BuildingModifiers | undefined,
   level: number,
-  resolveLabel?: (key: string, defaultText: string) => string
+  resolveLabel?: (key: string, defaultText: string) => string,
+  nodeId?: string | null,
 ): string {
   if (!definitionOrModifiers) return ''
-  const effectiveLevel = Math.max(0, level)
+  const effectiveLevel = Math.max(0, Math.floor(level))
   const targetLevel = effectiveLevel > 0 ? effectiveLevel : 1
+
+  if (isLingtianDefinition(definitionOrModifiers)) {
+    const slotLabel = resolveCustomLabel('combat.nearby.attrLingtianSlots', '灵田槽位', resolveLabel)
+    const speedLabel = resolveCustomLabel('combat.nearby.attrLingtianRecovery', '灵田回复速度', resolveLabel)
+    const joined = `${slotLabel} ${targetLevel} · ${speedLabel} +${targetLevel * 10}%`
+    if (effectiveLevel <= 0) {
+      return getT()('combat.nearby.buildingEffectiveWhenBuilt', { bonuses: joined })
+    }
+    return joined
+  }
+
   const { baseModifiers, growthModifiers } = extractModifiers(definitionOrModifiers)
+  const scale = getBuildingEffectScale(nodeId, resolveBuildingId(definitionOrModifiers))
 
   const bonuses: string[] = []
   for (const descriptor of BUILDING_BONUS_DESCRIPTORS) {
     const baseVal = baseModifiers?.[descriptor.key] ?? 0
     if (baseVal <= 0) continue
 
-    const val = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, targetLevel)
+    const val = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, targetLevel) * scale
     const label = resolveModifierLabel(descriptor, resolveLabel)
     const formatted = formatBuildingModifierValue(descriptor, val)
     bonuses.push(`${label} ${formatted}`)
@@ -415,7 +569,8 @@ const COMBAT_EFFECT_KEYS: readonly (keyof BuildingModifiers)[] = [
  */
 export function aggregateNodeBuildingEffects(
   buildings: readonly MapNodeBuilding[] | null | undefined,
-  definitions: readonly BuildingDefinition[]
+  definitions: readonly BuildingDefinition[],
+  nodeId?: string | null,
 ): NodeBuildingEffectSet {
   const total: NodeBuildingEffectSet = {
     explorationSpeedRatio: 0,
@@ -438,11 +593,12 @@ export function aggregateNodeBuildingEffects(
     if (!Number.isFinite(level) || level <= 0) continue
     const definition = byId.get(building.buildingId)
     if (!definition) continue
+    const scale = getBuildingEffectScale(nodeId, definition.buildingId)
     const modifiers: BuildingModifiers | undefined = definition.baseModifiers ?? definition.modifiers
     const growth: BuildingModifiers | undefined = definition.growthModifiers ?? modifiers
     for (const key of COMBAT_EFFECT_KEYS) {
       if ((modifiers?.[key] ?? 0) <= 0) continue
-      const value = resolveModifierValueAtLevel(modifiers, growth, key, level)
+      const value = resolveModifierValueAtLevel(modifiers, growth, key, level) * scale
       if (!Number.isFinite(value) || value === 0) continue
       total[key] = (total[key] ?? 0) + value
     }

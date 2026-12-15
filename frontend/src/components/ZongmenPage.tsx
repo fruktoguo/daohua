@@ -9,6 +9,7 @@ import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
 import { gameClient } from '../network/gameClient'
 import { resolveBuildingIconUrl } from '../game/buildingIcons'
+import { isResidenceNodeId } from '../game/queueLocation'
 import { resolveZongmenMemberPresence } from '../game/zongmenPresence'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ItemReference } from './ItemDisplay'
@@ -116,6 +117,7 @@ type ZongmenSubTab = 'overview' | 'members' | 'applications' | 'buildings'
 const ZongmenOverviewSection = memo(function ZongmenOverviewSection({
   own,
   currentNodeId,
+  currentAnchorNodeId,
   currentNodeName,
   publicLocation,
   locationName,
@@ -123,6 +125,7 @@ const ZongmenOverviewSection = memo(function ZongmenOverviewSection({
 }: {
   own: ZongmenDto
   currentNodeId: string
+  currentAnchorNodeId: string | null
   currentNodeName: string
   publicLocation: boolean
   locationName: (id: string) => string
@@ -133,11 +136,12 @@ const ZongmenOverviewSection = memo(function ZongmenOverviewSection({
   const act = useZongmenStore(state => state.act)
 
   const atResidence = currentNodeId === own.nodeId
+  const sameAnchor = (currentAnchorNodeId ?? currentNodeId) === own.anchorNodeId
   const handleTravel = (): void => {
     if (atResidence) return
-    const targetNodeId = currentNodeId === own.anchorNodeId ? own.nodeId : own.anchorNodeId
+    const targetNodeId = sameAnchor ? own.nodeId : own.anchorNodeId
     if (!gameClient.sendCommand('world.travel', { targetNodeId })) return
-    useUiStore.getState().setActiveTab('map')
+    if (!sameAnchor) useUiStore.getState().setActiveTab('map')
   }
 
   const handleOpenChat = (): void => {
@@ -176,8 +180,20 @@ const ZongmenOverviewSection = memo(function ZongmenOverviewSection({
 
       <div className="zongmen-quick-actions">
         <button className="confirm-primary" disabled={atResidence} onClick={handleTravel} type="button">
-          {t(atResidence ? 'social.zongmen.currentAtResidence' : currentNodeId === own.anchorNodeId ? 'social.zongmen.enter' : 'social.zongmen.goAnchor')}
+          {t(atResidence ? 'social.zongmen.currentAtResidence' : sameAnchor ? 'social.zongmen.enter' : 'social.zongmen.goAnchor')}
         </button>
+        {atResidence && (
+          <button
+            onClick={() => {
+              const ui = useUiStore.getState()
+              ui.setActiveTab('map')
+              ui.setMapSubTab('buildings')
+            }}
+            type="button"
+          >
+            {t('social.zongmen.openBuildings')}
+          </button>
+        )}
         <button onClick={handleOpenChat} type="button">
           {t('social.zongmen.chat')}
         </button>
@@ -277,6 +293,11 @@ const ZongmenMembersSection = memo(function ZongmenMembersSection({
                 {presenceLabel && (
                   <span className={`zongmen-presence-tag is-${presence.status}`}>{presenceLabel}</span>
                 )}
+                {(member.role === 0 || member.canManageLingtian) && (
+                  <span className="zongmen-lingtian-badge" title={t('social.zongmen.lingtianPermHint')}>
+                    {t('social.zongmen.lingtianPermBadge')}
+                  </span>
+                )}
               </span>
               <span>{t(`social.zongmen.role${member.role}`)}</span>
               {own.myRole <= 3 && member.role > own.myRole && (
@@ -295,6 +316,24 @@ const ZongmenMembersSection = memo(function ZongmenMembersSection({
                         <option key={role} value={role}>{t(`social.zongmen.role${role}`)}</option>
                       ))}
                   </select>
+                  {own.myRole === 0 && (
+                    <button
+                      className={member.canManageLingtian ? 'zongmen-lingtian-btn is-granted' : 'zongmen-lingtian-btn'}
+                      disabled={pending}
+                      onClick={() =>
+                        act('set_lingtian_permission', {
+                          targetPlayerId: member.playerId,
+                          allowed: !member.canManageLingtian,
+                        })
+                      }
+                      title={t('social.zongmen.lingtianPermHint')}
+                      type="button"
+                    >
+                      {member.canManageLingtian
+                        ? t('social.zongmen.lingtianPermRevoke')
+                        : t('social.zongmen.lingtianPermGrant')}
+                    </button>
+                  )}
                   {own.myRole === 0 && (
                     <button
                       disabled={pending}
@@ -585,7 +624,19 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
           <p className="party-card-desc">{t('social.zongmen.residenceFacilityDesc')}</p>
           <div className="zongmen-actions" style={{ marginTop: '8px' }}>
             {atResidence ? (
-              <span className="zongmen-tag-here">{t('social.zongmen.currentAtResidence')}</span>
+              <>
+                <span className="zongmen-tag-here">{t('social.zongmen.currentAtResidence')}</span>
+                <button
+                  onClick={() => {
+                    const ui = useUiStore.getState()
+                    ui.setActiveTab('map')
+                    ui.setMapSubTab('buildings')
+                  }}
+                  type="button"
+                >
+                  {t('social.zongmen.openBuildings')}
+                </button>
+              </>
             ) : (
               <button onClick={handleTravelToResidence} type="button">
                 {t('social.zongmen.goResidence')}
@@ -796,6 +847,7 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
 const ZongmenView = memo(function ZongmenView({
   own,
   currentNodeId,
+  currentAnchorNodeId,
   currentNodeName,
   publicLocation,
   locationName,
@@ -803,6 +855,7 @@ const ZongmenView = memo(function ZongmenView({
 }: {
   own: ZongmenDto
   currentNodeId: string
+  currentAnchorNodeId: string | null
   currentNodeName: string
   publicLocation: boolean
   locationName: (id: string) => string
@@ -850,6 +903,7 @@ const ZongmenView = memo(function ZongmenView({
       {currentTab === 'overview' && (
         <ZongmenOverviewSection
           ask={ask}
+          currentAnchorNodeId={currentAnchorNodeId}
           currentNodeId={currentNodeId}
           currentNodeName={currentNodeName}
           locationName={locationName}
@@ -1057,6 +1111,7 @@ export const ZongmenPage = memo(function ZongmenPage(): React.JSX.Element {
   const error = useZongmenStore(state => state.error)
   const refresh = useZongmenStore(state => state.refresh)
   const worldNodeId = useGameStore(state => state.world?.nodeId ?? null)
+  const worldAnchorNodeId = useGameStore(state => state.world?.anchorNodeId ?? null)
   const worldEdgeId = useGameStore(state => state.world?.edgeId ?? null)
   const worldLocationName = useGameStore(state => state.world?.locationName ?? '')
   const maps = useGameStore(state => state.maps)
@@ -1065,7 +1120,7 @@ export const ZongmenPage = memo(function ZongmenPage(): React.JSX.Element {
   const nodes = useMemo(() => maps.flatMap(map => map.nodes), [maps])
   const currentNodeId = worldNodeId ?? ''
   const currentNode = nodes.find(node => node.nodeId === currentNodeId)
-  const publicLocation = !!currentNode && !worldEdgeId && !currentNodeId.startsWith('node.zongmen.') && !currentNode.hidden
+  const publicLocation = !!currentNode && !worldEdgeId && !isResidenceNodeId(currentNodeId) && !currentNode.hidden
   const locationName = useCallback((id: string): string => {
     if (!id) return ''
     if (worldNodeId === id && worldLocationName) return resolveWorldLocationName({ nodeId: worldNodeId, locationName: worldLocationName })
@@ -1089,6 +1144,7 @@ export const ZongmenPage = memo(function ZongmenPage(): React.JSX.Element {
       {own ? (
         <ZongmenView
           ask={ask}
+          currentAnchorNodeId={worldAnchorNodeId}
           currentNodeId={currentNodeId}
           currentNodeName={currentNodeName}
           locationName={locationName}

@@ -291,7 +291,7 @@ public static partial class SimulationEngine
         // 优先经驻留节点实体（MapNodeEntity.EncounterProfileComponent）取生态遭遇池；
         // 聚合/非实体路径回退到配表 WorldGraph——两者承载同一份静态投影，选择语义不变。
         var pool = player.NodeEncounterIds
-            ?? (gameData.WorldGraph.TryGetNode(player.World.NodeId, out var node) ? node.EncounterIds : []);
+            ?? (gameData.WorldGraph.TryGetNode(player.World.EffectiveWorldNodeId, out var node) ? node.EncounterIds : []);
         if (string.IsNullOrWhiteSpace(player.World.EdgeId) && pool.Count > 0)
         {
             var index = pool.Count == 1

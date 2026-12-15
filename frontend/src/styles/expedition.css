@@ -537,6 +537,35 @@
   border-color: rgba(102, 182, 198, 0.86);
 }
 
+/* 个人洞府驻地：翠竹玉髓色调外框（与宗门明显区分） */
+.world-map-node.is-dongfu .world-map-node-plaque,
+.world-map-node.is-dongfu .world-map-node-media {
+  border-color: rgba(114, 196, 134, 0.88);
+}
+
+.world-map-node-badge.is-sect {
+  background: rgba(24, 62, 74, 0.92);
+  color: #9be4f2;
+  border-color: rgba(102, 182, 198, 0.72);
+}
+
+.world-map-node-badge.is-dongfu {
+  background: rgba(26, 66, 40, 0.92);
+  color: #a4f0b4;
+  border-color: rgba(114, 196, 134, 0.74);
+}
+
+/* 宗门与洞府 0 秒直连虚线（区分大世界常规道路） */
+.world-map-edge-group.is-sect-edge .world-map-edge-line {
+  stroke: rgba(102, 182, 198, 0.75);
+  stroke-dasharray: 6 5;
+}
+
+.world-map-edge-group.is-dongfu-edge .world-map-edge-line {
+  stroke: rgba(114, 196, 134, 0.78);
+  stroke-dasharray: 4 4;
+}
+
 /* 节点交互态：置后叠加，保证带状态边框节点在悬停/选中/赶路目标下仍清晰反馈 */
 .world-map-node:hover:not(:disabled) .world-map-node-plaque,
 .world-map-node:hover:not(:disabled) .world-map-node-media {
@@ -1089,12 +1118,14 @@
 }
 
 .world-location-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 7px;
 }
 
 .world-location-actions button {
+  flex: 1 1 116px;
+  width: auto;
   min-height: 36px;
 }
 
@@ -5306,8 +5337,8 @@
     padding: 12px 4px;
   }
 
-  .world-location-actions {
-    grid-template-columns: minmax(0, 1fr);
+  .world-location-actions button {
+    flex-basis: 100%;
   }
 
   .nearby-grid {
@@ -5948,4 +5979,79 @@
     flex: 1;
     overflow: hidden auto;
   }
+}
+
+
+/* ── 地图节点详情「查看此地历练」与异地历练预览 ── */
+.world-explore-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--gold-faint);
+  border-radius: 3px;
+  color: var(--gold-bright);
+  background: rgba(201, 180, 109, 0.08);
+  font-family: var(--font-serif);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.world-explore-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: rgba(201, 180, 109, 0.16);
+}
+
+.location-sub-badge.is-remote {
+  border-color: rgba(190, 120, 60, 0.55);
+  color: #f0c08a;
+  background: rgba(190, 110, 50, 0.12);
+}
+
+.exploration-back-btn {
+  margin-left: 6px;
+  padding: 2px 9px;
+  min-height: 24px;
+  font-size: 12px;
+}
+
+.action-modal-remote-hint {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  border-left: 2px solid rgba(190, 120, 60, 0.6);
+  border-radius: 2px;
+  color: var(--text-dim);
+  background: rgba(190, 110, 50, 0.08);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.action-modal-remote-warn {
+  display: block;
+  color: #e0a05a;
+}
+
+/* 异地预估口径说明：信息性文字，与警示文案区分，避免两条提示同时抢眼 */
+.action-modal-remote-note {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-dim);
+  opacity: 0.85;
+}
+
+.action-modal-button-group.is-remote {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.dungeon-remote-hint {
+  margin: 0 0 8px;
+  padding: 6px 9px;
+  border-left: 2px solid rgba(190, 120, 60, 0.6);
+  border-radius: 2px;
+  color: var(--text-dim);
+  background: rgba(190, 110, 50, 0.08);
+  font-size: 12px;
+  line-height: 1.5;
 }

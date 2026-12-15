@@ -9,31 +9,31 @@ namespace Server;
 /// </summary>
 public sealed partial class EcsPlayerRuntimeAdapter
 {
-    /// <summary>动态驻地不加入全局路网；入口只接受当前成员从挂靠点进入。</summary>
-    private async ValueTask<(Guid DuelId, Guid PeerId)?> EnterZongmenResidenceAsync(
+    /// <summary>
+    /// 动态驻地不加入全局路网；允许本宗成员从挂靠公共节点或挂靠于同一锚点的个人洞府 0 秒直入。
+    /// 同锚点切位不改变有效大地图锚点与三域合成建筑效果，因此不打断进行中的战斗、组队会话或斗法。
+    /// </summary>
+    private async ValueTask EnterZongmenResidenceAsync(
         Guid playerId, string nodeId, DateTimeOffset now, CancellationToken ct)
     {
         var own = zongmen is null ? null : await zongmen.FindForPlayerAsync(playerId, ct);
         if (own is null || own.Disbanded || own.NodeId != nodeId)
             throw new DomainException(DomainErrorCode.InvalidArgument, "只能进入本宗门驻地。");
         var before = ToSnapshot(ecs.ExportSnapshot(playerId));
-        if (before.State.World.NodeId == nodeId) return null;
-        if (before.State.World.EdgeId is not null || before.State.World.NodeId != own.AnchorNodeId)
+        if (before.State.World.NodeId == nodeId && before.State.World.EdgeId is null) return;
+        if (before.State.World.EdgeId is not null
+            || !string.Equals(before.State.World.EffectiveWorldNodeId, own.AnchorNodeId, StringComparison.Ordinal))
             throw new DomainException(DomainErrorCode.InvalidArgument, "请先前往宗门挂靠地点。");
-        if (before.State.Actions.Any(action => action.Participation is not null))
-            throw new DomainException(DomainErrorCode.Conflict, "请先结束组队行动。");
         if (now > before.LastSimulatedAt) await ecs.RunPlayerOnceAsync(playerId, now, ct);
         var node = gameData.WorldGraph.GetNode(own.AnchorNodeId);
         var position = ZongmenRules.ResidenceCoordinates(node.X, node.Y);
-        (Guid DuelId, Guid PeerId)? forfeit = null;
-        await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
+        ecs.MutatePlayer(playerId, aggregate =>
         {
             var staleTravel = aggregate.Actions.FirstOrDefault(action => action.Intent.ActionId.Value == "world.travel");
             if (staleTravel is not null) aggregate.RemoveAction(staleTravel.Id);
-            forfeit = tryForfeit(now);
-            aggregate.TravelTo(nodeId, position.X, position.Y);
-        }, destroyEncounters: true).ConfigureAwait(false);
-        return forfeit;
+            aggregate.TravelTo(nodeId, position.X, position.Y, own.AnchorNodeId);
+        });
+        TrackDirty(playerId);
     }
 
     /// <summary>
@@ -85,10 +85,11 @@ public sealed partial class EcsPlayerRuntimeAdapter
         {
             var anchor = gameData.WorldGraph.GetNode(residence.AnchorNodeId);
             var position = ZongmenRules.ResidenceCoordinates(anchor.X, anchor.Y);
-            if (before.State.World.X != position.X || before.State.World.Y != position.Y)
+            if (before.State.World.X != position.X || before.State.World.Y != position.Y
+                || !string.Equals(before.State.World.AnchorNodeId, residence.AnchorNodeId, StringComparison.Ordinal))
             {
                 var dirty = ecs.CaptureDirtyCheckpoint(playerId);
-                ecs.MutatePlayer(playerId, aggregate => aggregate.TravelTo(before.State.World.NodeId, position.X, position.Y));
+                ecs.MutatePlayer(playerId, aggregate => aggregate.TravelTo(before.State.World.NodeId, position.X, position.Y, residence.AnchorNodeId));
                 TrackDirty(playerId);
                 await CommitSimulationAsync(playerId, before, ToSnapshot(ecs.ExportSnapshot(playerId)), null, dirty, ct);
                 _loaded[playerId] = ToSnapshot(ecs.ExportSnapshot(playerId));

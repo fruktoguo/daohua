@@ -169,6 +169,8 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
     condCh = UnitChannel.Mana | UnitChannel.Stats
   } else if (condition === 'buff-stacks') {
     condCh = isShieldStatus ? UnitChannel.Hp : UnitChannel.Buff
+  } else if (condition === 'debuff-count' || condition === 'debuff-stacks') {
+    condCh = UnitChannel.Buff
   } else if (condition === CASTING_ABILITY_CONDITION) {
     condCh = UnitChannel.Casting | UnitChannel.Alive
   } else if (condition === CASTING_REMAINING_SECONDS_CONDITION) {

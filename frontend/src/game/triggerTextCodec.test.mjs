@@ -165,4 +165,27 @@ describe('triggerTextCodec', () => {
     assert.equal(areTriggerListsEqual([a, bAnd], [a, bOr]), false, '相同条件仅 logic 不同必须识别为未保存变更')
     assert.equal(areTriggerListsEqual([a, { ...bAnd, logic: 'and' }], [a, bAnd]), true, '缺省与显式 and 视为等价')
   })
+
+  it('支持 debuff-count 与 debuff-stacks 的中英别名解析与无损往返', () => {
+    const sample = [
+      { dependency: 'self', condition: 'debuff-count', comparator: 'greater-than-equal', value: 1 },
+      { dependency: 'target-enemy', condition: 'debuff-stacks', comparator: 'greater-than', value: 5, logic: 'or' },
+    ]
+    const formatted = formatCombatTriggersText(sample, SAMPLE_CTX)
+    assert.match(formatted, /负面种类数 >= 1/)
+    assert.match(formatted, /或 目标 负面总层数 > 5/)
+    const parsed = parseCombatTriggersText(formatted, SAMPLE_CTX)
+    assert.equal(parsed.ok, true)
+    assert.deepEqual(parsed.triggers, sample)
+
+    const enParsed = parseCombatTriggersText(
+      'Self Debuff Types >= 2 types\nOR Target Debuff Stacks >= 8 stacks',
+      SAMPLE_CTX,
+    )
+    assert.equal(enParsed.ok, true)
+    assert.deepEqual(enParsed.triggers, [
+      { dependency: 'self', condition: 'debuff-count', comparator: 'greater-than-equal', value: 2 },
+      { dependency: 'target-enemy', condition: 'debuff-stacks', comparator: 'greater-than-equal', value: 8, logic: 'or' },
+    ])
+  })
 })

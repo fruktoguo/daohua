@@ -261,6 +261,7 @@ public sealed partial class CombatEventAdvanceSystem
             {
                 AdvanceEncounterClock(encounter, Math.Min(castingWake, targetSeconds), context.BoundaryWake);
                 dispatcher.Dispatch<ICombatBoundaryWakePhase>(host, context);
+                encounter.DrainDerivedEvents(ref context.Events);
                 dispatcher.Dispatch<ICombatOutcomePhase>(host, context);
                 return true;
             }
@@ -278,6 +279,7 @@ public sealed partial class CombatEventAdvanceSystem
         {
             context.EffectAt = effectAt;
             dispatcher.Dispatch<ICombatBuffTickPhase>(host, context);
+            encounter.DrainDerivedEvents(ref context.Events);
             if (encounter.IsSymmetric)
             {
                 CombatActSystem.InterruptDeadUnits(encounter);
@@ -414,8 +416,10 @@ public sealed partial class CombatEventAdvanceSystem
             CombatActSystem.InterruptDeadUnits(encounter);
         }
 
+        encounter.DrainDerivedEvents(ref context.Events);
         encounter.Sequence += 1;
         DispatchOutcomeAndWake(dispatcher, host, context);
+        encounter.DrainDerivedEvents(ref context.Events);
         return true;
     }
 
@@ -451,7 +455,10 @@ public sealed partial class CombatEventAdvanceSystem
         if (encounter.TribulationTrial is { } trial)
         {
             if (trial.PeriodicTrueDamageEvery5Seconds > 0) regenPending = true;
-            if (trial.GainJileiEvery10Seconds) threatTickPending = true;
+            if (trial.GainJileiEvery10Seconds
+                || trial.PlayerCurrentHpMirrorDrainPerSecondRatio > 0
+                || trial.PlayerCurrentMpMirrorDrainPerSecondRatio > 0)
+                threatTickPending = true;
         }
         if (regenPending)
             next = Math.Min(next, (Math.Floor(encounter.ElapsedSeconds / Systems.CombatBuffTickSystem.TickSeconds) + 1) * Systems.CombatBuffTickSystem.TickSeconds);

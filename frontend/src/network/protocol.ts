@@ -308,6 +308,8 @@ export interface ActionIntentRequest {
   auxItemId?: string | null
   /** 优先插队开关：为 true 时直接插入队首（Index 0），原队首行动挂起，后续队列完整保留 */
   priority?: boolean
+  /** 入队锚点（行动开始地点）：缺省为入队时所在地；异地历练入队时指定目标节点，服务端自动赶路 */
+  anchorNodeId?: string | null
   /** 发起人所选配装；缺省不切换。 */
   presetId?: string | null
 }
@@ -1427,6 +1429,8 @@ export interface ZongmenMemberDto {
   online: boolean
   presenceStatus?: ZongmenMemberPresenceStatus
   offlineDurationSeconds?: number | null
+  /** 是否拥有宗门灵田管理权限（开垦与铲除）；宗主恒为 true，其余成员由宗主独立授予。 */
+  canManageLingtian?: boolean
 }
 export interface ZongmenRequestDto { zongmenId: string; zongmenName: string; playerId: string; displayName: string; kind: string }
 export interface ZongmenSummaryDto { zongmenId: string; name: string; prefix: string; memberCount: number; capacity: number; anchorNodeId: string }
@@ -1434,8 +1438,51 @@ export interface ZongmenDto {
   zongmenId: string; name: string; prefix: string; leaderId: string; myRole: number
   anchorNodeId: string; nodeId: string; hallLevel: number; capacity: number
   members: ZongmenMemberDto[]; requests: ZongmenRequestDto[]
+  /** 本人是否拥有该宗门的灵田管理权限。 */
+  canManageLingtian?: boolean
 }
 export interface ZongmenStateDto { zongmen: ZongmenDto | null; directory: ZongmenSummaryDto[]; invitations: ZongmenRequestDto[]; applications: ZongmenRequestDto[] }
+
+/** 个人洞府资料与挂靠信息；字段与 Protocol/DongfuContracts.cs 一致。 */
+export interface DongfuDto {
+  playerId: string
+  name: string
+  anchorNodeId: string
+  nodeId: string
+  createdAtUnixMs: number
+  lastRelocatedAtUnixMs: number | null
+  relocateCooldownRemainingSeconds: number
+}
+/** 洞府总览响应 DTO（GET /api/v1/dongfu）；尚未开辟时 dongfu 为 null。 */
+export interface DongfuStateDto {
+  dongfu: DongfuDto | null
+}
+
+/** 单个已开垦灵田槽位实时状态（GET /api/v1/lingtian/slots）。 */
+export interface LingtianSlotDto {
+  slotIndex: number
+  itemId: string
+  actionId: string
+  level: number
+  targetLevel: number
+  contributedAmount: number
+  upgradeRequiredAmount: number
+  nextLevelCapacity: number
+  stock: number
+  capacity: number
+  hourlyRecovery: number
+  nextRecoveryUnixSeconds: number
+}
+
+/** 物理驻地节点的灵田槽位总览响应（GET /api/v1/lingtian/slots?nodeId=...）。 */
+export interface LingtianNodeSlotsDto {
+  nodeId: string
+  lingtianLevel: number
+  recoverySpeedMultiplier: number
+  fullRecoveryHours: number
+  canManageSlots: boolean
+  slots: LingtianSlotDto[]
+}
 
 /** 兑换码单项奖励载荷（支持货币、绑定功德、普通物品与可选强化等级装备）。 */
 export interface RedeemRewardDto {

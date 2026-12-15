@@ -222,9 +222,12 @@ public static partial class DuelScriptEngine
                             if (strike.ManaCost > 0)
                                 encounter.ActionRecorder?.RecordUpkeep(strike.Caster, strike.ManaCost, itemId);
                             if (hpSpent > 0)
+                            {
                                 encounter.ActionRecorder?.RecordDamage(strike.Caster, strike.Caster, DuelRecordEffectKind.Damage,
                                     CombatDamageKind.True, CombatElement.None, DuelRecordHitMark.Hit,
                                     hpSpent, itemId, targetDowned: false);
+                                CombatFormationReactions.OnUnitHpLost(encounter, strike.Caster, hpSpent, encounter.ElapsedSeconds, allowXuejiAccumulate: true);
+                            }
                             var emittedAnyTargetEvent = false;
                             for (var tIdx = 0; tIdx < strike.Targets.Count; tIdx++)
                             {
@@ -343,6 +346,14 @@ public static partial class DuelScriptEngine
                         ApplySharedInstantCooldown(strike.Runtime, strike.Slot, encounter.ElapsedSeconds + strike.CooldownSeconds);
                         strike.Runtime.StrikeUseCount += 1;
                     }
+                    if (encounter.DerivedEvents is { Count: > 0 })
+                    {
+                        List<CombatEvent>? xuejiEvents = null;
+                        encounter.DrainDerivedEvents(ref xuejiEvents);
+                        if (xuejiEvents is { Count: > 0 })
+                            AppendCombatEvents(encounter, initiatorCombatSide, xuejiEvents, events,
+                                trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                    }
                     Systems.CombatActSystem.InterruptDeadUnits(encounter);
                     EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
                         trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
@@ -355,21 +366,35 @@ public static partial class DuelScriptEngine
                     {
                         var potion = plannedPotions[p];
                         if (!potion.Caster.IsAlive) continue;
-                        if (potion.ManaCost > 0 && potion.Caster.Manapoints < potion.ManaCost - 1e-9) continue;
+                        var actualManaCost = potion.ManaCost;
+                        if (potion.Slot.Consumable.CurrentManaCostRatio > 0)
+                        {
+                            var fixedCost = potion.Slot.Consumable.ManaCostRatio > 0
+                                ? DeterministicCombatEngine.ResolveConsumableManaCost(potion.Slot.Item, potion.Slot.Consumable.ManaCostRatio, potion.Caster.Stats)
+                                : 0d;
+                            if (fixedCost > 0 && potion.Caster.Manapoints < fixedCost - 1e-9) continue;
+                            actualManaCost = fixedCost + Math.Max(0d, potion.Caster.Manapoints) * potion.Slot.Consumable.CurrentManaCostRatio;
+                        }
+                        else if (actualManaCost > 0 && potion.Caster.Manapoints < actualManaCost - 1e-9)
+                        {
+                            continue;
+                        }
                         var itemId = potion.Slot.Item.Id.Value;
-                        if (potion.ManaCost > 0)
-                            CombatItemTags.PayTalisman(encounter, potion.Caster, null, 0, potion.ManaCost);
+                        if (actualManaCost > 0)
+                            CombatItemTags.PayTalisman(encounter, potion.Caster, null, 0, actualManaCost);
                         var (healed, mpRestored) = CombatItemTags.RestoreMedicine(encounter, potion.Caster, null,
                             potion.HpRestore, potion.MpRestore, syncDerivedOnHealing: false);
                         if (potion.ShieldGain > 0)
                             CombatItemTags.GrantShield(encounter, potion.Caster, potion.ShieldGain);
+                        if (potion.CleanseAllDebuffs || potion.CleanseDebuffCount > 0)
+                            potion.Caster.CleanseDebuffs(potion.CleanseDebuffCount, potion.CleanseAllDebuffs);
                         potion.Caster.SyncDerivedStacks();
                         if (healed > 0)
                             statsBook.RecordHealing(potion.Caster, autoRegen: false, healed, itemId);
                         encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, potion.Caster, DuelRecordActionKind.Item, itemId);
                         try
                         {
-                            if (potion.ManaCost > 0) encounter.ActionRecorder?.RecordUpkeep(potion.Caster, potion.ManaCost, itemId);
+                            if (actualManaCost > 0) encounter.ActionRecorder?.RecordUpkeep(potion.Caster, actualManaCost, itemId);
                             if (healed > 0) encounter.ActionRecorder?.RecordHeal(potion.Caster, potion.Caster, DuelRecordEffectKind.Heal, healed, itemId);
                             if (mpRestored > 0) encounter.ActionRecorder?.RecordMana(potion.Caster, potion.Caster, DuelRecordEffectKind.ManaRestore, mpRestored, itemId);
                             if (potion.HpRestore > 1e-9)
@@ -543,20 +568,26 @@ public static partial class DuelScriptEngine
                         break;
                     }
 
-                    var selfManaCost = DeterministicCombatEngine.ResolveConsumableManaCost(
-                        slot.Item, slot.Consumable.ManaCostRatio, caster.Stats);
-                    if (selfManaCost > 0 && caster.Manapoints < selfManaCost - 1e-9) continue;
+                    var fixedManaCost = slot.Consumable.ManaCostRatio > 0
+                        ? DeterministicCombatEngine.ResolveConsumableManaCost(slot.Item, slot.Consumable.ManaCostRatio, caster.Stats)
+                        : 0d;
+                    if (fixedManaCost > 0 && caster.Manapoints < fixedManaCost - 1e-9) continue;
+                    var currentManaCost = slot.Consumable.CurrentManaCostRatio > 0
+                        ? Math.Max(0d, caster.Manapoints) * slot.Consumable.CurrentManaCostRatio
+                        : 0d;
+                    var selfManaCost = fixedManaCost + currentManaCost;
                     var flatHpRestore = JsonRead.Number(slot.RawConsumable, "hitpointRestore");
                     var hpRegenRatio = JsonRead.Number(slot.RawConsumable, "hitpointRestoreRegenRatio");
                     var mpRestore = JsonRead.Number(slot.RawConsumable, "manapointRestore");
                     var shieldMaxHpRatio = JsonRead.Number(slot.RawConsumable, "shieldMaxHpRatio");
+                    var hasCleanse = slot.Consumable.CleanseAllDebuffs || slot.Consumable.CleanseDebuffCount > 0;
                     var hasBuffs = slot.RawConsumable.TryGetProperty("buffs", out var buffsEl)
                         && buffsEl.ValueKind == JsonValueKind.Array;
-                    if (!hasBuffs && flatHpRestore == 0 && hpRegenRatio == 0 && mpRestore == 0 && shieldMaxHpRatio == 0) continue;
+                    if (!hasBuffs && flatHpRestore == 0 && hpRegenRatio == 0 && mpRestore == 0 && shieldMaxHpRatio == 0 && !hasCleanse) continue;
                     var hpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(
                         flatHpRestore, hpRegenRatio, caster);
                     var shieldGain = shieldMaxHpRatio > 0 ? caster.Stats.MaxHitpoints * shieldMaxHpRatio : 0;
-                    (plannedPotions ??= []).Add(new PlannedPotion(caster, runtime, slot, selfManaCost, effectiveCooldown, hpRestore, mpRestore, shieldGain, hasBuffs, buffsEl));
+                    (plannedPotions ??= []).Add(new PlannedPotion(caster, runtime, slot, selfManaCost, effectiveCooldown, hpRestore, mpRestore, shieldGain, slot.Consumable.CleanseDebuffCount, slot.Consumable.CleanseAllDebuffs, hasBuffs, buffsEl));
                     break;
                 }
             }

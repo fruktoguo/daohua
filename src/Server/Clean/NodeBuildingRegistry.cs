@@ -424,20 +424,42 @@ public sealed class PostgresNodeBuildingRepository(NpgsqlDataSource dataSource)
 public sealed class PostgresNodeActivityRepository(NpgsqlDataSource dataSource)
 {
     /// <summary>
-    /// 聚合当前全图使用计数：玩家行动队列中 Running 行动按其驻留节点归类；
-    /// suspended 玩家不计（状态挂起不参与增益占用）。返回 (节点, 行动 ID, 人数) 明细行，
-    /// 行动 ID → 行动类别的归并由注册表按配表完成。
+    /// 聚合当前全图使用计数：玩家行动队列中 Running 行动按其有效大地图锚点归类（身处宗门/洞府内一并计入挂靠大地图节点的公共建筑使用人数），
+    /// 并同步按「同锚点本宗门成员」口径计入对应宗门驻地建筑的使用人数（个人洞府无拥挤衰减，不计入）。
+    /// suspended 玩家不计。
     /// </summary>
     public async ValueTask<IReadOnlyList<(string NodeId, string ActionId, int Count)>> LoadActionCountsAsync(CancellationToken cancellationToken)
     {
         var result = new List<(string, string, int)>();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT p.current_node_id, q.action_id, COUNT(*)::int
-            FROM game.player_action_queue q
-            JOIN game.player_projection p ON p.player_id = q.player_id
-            WHERE q.status = 'running' AND p.presence <> 'suspended' AND p.current_node_id IS NOT NULL
-            GROUP BY p.current_node_id, q.action_id
+            WITH running_players AS (
+                SELECT
+                    q.player_id,
+                    q.action_id,
+                    CASE
+                        WHEN p.current_node_id LIKE 'node.zongmen.%' THEN COALESCE(z_cur.anchor_node_id, p.current_node_id)
+                        WHEN p.current_node_id LIKE 'node.dongfu.%' THEN COALESCE(d_cur.anchor_node_id, p.current_node_id)
+                        ELSE p.current_node_id
+                    END AS anchor_node_id
+                FROM game.player_action_queue q
+                JOIN game.player_projection p ON p.player_id = q.player_id
+                LEFT JOIN social.zongmen z_cur
+                    ON p.current_node_id = 'node.zongmen.' || replace(z_cur.zongmen_id::text, '-', '')
+                LEFT JOIN game.dongfu d_cur
+                    ON p.current_node_id LIKE 'node.dongfu.%' AND d_cur.player_id = q.player_id
+                WHERE q.status = 'running' AND p.presence <> 'suspended' AND p.current_node_id IS NOT NULL
+            )
+            SELECT anchor_node_id AS node_id, action_id, COUNT(*)::int
+            FROM running_players
+            GROUP BY anchor_node_id, action_id
+            UNION ALL
+            SELECT 'node.zongmen.' || replace(zm.zongmen_id::text, '-', '') AS node_id, rp.action_id, COUNT(*)::int
+            FROM running_players rp
+            JOIN social.zongmen_members zm ON zm.player_id = rp.player_id
+            JOIN social.zongmen z ON z.zongmen_id = zm.zongmen_id AND z.disbanded_at IS NULL
+            WHERE z.anchor_node_id = rp.anchor_node_id
+            GROUP BY zm.zongmen_id, rp.action_id
             """, connection);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -616,6 +638,16 @@ public sealed class NodeBuildingRegistry(
         var counts = await UsageForAsync(nodeId, now, cancellationToken);
         return NodeBuildingRules.AggregateEffects(snapshot.Buildings, gameData.Buildings,
             now.ToUnixTimeMilliseconds() / 1000d, counts, nodeId);
+    }
+
+    /// <summary>读取指定节点上某座建筑当前的已完工有效等级（不存在或尚未首建完成返回 0）。</summary>
+    public async ValueTask<int> EffectiveBuildingLevelAsync(string nodeId, string buildingId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId) || !gameData.Buildings.TryGetValue(buildingId, out var definition))
+            return 0;
+        var snapshot = await BuildingsForAsync(nodeId, now, cancellationToken);
+        var state = snapshot.Buildings.FirstOrDefault(b => string.Equals(b.BuildingId, buildingId, StringComparison.Ordinal));
+        return state is null ? 0 : NodeBuildingRules.EffectiveLevel(state, definition, now.ToUnixTimeMilliseconds() / 1000d, nodeId);
     }
 
     /// <summary>

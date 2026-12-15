@@ -233,7 +233,7 @@ test('GA-FIX-20261212-21: combatEngine 移形击杀冷却归零守卫、catalog 
 test('GA-FIX-20261212-19, 22 & 24: SocialPage/富文本隐藏地点神识门控、挂机终端底层门控与按键守卫、ChatPartyReference 同源解析', () => {
   const socialSrc = readFileSync(path.join(FRONTEND_ROOT, 'src/components/SocialPage.tsx'), 'utf8')
   assert.match(socialSrc, /isWorldNodePerceived\(node,\s*consciousnessLevel,\s*currentWorldNodeId\)/)
-  assert.match(socialSrc, /!isZongmenResidenceNodeId\(node\.nodeId\)/)
+  assert.match(socialSrc, /!isResidenceNodeId\(node\.nodeId\)/)
   assert.match(socialSrc, /if\s*\(game\s*!==\s*null\s*\|\|\s*idleModeOpen\)\s*return undefined/)
 
   const appSrc = readFileSync(path.join(FRONTEND_ROOT, 'src/App.tsx'), 'utf8')

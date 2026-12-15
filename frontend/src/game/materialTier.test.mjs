@@ -42,6 +42,12 @@ const rareEquipmentIds = new Set([
   'equipment.dragon-pearl-pendant'
 ])
 
+/** 顶级功能丹药与高阶奇阵允许消耗蕴灵石（总纲 §6.7 / §20.3：高阶消耗品以蕴灵石作为珍稀催化剂）。 */
+const yunlingStoneAllowlist = new Set([
+  'item.taiqing-huajie-pill',
+  'item.xueji-formation-disk',
+])
+
 const gatherYields = new Set()
 const manufacturingInputs = new Set()
 const rareEquipmentInputs = new Map()
@@ -53,10 +59,14 @@ for (const action of actions) {
   // 制造 = 生活制造大类的 alchemy/forging/talisman/formation 行动
   if (action.type === 'alchemy' || action.type === 'enhancement') {
     const rareItem = yields.find(y => rareEquipmentIds.has(y.id))
+    const allowsYunlingStone = yields.some(y => yunlingStoneAllowlist.has(y.id))
     if (rareItem) {
       rareEquipmentInputs.set(rareItem.id, Object.keys(action.inputs ?? {}))
     } else {
-      for (const itemId of Object.keys(action.inputs ?? {})) manufacturingInputs.add(itemId)
+      for (const itemId of Object.keys(action.inputs ?? {})) {
+        if (allowsYunlingStone && itemId === 'item.yunling-stone') continue
+        manufacturingInputs.add(itemId)
+      }
     }
   }
 }

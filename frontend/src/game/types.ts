@@ -247,6 +247,8 @@ export const COMBAT_TRIGGER_CONDITIONS = [
   'current-mana-percentage',
   'missing-mana-percentage',
   'buff-stacks',
+  'debuff-count',
+  'debuff-stacks',
   CASTING_ABILITY_CONDITION,
   CASTING_REMAINING_SECONDS_CONDITION,
   'stun-status',
@@ -1337,6 +1339,10 @@ export interface ItemDefinition {
   manapointRestore: number
   /** 使用后按自身最大生命值赋予永久战内护盾比率（如 0.2 表示 20% MaxHP） */
   shieldMaxHpRatio?: number
+  /** 使用后定额解除自身可驱散负面状态数量（如净煞符为 1，优先层数最高） */
+  cleanseDebuffCount?: number
+  /** 使用后是否解除自身全部可驱散负面状态（如太清化劫丹） */
+  cleanseAllDebuffs?: boolean
   /** 使用后附加的 Buff 效果列表 */
   buffEffects?: ItemBuffEffectDefinition[] | null
   /** 持续生效总秒数（持续型消耗品） */
@@ -1361,6 +1367,8 @@ export interface ItemDefinition {
   durable?: boolean
   /** 增益类符箓消耗最大灵力比例（如神行符 0.05、隐身符 0.1） */
   manaCostRatio?: number
+  /** 即时消耗品消耗当前灵力比例（如太清化劫丹 0.4 表示消耗 40% 当前灵力，0 灵力时消耗 0 仍可用） */
+  currentManaCostRatio?: number
   /** 即时打击规格（符箓类消耗品：祭出即耗灵力造成元素术法/物理伤害或附加减益） */
   strike?: ConsumableStrikeDefinition | null
   /** 出厂默认战斗触发条件（如气血低于 50% 自动吃药） */
@@ -1446,6 +1454,12 @@ export interface BuffModifiers {
   evasion?: number
   /** 闪避后段比率乘区 */
   evasionPostRatio?: number
+  /** 下次直接打击抵挡伤害比例（如天罡护体符 0.8 表示抵挡 80%） */
+  nextHitDamageBlockRatio?: number
+  /** 下次直接打击抵挡伤害上限占自身最大气血比例（如天罡护体符 2 表示上限 200% MaxHP） */
+  nextHitDamageBlockMaxHpRatio?: number
+  /** 到期时直接返还的固定气血量（不吃治疗增幅与减疗，如长生返元） */
+  delayedFlatHealOnExpire?: number
   /** 通用属性比率字典（可选） */
   statRatios?: Record<string, number> | null
 }
@@ -1570,6 +1584,10 @@ export interface Stats {
   jindanActivePathId?: string | null
   /** 全部已证金丹道途的历史最高品阶（key = 道途 ID，value = 1..9） */
   jindanPathGrades?: Record<string, number> | null
+  /** 首次正式凝丹前当前选定的备劫道途 ID（未选或已成丹收尾后为 null/undefined） */
+  jindanSelectedPathId?: string | null
+  /** 尚未正式凝丹的各金丹道途已渡重数（key = 道途 ID，value = 1..9；重选道途独立保留） */
+  jindanPendingWaves?: Record<string, number> | null
   /** 当前激活金丹品阶（0 表示未结丹） */
   jindanActiveGrade?: number
   /** 当前激活金丹标准称号（如「丹成九品·天诛」） */
@@ -2516,6 +2534,24 @@ export interface TeleportAnchor {
   label?: string | null
 }
 
+/** 当前所在私有驻地类别（大地图公共节点或赶路中为 null）。 */
+export type ResidenceKind = 'zongmen' | 'dongfu'
+
+/** 同锚点有效灵田合并采集池（优先消耗洞府，再消耗宗门；由 world.lingtianPools 权威投影）。 */
+export interface LingtianPoolView {
+  actionId: string
+  itemId: string
+  dongfuStock: number
+  dongfuCapacity: number
+  dongfuHourlyRecovery: number
+  zongmenStock: number
+  zongmenCapacity: number
+  zongmenHourlyRecovery: number
+  totalStock: number
+  totalCapacity: number
+  totalHourlyRecovery: number
+}
+
 /**
  * 玩家当前所在的世界位置与周边环境状态
  */
@@ -2524,6 +2560,10 @@ export interface WorldState {
   mapId: string
   /** 当前所在节点 ID（行进在边上时为 null，与 edgeId 互斥） */
   nodeId: string | null
+  /** 私有驻地当前挂靠的大地图公共节点 ID（位于公共节点或赶路中为 null） */
+  anchorNodeId?: string | null
+  /** 当前所处私有驻地类别（zongmen / dongfu；公共节点或赶路中为 null） */
+  residenceKind?: ResidenceKind | null
   /** 当前行进中的边 ID（驻留节点时为 null） */
   edgeId: string | null
   /** 当前边上的归一化行进进度 (0~1) */
@@ -2552,6 +2592,8 @@ export interface WorldState {
   nodeBuildings?: NodeBuilding[]
   /** 当前节点可建造建筑 ID 列表（null = 该节点不可建造，隐藏加号卡） */
   buildableBuildingIds?: string[] | null
+  /** 当前锚点生效的洞府+宗门合并灵田采集池列表 */
+  lingtianPools?: LingtianPoolView[]
   /** 刷怪预算下限 */
   minBudget?: number
   /** 刷怪预算上限 */

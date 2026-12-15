@@ -26,6 +26,8 @@ public sealed record CombatTribulationTrial(
     int WaveNumber,
     int RealmLevel,
     double ExpectedHpAtRealm,
+    /// <summary>劫云开战自带「劫气消散」每秒最大生命流失比例（默认 0.01 即 1%/s；须弥道途提高至 0.02 即 2%/s）。</summary>
+    double CloudSelfDecayRatioPerSecond = 0.01,
     /// <summary>万法道途：劫云承受非主动技能伤害（普攻/符箓/阵盘/反伤）时的终伤倍率（0.20 即 -80%）。</summary>
     double NonActiveSkillDamageTakenRatio = 1.0,
     /// <summary>天诛道途：劫云承受非暴击伤害的终伤倍率（0.20 即 -80%）。</summary>
@@ -38,19 +40,17 @@ public sealed record CombatTribulationTrial(
     bool ApplySuiyunOnBasicAttack = false,
     /// <summary>流光道途：每经过 10 秒劫云自身获得 1 层「疾雷」（+10 行动速度）。</summary>
     bool GainJileiEvery10Seconds = false,
-    /// <summary>不朽道途：劫云攻击无视目标双抗比例（0.50 即无视 50% 护甲与法抗）。</summary>
+    /// <summary>不朽道途：劫云攻击无视目标双抗比例（1.0 即无视全部护甲与法抗）。</summary>
     double EnemyDefensePenetrationRatio = 0.0,
-    /// <summary>踏虚道途：劫云造成的最终伤害额外放大倍率（2.0 即 +100%）。</summary>
-    double EnemyFinalDamageMultiplier = 1.0,
-    /// <summary>长生道途：每 5 秒对玩家降下的固定真实伤害量（0 表示未启用）。</summary>
+    /// <summary>长生道途：每 5 秒对双方各降下的基准生命真实伤害量（0 表示未启用；1 重 1.0× 起步，每重 +0.25× 至 9 重 3.0×）。</summary>
     double PeriodicTrueDamageEvery5Seconds = 0.0,
-    /// <summary>青华道途：玩家每秒扣除的最大生命比例（枯荣劫气；0 表示未启用）。</summary>
-    double PlayerHpDrainPerSecondRatio = 0.0,
-    /// <summary>天殇道途：劫云对主动攻击获总免伤，反伤伤害是否完全无视劫云通用免伤。</summary>
-    bool ReflectIgnoresEnemyAbsorption = false,
-    /// <summary>沧溟道途：玩家每秒被抽取的最大灵力比例（噬灵雷域；0 表示未启用）。</summary>
-    double PlayerMpDrainPerSecondRatio = 0.0,
-    /// <summary>沧溟道途：玩家当前灵力低于 10% 时承受最终伤害额外倍率（2.0 即 +100%）。</summary>
+    /// <summary>长生道途：对玩家造成的每 5 秒真实伤害在多少秒后全额直接返还气血（2.0 秒即第 7/12/17…秒；0 表示不返还）。</summary>
+    double PeriodicTrueDamageReturnDelaySeconds = 0.0,
+    /// <summary>青华道途：每 1 秒扣除玩家当前生命值的比例，并将实际扣除量等额同步扣除劫云生命（0.10 即 10%）。</summary>
+    double PlayerCurrentHpMirrorDrainPerSecondRatio = 0.0,
+    /// <summary>沧溟道途：当劫云当前灵力 &gt; 0 时，每 1 秒扣除玩家当前灵力的比例并等额同步扣除劫云灵力（0.10 即 10%）。</summary>
+    double PlayerCurrentMpMirrorDrainPerSecondRatio = 0.0,
+    /// <summary>沧溟道途：当劫云当前灵力 &gt; 0 且玩家当前灵力低于 10% 时承受最终伤害额外倍率（2.0 即 +100%）。</summary>
     double LowManaDamageTakenMultiplier = 1.0);
 
 /// <summary>
@@ -78,10 +78,14 @@ public static class CombatDebuffRules
     public const string SuiyunBuffId = "buff.suiyun";
     /// <summary>疾雷 Buff 标识（流光磨炼：每 10 秒劫云 +10 行动速度）。</summary>
     public const string JileiBuffId = "buff.jilei";
-    /// <summary>枯荣劫气天象 Buff 标识（青华磨炼：玩家每秒持续扣血）。</summary>
+    /// <summary>枯荣劫气天象 Buff 标识（青华磨炼：每秒扣玩家 10% 当前气血并等额同步伤劫云）。</summary>
     public const string KurongJieqiBuffId = "buff.kurong-jieqi";
-    /// <summary>噬灵雷域天象 Buff 标识（沧溟磨炼：玩家每秒持续抽蓝）。</summary>
+    /// <summary>噬灵雷域天象 Buff 标识（沧溟磨炼：劫云有蓝时每秒抽玩家 10% 当前灵力并同步抽劫云灵力）。</summary>
     public const string ShilingLeiyuBuffId = "buff.shiling-leiyu";
+    /// <summary>长生返元天象 Buff 基础标识（长生磨炼：每 5 秒真伤扣血后 2 秒全额返还气血）。</summary>
+    public const string ChangshengReturnBuffId = "buff.changsheng-return";
+    /// <summary>天罡护体 Buff 标识（天罡护体符 5 秒单次直接打击挡伤状态）。</summary>
+    public const string TiangangHutiBuffId = "buff.tiangang-huti";
 
     /// <summary>剥离 perCaster 独立槽附带的 <c>:casterId</c> 后缀，返回规范化基础 Buff 标识。</summary>
     public static string BaseBuffId(string? buffId)
@@ -91,9 +95,9 @@ public static class CombatDebuffRules
         return colon > 0 ? buffId[..colon] : buffId;
     }
 
-    /// <summary>判断 Buff 是否属于天象环境规则状态（不参与 Debuff 计数、不参与都天续命叠层、不被时间冻结误算）。</summary>
+    /// <summary>判断 Buff 是否属于天象环境规则状态（不参与 Debuff 计数、不参与都天续命叠层、不被驱散）。</summary>
     public static bool IsEnvironmentRuleBuff(string buffId)
-        => BaseBuffId(buffId) is JieyunDecayBuffId or KurongJieqiBuffId or ShilingLeiyuBuffId;
+        => BaseBuffId(buffId) is JieyunDecayBuffId or KurongJieqiBuffId or ShilingLeiyuBuffId or ChangshengReturnBuffId;
 
     /// <summary>判定一条战内 Buff 是否属于负面状态（Debuff）。</summary>
     public static bool IsDebuff(CombatBuffState buff)
@@ -101,8 +105,9 @@ public static class CombatDebuffRules
         if (buff is null || buff.Stacks <= 0 || string.IsNullOrWhiteSpace(buff.BuffId))
             return false;
         var baseId = BaseBuffId(buff.BuffId);
-        if (baseId is JieyunDecayBuffId or KurongJieqiBuffId or ShilingLeiyuBuffId
+        if (baseId is JieyunDecayBuffId or KurongJieqiBuffId or ShilingLeiyuBuffId or ChangshengReturnBuffId
             or AttackConversionRules.YinSuppressionId or AttackConversionRules.YangSuppressionId
+            or CombatFormationRules.XuejiStackBuffId
             or "buff.yusuzebuda")
             return false;
         if (baseId is MabiBuffId or YehuoBuffId or LeiyinBuffId or GuijiBuffId or SuiyunBuffId
@@ -343,12 +348,15 @@ public static class JindanTribulationRules
             JindanRules.PathTianzhu => new(pathId, w, realmLevel, expectedHp, NonCritDamageTakenRatio: 0.20, CritDamageTakenRatio: 1.20),
             JindanRules.PathQianren => new(pathId, w, realmLevel, expectedHp, ActiveSkillAndConsumableDamageTakenRatio: 0.20, ApplySuiyunOnBasicAttack: true),
             JindanRules.PathLiuguang => new(pathId, w, realmLevel, expectedHp, GainJileiEvery10Seconds: true),
-            JindanRules.PathBuxiu => new(pathId, w, realmLevel, expectedHp, EnemyDefensePenetrationRatio: 0.50),
-            JindanRules.PathTaxu => new(pathId, w, realmLevel, expectedHp, EnemyFinalDamageMultiplier: 2.0),
-            JindanRules.PathChangsheng => new(pathId, w, realmLevel, expectedHp, PeriodicTrueDamageEvery5Seconds: expectedHp * (0.03 + 0.015 * w)),
-            JindanRules.PathQinghua => new(pathId, w, realmLevel, expectedHp, PlayerHpDrainPerSecondRatio: 0.03 + 0.005 * w),
-            JindanRules.PathTianshang => new(pathId, w, realmLevel, expectedHp, ReflectIgnoresEnemyAbsorption: true),
-            JindanRules.PathCangming => new(pathId, w, realmLevel, expectedHp, PlayerMpDrainPerSecondRatio: 0.015 + 0.003 * w, LowManaDamageTakenMultiplier: 2.0),
+            JindanRules.PathXumi => new(pathId, w, realmLevel, expectedHp, CloudSelfDecayRatioPerSecond: 0.02),
+            JindanRules.PathBuxiu => new(pathId, w, realmLevel, expectedHp, EnemyDefensePenetrationRatio: 1.0),
+            JindanRules.PathChangsheng => new(pathId, w, realmLevel, expectedHp,
+                PeriodicTrueDamageEvery5Seconds: expectedHp * (1.0 + 0.25 * (w - 1)),
+                PeriodicTrueDamageReturnDelaySeconds: 2.0),
+            JindanRules.PathQinghua => new(pathId, w, realmLevel, expectedHp, PlayerCurrentHpMirrorDrainPerSecondRatio: 0.10),
+            JindanRules.PathCangming => new(pathId, w, realmLevel, expectedHp,
+                PlayerCurrentMpMirrorDrainPerSecondRatio: 0.10,
+                LowManaDamageTakenMultiplier: 2.0),
             _ => new(pathId, w, realmLevel, expectedHp)
         };
     }
@@ -384,11 +392,11 @@ public static class JindanTribulationRules
         var breakPt = anchor.BreakPt * cloud.StatMultiplier;
         var parry = anchor.Parry * cloud.StatMultiplier;
 
-        double physRed = 0, spellRed = 0, totalAbsorb = 0, actionSpeed = 0;
+        double physRed = 0, spellRed = 0, totalAbsorb = 0, actionSpeed = 0, cooldownRed = 0;
         var traitList = new List<string>(cloud.BaseTraitIds);
         Dictionary<string, int>? traitLevels = null;
 
-        // 按 15 道途磨炼注入天劫静态属性修饰与特质
+        // 按 15 道途磨炼注入天劫静态属性修饰与特质（镇守/奇道不再硬加 +900 全面伤，全部按推荐流派精准构筑考题）
         switch (pathId)
         {
             case JindanRules.PathQisha:
@@ -408,29 +416,30 @@ public static class JindanTribulationRules
                 actionSpeed += 30;
                 break;
             case JindanRules.PathXumi:
-                totalAbsorb += 900;
-                ad *= 1.50;
-                ap *= 1.50;
+                // 须弥（双抗）：双攻不变、读条与冷却耗时减半（+100 点）、劫气消散 2%/s
+                actionSpeed += 100;
+                cooldownRed += 100;
                 break;
             case JindanRules.PathBuxiu:
-                totalAbsorb += 900;
+                // 不朽（减伤）：无视玩家全部护甲与法抗，双攻降低 50%
+                ad *= 0.50;
+                ap *= 0.50;
                 break;
             case JindanRules.PathTaxu:
-                totalAbsorb += 900;
-                acc *= 0.75;
-                break;
-            case JindanRules.PathChangsheng:
-                totalAbsorb += 900;
+                // 踏虚（闪避）：读条与冷却耗时减半（+100 点）、命中降至 50%
+                actionSpeed += 100;
+                cooldownRed += 100;
+                acc *= 0.50;
                 break;
             case JindanRules.PathQinghua:
-                totalAbsorb += 900;
+                // 青华（治疗）：劫云获 200 点全减伤，每秒 10% 当前血镜像同步伤劫云
+                totalAbsorb += 200;
                 break;
             case JindanRules.PathTianshang:
-                totalAbsorb += 900;
-                actionSpeed += 50;
-                break;
-            case JindanRules.PathCangming:
-                totalAbsorb += 900;
+                // 天殇（反伤）：劫云行动速度 10 倍（+900 点，耗时 ÷10）、双攻减少 75%
+                actionSpeed += 900;
+                ad *= 0.25;
+                ap *= 0.25;
                 break;
             case JindanRules.PathHongjun:
                 // 鸿钧磨炼：在固有主题特质之上按重数额外追加 1~3 项高阶机制特质，并将本场全特质等级升至 Lv.10
@@ -495,6 +504,7 @@ public static class JindanTribulationRules
             TotalDamageBonusPoints = traitPoints.GetValueOrDefault("totalDamageBonusPoints"),
             SkillBonusPoints = traitPoints.GetValueOrDefault("skillBonusPoints"),
             ActionSpeedPoints = actionSpeed + traitPoints.GetValueOrDefault("actionSpeedPoints"),
+            CooldownReductionPoints = cooldownRed + traitPoints.GetValueOrDefault("cooldownReductionPoints"),
             Traits = traits,
             TraitLevels = traitLevels,
             CombatExperience = combatExp
@@ -512,40 +522,47 @@ public static class JindanTribulationRules
         return (template, trial);
     }
 
-    /// <summary>创建劫云开战自带的「劫气消散」天象状态（每秒自损 1% 最大生命值）。</summary>
-    public static CombatBuffState CreateCloudSelfDecayBuff() => new(
+    /// <summary>创建劫云开战自带的「劫气消散」天象状态（常规 1%/s，须弥道途 2%/s）。</summary>
+    public static CombatBuffState CreateCloudSelfDecayBuff(double decayRatioPerSecond = CloudSelfDecayRatioPerSecond) => new(
         CombatDebuffRules.JieyunDecayBuffId,
         1_000_000,
         1,
         "劫气消散",
         ResetOnWave: true,
-        Effects: [new BuffEffect(BuffEffectChannel.MaxHpDecayPerSecondRatio, CloudSelfDecayRatioPerSecond)]);
+        Effects: [new BuffEffect(BuffEffectChannel.MaxHpDecayPerSecondRatio, decayRatioPerSecond)]);
 
-    /// <summary>若道途需要玩家侧天象环境状态（青华枯荣劫气 / 沧溟噬灵雷域），创建并挂到玩家身上。</summary>
+    /// <summary>若道途需要玩家侧天象环境状态（青华枯荣劫气 / 沧溟噬灵雷域），创建并挂到玩家身上（仅标示环境态，具体同步扣血/抽蓝由道途周期逻辑结算）。</summary>
     public static CombatBuffState? CreatePlayerEnvironmentBuff(CombatTribulationTrial trial)
     {
-        if (trial.PlayerHpDrainPerSecondRatio > 0)
+        if (trial.PlayerCurrentHpMirrorDrainPerSecondRatio > 0)
         {
             return new CombatBuffState(
                 CombatDebuffRules.KurongJieqiBuffId,
                 1_000_000,
                 1,
                 "枯荣劫气",
-                ResetOnWave: true,
-                Effects: [new BuffEffect(BuffEffectChannel.MaxHpDecayPerSecondRatio, trial.PlayerHpDrainPerSecondRatio)]);
+                ResetOnWave: true);
         }
-        if (trial.PlayerMpDrainPerSecondRatio > 0)
+        if (trial.PlayerCurrentMpMirrorDrainPerSecondRatio > 0)
         {
             return new CombatBuffState(
                 CombatDebuffRules.ShilingLeiyuBuffId,
                 1_000_000,
                 1,
                 "噬灵雷域",
-                ResetOnWave: true,
-                Effects: [new BuffEffect(BuffEffectChannel.MaxMpDrainPerSecondRatio, trial.PlayerMpDrainPerSecondRatio)]);
+                ResetOnWave: true);
         }
         return null;
     }
+
+    /// <summary>构造长生道途「长生返元」延迟返还气血环境状态（2.0s 到期瞬间直接返还等额气血）。</summary>
+    public static CombatBuffState CreateChangshengReturnBuff(double healAmount, double expiresAtSeconds, int sequence) => new(
+        $"{CombatDebuffRules.ChangshengReturnBuffId}:{sequence}",
+        expiresAtSeconds,
+        1,
+        "长生返元",
+        ResetOnWave: true,
+        Effects: [new BuffEffect(BuffEffectChannel.DelayedFlatHealOnExpire, healAmount)]);
 
     /// <summary>构造寂灭黑雷引导期劫云叠加的「因果」Buff（每层 +10% 双攻、+10% 暴伤）。</summary>
     public static CombatBuffState CreateKarmaBuff(double stacks, double nowSeconds) => new(

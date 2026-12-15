@@ -126,8 +126,13 @@ public static class PostgresSchema
     /// v90：突破金丹全栈实现（TASK-20261213-03）——progression 分段增金丹多道途与激活态（jindanActivePathId / jindanPathGrades）、
     /// loadout 配装预设增可选金丹道途（jindanPathId）、actionQueue 战斗快照增血线转阶段字段与渡劫元数据、BuffEffectChannel 末尾追加 34..40；
     /// 存档标签与快照读者地板同步推进至 v62（旧载荷零改动可缺省解码），无 DDL 变更。
+    /// v91：洞府系统与宗门/洞府建筑灵田重构（TASK-20261215-02），存档标签与读者地板推进至 v63。
+    /// v92：全通用净化/挡伤战斗符丹与金丹七道磨炼重构（TASK-20261215-03）——新增 debuff-count/debuff-stacks 释放条件与 BuffEffectChannel 41..43，
+    /// 存档标签与快照读者地板同步推进至 v64（旧载荷零改动可缺省解码），无 DDL 变更。
+    /// v93：金丹择道二段式凝丹与渡劫置顶插队优化（TASK-20261215-04）——progression 分段新增可缺省解码字段 jindanSelectedPathId / jindanPendingWaves，
+    /// 存档标签与快照读者地板同步推进至 v65（旧载荷零改动可缺省解码），无 DDL 变更。
     /// </summary>
-    public const int Version = 90;
+    public const int Version = 93;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -338,6 +343,33 @@ public static class PostgresSchema
         updated_at timestamptz NOT NULL,
         PRIMARY KEY (node_id, building_id)
     );
+
+    -- 个人洞府权威行：一人一座私有驻地，独立持久化于玩家分段外，搬迁保留建筑与灵田。
+    CREATE TABLE IF NOT EXISTS game.dongfu (
+        player_id uuid PRIMARY KEY REFERENCES identity.players(player_id) ON DELETE CASCADE,
+        name varchar(64) NOT NULL,
+        anchor_node_id varchar(128) NOT NULL,
+        created_at timestamptz NOT NULL,
+        last_relocated_at timestamptz
+    );
+    CREATE INDEX IF NOT EXISTS ix_dongfu_anchor ON game.dongfu(anchor_node_id);
+
+    -- 宗门/洞府专属灵田已开垦槽位：同驻地同种采集物仅限一槽，存量按每小时离散恢复。
+    CREATE TABLE IF NOT EXISTS game.lingtian_slots (
+        node_id varchar(128) NOT NULL,
+        slot_index integer NOT NULL CHECK (slot_index >= 0),
+        item_id varchar(128) NOT NULL,
+        action_id varchar(128) NOT NULL,
+        level integer NOT NULL DEFAULT 1 CHECK (level >= 1),
+        target_level integer NOT NULL DEFAULT 0 CHECK (target_level >= 0),
+        contributed_amount double precision NOT NULL DEFAULT 0 CHECK (contributed_amount >= 0),
+        stock double precision NOT NULL DEFAULT 10000 CHECK (stock >= 0),
+        stock_updated_at timestamptz NOT NULL,
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (node_id, slot_index),
+        UNIQUE (node_id, item_id)
+    );
+    CREATE INDEX IF NOT EXISTS ix_lingtian_slots_node ON game.lingtian_slots(node_id);
 
     -- PVP 斗法完整收益日志：仅记录双人斗法参战双方、节点、胜负/认输标识与双方本场得失物品，30 天滚动留存。
     CREATE TABLE IF NOT EXISTS game.duel_logs (
@@ -759,7 +791,8 @@ public static class PostgresSchema
         player_id uuid PRIMARY KEY REFERENCES identity.players(player_id),
         zongmen_id uuid NOT NULL REFERENCES social.zongmen(zongmen_id),
         role integer NOT NULL CHECK (role BETWEEN 0 AND 6),
-        joined_at timestamptz NOT NULL
+        joined_at timestamptz NOT NULL,
+        can_manage_lingtian boolean NOT NULL DEFAULT false
     );
     CREATE INDEX IF NOT EXISTS ix_zongmen_members_group ON social.zongmen_members(zongmen_id);
     CREATE TABLE IF NOT EXISTS social.zongmen_requests (
@@ -1306,7 +1339,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now())
+        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

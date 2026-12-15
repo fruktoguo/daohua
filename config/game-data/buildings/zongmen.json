@@ -18,5 +18,20 @@
       }
     ],
     "kind": "building"
+  },
+  {
+    "id": "building.lingtian",
+    "name": "灵田",
+    "description": "于洞府或宗门灵脉间开辟的专属灵土与矿脉培植之地，可将天下草木奇矿引种归家。",
+    "effect": "每升一级增加1个灵田槽位，并提升10%灵田自动恢复速度（10级一天半回满）。",
+    "requiredRealmLevel": 1,
+    "group": "production",
+    "materials": [
+      {
+        "itemId": "item.yunling-stone",
+        "quantity": 1000
+      }
+    ],
+    "kind": "building"
   }
 ]

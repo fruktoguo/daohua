@@ -15,6 +15,7 @@ import {
 import { CombatExpeditionPhase } from './simulationState.ts'
 import {
   advanceCombatTo,
+  applyCombatDamage,
   decideInitialActions,
   resolveConsumableHitpointRestore,
   resolveEffectiveHpRegen,
@@ -25,6 +26,7 @@ import { createDefaultProfile, listCombatNodeIds, listDungeonEntries, runSimulat
 import {
   BATTLE_LIFETIME_SECONDS,
   BuffEffectChannel,
+  BuffIds,
   CombatDamageKind,
   CombatElement,
   CombatRespawnPolicy,
@@ -44,7 +46,7 @@ import {
   ticksFromUnixSeconds,
   ticksToUnixSeconds,
 } from './math.ts'
-import { ActionQueueStatus, createSimPlayerRuntime } from './simulationState.ts'
+import { ActionQueueStatus, combatBuffsFromCombatant, createSimPlayerRuntime } from './simulationState.ts'
 import { createCombatSearchState } from './combatActionRules.ts'
 import { validateMember } from './validator.ts'
 import { useSimulatorStore } from '../simulatorStore.ts'
@@ -4858,4 +4860,203 @@ test('GA-FIX-20261213-37: 组队战中复活即时重获在效 300s 阵盘增益
       '续杯后全队应重新获得瞬息护阵增益',
     )
   }
+})
+
+test('TASK-20261215-03：前端模拟器全通用净化、天罡护体单次挡伤、debuff 条件与到期返还气血对齐服务端', () => {
+  // 1. 最新配表目录包含三件新通用战斗符丹且准确解析 cleanse 字段
+  const liveCatalogJson = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, '../data/simulatorCatalog.json'), 'utf8'),
+  )
+  const catalog = buildGameDataCatalog(liveCatalogJson)
+  const jingsha = catalog.items.get('item.jingsha-talisman')
+  const tiangang = catalog.items.get('item.tiangang-huti-talisman')
+  const taiqing = catalog.items.get('item.taiqing-huajie-pill')
+  const xueji = catalog.items.get('item.xueji-formation-disk')
+  assert.ok(jingsha?.consumable)
+  assert.equal(jingsha.consumable.cleanseDebuffCount, 1)
+  assert.equal(jingsha.consumable.cleanseAllDebuffs, false)
+  assert.ok(tiangang?.consumable)
+  assert.ok(taiqing?.consumable)
+  assert.equal(taiqing.consumable.cleanseAllDebuffs, true)
+  assert.equal(taiqing.consumable.cooldownSeconds, 120)
+  assert.equal(taiqing.consumable.currentManaCostRatio, 0.4)
+  assert.ok(xueji?.consumable)
+  assert.equal(xueji.consumable.isContinuous, true)
+  assert.equal(xueji.consumable.durationSeconds, 300)
+  assert.equal(catalog.triggerBuffIds.has(BuffIds.Xueji), true)
+
+  // 2. debuff-count / debuff-stacks 求值、唤醒掩码与净化优先级（最高层优先 -> 剩余时长最长 -> 排除环境状态）
+  const pStats = createCombatantStats(1_000, 100, 0, 99, 100, 0)
+  const eStats = createCombatantStats(10_000, 100, 0, 99, 100, 0)
+  const encounter = CombatEncounterState.create(
+    'enc-cleanse-block-ts',
+    2026121503n,
+    { stats: pStats },
+    [{ stats: eStats }],
+  )
+  const player = encounter.player
+  const enemy = encounter.enemies[0]
+
+  player.setBuff({
+    buffId: BuffIds.KurongJieqi,
+    expiresAtSeconds: 999_999,
+    stacks: 99,
+    name: '枯荣劫气',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: null,
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  player.setBuff({
+    buffId: BuffIds.Mabi,
+    expiresAtSeconds: 10,
+    stacks: 3,
+    name: '麻痹',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.ActionSpeedPoints, value: -15 }],
+    statRatios: null,
+    sourceUnitId: enemy.id,
+  })
+  player.setBuff({
+    buffId: BuffIds.Leiyin,
+    expiresAtSeconds: 25,
+    stacks: 5,
+    name: '雷印',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.DamageTakenBonusPoints, value: 20 }],
+    statRatios: null,
+    sourceUnitId: enemy.id,
+  })
+  player.setBuff({
+    buffId: BuffIds.Yehuo,
+    expiresAtSeconds: 15,
+    stacks: 5,
+    name: '业火',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.YehuoBurnPerSecond, value: 0.1 }],
+    statRatios: null,
+    sourceUnitId: enemy.id,
+  })
+
+  const debuffCountCond = [{ dependency: 'self', condition: 'debuff-count', comparator: 'equal', value: 3 }]
+  const debuffStacksCond = [{ dependency: 'self', condition: 'debuff-stacks', comparator: 'equal', value: 13 }]
+  assert.equal(evaluateTriggers(debuffCountCond, player, enemy, [player], [enemy], 0), true)
+  assert.equal(evaluateTriggers(debuffStacksCond, player, enemy, [player], [enemy], 0), true)
+  const wakeMask = resolveTriggerListWakeMask(debuffCountCond, false)
+  assert.equal((wakeMask.self & UnitChannel.Buff) !== 0, true)
+
+  // 单解先移除 5 层且到期更晚的「雷印」
+  assert.deepEqual(player.cleanseDebuffs(1, false), ['雷印'])
+  assert.equal(player.countDebuffs(), 2)
+  assert.equal(player.countTotalDebuffStacks(), 8)
+  // 全解清空剩余 2 个负面，保留环境规则「枯荣劫气」
+  assert.equal(player.cleanseDebuffs(0, true).length, 2)
+  assert.equal(player.countDebuffs(), 0)
+  assert.equal(player.buffStacks(BuffIds.KurongJieqi), 99)
+
+  // 3. 天罡护体单次挡伤：80% 抵挡、上限 200% MaxHP、单次消耗、非直接打击（DoT）不触发不消耗
+  player.setBuff({
+    buffId: BuffIds.TiangangHuti,
+    expiresAtSeconds: 5,
+    stacks: 1,
+    name: '天罡护体',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [
+      { channel: BuffEffectChannel.NextHitDamageBlockRatio, value: 0.8 },
+      { channel: BuffEffectChannel.NextHitDamageBlockMaxHpRatio, value: 2.0 },
+    ],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+
+  const dotRes = applyCombatDamage(encounter, enemy, player, 100, true, false, null, false)
+  assert.equal(dotRes.damage, 100)
+  assert.equal(player.buffStacks(BuffIds.TiangangHuti), 1, 'DoT 非直接打击不应消耗天罡护体')
+
+  player.hitpoints = 1_000
+  player.shield = 10_000
+  const bigHitRes = applyCombatDamage(encounter, enemy, player, 10_000, true, false, null, true)
+  assert.equal(bigHitRes.damage, 8_000, '1000 血挡 10000 伤：最多挡 200% MaxHP=2000，剩余 8000')
+  assert.equal(player.shield, 2_000)
+  assert.equal(player.buffStacks(BuffIds.TiangangHuti), 0, '抵挡一次后天罡护体立即消散')
+
+  // 4. 血祭阵全链路（护盾不计、敌我掉血 1:1 叠层、命中最高绝对生命敌方、爆发不回充、单场战斗结束后清空）
+  const xjCasterStats = {
+    ...createCombatantStats(1_000, 100, 0, 99, 100, 0),
+    magicResistance: 0,
+    formationDamageBonusPoints: 50,
+  }
+  const xjFoeAStats = { ...createCombatantStats(500, 10, 0, 99, 100, 0), magicResistance: 0 }
+  const xjFoeBStats = { ...createCombatantStats(2_000, 10, 0, 99, 100, 0), magicResistance: 0 }
+  const xjEnc = CombatEncounterState.create(
+    'enc-xueji-ts',
+    2026121504n,
+    { stats: xjCasterStats },
+    [{ stats: xjFoeAStats }, { stats: xjFoeBStats }],
+  )
+  const xjCaster = xjEnc.player
+  const xjFoeA = xjEnc.enemies[0]
+  const xjFoeB = xjEnc.enemies[1]
+  xjCaster.setBuff({
+    buffId: BuffIds.XuejiFormation,
+    expiresAtSeconds: 300,
+    stacks: 1,
+    name: '血祭阵',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: null,
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  // 护盾抵挡不叠层
+  xjCaster.shield = 500
+  applyCombatDamage(xjEnc, xjFoeA, xjCaster, 300)
+  assert.equal(xjCaster.buffStacks(BuffIds.Xueji), 0)
+  xjCaster.shield = 0
+  // 己方 600 + 敌方 400 = 1000（未超 MaxHP 不爆发）
+  applyCombatDamage(xjEnc, xjFoeA, xjCaster, 600)
+  xjFoeB.hitpoints = 1_900
+  applyCombatDamage(xjEnc, xjCaster, xjFoeB, 400)
+  assert.equal(xjCaster.buffStacks(BuffIds.Xueji), 1_000)
+  assert.equal(xjEnc.derivedEvents, null)
+  // 敌 A 掉 100 -> 1100 > 1000 -> 清零并打击绝对生命最高者 xjFoeB（1500 > 400），原始威力 1650 经重击阻尼结算约为 1572.5719，且不自充能
+  applyCombatDamage(xjEnc, xjCaster, xjFoeA, 100)
+  assert.equal(xjCaster.buffStacks(BuffIds.Xueji), 0)
+  assert.equal(xjFoeA.hitpoints, 400)
+  assert.equal(xjFoeB.hitpoints, 0)
+  assert.equal(xjEnc.derivedEvents?.length, 1)
+  assert.equal(xjEnc.derivedEvents?.[0].abilityId, 'item.xueji-formation-disk')
+  assert.equal(xjEnc.derivedEvents?.[0].targetId, xjFoeB.id)
+  const expectedBurst = 1650 * (1650 / (1650 + 2 * Math.sqrt(1650)))
+  assert.ok(Math.abs((xjEnc.derivedEvents?.[0].damage ?? 0) - expectedBurst) < 1e-9)
+  // 单场战斗（波次）结束后自动清空层数（resetOnWave = true，不带入下一波或下一场战斗）
+  xjFoeA.hitpoints = 500
+  applyCombatDamage(xjEnc, xjCaster, xjFoeA, 250)
+  assert.equal(xjCaster.buffStacks(BuffIds.Xueji), 250)
+  const xjBuff = xjCaster.buffs.find((b) => b.buffId === BuffIds.Xueji)
+  assert.equal(xjBuff?.resetOnWave, true)
+  const carried = combatBuffsFromCombatant(xjCaster, 120)
+  assert.equal(carried.length, 0)
+
+  // 4. DelayedFlatHealOnExpire：到期时直接精确返还气血并移除状态
+  player.hitpoints = 400
+  player.setBuff({
+    buffId: `${BuffIds.ChangshengReturn}:1`,
+    expiresAtSeconds: 2.0,
+    stacks: 1,
+    name: '长生返元',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.DelayedFlatHealOnExpire, value: 500 }],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  advanceCombatTo(encounter, 2.1)
+  assert.equal(player.hitpoints, 900)
+  assert.equal(player.buffStacks(BuffIds.ChangshengReturn), 0)
 })

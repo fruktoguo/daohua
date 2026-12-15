@@ -430,3 +430,57 @@ test('resolveItemSources: 关联大世界采集、妖兽与追忆副本地点，
     '根基加成计入有效神识后应感知隐藏节点',
   )
 })
+
+test('resolveItemSources: 节点 availableActionIds 漏配时仍按行动 availableNodeIds 白名单补全地点来源，且不误挂全图常驻行动', () => {
+  setMockState({
+    encounters: [],
+    dungeons: [],
+    maps: [
+      {
+        mapId: 'map.test-whitelist',
+        name: '测试山脉',
+        nodes: [
+          {
+            nodeId: 'node.omitted-node',
+            name: '漏配药坡',
+            // 故意留空 availableActionIds，验证白名单补漏
+            availableActionIds: [],
+            encounterIds: [],
+            dungeonIds: [],
+          },
+        ],
+      },
+    ],
+    actions: [
+      {
+        id: 'explore.gather-whitelist-herb',
+        name: '采集 白名单灵草',
+        type: 'exploration',
+        technique: 'gathering',
+        availableNodeIds: ['node.omitted-node'],
+        yields: [{ kind: 'item', id: 'item.whitelist-herb', amount: 1 }],
+      },
+      {
+        id: 'craft.global-pill',
+        name: '炼制 全图丹药',
+        type: 'alchemy',
+        technique: 'alchemy',
+        // 无 availableNodeIds 的全图行动不得被挂到具体节点下
+        yields: [{ kind: 'item', id: 'item.whitelist-herb', amount: 1 }],
+      },
+    ],
+    combat: { consciousnessLevel: 10 },
+    world: { nodeId: 'node.omitted-node' },
+    items: [],
+  })
+
+  const result = resolveItemSources('item.whitelist-herb')
+  assert.equal(result.gatherings.length, 1)
+  assert.deepEqual(
+    result.gatherings[0].locations?.map(l => l.nodeId),
+    ['node.omitted-node'],
+    '节点漏写 availableActionIds 时应通过行动白名单补全采集地点',
+  )
+  assert.equal(result.crafting.length, 1)
+  assert.equal(result.crafting[0].locations, undefined, '无白名单的全图制造行动不得生成地点来源')
+})

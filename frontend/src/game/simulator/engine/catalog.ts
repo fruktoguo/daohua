@@ -609,8 +609,11 @@ function parseItem(entry: Record<string, unknown>, id: string): ItemDefinition {
       stackableSlotCount: Math.trunc(num(rawCons, 'stackableSlotCount', 0)),
       uniqueEffectType: Math.trunc(num(rawCons, 'uniqueEffectType', 0)),
       manaCostRatio: num(rawCons, 'manaCostRatio', 0),
+      currentManaCostRatio: num(rawCons, 'currentManaCostRatio', 0),
       hitpointRestoreRegenRatio: num(rawCons, 'hitpointRestoreRegenRatio', 0),
       shieldMaxHpRatio: num(rawCons, 'shieldMaxHpRatio', 0),
+      cleanseDebuffCount: Math.trunc(num(rawCons, 'cleanseDebuffCount', 0)),
+      cleanseAllDebuffs: Boolean(rawCons.cleanseAllDebuffs),
     };
   }
   const category = typeof entry.category === 'string' ? entry.category : 'general';
@@ -1159,6 +1162,7 @@ function deriveTriggerBuffIds(
   buffs.add(BuffIds.Jilei);
   buffs.add(BuffIds.KurongJieqi);
   buffs.add(BuffIds.ShilingLeiyu);
+  buffs.add(BuffIds.Xueji);
   buffs.add(SHIELD_STATUS_ID);
   // 保持与 TraitIds 引用的机制一致
   void TraitIds;

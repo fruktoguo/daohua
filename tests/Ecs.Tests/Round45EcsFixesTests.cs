@@ -106,13 +106,13 @@ public sealed class Round45EcsFixesTests
     }
 
     /// <summary>
-    /// 验证 <see cref="CombatTriggerMath.DamageReflect"/> 对非天殇道途的 <c>+900</c> 免伤劫云乘入免伤系数（1/10），
-    /// 而对天殇道途劫云（<see cref="CombatTribulationTrial.ReflectIgnoresEnemyAbsorption"/> 为 <c>true</c>）完全无视劫云免伤。
+    /// 验证 <see cref="CombatTriggerMath.DamageReflect"/> 全局遵守统一公式（仅受攻击方护甲与物理减伤折减，不额外乘入敌方全减伤）：
+    /// 即使目标劫云携带 <c>+200</c>（青华）或 <c>+900</c> 通用全减伤，反伤伤害仍保持纯护甲与物理减伤折减值。
     /// </summary>
     [Fact]
-    public void DamageReflect_AppliesEnemyAbsorptionForNonTianshang_AndIgnoresAbsorptionForTianshang()
+    public void DamageReflect_AppliesOnlyArmorAndPhysicalReduction_IgnoresUniversalAbsorption()
     {
-        static double RunReflectOnce(CombatTribulationTrial trial)
+        static double RunReflectOnce(CombatTribulationTrial trial, double cloudAbsorption)
         {
             var playerStats = CombatantStats.Create(10_000, 100, defense: 500, attackIntervalSeconds: 2.0) with
             {
@@ -121,7 +121,7 @@ public sealed class Round45EcsFixesTests
             };
             var cloudStats = CombatantStats.Create(100_000, 200, defense: 0, attackIntervalSeconds: 2.0) with
             {
-                DamageAbsorptionPoints = 900, // NonLinear +900 免伤 => 1 / (1 + 9) = 0.1
+                DamageAbsorptionPoints = cloudAbsorption,
             };
 
             var encounter = CombatEncounterState.Create(
@@ -151,28 +151,26 @@ public sealed class Round45EcsFixesTests
             return beforeHp - encounter.Enemies[0].Hitpoints;
         }
 
-        var nonTianshangTrial = new CombatTribulationTrial(
-            PathId: JindanRules.PathQisha,
+        var qinghuaTrial = new CombatTribulationTrial(
+            PathId: JindanRules.PathQinghua,
             WaveNumber: 1,
             RealmLevel: JindanRules.JindanRealmLevel,
-            ExpectedHpAtRealm: 10_000,
-            ReflectIgnoresEnemyAbsorption: false);
+            ExpectedHpAtRealm: 10_000);
         var tianshangTrial = new CombatTribulationTrial(
             PathId: JindanRules.PathTianshang,
             WaveNumber: 1,
             RealmLevel: JindanRules.JindanRealmLevel,
-            ExpectedHpAtRealm: 10_000,
-            ReflectIgnoresEnemyAbsorption: true);
+            ExpectedHpAtRealm: 10_000);
 
-        var mitigatedReflect = RunReflectOnce(nonTianshangTrial);
-        var unmitigatedReflect = RunReflectOnce(tianshangTrial);
+        var reflectWithZeroAbsorption = RunReflectOnce(tianshangTrial, 0);
+        var reflectWith200Absorption = RunReflectOnce(qinghuaTrial, 200);
+        var reflectWith900Absorption = RunReflectOnce(qinghuaTrial, 900);
 
-        // 经过大类物理抗性阻尼（defense=0 仍有 baseResistance=1，R_eff=2√1000）后：
-        // 非天殇吃满 +900 免伤（×1/10），天殇无视免伤（保持原值，恰好为非天殇的 10 倍）。
-        var expectedUnmitigated = 1000d * (1000d / (1000d + 2d * Math.Sqrt(1000d)));
-        Assert.Equal(expectedUnmitigated * 0.1d, mitigatedReflect, 6);
-        Assert.Equal(expectedUnmitigated, unmitigatedReflect, 6);
-        Assert.Equal(mitigatedReflect * 10d, unmitigatedReflect, 6);
+        // 反伤全局仅吃大类物理抗性阻尼（defense=0 仍有 baseResistance=1，R_eff=2√1000），无视通用全减伤。
+        var expected = 1000d * (1000d / (1000d + 2d * Math.Sqrt(1000d)));
+        Assert.Equal(expected, reflectWithZeroAbsorption, 6);
+        Assert.Equal(expected, reflectWith200Absorption, 6);
+        Assert.Equal(expected, reflectWith900Absorption, 6);
     }
 
     /// <summary>

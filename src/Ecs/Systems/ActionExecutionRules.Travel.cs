@@ -43,14 +43,14 @@ internal static partial class ActionExecutionRules
             ? action.Intent.TargetNodeId
             : !string.IsNullOrWhiteSpace(previousTargetNodeId)
                 ? previousTargetNodeId
-                : player.World.NodeId;
+                : player.World.EffectiveWorldNodeId;
 
         // 领域执行层隐藏节点有效神识兜底防线：未身处该隐藏节点且含根基有效神识未超过门槛时移出失效移动行动。
         if (worldGraph is not null
             && worldGraph.TryGetNode(candidateTargetNodeId, out var candidateTargetNode)
             && candidateTargetNode.Hidden
             && candidateTargetNode.RequiredConsciousness > 0
-            && !(player.World.EdgeId is null && string.Equals(player.World.NodeId, candidateTargetNodeId, StringComparison.Ordinal)))
+            && !(player.World.EdgeId is null && string.Equals(player.World.EffectiveWorldNodeId, candidateTargetNodeId, StringComparison.Ordinal)))
         {
             var effectiveConsciousness = player.Loadout.CoreAttributes
                 .Levels(gameData?.RealmProgression)
@@ -90,7 +90,7 @@ internal static partial class ActionExecutionRules
                     var plan = worldGraph.PlanFromPosition(
                         player.World.EdgeId,
                         player.World.EdgeProgress,
-                        player.World.NodeId,
+                        player.World.EffectiveWorldNodeId,
                         targetNodeId,
                         travelSpeed);
                     travel = new TravelActionState(
@@ -149,12 +149,12 @@ internal static partial class ActionExecutionRules
         if (travel.Segments.Count == 0)
         {
             return player.World.EdgeId is not null
-                || !string.Equals(player.World.NodeId, targetNodeId, StringComparison.Ordinal);
+                || !string.Equals(player.World.EffectiveWorldNodeId, targetNodeId, StringComparison.Ordinal);
         }
 
         // 已在目标节点上但仍残留未走路段（如被优先移动提前送达）时需重规划为零耗时抵达。
         if (player.World.EdgeId is null
-            && string.Equals(player.World.NodeId, targetNodeId, StringComparison.Ordinal))
+            && string.Equals(player.World.EffectiveWorldNodeId, targetNodeId, StringComparison.Ordinal))
         {
             return true;
         }
@@ -178,7 +178,7 @@ internal static partial class ActionExecutionRules
                 || action.ProgressSeconds > 1e-9
                 || travel.ProgressSeconds > 1e-9
                 || travel.SegmentElapsedSeconds > 1e-9
-                || !string.Equals(currentSeg.FromNodeId, player.World.NodeId, StringComparison.Ordinal))
+                || !string.Equals(currentSeg.FromNodeId, player.World.EffectiveWorldNodeId, StringComparison.Ordinal))
             {
                 return true;
             }
@@ -296,6 +296,11 @@ internal static partial class ActionExecutionRules
             var edgeProg = currentSeg.StartProgress + (currentSeg.EndProgress - currentSeg.StartProgress) * segRatio;
             player.World.EdgeId = currentSeg.EdgeId;
             player.World.EdgeProgress = Math.Clamp(edgeProg, 0, 1);
+            if (player.World.AnchorNodeId is not null)
+            {
+                player.World.NodeId = currentSeg.FromNodeId;
+                player.World.AnchorNodeId = null;
+            }
 
             if (gameData?.WorldGraph is { } worldGraph && worldGraph.TryGetEdge(currentSeg.EdgeId, out var edgeObj))
             {
@@ -328,6 +333,7 @@ internal static partial class ActionExecutionRules
         WorldGraph? worldGraph)
     {
         player.World.NodeId = travel.TargetNodeId;
+        player.World.AnchorNodeId = null;
         player.World.EdgeId = null;
         player.World.EdgeProgress = 0;
 

@@ -14,16 +14,30 @@ internal static class CombatDamageSettlement
     /// <summary>扣除护盾与生命并返回裁决总伤害及实际扣血；对称同刻波次期间暂存至波次缓冲区统一落账。</summary>
     internal static (double Damage, double Actual) Apply(CombatEncounterState? encounter,
         CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false,
-        bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0)
+        bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0,
+        bool isDirectHit = true, bool accumulateXueji = true)
     {
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
-                rageFollowup, countQingtian);
+                rageFollowup, countQingtian, isDirectHit, accumulateXueji);
             return (deferred.Damage, deferred.Actual);
         }
         if (!target.IsAlive) return (0, 0);
         var remainingDamage = Math.Max(0, damage);
+        // 单次直接打击护体抵挡（如「天罡护体符」：抵挡 80%，单次抵挡上限为自身 MaxHP × 200%，抵挡后消散；不被持续伤害消耗）。
+        if (isDirectHit && remainingDamage > 0 && target.Buffs.Count > 0)
+        {
+            var blockRatio = Math.Clamp(target.BuffTotal(BuffEffectChannel.NextHitDamageBlockRatio), 0d, 1d);
+            if (blockRatio > 1e-12)
+            {
+                var maxHpRatio = Math.Max(0d, target.BuffTotal(BuffEffectChannel.NextHitDamageBlockMaxHpRatio));
+                var maxBlock = maxHpRatio > 0d ? target.Stats.MaxHitpoints * maxHpRatio : remainingDamage;
+                var blocked = Math.Min(remainingDamage * blockRatio, maxBlock);
+                remainingDamage = Math.Max(0d, remainingDamage - blocked);
+                target.RemoveBuffsWhere(static b => b.EffectValue(BuffEffectChannel.NextHitDamageBlockRatio) > 0);
+            }
+        }
         var shieldAbsorbed = 0d;
         if (!bypassShield && target.Shield > 0 && remainingDamage > 0)
         {
@@ -65,6 +79,8 @@ internal static class CombatDamageSettlement
             CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, target);
             encounter?.NotifyAliveCountsChanged();
         }
+        if (accumulateXueji && actual > 0 && encounter is not null)
+            CombatFormationReactions.OnUnitHpLost(encounter, target, actual, encounter.ElapsedSeconds, allowXuejiAccumulate: true);
         return (totalDealt, actual);
     }
 

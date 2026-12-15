@@ -13,6 +13,7 @@ namespace DaoHua.Ecs;
 public sealed class ActionMutationBatch
 {
     internal Dictionary<AssetKey, double>? Deltas;
+    internal Dictionary<(string NodeId, string ItemId), double>? LingtianConsumptions;
     internal SimulationEngine.SimulationEventTail? EventTail;
     internal double ActionCount;
     internal double RepeatCount;
@@ -53,6 +54,32 @@ public sealed class ActionMutationBatch
     {
         Deltas ??= new();
         Deltas[delta.Asset] = Deltas.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
+    }
+
+    internal void AddLingtianConsumption(string nodeId, string itemId, double quantity)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId) || string.IsNullOrWhiteSpace(itemId) || quantity <= 0 || !double.IsFinite(quantity))
+            return;
+        LingtianConsumptions ??= new();
+        var key = (nodeId, itemId);
+        LingtianConsumptions[key] = LingtianConsumptions.GetValueOrDefault(key) + quantity;
+    }
+
+    internal void MergeLingtianConsumptions(ActionMutationBatch other)
+    {
+        if (other.LingtianConsumptions is not { Count: > 0 } otherMap) return;
+        LingtianConsumptions ??= new();
+        foreach (var (key, qty) in otherMap)
+            LingtianConsumptions[key] = LingtianConsumptions.GetValueOrDefault(key) + qty;
+    }
+
+    public IReadOnlyList<LingtianConsumptionDelta>? ToLingtianConsumptions()
+    {
+        if (LingtianConsumptions is not { Count: > 0 } map) return null;
+        return map
+            .Where(static pair => pair.Value > 1e-12)
+            .Select(static pair => new LingtianConsumptionDelta(pair.Key.NodeId, pair.Key.ItemId, pair.Value))
+            .ToArray();
     }
 
     internal void MergeEvents(ActionMutationBatch other)

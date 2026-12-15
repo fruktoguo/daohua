@@ -174,6 +174,22 @@ export function getTribulationCloudName(waveNumber: number): string {
   return getT()(`insight.jindan.cloudName.w${w}`)
 }
 
+/** 获取指定道途的综合已渡重数（已正式证得品阶与待凝丹已渡重数取较大值，0..9） */
+export function resolveJindanEffectiveWave(
+  pathId: string | null | undefined,
+  pathGrades: Readonly<Record<string, number>> | null | undefined,
+  pendingWaves: Readonly<Record<string, number>> | null | undefined,
+): number {
+  if (!pathId) return 0
+  const g = pathGrades?.[pathId] ?? 0
+  const p = pendingWaves?.[pathId] ?? 0
+  const raw = Math.max(
+    typeof g === 'number' && Number.isFinite(g) ? Math.trunc(g) : 0,
+    typeof p === 'number' && Number.isFinite(p) ? Math.trunc(p) : 0,
+  )
+  return Math.max(0, Math.min(JINDAN_MAX_GRADE, raw))
+}
+
 /** 计算已证道途中的最高品阶（未结丹返回 0） */
 export function resolveJindanMaxGrade(pathGrades: Readonly<Record<string, number>> | null | undefined): number {
   if (!pathGrades) return 0

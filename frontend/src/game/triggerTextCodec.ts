@@ -73,7 +73,7 @@ const SET_DEPS = new Set<string>(['ally', 'allies', 'enemy', 'enemies'])
 const NUMERIC_UNIT_CONDS = new Set<string>([
   'current-hp', 'missing-hp', 'current-hp-percentage', 'missing-hp-percentage',
   'current-mana', 'missing-mana', 'current-mana-percentage', 'missing-mana-percentage',
-  'buff-stacks',
+  'buff-stacks', 'debuff-count', 'debuff-stacks',
 ])
 const BOOL_UNIT_CONDS = new Set<string>([
   'is-player', 'is-elite', 'is-boss', 'is-summon',

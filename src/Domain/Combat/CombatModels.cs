@@ -962,6 +962,112 @@ public sealed class CombatantState
         return kinds?.Count ?? 0;
     }
 
+    /// <summary>统计目标当前携带的可驱散负面状态总层数（排除天象环境状态）。</summary>
+    internal double CountTotalDebuffStacks()
+    {
+        if (_buffs.Count == 0) return 0d;
+        var total = 0d;
+        for (var i = 0; i < _buffs.Count; i++)
+        {
+            var buff = _buffs[i];
+            if (!CombatDebuffRules.IsDebuff(buff)) continue;
+            total += buff.Stacks;
+        }
+        return total;
+    }
+
+    /// <summary>
+    /// 净化自身可驱散负面状态（总纲 §6.7 / §20.2）：
+    /// 全解模式移除全部 <see cref="CombatDebuffRules.IsDebuff"/> 命中项；
+    /// 定额模式（如净煞符 1 个）按「当前层数最高 → 剩余时长最长 → 列表先见」确定性移除。
+    /// 返回被解除的状态展示名列表（无任何可驱散负面时返回空列表）。
+    /// </summary>
+    internal List<string> CleanseDebuffs(int maxCount, bool cleanseAll)
+    {
+        var removed = new List<string>();
+        if (_buffs.Count == 0 || (!cleanseAll && maxCount <= 0)) return removed;
+        if (cleanseAll)
+        {
+            for (var i = _buffs.Count - 1; i >= 0; i--)
+            {
+                if (!CombatDebuffRules.IsDebuff(_buffs[i])) continue;
+                removed.Add(_buffs[i].Name);
+                _buffs.RemoveAt(i);
+            }
+            if (removed.Count > 1) removed.Reverse();
+            if (removed.Count > 0) InvalidateBuffAggregates();
+            return removed;
+        }
+        for (var step = 0; step < maxCount; step++)
+        {
+            var bestIdx = -1;
+            var bestStacks = -1d;
+            var bestExpires = double.NegativeInfinity;
+            for (var i = 0; i < _buffs.Count; i++)
+            {
+                var buff = _buffs[i];
+                if (!CombatDebuffRules.IsDebuff(buff)) continue;
+                if (bestIdx < 0
+                    || buff.Stacks > bestStacks + 1e-12
+                    || (Math.Abs(buff.Stacks - bestStacks) <= 1e-12 && buff.ExpiresAtSeconds > bestExpires + 1e-12))
+                {
+                    bestIdx = i;
+                    bestStacks = buff.Stacks;
+                    bestExpires = buff.ExpiresAtSeconds;
+                }
+            }
+            if (bestIdx < 0) break;
+            removed.Add(_buffs[bestIdx].Name);
+            _buffs.RemoveAt(bestIdx);
+        }
+        if (removed.Count > 0) InvalidateBuffAggregates();
+        return removed;
+    }
+
+    /// <summary>在离线快照 Buff 列表上执行与 <see cref="CleanseDebuffs"/> 同口径的负面净化。</summary>
+    internal static (IReadOnlyList<CombatBuffState>? NextBuffs, List<string> RemovedNames) CleanseSnapshotDebuffs(
+        IReadOnlyList<CombatBuffState>? buffs, int maxCount, bool cleanseAll)
+    {
+        var removed = new List<string>();
+        if (buffs is null || buffs.Count == 0 || (!cleanseAll && maxCount <= 0))
+            return (buffs, removed);
+        var list = new List<CombatBuffState>(buffs);
+        if (cleanseAll)
+        {
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                if (!CombatDebuffRules.IsDebuff(list[i])) continue;
+                removed.Add(list[i].Name);
+                list.RemoveAt(i);
+            }
+            if (removed.Count > 1) removed.Reverse();
+            return (removed.Count > 0 ? list : buffs, removed);
+        }
+        for (var step = 0; step < maxCount; step++)
+        {
+            var bestIdx = -1;
+            var bestStacks = -1d;
+            var bestExpires = double.NegativeInfinity;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var buff = list[i];
+                if (!CombatDebuffRules.IsDebuff(buff)) continue;
+                if (bestIdx < 0
+                    || buff.Stacks > bestStacks + 1e-12
+                    || (Math.Abs(buff.Stacks - bestStacks) <= 1e-12 && buff.ExpiresAtSeconds > bestExpires + 1e-12))
+                {
+                    bestIdx = i;
+                    bestStacks = buff.Stacks;
+                    bestExpires = buff.ExpiresAtSeconds;
+                }
+            }
+            if (bestIdx < 0) break;
+            removed.Add(list[bestIdx].Name);
+            list.RemoveAt(bestIdx);
+        }
+        return (removed.Count > 0 ? list : buffs, removed);
+    }
+
     /// <summary>统计目标当前「麻痹 + 业火 + 雷印」三类天劫印记的总层数（供寂灭黑雷每层 +10% 终伤）。</summary>
     internal double GetTribulationDebuffTotalStacks()
         => BuffStacks(CombatDebuffRules.MabiBuffId)
@@ -1286,6 +1392,16 @@ public sealed class CombatEncounterState
     /// 快照恢复天劫战斗时按远征的 <see cref="CombatExpeditionState.TribulationPathId"/> 重建。
     /// </summary>
     public CombatTribulationTrial? TribulationTrial { get; set; }
+    /// <summary>当前推进边界外挂的衍生事件暂存队列（例如血祭阵满额爆发）；无触发时保持 null 零分配。</summary>
+    [JsonIgnore]
+    public List<CombatEvent>? DerivedEvents { get; set; }
+    /// <summary>将暂存的衍生事件并入外部事件列表并清空暂存。</summary>
+    public void DrainDerivedEvents(ref List<CombatEvent>? target)
+    {
+        if (DerivedEvents is not { Count: > 0 }) return;
+        (target ??= new List<CombatEvent>(DerivedEvents.Count)).AddRange(DerivedEvents);
+        DerivedEvents.Clear();
+    }
     /// <summary>本机成员当前集火目标：存活敌人中有效威胁最高者。</summary>
     public CombatantState? PrimaryEnemy
     {

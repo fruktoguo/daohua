@@ -345,7 +345,7 @@ public sealed class PlayerProgression
         HeavenGate.RestoreVersion(heavenGateVersion);
         Genji.Apply(state.GenjiPoints, state.GenjiUnlocked);
         Genji.RestoreVersion(genjiVersion);
-        Jindan.Apply(state.JindanActivePathId, state.JindanPathGrades);
+        Jindan.Apply(state.JindanActivePathId, state.JindanPathGrades, state.JindanSelectedPathId, state.JindanPendingWaves);
         Jindan.RestoreVersion(jindanVersion);
         TiliValue = state.TiliValue;
         TiliUpdatedAtUnixSeconds = state.TiliUpdatedAtUnixSeconds;
@@ -433,11 +433,49 @@ public sealed class PlayerWorldState
     public List<Domain.World.TeleportAnchorState> TeleportAnchors { get; set; } = [];
     /// <summary>命石瞬息传送独立冷却截止时刻（Unix 秒；0 表示未处于冷却）。</summary>
     public double MingshiTeleportCooldownUntilUnixSeconds { get; set; }
+    /// <summary>
+    /// 身处宗门驻地或个人洞府时挂靠的大地图锚点节点 ID（位于公共大地图节点时为 null）。
+    /// 三域同锚点体验一致：战斗/历练/灵脉/组队/斗法与灵田池统一以 <see cref="EffectiveWorldNodeId"/> 解析。
+    /// </summary>
+    public string? AnchorNodeId { get; set; }
+    /// <summary>
+    /// 当前有效锚点下合并后的灵田采集池投影（同锚点洞府优先 + 宗门共享，由运行时按节拍刷新并持久化）。
+    /// </summary>
+    public List<Domain.World.PlayerLingtianPoolState> LingtianPools { get; set; } = [];
+    /// <summary>
+    /// 灵田池投影所属大地图锚点 ID：与 <see cref="EffectiveWorldNodeId"/> 不一致时禁止读取，防跨锚点泄漏。
+    /// </summary>
+    public string? LingtianPoolAnchorNodeId { get; set; }
+    /// <summary>当前生效的大地图锚点节点 ID：身处宗门/洞府驻地时返回挂靠大地图节点，其余返回物理 NodeId。</summary>
+    public string EffectiveWorldNodeId =>
+        !string.IsNullOrWhiteSpace(AnchorNodeId) && Domain.World.DongfuRules.IsResidenceNodeId(NodeId)
+            ? AnchorNodeId!
+            : NodeId;
     /// <summary>当前位置生效的节点建筑效果；投影属于其他节点或缺失时返回空集。</summary>
     public Domain.World.BuildingEffectSet EffectiveNodeBuildingEffects =>
         string.Equals(NodeBuildingNodeId, NodeId, StringComparison.Ordinal)
             ? NodeBuildingEffects
             : Domain.World.BuildingEffectSet.Empty;
+
+    /// <summary>在当前有效大地图锚点下按行动 ID 查找可用灵田合并池；锚点不匹配或未种植返回 false。</summary>
+    public bool TryFindEffectiveLingtianPool(string actionId, out int index, out Domain.World.PlayerLingtianPoolState? pool)
+    {
+        index = -1;
+        pool = null;
+        if (EdgeId is not null || LingtianPools.Count == 0
+            || !string.Equals(LingtianPoolAnchorNodeId, EffectiveWorldNodeId, StringComparison.Ordinal))
+            return false;
+        for (var i = 0; i < LingtianPools.Count; i++)
+        {
+            if (string.Equals(LingtianPools[i].ActionId, actionId, StringComparison.Ordinal))
+            {
+                index = i;
+                pool = LingtianPools[i];
+                return true;
+            }
+        }
+        return false;
+    }
 
     /// <summary>节点建筑效果相关输入的修订号（NodeId/NodeBuildingEffects/NodeBuildingNodeId 共享计数）。</summary>
     internal long AttributeInputVersion { get; private set; }
@@ -458,6 +496,9 @@ public sealed class PlayerWorldState
         NodeBuildingUsages = state.NodeBuildingUsages?.ToList() ?? [];
         TeleportAnchors = state.TeleportAnchors?.ToList() ?? [];
         MingshiTeleportCooldownUntilUnixSeconds = state.MingshiTeleportCooldownUntilUnixSeconds;
+        AnchorNodeId = state.AnchorNodeId;
+        LingtianPools = state.LingtianPools?.ToList() ?? [];
+        LingtianPoolAnchorNodeId = state.LingtianPoolAnchorNodeId;
         AttributeInputVersion = attributeInputVersion;
     }
 }
@@ -1667,6 +1708,67 @@ public sealed partial class PlayerAggregate
     }
 
     /// <summary>
+    /// 首次正式凝丹前择定或重选备劫金丹道途（总纲 §3.2.5）：
+    /// 要求角色已达 Lv.42 且修为满层（尚未结丹），切换后不清空任何道途的待凝丹已渡重数。
+    /// </summary>
+    public bool ChooseJindanPath(string pathId, Domain.GameData.RealmProgressionCatalog? realm)
+    {
+        if (!JindanRules.TryGetPath(pathId, out _))
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"未知金丹道途：{pathId}。");
+        if (Progression.Jindan.HasAnyGrade)
+            throw new DomainException(DomainErrorCode.Conflict, "已正式凝成金丹，请前往内视金丹面板补劫或开辟其他道途。");
+        if (realm is not null)
+        {
+            var expCap = GenjiRules.ResolveEffectiveExpCap(
+                Progression.RealmLevel,
+                Progression.HeavenGate.EffectiveValues,
+                Progression.HeavenGate.Entered,
+                realm);
+            if (!JindanRules.CanInitiateTribulation(Progression.RealmLevel, false, Progression.Experience, expCap))
+                throw new DomainException(DomainErrorCode.Conflict, "尚未满足择道条件：需达半步金丹且修为满层。");
+        }
+        else if (Progression.RealmLevel < JindanRules.JindanRealmLevel)
+        {
+            throw new DomainException(DomainErrorCode.Conflict, "尚未到达半步金丹，不可择定金丹道途。");
+        }
+        var changed = Progression.Jindan.SelectPendingPath(pathId);
+        if (changed)
+            Touch(PlayerSectionKind.Progression);
+        return changed;
+    }
+
+    /// <summary>
+    /// 首次正式凝丹前登记单重天劫击破成绩：仅记入待凝丹重数，不立即成丹或生效金丹属性。
+    /// </summary>
+    public (int PreviousWave, int NewWave, bool Improved) RecordJindanPendingWave(string pathId, int clearedWave)
+    {
+        var previousWave = Progression.Jindan.PendingWaveOf(pathId);
+        var changed = Progression.Jindan.RecordPendingWave(pathId, clearedWave);
+        var newWave = Progression.Jindan.PendingWaveOf(pathId);
+        if (changed)
+            Touch(PlayerSectionKind.Progression);
+        return (previousWave, newWave, newWave > previousWave || changed);
+    }
+
+    /// <summary>
+    /// 手动点击「突破 / 凝丹」将指定（或当前选定）道途的待凝丹重数正式凝成金丹（总纲 §3.2.5）：
+    /// 要求已达半步金丹且目标道途至少击破第 1 重天劫；成丹后立即生效金丹属性，首达九品返回 <c>IsFirstNineGrade = true</c>。
+    /// </summary>
+    public (string PathId, int Grade, bool IsFirstNineGrade) CondenseJindan(string? pathId = null)
+    {
+        if (Progression.RealmLevel < JindanRules.JindanRealmLevel)
+            throw new DomainException(DomainErrorCode.Conflict, "尚未到达半步金丹，无法凝成金丹。");
+        var resolvedPathId = !string.IsNullOrWhiteSpace(pathId)
+            ? pathId.Trim()
+            : Progression.Jindan.SelectedPathId;
+        if (!JindanRules.TryGetPath(resolvedPathId, out _))
+            throw new DomainException(DomainErrorCode.Conflict, "尚未选定金丹道途，请先择道渡劫。");
+        Progression.Jindan.CondensePath(resolvedPathId!, out var grade, out var isFirstNineGrade);
+        Touch(PlayerSectionKind.Progression);
+        return (resolvedPathId!, grade, isFirstNineGrade);
+    }
+
+    /// <summary>
     /// 登记一次九重天劫单重通关成绩（总纲 §3.2.5）：实时更新对应道途历史最高品阶（不降品），
     /// 首次任一道途达成九品返回 <c>IsFirstNineGrade = true</c> 供宿主触发全服传音贺道。
     /// 仅当本次渡劫使最高品阶提升或首次凝聚激活道途时推进 Progression 脏标记。
@@ -1775,17 +1877,23 @@ public sealed partial class PlayerAggregate
     }
 
     /// <summary>
-    /// 传送到或移动至指定世界地图节点及坐标。
+    /// 传送到或移动至指定世界地图节点及坐标；进入宗门/洞府驻地时同步写入挂靠大地图锚点 <paramref name="anchorNodeId"/>，
+    /// 回到普通大地图节点时自动清空锚点。
     /// </summary>
-    public void TravelTo(string nodeId, double x = 0, double y = 0)
+    public void TravelTo(string nodeId, double x = 0, double y = 0, string? anchorNodeId = null)
     {
         if (string.IsNullOrWhiteSpace(nodeId) || nodeId.Length > 128 || !double.IsFinite(x) || !double.IsFinite(y))
             throw new DomainException(DomainErrorCode.InvalidArgument, "目标世界节点无效。");
         var normalized = nodeId.Trim();
+        var normalizedAnchor = Domain.World.DongfuRules.IsResidenceNodeId(normalized) && !string.IsNullOrWhiteSpace(anchorNodeId)
+            ? anchorNodeId.Trim()
+            : null;
         if (string.Equals(World.NodeId, normalized, StringComparison.Ordinal)
+            && string.Equals(World.AnchorNodeId, normalizedAnchor, StringComparison.Ordinal)
             && string.IsNullOrWhiteSpace(World.EdgeId)
             && World.X == x && World.Y == y) return;
         World.NodeId = normalized;
+        World.AnchorNodeId = normalizedAnchor;
         World.EdgeId = null;
         World.EdgeProgress = 0;
         World.X = x;

@@ -258,6 +258,87 @@ public sealed class JindanRulesTests
     }
 
     [Fact]
+    public void TwoStageJindanFlow_ChooseReselectPreservesPendingWaves_CondenseActivates_AndRoundTripsSectionCodec()
+    {
+        var player = CreateLevel42Player("二段式择道修士");
+        var cap42 = GenjiRules.ResolveEffectiveExpCap(
+            42, player.Progression.HeavenGate.EffectiveValues, player.Progression.HeavenGate.Entered, Catalog.RealmProgression);
+        player.Progression.Experience = cap42;
+
+        // 1. 首次选定天诛道途并击破前 3 重：仅记录待凝丹重数，不立刻成丹也不生效金丹属性与道行
+        Assert.True(player.ChooseJindanPath(JindanRules.PathTianzhu, Catalog.RealmProgression));
+        Assert.Equal(JindanRules.PathTianzhu, player.Progression.Jindan.SelectedPathId);
+        player.RecordJindanPendingWave(JindanRules.PathTianzhu, 3);
+        Assert.False(player.Progression.Jindan.HasAnyGrade);
+        Assert.Null(player.Progression.Jindan.ActivePathId);
+        Assert.Equal(0, player.Progression.Jindan.GradeOf(JindanRules.PathTianzhu));
+        Assert.Equal(3, player.Progression.Jindan.PendingWaveOf(JindanRules.PathTianzhu));
+        Assert.Equal(3, player.Progression.Jindan.EffectiveWaveOf(JindanRules.PathTianzhu));
+        Assert.Equal(0d, JindanRules.ResolveValuationScore(player.Progression.Jindan.PathGrades));
+        var attrsPending = PlayerAttributeResolver.Resolve(player, Catalog);
+        Assert.DoesNotContain(attrsPending.IndependentMultiplierLayers!, l => l.Id == JindanRules.IndependentMultiplierLayerId);
+
+        // 2. 重选七杀道途并击破 9 重：天诛原 3 重独立保留，七杀亦保持待凝丹态
+        Assert.True(player.ChooseJindanPath(JindanRules.PathQisha, Catalog.RealmProgression));
+        Assert.Equal(JindanRules.PathQisha, player.Progression.Jindan.SelectedPathId);
+        Assert.Equal(3, player.Progression.Jindan.PendingWaveOf(JindanRules.PathTianzhu));
+        player.RecordJindanPendingWave(JindanRules.PathQisha, 9);
+        Assert.Equal(9, player.Progression.Jindan.PendingWaveOf(JindanRules.PathQisha));
+        Assert.False(player.Progression.Jindan.HasAnyGrade);
+
+        // 3. SectionCodec v65 持久化往返保真（SelectedPathId 与 PendingWaves 完整还原）
+        var exported = player.ExportState();
+        var writes = SectionCodec.EncodeAggregateFull(exported, BaseTime);
+        var stored = writes.ToDictionary(
+            w => w.SectionKind,
+            w => new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec, w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt),
+            StringComparer.Ordinal);
+        var head = new PlayerStateHead(exported.PlayerId.Value, exported.StateVersion, SectionCodec.CurrentSchemaVersion,
+            exported.LastSimulatedAt, exported.GameDataFingerprint, SectionCodec.ComputeHeadChecksum(stored.Values), BaseTime);
+        var bundle = new PlayerStateBundle(
+            new PlayerIdentity(exported.PlayerId.Value, exported.AccountId.Value, exported.DisplayName, BaseTime),
+            head, stored, []);
+        var restored = PlayerAggregate.Restore(SectionCodec.DecodeAggregate(bundle));
+        Assert.Equal(JindanRules.PathQisha, restored.Progression.Jindan.SelectedPathId);
+        Assert.Equal(3, restored.Progression.Jindan.PendingWaveOf(JindanRules.PathTianzhu));
+        Assert.Equal(9, restored.Progression.Jindan.PendingWaveOf(JindanRules.PathQisha));
+        Assert.False(restored.Progression.Jindan.HasAnyGrade);
+
+        // 4. 满 10 项队列仍允许置顶加入金丹天劫且保留原队列全部行动
+        var cultivationActionId = PlayerAggregate.ResolveHighestAvailableCultivation(Catalog.Actions, 42)!.Id;
+        for (var i = 0; i < PlayerAggregate.MaxActionQueueLength; i++)
+        {
+            restored.Enqueue(new ActionIntent(cultivationActionId, RepeatCount: 1), BaseTime, Catalog.Actions);
+        }
+        Assert.Equal(PlayerAggregate.MaxActionQueueLength, restored.Actions.Count);
+        restored.EnqueuePriority(
+            new ActionIntent(new ActionId(JindanTribulationRules.TribulationActionId), RepeatCount: 1, TargetItemId: JindanRules.PathTianzhu),
+            BaseTime, Catalog.Actions);
+        Assert.Equal(PlayerAggregate.MaxActionQueueLength + 1, restored.Actions.Count);
+        Assert.Equal(JindanTribulationRules.TribulationActionId, restored.Actions[0].Intent.ActionId.Value);
+
+        // 5. 手动点击「突破」凝丹：当前选定道途（七杀 9 重）正式成丹、触发首九品、清空 SelectedPathId，原天诛 3 重仍保留在 PendingWaves 供后续续渡或凝丹
+        var condensed = restored.CondenseJindan();
+        Assert.Equal(JindanRules.PathQisha, condensed.PathId);
+        Assert.Equal(9, condensed.Grade);
+        Assert.True(condensed.IsFirstNineGrade);
+        Assert.True(restored.Progression.Jindan.HasAnyGrade);
+        Assert.Equal(JindanRules.PathQisha, restored.Progression.Jindan.ActivePathId);
+        Assert.Equal(9, restored.Progression.Jindan.GradeOf(JindanRules.PathQisha));
+        Assert.Null(restored.Progression.Jindan.SelectedPathId);
+        Assert.Equal(0, restored.Progression.Jindan.PendingWaveOf(JindanRules.PathQisha));
+        Assert.Equal(3, restored.Progression.Jindan.PendingWaveOf(JindanRules.PathTianzhu));
+        Assert.Equal(45d, JindanRules.ResolveValuationScore(restored.Progression.Jindan.PathGrades));
+
+        // 后续在金丹面板也可直接把试水遗留的天诛 3 重凝入 PathGrades（不重复触发首九品）
+        var condensedSecond = restored.CondenseJindan(JindanRules.PathTianzhu);
+        Assert.Equal(3, condensedSecond.Grade);
+        Assert.False(condensedSecond.IsFirstNineGrade);
+        Assert.Equal(3, restored.Progression.Jindan.GradeOf(JindanRules.PathTianzhu));
+        Assert.Equal(0, restored.Progression.Jindan.PendingWaveOf(JindanRules.PathTianzhu));
+    }
+
+    [Fact]
     public void TribulationCloud_ScalesWithChallengerRealmLevel_AndHasFiveZeroCdAbilities()
     {
         var expected42 = Catalog.ExpectedAttributes!.At(42);

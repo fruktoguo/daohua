@@ -873,14 +873,27 @@ public sealed class ActionParticipationSessionEngine
         var hpRegenRatio = Read(raw, "hitpointRestoreRegenRatio");
         var mp = Read(raw, "manapointRestore");
         var shieldMaxHpRatio = Read(raw, "shieldMaxHpRatio");
+        var hasCleanse = consumable.CleanseAllDebuffs || consumable.CleanseDebuffCount > 0;
         var hasBuffs = raw.TryGetProperty("buffs", out var buffs) && buffs.ValueKind == JsonValueKind.Array;
+        var hasCombatOnlyBlockBuff = false;
+        if (hasBuffs)
+        {
+            foreach (var buff in buffs.EnumerateArray())
+            {
+                if (Read(buff, "nextHitDamageBlockRatio") > 0)
+                {
+                    hasCombatOnlyBlockBuff = true;
+                    break;
+                }
+            }
+        }
         var strike = consumable.Strike;
-        if (!hasBuffs && hp == 0 && hpRegenRatio == 0 && mp == 0 && shieldMaxHpRatio == 0 && strike is null) return false;
+        if (!hasBuffs && hp == 0 && hpRegenRatio == 0 && mp == 0 && shieldMaxHpRatio == 0 && !hasCleanse && strike is null) return false;
         var memberIndex = row.MemberIndex;
         // 施放方与敌方上下文：战斗相位取 canonical 单位；非战斗相位以冻结面板+成员资源装配（无敌方目标）。
         // 求值单位只是只读替身，不能进入回血/Buff/打击的写路径——那些只认战内真单位或成员资源池。
         CombatantState? caster = _battle?.PlayerAllies[memberIndex];
-        if (shieldMaxHpRatio > 0 && !hasBuffs && hp == 0 && hpRegenRatio == 0 && mp == 0 && strike is null
+        if ((shieldMaxHpRatio > 0 || hasCleanse || hasCombatOnlyBlockBuff) && (!hasBuffs || hasCombatOnlyBlockBuff) && hp == 0 && hpRegenRatio == 0 && mp == 0 && strike is null
             && _battle is not { Outcome: CombatOutcome.Running })
             return false;
         // 倒地或时间冻结单位不吃药、不打符，现有持续周期按单位冻结时钟顺延。
@@ -919,7 +932,9 @@ public sealed class ActionParticipationSessionEngine
             {
                 return false;
             }
-            CombatItemTags.PayTalisman(_battle, caster, null, hpCost, manaCost);
+            var hpSpent = CombatItemTags.PayTalisman(_battle, caster, null, hpCost, manaCost);
+            if (hpSpent > 0)
+                CombatFormationReactions.OnUnitHpLost(_battle, caster, hpSpent, _battle.ElapsedSeconds, allowXuejiAccumulate: true);
             if (hpCost > 0) effectiveCasterStats = caster.EffectiveStats;
             var hasDirectDamage = s.ManaDamageRatio > 0 || s.HitpointDamageRatio > 0 || s.SpellAttackRatio > 0
                 || s.PhysicalAttackRatio > 0 || s.FlatDamage > 0;
@@ -996,19 +1011,29 @@ public sealed class ActionParticipationSessionEngine
             SpendConsumable(memberIndex, item, at, now, strikeLog);
             return true;
         }
-        if (consumable.ManaCostRatio > 0)
+        if (consumable.ManaCostRatio > 0 || consumable.CurrentManaCostRatio > 0)
         {
-            var selfManaCost = DeterministicCombatEngine.ResolveConsumableManaCost(item, consumable.ManaCostRatio, baseCasterStats);
+            var fixedManaCost = consumable.ManaCostRatio > 0
+                ? DeterministicCombatEngine.ResolveConsumableManaCost(item, consumable.ManaCostRatio, baseCasterStats)
+                : 0d;
             var availMp = caster is not null ? caster.Manapoints : _members[memberIndex].Resources.Manapoints;
-            if (availMp < selfManaCost - 1e-9) return false;
-            if (caster is not null) caster.Manapoints = Math.Max(0, caster.Manapoints - selfManaCost);
-            else _members[memberIndex].Resources.Manapoints = Math.Max(0, _members[memberIndex].Resources.Manapoints - selfManaCost);
+            if (fixedManaCost > 0 && availMp < fixedManaCost - 1e-9) return false;
+            var currentManaCost = consumable.CurrentManaCostRatio > 0
+                ? Math.Max(0d, availMp) * consumable.CurrentManaCostRatio
+                : 0d;
+            var totalManaCost = fixedManaCost + currentManaCost;
+            if (totalManaCost > 0)
+            {
+                if (caster is not null) caster.Manapoints = Math.Max(0, caster.Manapoints - totalManaCost);
+                else _members[memberIndex].Resources.Manapoints = Math.Max(0, _members[memberIndex].Resources.Manapoints - totalManaCost);
+            }
         }
         // 恢复分支：战内写 canonical 单位，战外写成员资源池（并回写远征标量镜像）。
         var healUnit = hpRegenRatio > 0 ? (caster ?? BuildSessionEvalCaster(memberIndex)) : null;
         var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit);
         var healed = 0d;
         var shieldGain = 0d;
+        List<string>? cleansedNames = null;
         if (caster is not null)
         {
             (healed, _) = CombatItemTags.RestoreMedicine(_battle, caster, null, totalHpRestore, mp);
@@ -1019,6 +1044,8 @@ public sealed class ActionParticipationSessionEngine
                 shieldGain = caster.Stats.MaxHitpoints * shieldMaxHpRatio;
                 CombatItemTags.GrantShield(_battle, caster, shieldGain);
             }
+            if (hasCleanse && caster.IsAlive && _battle is { Outcome: CombatOutcome.Running })
+                cleansedNames = caster.CleanseDebuffs(consumable.CleanseDebuffCount, consumable.CleanseAllDebuffs);
         }
         else
         {
@@ -1035,12 +1062,14 @@ public sealed class ActionParticipationSessionEngine
                 var duration = Read(buff, "durationSeconds");
                 if (duration <= 0) continue;
                 var effects = BuffEffectParser.Parse(buff, 1.0);
+                var resetOnWave = (buff.TryGetProperty("resetOnWave", out var rw) && rw.ValueKind == JsonValueKind.True)
+                    || Read(buff, "nextHitDamageBlockRatio") > 0;
                 if (caster is not null)
                 {
                     CombatBuffTags.Refresh(_battle!, caster, new CombatBuffState(buffId, _battle!.ElapsedSeconds + duration,
-                        1, BuffName(buff, buffId), Effects: effects));
+                        1, BuffName(buff, buffId), ResetOnWave: resetOnWave, Effects: effects));
                 }
-                else
+                else if (!resetOnWave)
                 {
                     AddCarryBuff(memberIndex, new CombatBuffCarry(buffId, duration, 1,
                         BuffName(buff, buffId), Effects: effects));
@@ -1052,7 +1081,9 @@ public sealed class ActionParticipationSessionEngine
             ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
             : shieldGain > 0
                 ? $"自动使用 {item.Name}，获得 {shieldGain:0.##} 点护盾。"
-                : $"自动使用 {item.Name}。";
+                : cleansedNames is { Count: > 0 }
+                    ? $"自动使用 {item.Name}，解除 {string.Join("、", cleansedNames)}。"
+                    : $"自动使用 {item.Name}。";
         SpendConsumable(memberIndex, item, at, now, potionLog);
         return true;
     }

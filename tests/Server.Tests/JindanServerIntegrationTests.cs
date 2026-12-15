@@ -113,11 +113,42 @@ public sealed class JindanServerIntegrationTests
     }
 
     [Fact]
-    public void SchemaVersions_AlignAtDbV90AndSectionV62()
+    public void SnapshotMapper_ProjectsSelectedPathAndPendingWaves_BeforeCondense()
     {
-        Assert.Equal(90, PostgresSchema.Version);
-        Assert.Equal(62, SectionCodec.CurrentSchemaVersion);
-        Assert.Equal(62, SectionCodec.MinReadableSchemaVersion);
-        Assert.Contains("(90, now())", PostgresSchema.Sql, StringComparison.Ordinal);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "待凝修士", BaseTime, Catalog.Fingerprint);
+        player.Progression.RealmLevel = 42;
+        var cap42 = GenjiRules.ResolveEffectiveExpCap(
+            42, player.Progression.HeavenGate.EffectiveValues, player.Progression.HeavenGate.Entered, Catalog.RealmProgression);
+        player.Progression.Experience = cap42;
+        player.ChooseJindanPath(JindanRules.PathTianzhu, Catalog.RealmProgression);
+        player.RecordJindanPendingWave(JindanRules.PathTianzhu, 4);
+
+        var dto = ProtocolSnapshotMapper.ToSnapshot(ToRuntimeSnapshot(player), "test-account", Catalog);
+        var progJson = JsonSerializer.SerializeToElement(
+            Assert.Single(dto.Sections, s => s.Section == "progression").Data, Protocol.ProtocolJson.Options);
+        Assert.True(!progJson.TryGetProperty("jindanActivePathId", out var activeEl) || activeEl.ValueKind == JsonValueKind.Null);
+        Assert.Equal(JindanRules.PathTianzhu, progJson.GetProperty("jindanSelectedPathId").GetString());
+        Assert.Equal(4, progJson.GetProperty("jindanPendingWaves").GetProperty(JindanRules.PathTianzhu).GetInt32());
+        Assert.Equal(0, progJson.GetProperty("jindanActiveGrade").GetInt32());
+        Assert.Equal(string.Empty, progJson.GetProperty("jindanTitle").GetString());
+
+        player.CondenseJindan();
+        var dto2 = ProtocolSnapshotMapper.ToSnapshot(ToRuntimeSnapshot(player), "test-account", Catalog);
+        var progJson2 = JsonSerializer.SerializeToElement(
+            Assert.Single(dto2.Sections, s => s.Section == "progression").Data, Protocol.ProtocolJson.Options);
+        Assert.Equal(JindanRules.PathTianzhu, progJson2.GetProperty("jindanActivePathId").GetString());
+        Assert.True(!progJson2.TryGetProperty("jindanSelectedPathId", out var selEl) || selEl.ValueKind == JsonValueKind.Null);
+        Assert.Equal(4, progJson2.GetProperty("jindanActiveGrade").GetInt32());
+        Assert.Equal("丹成四品·天诛", progJson2.GetProperty("jindanTitle").GetString());
+    }
+
+    [Fact]
+    public void SchemaVersions_AlignAtDbV93AndSectionV65()
+    {
+        Assert.True(PostgresSchema.Version >= 93);
+        Assert.True(SectionCodec.CurrentSchemaVersion >= 65);
+        Assert.True(SectionCodec.MinReadableSchemaVersion >= 65);
+        Assert.Contains("(93, now())", PostgresSchema.Sql, StringComparison.Ordinal);
+        Assert.Contains($"({PostgresSchema.Version}, now())", PostgresSchema.Sql, StringComparison.Ordinal);
     }
 }

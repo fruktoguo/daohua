@@ -69,6 +69,8 @@ const NUMERIC_UNIT_CONDS = new Set([
   'current-mana-percentage',
   'missing-mana-percentage',
   'buff-stacks',
+  'debuff-count',
+  'debuff-stacks',
 ]);
 const BOOL_UNIT_CONDS = new Set([
   'is-player',

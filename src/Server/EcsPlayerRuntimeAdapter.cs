@@ -47,7 +47,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     ServerOptions? serverOptions = null,
     IPlayerLifecycleAuditStore? lifecycleAudit = null,
     IDuelLogRepository? duelLogs = null,
-    Server.Clean.MonthlyCard.PostgresMonthlyCardRepository? monthlyCards = null) : IPlayerRuntime, IMarketPlayerOrderGateway
+    Server.Clean.MonthlyCard.PostgresMonthlyCardRepository? monthlyCards = null,
+    Server.Clean.Social.PostgresDongfuRepository? dongfu = null,
+    LingtianRegistry? lingtian = null) : IPlayerRuntime, IMarketPlayerOrderGateway
 {
     private readonly ConcurrentDictionary<Guid, PlayerRuntimeSnapshot> _loaded = new();
     // 只跟踪断线时为个人斗法保留的实体；重连或卸载后摘除，不接管组队常驻和临时装载。
@@ -186,13 +188,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     /// <inheritdoc />
     public int[] CountNodeDuelCombatTeamsByBracket(string? nodeId)
     {
-        if (string.IsNullOrEmpty(nodeId)) return [0, 0, 0];
+        var anchor = ResolveEffectiveAnchorFromLoadedOrInput(nodeId);
+        if (string.IsNullOrEmpty(anchor)) return [0, 0, 0];
         var counts = new int[3];
         var accountedSessions = new HashSet<string>(StringComparer.Ordinal);
         foreach (var snapshot in _loaded.Values)
         {
             var state = snapshot.State;
-            if (state.World.EdgeId is not null || state.World.NodeId != nodeId)
+            if (state.World.EdgeId is not null
+                || !string.Equals(state.World.EffectiveWorldNodeId, anchor, StringComparison.Ordinal))
                 continue;
             if (state.Actions.Count == 0)
                 continue;
@@ -375,7 +379,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             // 先消费会话权威结算，再推进个人行动；成员从不恢复同场战斗。
             await ReconcileParticipationOwnedAsync(playerId, target, notifications, cancellationToken, initialLoad: true).ConfigureAwait(false);
             before = ToSnapshot(ecs.ExportSnapshot(playerId));
-            // 若离线前驻留在宗门驻地，先按资格撤销时刻结算并退驻回锚点，防止离线继续享用旧驻地建筑。
+            // 若离线前驻留在宗门驻地或个人洞府，先按资格撤销/搬迁对账，防止离线继续享用旧驻地建筑或漂移锚点。
             if (ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
             {
                 await ReconcileZongmenResidenceAsync(playerId, target, notifications, cancellationToken).ConfigureAwait(false);
@@ -385,6 +389,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     await RefreshNodeBuildingsAsync(playerId, before.State.World, before.State.LastSimulatedAt, cancellationToken).ConfigureAwait(false);
                     before = ToSnapshot(ecs.ExportSnapshot(playerId));
                 }
+            }
+            else if (DongfuRules.TryResidenceId(before.State.World.NodeId, out _))
+            {
+                await ReconcileDongfuResidenceAsync(playerId, target, cancellationToken).ConfigureAwait(false);
+                before = ToSnapshot(ecs.ExportSnapshot(playerId));
             }
             TrackDirty(playerId);
             if (monthlyCards is not null && await monthlyCards.LoadAsync(playerId, cancellationToken).ConfigureAwait(false) is { } loadedCard)
@@ -484,6 +493,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         using (RuntimeInstrumentation.Measure("queue.actor_wait"))
             gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
         (Guid DuelId, Guid PeerId)? pendingPeerForfeit = null;
+        string? pendingWorldAnnouncement = null;
         PlayerCommandResult commandResult;
         long? preReconcileVersionForFallback = null;
         IReadOnlyDictionary<PlayerSectionKind, long>? preReconcileMarksForFallback = null;
@@ -511,6 +521,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             preReconcileMarksForFallback = dirtyMarksBefore;
             if (ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
                 await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
+            else if (DongfuRules.TryResidenceId(before.State.World.NodeId, out _))
+                await ReconcileDongfuResidenceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
             await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
             before = ToSnapshot(ecs.ExportSnapshot(playerId));
             if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
@@ -712,6 +724,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     return await RejectEnqueueAsync("INVALID_TARGET", "目标世界节点无效。").ConfigureAwait(false);
                                 if (ZongmenRules.TryResidenceId(travelTargetId, out _))
                                     return await RejectEnqueueAsync("INVALID_TARGET", "宗门驻地请通过宗门入口前往。").ConfigureAwait(false);
+                                if (DongfuRules.TryResidenceId(travelTargetId, out _))
+                                    return await RejectEnqueueAsync("INVALID_TARGET", "个人洞府请通过洞府或地图入口前往。").ConfigureAwait(false);
                                 if (!gameData.WorldGraph.TryGetNode(travelTargetId, out var travelTargetNode))
                                     return await RejectEnqueueAsync("NODE_NOT_FOUND", $"目标世界节点不存在：{travelTargetId}。").ConfigureAwait(false);
                                 if (travelTargetNode.Hidden && travelTargetNode.RequiredConsciousness > 0)
@@ -750,37 +764,89 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 }
                                 intent = intent with { TargetNodeId = travelTargetId };
                             }
-                            string? plannedTravelTargetNodeId = null;
-                            if (!request.Priority
-                                && actionDefinition.ExecutionKind != ActionExecutionKind.Travel
-                                && actionDefinition.Id.Value != "world.travel")
+                            string? explicitAnchorNodeId = null;
+                            if (request.AnchorNodeId is not null)
                             {
-                                var queuedActions = currentState.Actions;
-                                for (var i = queuedActions.Count - 1; i >= 0; i--)
+                                explicitAnchorNodeId = request.AnchorNodeId.Trim();
+                                if (string.IsNullOrWhiteSpace(explicitAnchorNodeId) || explicitAnchorNodeId.Length > 128)
+                                    return await RejectEnqueueAsync("INVALID_TARGET", "目标地图节点无效。").ConfigureAwait(false);
+                                if (actionDefinition.ExecutionKind == ActionExecutionKind.Travel || actionDefinition.Id.Value == "world.travel")
+                                    return await RejectEnqueueAsync("INVALID_ACTION_TYPE", "赶路行动不可指定开始地点。").ConfigureAwait(false);
+                                if (ZongmenRules.TryResidenceId(explicitAnchorNodeId, out _))
+                                    return await RejectEnqueueAsync("INVALID_TARGET", "宗门驻地不可作为行动预约地点，请通过宗门入口前往。").ConfigureAwait(false);
+                                if (DongfuRules.TryResidenceId(explicitAnchorNodeId, out _))
+                                    return await RejectEnqueueAsync("INVALID_TARGET", "个人洞府不可作为行动预约地点，请通过洞府或地图入口前往。").ConfigureAwait(false);
+                                if (!gameData.WorldGraph.TryGetNode(explicitAnchorNodeId, out var explicitAnchorNode))
+                                    return await RejectEnqueueAsync("NODE_NOT_FOUND", $"目标世界节点不存在：{explicitAnchorNodeId}。").ConfigureAwait(false);
+                                var standingAtExplicitAnchor = currentState.World.EdgeId is null
+                                    && string.Equals(currentState.World.EffectiveWorldNodeId, explicitAnchorNodeId, StringComparison.Ordinal);
+                                // 异地预约只允许常规入队，禁止直接优先插队抢占当前进行中队列。
+                                if (request.Priority && !standingAtExplicitAnchor)
+                                    return await RejectEnqueueAsync("INVALID_PAYLOAD", "异地预约行动不支持优先插队。").ConfigureAwait(false);
+                                var anchorAllowed = actionDefinition.AllowedNodeIds is { Count: > 0 } allowedAnchorNodes
+                                    ? allowedAnchorNodes.Contains(explicitAnchorNodeId)
+                                    : actionDefinition.ExcludedNodeIds is not { Count: > 0 } excludedAnchorNodes
+                                        || !excludedAnchorNodes.Contains(explicitAnchorNodeId);
+                                if (!anchorAllowed && standingAtExplicitAnchor
+                                    && LingtianRules.TryResolveEligibleCrop(actionDefinition, out _)
+                                    && string.Equals(currentState.World.LingtianPoolAnchorNodeId, explicitAnchorNodeId, StringComparison.Ordinal)
+                                    && (currentState.World.LingtianPools?.Any(pool => string.Equals(pool.ActionId, actionDefinition.Id.Value, StringComparison.Ordinal)) ?? false))
+                                    anchorAllowed = true;
+                                if (!anchorAllowed)
+                                    return await RejectEnqueueAsync("NODE_ACTION_UNAVAILABLE", "该地点无法执行此行动。").ConfigureAwait(false);
+                                if (explicitAnchorNode.Hidden && explicitAnchorNode.RequiredConsciousness > 0 && !standingAtExplicitAnchor)
                                 {
-                                    var preceding = queuedActions[i];
-                                    if (preceding.Travel is { TargetNodeId.Length: > 0 } travelState)
+                                    // 隐藏节点神识门槛按含根基加成的有效神识判定（总纲 §8.3.1，与 queue.set_anchor 同源）。
+                                    var levels = currentState.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
+                                        .WithGenjiBonus(currentState.Progression?.GenjiPoints ?? 0);
+                                    if (levels.Consciousness <= explicitAnchorNode.RequiredConsciousness)
                                     {
-                                        plannedTravelTargetNodeId = travelState.TargetNodeId;
-                                        break;
-                                    }
-                                    if (preceding.Intent.ActionId.Value == "world.travel"
-                                        && !string.IsNullOrWhiteSpace(preceding.Intent.TargetNodeId))
-                                    {
-                                        plannedTravelTargetNodeId = preceding.Intent.TargetNodeId;
-                                        break;
+                                        return await RejectEnqueueAsync("CONSCIOUSNESS_TOO_LOW",
+                                            $"神识不足，无法预约该隐藏地点（需神识大于 {explicitAnchorNode.RequiredConsciousness:0} 点）。").ConfigureAwait(false);
                                     }
                                 }
+                                intent = intent with { AnchorNodeId = explicitAnchorNodeId };
                             }
-                            var effectiveEdgeId = plannedTravelTargetNodeId is not null ? null : currentState.World.EdgeId;
-                            var effectiveNodeId = plannedTravelTargetNodeId ?? currentState.World.NodeId;
-                            if (actionDefinition.AllowedNodeIds is { Count: > 0 }
-                                && (effectiveEdgeId is not null || !actionDefinition.AllowedNodeIds.Contains(effectiveNodeId)))
-                                return await RejectEnqueueAsync("WRONG_LOCATION", "当前位置不允许执行该行动。").ConfigureAwait(false);
-                            // 黑名单节点同样拒入队（常驻行动按地点裁剪）。
-                            if (actionDefinition.ExcludedNodeIds is { Count: > 0 }
-                                && effectiveEdgeId is null && actionDefinition.ExcludedNodeIds.Contains(effectiveNodeId))
-                                return await RejectEnqueueAsync("WRONG_LOCATION", "当前位置不允许执行该行动。").ConfigureAwait(false);
+                            if (explicitAnchorNodeId is null)
+                            {
+                                string? plannedTravelTargetNodeId = null;
+                                if (!request.Priority
+                                    && actionDefinition.ExecutionKind != ActionExecutionKind.Travel
+                                    && actionDefinition.Id.Value != "world.travel")
+                                {
+                                    var queuedActions = currentState.Actions;
+                                    for (var i = queuedActions.Count - 1; i >= 0; i--)
+                                    {
+                                        var preceding = queuedActions[i];
+                                        if (preceding.Travel is { TargetNodeId.Length: > 0 } travelState)
+                                        {
+                                            plannedTravelTargetNodeId = travelState.TargetNodeId;
+                                            break;
+                                        }
+                                        if (preceding.Intent.ActionId.Value == "world.travel"
+                                            && !string.IsNullOrWhiteSpace(preceding.Intent.TargetNodeId))
+                                        {
+                                            plannedTravelTargetNodeId = preceding.Intent.TargetNodeId;
+                                            break;
+                                        }
+                                    }
+                                }
+                                var effectiveEdgeId = plannedTravelTargetNodeId is not null ? null : currentState.World.EdgeId;
+                                var effectiveNodeId = plannedTravelTargetNodeId ?? currentState.World.EffectiveWorldNodeId;
+                                var allowedByWorld = (actionDefinition.AllowedNodeIds is null || actionDefinition.AllowedNodeIds.Count == 0
+                                    || (effectiveEdgeId is null && actionDefinition.AllowedNodeIds.Contains(effectiveNodeId)))
+                                    && (actionDefinition.ExcludedNodeIds is not { Count: > 0 } excludedAtEnqueue
+                                        || effectiveEdgeId is not null
+                                        || !excludedAtEnqueue.Contains(effectiveNodeId));
+                                var allowedByLingtian = !allowedByWorld
+                                    && plannedTravelTargetNodeId is null
+                                    && effectiveEdgeId is null
+                                    && LingtianRules.TryResolveEligibleCrop(actionDefinition, out _)
+                                    && string.Equals(currentState.World.LingtianPoolAnchorNodeId, effectiveNodeId, StringComparison.Ordinal)
+                                    && (currentState.World.LingtianPools?.Any(pool => string.Equals(pool.ActionId, actionDefinition.Id.Value, StringComparison.Ordinal)) ?? false);
+                                if (!allowedByWorld && !allowedByLingtian)
+                                    return await RejectEnqueueAsync("WRONG_LOCATION", "当前位置不允许执行该行动。").ConfigureAwait(false);
+                            }
                         }
                         if (request.Priority)
                         {
@@ -1723,7 +1789,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
                             }
 
-                            await ExitZongmenResidenceAsync(playerId, mingshiNow, cancellationToken).ConfigureAwait(false);
+                            await ExitAnyResidenceAsync(playerId, mingshiNow, cancellationToken).ConfigureAwait(false);
                             if (await EnsureWalletFreshAsync(playerId, cancellationToken).ConfigureAwait(false))
                             {
                                 wallet = WalletOf(playerId);
@@ -2091,6 +2157,54 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         receiptAlreadyCommitted = true;
                         break;
                     }
+                    case "progression.jindan.choose":
+                    {
+                        var pathId = payload.ValueKind == JsonValueKind.Object
+                            && payload.TryGetProperty("pathId", out var pathEl) && pathEl.ValueKind == JsonValueKind.String
+                            ? pathEl.GetString()?.Trim() : null;
+                        if (!JindanRules.IsKnownPath(pathId))
+                            return new PlayerCommandResult(false, "INVALID_PAYLOAD", "金丹道途标识无效。", before);
+                        if (before.State.Actions.Any(a => string.Equals(a.Intent.ActionId.Value, JindanTribulationRules.TribulationActionId, StringComparison.Ordinal)))
+                            return new PlayerCommandResult(false, "IN_TRIBULATION", "天劫正在进行中，不可更换备劫道途。", before);
+                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
+                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        {
+                            aggregate.ChooseJindanPath(pathId!, gameData.RealmProgression);
+                        });
+                        var chosenName = JindanRules.TryGetPath(pathId, out var chosenDef) ? chosenDef.Name : pathId;
+                        customNotice = $"已选定「{chosenName}」作为本次金丹渡劫道途。";
+                        break;
+                    }
+                    case "progression.jindan.condense":
+                    {
+                        var pathId = payload.ValueKind == JsonValueKind.Object
+                            && payload.TryGetProperty("pathId", out var pathEl) && pathEl.ValueKind == JsonValueKind.String
+                            ? pathEl.GetString()?.Trim() : null;
+                        if (pathId is { Length: > 0 } && !JindanRules.IsKnownPath(pathId))
+                            return new PlayerCommandResult(false, "INVALID_PAYLOAD", "金丹道途标识无效。", before);
+                        if (before.State.Actions.Any(a => string.Equals(a.Intent.ActionId.Value, JindanTribulationRules.TribulationActionId, StringComparison.Ordinal)))
+                            return new PlayerCommandResult(false, "IN_TRIBULATION", "天劫正在进行中，请待本轮天劫结束后再凝丹。", before);
+                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
+                        string? condensedPathId = null;
+                        var condensedGrade = 0;
+                        var firstNine = false;
+                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        {
+                            var res = aggregate.CondenseJindan(pathId);
+                            condensedPathId = res.PathId;
+                            condensedGrade = res.Grade;
+                            firstNine = res.IsFirstNineGrade;
+                            PlayerAttributeResolver.Apply(aggregate, gameData);
+                        });
+                        if (condensedPathId is not null && condensedGrade >= 1)
+                        {
+                            var title = JindanRules.FormatTitle(condensedPathId, condensedGrade);
+                            customNotice = $"突破凝丹成功！已证得「{title}」！";
+                            if (firstNine)
+                                pendingWorldAnnouncement = $"天降祥瑞！{before.DisplayName} 渡过九重天劫，证得「{title}」！";
+                        }
+                        break;
+                    }
                     case "progression.jindan.select":
                     {
                         var pathId = payload.ValueKind == JsonValueKind.Object
@@ -2121,6 +2235,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (before.State.Duel.ActiveDuelId is not null
                             || before.State.Actions.Any(a => a.Expedition is { Phase: CombatExpeditionPhase.Duel or CombatExpeditionPhase.DuelPending }))
                             return new PlayerCommandResult(false, "IN_DUEL", "斗法进行中，不可引动金丹天劫。", before);
+                        if (before.State.Actions.Any(a => string.Equals(a.Intent.ActionId.Value, JindanTribulationRules.TribulationActionId, StringComparison.Ordinal)))
+                            return new PlayerCommandResult(false, "IN_TRIBULATION", "天劫正在进行中，不可重复引动。", before);
                         var tribProg = before.State.Progression;
                         var tribExpCap = GenjiRules.ResolveEffectiveExpCap(
                             tribProg.RealmLevel,
@@ -2132,8 +2248,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "CONFLICT", "尚未满足渡劫条件：需达半步金丹且修为满层。", before);
                         var existingGrade = tribProg.JindanPathGrades is not null
                             && tribProg.JindanPathGrades.TryGetValue(pathId!, out var g) ? g : 0;
-                        if (existingGrade >= JindanRules.MaxGrade)
-                            return new PlayerCommandResult(false, "CONFLICT", "该金丹道途已证得九品圆满，无需再次渡劫。", before);
+                        var existingPending = tribProg.JindanPendingWaves is not null
+                            && tribProg.JindanPendingWaves.TryGetValue(pathId!, out var pw) ? pw : 0;
+                        if (Math.Max(existingGrade, existingPending) >= JindanRules.MaxGrade)
+                            return new PlayerCommandResult(false, "CONFLICT", "该金丹道途已渡过九重圆满，无需再次渡劫。", before);
                         if (!gameData.Actions.Contains(new ActionId(JindanTribulationRules.TribulationActionId)))
                             return new PlayerCommandResult(false, "NOT_FOUND", "天劫行动配表缺失。", before);
                         var tribNow = _simulationClock.UtcNow;
@@ -2142,13 +2260,19 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                         {
                             forfeit = tryForfeit(tribNow);
-                            aggregate.ClearActions();
+                            if (!aggregate.Progression.Jindan.HasAnyGrade
+                                && !string.Equals(aggregate.Progression.Jindan.SelectedPathId, pathId, StringComparison.Ordinal))
+                            {
+                                aggregate.Progression.Jindan.SelectPendingPath(pathId!);
+                                aggregate.Touch(PlayerSectionKind.Progression);
+                            }
                             if (aggregate.Settings.QueuePaused)
                             {
                                 aggregate.Settings.QueuePaused = false;
                                 aggregate.Touch(PlayerSectionKind.Settings);
                             }
                             var enqueuedAt = aggregate.LastSimulatedAt > tribNow ? aggregate.LastSimulatedAt : tribNow;
+                            // 置顶插入队列首位立即执行，完整保留原有队列其余行动并在天劫结束后自动接续。
                             aggregate.EnqueuePriority(
                                 new ActionIntent(new ActionId(JindanTribulationRules.TribulationActionId), RepeatCount: 1, TargetItemId: pathId),
                                 enqueuedAt,
@@ -2182,15 +2306,140 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         receiptAlreadyCommitted = true;
                         await SyncWalletAfterCommitAsync(playerId, committed, _shutdownCts.Token);
-                        if (command == "zongmen.disband" && nodeBuildings is not null && disbandingNodeId is not null)
-                            await nodeBuildings.RemoveNodeAsync(disbandingNodeId, _shutdownCts.Token);
+                        if (command == "zongmen.disband" && disbandingNodeId is not null)
+                        {
+                            if (nodeBuildings is not null)
+                                await nodeBuildings.RemoveNodeAsync(disbandingNodeId, _shutdownCts.Token);
+                            if (lingtian is not null)
+                                await lingtian.RemoveNodeAsync(disbandingNodeId, _shutdownCts.Token);
+                        }
                         if (command == "zongmen.create" && nodeBuildings is not null && await zongmen.FindForPlayerAsync(playerId, _shutdownCts.Token) is { } created)
                             await nodeBuildings.RefreshBuildingAsync(created.NodeId, ZongmenRules.HallBuildingId, _shutdownCts.Token);
                         var zongmenReconcileNow = _simulationClock.UtcNow;
                         await ReconcileZongmenResidenceAsync(playerId, zongmenReconcileNow, notifications, _shutdownCts.Token);
                         if (nodeBuildings is not null)
                             await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, zongmenReconcileNow, _shutdownCts.Token);
-                        customNotice = "宗门操作成功。";
+                        customNotice = command == "zongmen.set_lingtian_permission" ? "已更新成员灵田权限。" : "宗门操作成功。";
+                        break;
+                    }
+                    case var dongfuCommand when dongfuCommand.StartsWith("dongfu.", StringComparison.Ordinal):
+                    {
+                        if (dongfu is null) return new PlayerCommandResult(false, "DONGFU_UNAVAILABLE", "洞府暂不可用。", before);
+                        var dongfuNow = _simulationClock.UtcNow;
+                        before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                        var dongfuReceipt = CreateReceipt(playerId, requestId, command, payloadHash, before.StateVersion);
+                        EconomyTransactionResult committedDongfu;
+                        try
+                        {
+                            committedDongfu = await dongfu.ExecuteAsync(
+                                playerId, requestId, command, payload, before.State.World.EffectiveWorldNodeId,
+                                before.State.World.EdgeId is not null, before.State.DisplayName,
+                                dongfuReceipt, cancellationToken, RuntimeOwnerFence, dongfuNow).ConfigureAwait(false);
+                        }
+                        catch (EconomyCommitOutcomeUnknownException unknown)
+                        {
+                            FenceUnknownCommit(playerId, unknown, ct => HasCommittedReceiptAsync(dongfuReceipt, ct));
+                            throw;
+                        }
+                        receiptAlreadyCommitted = true;
+                        await SyncWalletAfterCommitAsync(playerId, committedDongfu, _shutdownCts.Token).ConfigureAwait(false);
+                        var dongfuReconcileNow = _simulationClock.UtcNow;
+                        await ReconcileDongfuResidenceAsync(playerId, dongfuReconcileNow, _shutdownCts.Token).ConfigureAwait(false);
+                        if (nodeBuildings is not null)
+                            await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, dongfuReconcileNow, _shutdownCts.Token).ConfigureAwait(false);
+                        customNotice = command switch
+                        {
+                            "dongfu.create" => "洞府已开辟。",
+                            "dongfu.relocate" => "洞府已搬迁。",
+                            "dongfu.rename" => "洞府名称已更新。",
+                            _ => "洞府操作成功。"
+                        };
+                        break;
+                    }
+                    case var lingtianCommand when lingtianCommand.StartsWith("lingtian.", StringComparison.Ordinal):
+                    {
+                        if (lingtian is null || nodeBuildings is null)
+                            return new PlayerCommandResult(false, "LINGTIAN_UNAVAILABLE", "灵田服务未装配。", before);
+                        if (before.State.World.EdgeId is not null)
+                            return new PlayerCommandResult(false, "WRONG_LOCATION", "旅途中无法操作灵田。", before);
+                        var physicalNodeId = before.State.World.NodeId;
+                        var isDongfuNode = DongfuRules.TryResidenceId(physicalNodeId, out var dongfuOwnerId);
+                        var isZongmenNode = ZongmenRules.TryResidenceId(physicalNodeId, out var zongmenId);
+                        if (!isDongfuNode && !isZongmenNode)
+                            return new PlayerCommandResult(false, "WRONG_LOCATION", "请先进入宗门驻地或个人洞府再操作灵田。", before);
+                        if (isDongfuNode && dongfuOwnerId != playerId)
+                            return new PlayerCommandResult(false, "FORBIDDEN", "无权操作他人洞府灵田。", before);
+                        if (isZongmenNode)
+                        {
+                            var ownZ = zongmen is null ? null : await zongmen.FindForPlayerAsync(playerId, cancellationToken).ConfigureAwait(false);
+                            if (ownZ is null || ownZ.Disbanded || ownZ.NodeId != physicalNodeId)
+                                return new PlayerCommandResult(false, "FORBIDDEN", "你不是该宗门成员。", before);
+                            if (command is "lingtian.plant" or "lingtian.uproot"
+                                && !await zongmen!.CanManageLingtianAsync(playerId, zongmenId, cancellationToken).ConfigureAwait(false))
+                                return new PlayerCommandResult(false, "FORBIDDEN", "你没有宗门灵田管理权限（需宗主单独授权）。", before);
+                        }
+                        var slotIndex = payload.TryGetProperty("slotIndex", out var slotEl) && slotEl.ValueKind == JsonValueKind.Number && slotEl.TryGetInt32(out var parsedSlot)
+                            ? parsedSlot : -1;
+                        if (slotIndex < 0)
+                            return new PlayerCommandResult(false, "INVALID_SLOT", "灵田槽位索引无效。", before);
+                        var ltNow = _simulationClock.UtcNow;
+                        var ltBuildingLevel = await nodeBuildings.EffectiveBuildingLevelAsync(physicalNodeId, LingtianRules.BuildingId, ltNow, cancellationToken).ConfigureAwait(false);
+                        if (ltBuildingLevel <= 0)
+                            return new PlayerCommandResult(false, "LINGTIAN_NOT_BUILT", "此地尚未建成灵田建筑。", before);
+
+                        if (command == "lingtian.uproot")
+                        {
+                            var uprootRes = await lingtian.UprootAsync(physicalNodeId, slotIndex, cancellationToken).ConfigureAwait(false);
+                            if (!uprootRes.Success)
+                                return new PlayerCommandResult(false, uprootRes.ErrorCode ?? "UPROOT_FAILED", uprootRes.Message ?? "铲除灵田失败。", before);
+                            await RefreshNodeBuildingsAsync(playerId, before.State.World, ltNow, cancellationToken).ConfigureAwait(false);
+                            TrackDirty(playerId);
+                            customNotice = "灵田槽位已铲除。";
+                            break;
+                        }
+
+                        before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                        var ltContext = new LingtianContributionTransaction(
+                            playerId, requestId, $"lingtian:{command}:{playerId:D}:{requestId:D}", command, ltNow,
+                            Receipts: [CreateReceipt(playerId, requestId, command, payloadHash, before.StateVersion)])
+                            { RequiredRuntimeOwner = RuntimeOwnerFence };
+                        LingtianMutationResult ltRes;
+                        try
+                        {
+                            if (command == "lingtian.plant")
+                            {
+                                var itemId = payload.TryGetProperty("itemId", out var itemEl) && itemEl.ValueKind == JsonValueKind.String
+                                    ? itemEl.GetString()?.Trim() ?? string.Empty : string.Empty;
+                                ltRes = await lingtian.PlantAsync(physicalNodeId, slotIndex, itemId, ltBuildingLevel, ltContext, cancellationToken).ConfigureAwait(false);
+                            }
+                            else if (command == "lingtian.contribute")
+                            {
+                                var amount = payload.TryGetProperty("amount", out var amtEl) && amtEl.ValueKind == JsonValueKind.Number && amtEl.TryGetDouble(out var parsedAmt)
+                                    ? parsedAmt : 0;
+                                ltRes = await lingtian.ContributeUpgradeAsync(physicalNodeId, slotIndex, amount, ltBuildingLevel, ltContext, cancellationToken).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                return new PlayerCommandResult(false, "INVALID_COMMAND", "未知的灵田操作。", before);
+                            }
+                        }
+                        catch (EconomyCommitOutcomeUnknownException unknown)
+                        {
+                            FenceUnknownCommit(playerId, unknown, ct => HasCommittedReceiptAsync(ltContext.Receipts![0], ct));
+                            throw;
+                        }
+                        if (!ltRes.Success)
+                            return new PlayerCommandResult(false, ltRes.ErrorCode ?? "LINGTIAN_FAILED", ltRes.Message ?? "灵田操作失败。", before);
+                        receiptAlreadyCommitted = ltRes.Economy is { Applied: true };
+                        if (ltRes.Economy is { } committedLt)
+                            await SyncWalletAfterCommitAsync(playerId, committedLt, _shutdownCts.Token).ConfigureAwait(false);
+                        else
+                            await ReloadWalletAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+                        await RefreshNodeBuildingsAsync(playerId, before.State.World, _simulationClock.UtcNow, _shutdownCts.Token).ConfigureAwait(false);
+                        TrackDirty(playerId);
+                        customNotice = command == "lingtian.plant"
+                            ? "灵田已开垦并满额就绪。"
+                            : ltRes.LeveledUp ? "灵田升级成功，容量已提升！" : "灵田升级材料已投入。";
                         break;
                     }
                     case "world.travel":
@@ -2204,13 +2453,28 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var travelNow = _simulationClock.UtcNow;
                         if (ZongmenRules.TryResidenceId(targetNodeId, out _))
                         {
-                            forfeit = await EnterZongmenResidenceAsync(playerId, targetNodeId, travelNow, cancellationToken);
+                            await EnterZongmenResidenceAsync(playerId, targetNodeId, travelNow, cancellationToken);
+                            await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, travelNow, cancellationToken);
+                            break;
+                        }
+                        if (DongfuRules.TryResidenceId(targetNodeId, out _))
+                        {
+                            await EnterDongfuResidenceAsync(playerId, targetNodeId, travelNow, cancellationToken);
                             await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, travelNow, cancellationToken);
                             break;
                         }
                         var worldGraph = gameData.WorldGraph;
                         if (!worldGraph.TryGetNode(targetNodeId, out var targetNodeObj))
                             return new PlayerCommandResult(false, "NODE_NOT_FOUND", $"目标世界节点不存在：{targetNodeId}。", before);
+                        // 从宗门或洞府退回同一挂靠大地图锚点：有效大地图锚点与三域建筑效果完全不变，0 秒无打断切回（保留组队/战斗/斗法）。
+                        if (DongfuRules.IsResidenceNodeId(before.State.World.NodeId)
+                            && before.State.World.EdgeId is null
+                            && string.Equals(before.State.World.EffectiveWorldNodeId, targetNodeId, StringComparison.Ordinal))
+                        {
+                            await ExitAnyResidenceAsync(playerId, travelNow, cancellationToken).ConfigureAwait(false);
+                            customNotice = string.Empty;
+                            break;
+                        }
                         var currentForTravelCheck = before;
                         var advancedBeforeTravelCheck = false;
                         if (!IsActionParticipationActive(before.State)
@@ -2227,7 +2491,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             var levels = currentForTravelCheck.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
                                 .WithGenjiBonus(currentForTravelCheck.State.Progression.GenjiPoints);
                             var alreadyStandingOnHiddenTarget = currentForTravelCheck.State.World.EdgeId is null
-                                && string.Equals(currentForTravelCheck.State.World.NodeId, targetNodeId, StringComparison.Ordinal);
+                                && string.Equals(currentForTravelCheck.State.World.EffectiveWorldNodeId, targetNodeId, StringComparison.Ordinal);
                             if (levels.Consciousness <= targetNodeObj.RequiredConsciousness && !alreadyStandingOnHiddenTarget)
                             {
                                 if (advancedBeforeTravelCheck)
@@ -2236,7 +2500,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     $"神识不足，无法感应并前往该地点（需神识大于 {targetNodeObj.RequiredConsciousness:0} 点）。", before);
                             }
                         }
-                        if ((!string.Equals(currentForTravelCheck.State.World.NodeId, targetNodeId, StringComparison.Ordinal)
+                        if ((!string.Equals(currentForTravelCheck.State.World.EffectiveWorldNodeId, targetNodeId, StringComparison.Ordinal)
                                 || currentForTravelCheck.State.World.EdgeId is not null)
                             && currentForTravelCheck.State.Actions.FirstOrDefault()?.Participation is { } travelParticipation)
                         {
@@ -2250,7 +2514,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         // 使用统一的 travelNow 退出驻地并保持 before/dirtySectionsBefore 为最近已提交锚点；
                         // 若驻地内已推进至 travelNow，下方不再二次调用 RunPlayerOnceAsync 覆盖模拟结果。
-                        await ExitZongmenResidenceAsync(playerId, travelNow, cancellationToken);
+                        await ExitAnyResidenceAsync(playerId, travelNow, cancellationToken);
                         var currentAfterExit = ToSnapshot(ecs.ExportSnapshot(playerId));
                         if (travelNow > currentAfterExit.State.LastSimulatedAt)
                         {
@@ -2304,7 +2568,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "BUILDING_NOT_FOUND", "建筑定义不存在。", before);
                         if (before.State.World.EdgeId is not null)
                             return new PlayerCommandResult(false, "WRONG_LOCATION", "旅途中无法建造建筑。", before);
-                        if (!ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
+                        if (DongfuRules.TryResidenceId(before.State.World.NodeId, out var buildDongfuOwner) && buildDongfuOwner != playerId)
+                            return new PlayerCommandResult(false, "FORBIDDEN", "无权在他人洞府内建造建筑。", before);
+                        if (!DongfuRules.IsResidenceNodeId(before.State.World.NodeId))
                         {
                             if (buildingDefinition.AvailableNodeIds is { Count: > 0 }
                                 && !buildingDefinition.AvailableNodeIds.Contains(before.State.World.NodeId))
@@ -2324,6 +2590,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "BUILDING_LOCKED", "境界不足，尚未解锁该建筑。", before);
                         if (buildingId == ZongmenRules.HallBuildingId && !ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
                             return new PlayerCommandResult(false, "WRONG_LOCATION", "宗门大殿只能建于宗门驻地。", before);
+                        if (buildingId == LingtianRules.BuildingId && !DongfuRules.IsResidenceNodeId(before.State.World.NodeId))
+                            return new PlayerCommandResult(false, "WRONG_LOCATION", "灵田只能建于宗门驻地或个人洞府。", before);
                         if (nodeBuildings is null)
                             return new PlayerCommandResult(false, "BUILDING_UNAVAILABLE", "建筑服务未装配。", before);
                         var buildNow = _simulationClock.UtcNow;
@@ -2344,6 +2612,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "BUILDING_NOT_FOUND", "建筑定义不存在。", before);
                         if (before.State.World.EdgeId is not null)
                             return new PlayerCommandResult(false, "WRONG_LOCATION", "旅途中无法升级建筑。", before);
+                        if (DongfuRules.TryResidenceId(before.State.World.NodeId, out var upgradeDongfuOwner) && upgradeDongfuOwner != playerId)
+                            return new PlayerCommandResult(false, "FORBIDDEN", "无权升级他人洞府建筑。", before);
                         var upgradeNow = _simulationClock.UtcNow;
                         var upgradeResult = await nodeBuildings.StartUpgradeAsync(before.State.World.NodeId, buildingId, upgradeNow, cancellationToken).ConfigureAwait(false);
                         if (!upgradeResult.Success)
@@ -2362,6 +2632,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "BUILDING_NOT_FOUND", "建筑定义不存在。", before);
                         if (before.State.World.EdgeId is not null)
                             return new PlayerCommandResult(false, "WRONG_LOCATION", "旅途中无法提交建筑材料。", before);
+                        if (DongfuRules.TryResidenceId(before.State.World.NodeId, out var contribDongfuOwner) && contribDongfuOwner != playerId)
+                            return new PlayerCommandResult(false, "FORBIDDEN", "无权向他人洞府建筑提交材料。", before);
                         var requested = new Dictionary<string, double>(StringComparer.Ordinal);
                         if (payload.TryGetProperty("materials", out var materialsElement) && materialsElement.ValueKind == JsonValueKind.Object)
                         {
@@ -2977,7 +3249,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                             wallet = WalletOf(playerId);
                         }
-                        await ExitZongmenResidenceAsync(playerId, restartNow, cancellationToken).ConfigureAwait(false);
+                        await ExitAnyResidenceAsync(playerId, restartNow, cancellationToken).ConfigureAwait(false);
                         var snapshotBeforeRestart = ToSnapshot(ecs.ExportSnapshot(playerId));
                         if (restartNow > snapshotBeforeRestart.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, restartNow, cancellationToken).ConfigureAwait(false);
@@ -3159,6 +3431,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         }
         if (pendingPeerForfeit is { } peerForfeit)
             await RouteDuelForfeitAsync(peerForfeit, notifications, _shutdownCts.Token).ConfigureAwait(false);
+        if (pendingWorldAnnouncement is { Length: > 0 } worldAnnouncement)
+        {
+            await AsyncEventDispatch.InvokeEachAsync(
+                WorldAnnouncementEmitted, playerId, worldAnnouncement, _logger,
+                $"全服传音贺道订阅者异常 playerId={playerId:D}").ConfigureAwait(false);
+        }
         return commandResult;
     }
 
@@ -3650,7 +3928,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         && !string.IsNullOrEmpty(aggregate.World.NodeId))
                     {
                         var difficulty = aggregate.Actions.Count > 0 ? aggregate.Actions[0].Intent.Difficulty : 0;
-                        info = (id, aggregate.DuelPower(gameData), aggregate.World.NodeId, CombatDifficultyRules.GetBracket(difficulty));
+                        info = (id, aggregate.DuelPower(gameData), aggregate.World.EffectiveWorldNodeId, CombatDifficultyRules.GetBracket(difficulty));
                     }
                 });
             }
@@ -3708,7 +3986,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     {
                         pending = true;
                         seekerPower = aggregate.DuelPower(gameData);
-                        seekerNodeId = aggregate.World.NodeId;
+                        seekerNodeId = aggregate.World.EffectiveWorldNodeId;
                         var difficulty = aggregate.Actions.Count > 0 ? aggregate.Actions[0].Intent.Difficulty : 0;
                         seekerBracket = CombatDifficultyRules.GetBracket(difficulty);
                     }
@@ -3740,14 +4018,14 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     DuelCombatant? initiatorMirror = null;
                     ecs.MutatePlayer(seekerId, aggregate =>
                     {
-                        if (aggregate.World.NodeId == seekerNodeId && aggregate.World.EdgeId is null && aggregate.TryReserveDuel(duelId, nowUnix))
+                        if (aggregate.World.EffectiveWorldNodeId == seekerNodeId && aggregate.World.EdgeId is null && aggregate.TryReserveDuel(duelId, nowUnix))
                             initiatorMirror = aggregate.BuildDuelMirror(gameData, initiatorWallet, nowUnix);
                     });
                     if (initiatorMirror is null) break;
                     DuelCombatant? defenderMirror = null;
                     ecs.MutatePlayer(picked.PlayerId, aggregate =>
                     {
-                        if (aggregate.World.NodeId == seekerNodeId && aggregate.World.EdgeId is null && aggregate.TryReserveDuel(duelId, nowUnix))
+                        if (aggregate.World.EffectiveWorldNodeId == seekerNodeId && aggregate.World.EdgeId is null && aggregate.TryReserveDuel(duelId, nowUnix))
                             defenderMirror = aggregate.BuildDuelMirror(gameData, defenderWallet, nowUnix);
                     });
                     if (defenderMirror is null)
@@ -3939,6 +4217,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
                     if (!ZongmenRules.TryResidenceId(snapshot.State.World.NodeId, out _))
                         await RefreshNodeBuildingsAsync(playerId, snapshot.State.World, snapshot.State.LastSimulatedAt, cancellationToken).ConfigureAwait(false);
+                }
+                else if (DongfuRules.TryResidenceId(snapshot.State.World.NodeId, out _))
+                {
+                    await ReconcileDongfuResidenceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
+                    snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
                 }
                 await ReconcileParticipationOwnedAsync(playerId, now, notifications, cancellationToken).ConfigureAwait(false);
                 _loaded[playerId] = snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
@@ -4214,6 +4497,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 var dirtyMarksBefore = ecs.GetDirtyMarks(playerId);
                 if (ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
                     await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
+                else if (DongfuRules.TryResidenceId(before.State.World.NodeId, out _))
+                    await ReconcileDongfuResidenceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
                 await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
                 before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)), cancellationToken).ConfigureAwait(false);
                 if (HasPendingSimulationDeltas(playerId))
@@ -4296,6 +4581,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 var dirtyMarksBefore = ecs.GetDirtyMarks(playerId);
                 if (ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
                     await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
+                else if (DongfuRules.TryResidenceId(before.State.World.NodeId, out _))
+                    await ReconcileDongfuResidenceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
                 await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
                 _ = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)), cancellationToken).ConfigureAwait(false);
                 if (HasPendingSimulationDeltas(playerId))
@@ -4846,8 +5133,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         // 天门阵盘四步共用一条回执文案：具体结果（灵根点数、改命次数）由快照透出，气泡不再复述。
         "progression.heaven_gate" => "天门已应，灵根既定。",
         "progression.genji" => "根基已凝练，道基愈固。",
+        "progression.jindan.choose" => "已选定金丹渡劫道途。",
+        "progression.jindan.condense" => "突破凝丹成功！",
         "progression.jindan.select" => "已切换当前生效的金丹道途。",
-        "progression.jindan.tribulation" => "天劫已引动，凝神迎雷！",
+        "progression.jindan.tribulation" => "天劫已置顶引动，凝神迎雷！",
         "world.travel" => "已启程赶路。",
         "building.build" => "建造已发起。",
         "building.upgrade" => "升级已发起。",
@@ -4865,6 +5154,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         TraitAwakeningCatalog.Command => "觉醒请求已处理。",
         "shop.buy" => "购买成功，货物已入储物袋。",
         var c when c.StartsWith("zongmen.", StringComparison.Ordinal) => "宗门操作成功。",
+        var c when c.StartsWith("dongfu.", StringComparison.Ordinal) => "洞府操作成功。",
+        var c when c.StartsWith("lingtian.", StringComparison.Ordinal) => "灵田操作成功。",
         _ => string.Empty,
     };
 
@@ -4903,15 +5194,98 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             await ReconcileZongmenResidenceAsync(playerId, now, notifications, cancellationToken);
             world = ToSnapshot(ecs.ExportSnapshot(playerId)).State.World;
         }
+        else if (DongfuRules.TryResidenceId(world.NodeId, out _))
+        {
+            await ReconcileDongfuResidenceAsync(playerId, now, cancellationToken);
+            world = ToSnapshot(ecs.ExportSnapshot(playerId)).State.World;
+        }
         if (nodeBuildings is null) return false;
         if (!string.IsNullOrWhiteSpace(world.EdgeId) || string.IsNullOrWhiteSpace(world.NodeId))
-            return ecs.ApplyNodeBuildingProjection(playerId, new(0, [], BuildingEffectSet.Empty, null, []), now);
+            return ecs.ApplyNodeBuildingProjection(playerId, new(0, [], BuildingEffectSet.Empty, null, [], null, null, null), now);
+
         var nowUnixSeconds = now.ToUnixTimeMilliseconds() / 1000d;
-        var view = await nodeBuildings.BuildingsForAsync(world.NodeId, now, cancellationToken).ConfigureAwait(false);
-        var counts = await nodeBuildings.UsageForAsync(world.NodeId, now, cancellationToken).ConfigureAwait(false);
-        var effects = NodeBuildingRules.AggregateEffects(view.Buildings, gameData.Buildings, nowUnixSeconds, counts, world.NodeId);
-        var usages = nodeBuildings.UsagesFor(world.NodeId, view.Buildings, counts, nowUnixSeconds);
-        return ecs.ApplyNodeBuildingProjection(playerId, new(view.Version, view.Buildings, effects, world.NodeId, usages), now);
+        var isResidence = DongfuRules.IsResidenceNodeId(world.NodeId);
+        var effectiveAnchor = world.EffectiveWorldNodeId;
+        var ownZongmen = zongmen is null ? null : await zongmen.FindForPlayerAsync(playerId, cancellationToken).ConfigureAwait(false);
+        var ownDongfu = dongfu is null ? null : await dongfu.FindForPlayerAsync(playerId, cancellationToken).ConfigureAwait(false);
+        if (ZongmenRules.TryResidenceId(world.NodeId, out _) && ownZongmen is { Disbanded: false })
+            effectiveAnchor = ownZongmen.AnchorNodeId;
+        else if (DongfuRules.TryResidenceId(world.NodeId, out _) && ownDongfu is not null)
+            effectiveAnchor = ownDongfu.AnchorNodeId;
+
+        // 1) 物理所在节点的建筑与拥挤快照（用于地图-建筑 tab 展示与建造/升级/投料）。
+        var physicalView = await nodeBuildings.BuildingsForAsync(world.NodeId, now, cancellationToken).ConfigureAwait(false);
+        var physicalCounts = await nodeBuildings.UsageForAsync(world.NodeId, now, cancellationToken).ConfigureAwait(false);
+        var physicalUsages = nodeBuildings.UsagesFor(world.NodeId, physicalView.Buildings, physicalCounts, nowUnixSeconds);
+
+        // 2) 大地图锚点建筑（与物理节点相同时复用）。
+        var anchorView = string.Equals(effectiveAnchor, world.NodeId, StringComparison.Ordinal)
+            ? physicalView
+            : await nodeBuildings.BuildingsForAsync(effectiveAnchor, now, cancellationToken).ConfigureAwait(false);
+        var anchorCounts = string.Equals(effectiveAnchor, world.NodeId, StringComparison.Ordinal)
+            ? physicalCounts
+            : await nodeBuildings.UsageForAsync(effectiveAnchor, now, cancellationToken).ConfigureAwait(false);
+
+        // 3) 同锚点本宗门驻地建筑（仅当宗门挂靠于当前有效锚点时生效）。
+        NodeBuildingSnapshot? zongmenView = null;
+        IReadOnlyDictionary<ActionKind, double>? zongmenCounts = null;
+        string? sameAnchorZongmenNodeId = null;
+        var zongmenLingtianLevel = 0;
+        if (ownZongmen is { Disbanded: false } && string.Equals(ownZongmen.AnchorNodeId, effectiveAnchor, StringComparison.Ordinal))
+        {
+            sameAnchorZongmenNodeId = ownZongmen.NodeId;
+            zongmenView = string.Equals(sameAnchorZongmenNodeId, world.NodeId, StringComparison.Ordinal)
+                ? physicalView
+                : await nodeBuildings.BuildingsForAsync(sameAnchorZongmenNodeId, now, cancellationToken).ConfigureAwait(false);
+            zongmenCounts = string.Equals(sameAnchorZongmenNodeId, world.NodeId, StringComparison.Ordinal)
+                ? physicalCounts
+                : await nodeBuildings.UsageForAsync(sameAnchorZongmenNodeId, now, cancellationToken).ConfigureAwait(false);
+            if (gameData.Buildings.TryGetValue(LingtianRules.BuildingId, out var ltDef)
+                && zongmenView.Buildings.FirstOrDefault(b => b.BuildingId == LingtianRules.BuildingId) is { } zLt)
+                zongmenLingtianLevel = NodeBuildingRules.EffectiveLevel(zLt, ltDef, nowUnixSeconds, sameAnchorZongmenNodeId);
+        }
+
+        // 4) 同锚点个人洞府建筑（仅当洞府挂靠于当前有效锚点时生效）。
+        NodeBuildingSnapshot? dongfuView = null;
+        string? sameAnchorDongfuNodeId = null;
+        var dongfuLingtianLevel = 0;
+        if (ownDongfu is not null && string.Equals(ownDongfu.AnchorNodeId, effectiveAnchor, StringComparison.Ordinal))
+        {
+            sameAnchorDongfuNodeId = ownDongfu.NodeId;
+            dongfuView = string.Equals(sameAnchorDongfuNodeId, world.NodeId, StringComparison.Ordinal)
+                ? physicalView
+                : await nodeBuildings.BuildingsForAsync(sameAnchorDongfuNodeId, now, cancellationToken).ConfigureAwait(false);
+            if (gameData.Buildings.TryGetValue(LingtianRules.BuildingId, out var ltDef)
+                && dongfuView.Buildings.FirstOrDefault(b => b.BuildingId == LingtianRules.BuildingId) is { } dLt)
+                dongfuLingtianLevel = NodeBuildingRules.EffectiveLevel(dLt, ltDef, nowUnixSeconds, sameAnchorDongfuNodeId);
+        }
+
+        // 三域合成生效建筑效果：E_world(B) + max(E_zongmen(B), E_dongfu(B))。
+        var effects = NodeBuildingRules.AggregateCombinedEffects(
+            anchorView.Buildings, anchorCounts, effectiveAnchor,
+            zongmenView?.Buildings, zongmenCounts, sameAnchorZongmenNodeId,
+            dongfuView?.Buildings, sameAnchorDongfuNodeId,
+            gameData.Buildings, nowUnixSeconds);
+
+        // 同锚点灵田合并池投影（洞府优先 + 宗门共享）。
+        IReadOnlyList<PlayerLingtianPoolState>? mergedPools = null;
+        if (lingtian is not null && (dongfuLingtianLevel > 0 || zongmenLingtianLevel > 0))
+        {
+            var pools = await lingtian.BuildMergedPoolsAsync(
+                sameAnchorDongfuNodeId, dongfuLingtianLevel,
+                sameAnchorZongmenNodeId, zongmenLingtianLevel,
+                now, cancellationToken).ConfigureAwait(false);
+            if (pools.Count > 0) mergedPools = pools;
+        }
+
+        var compositeVersion = HashCode.Combine(
+            physicalView.Version, anchorView.Version, zongmenView?.Version ?? 0L, dongfuView?.Version ?? 0L,
+            mergedPools?.Count ?? 0);
+        return ecs.ApplyNodeBuildingProjection(playerId, new(
+            compositeVersion, physicalView.Buildings, effects, world.NodeId, physicalUsages,
+            isResidence ? effectiveAnchor : null,
+            mergedPools,
+            mergedPools is not null ? effectiveAnchor : null), now);
     }
 
     private sealed record CommitOutcome(IReadOnlyList<LogEventDto>? Logs, SimulationResult? Simulation, bool Flushed = false);
@@ -4920,7 +5294,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         PlayerRuntimeSnapshot after, CommandReceipt? receipt, PlayerDirtyCheckpoint dirtySectionsBefore,
         CancellationToken cancellationToken)
     {
-        var simulation = ecs.DrainSimulationResult(playerId);
+        var simulation = await ReconcileLingtianConsumptionsAsync(
+            playerId, ecs.DrainSimulationResult(playerId), after.LastSimulatedAt, cancellationToken).ConfigureAwait(false);
         var bufferedDeltas = PeekPendingSimulationDeltas(playerId, out var bufferedFromAt);
         var mergedDeltas = MergeSimulationDeltas(playerId, bufferedDeltas, simulation?.AssetDeltas);
         if (mergedDeltas.Length > 0)
@@ -5315,10 +5690,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     }
 
     /// <summary>命令回执持久化清单（口径沿袭历史 OOP 运行时基线）；market.place/cancel 走订单幂等键不入回执。</summary>
-    private static bool ShouldPersistReceipt(string command) => command.StartsWith("zongmen.", StringComparison.Ordinal) || command is
+    private static bool ShouldPersistReceipt(string command) => command.StartsWith("zongmen.", StringComparison.Ordinal)
+        || command.StartsWith("dongfu.", StringComparison.Ordinal)
+        || command.StartsWith("lingtian.", StringComparison.Ordinal)
+        || command is
         "action.enqueue" or "action.remove" or
         "queue.configure" or "queue.move" or "queue.set_anchor" or "queue.clear" or "queue.auto_use.configure" or
-        "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "progression.jindan.select" or "progression.jindan.tribulation" or "world.travel" or
+        "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "progression.jindan.choose" or "progression.jindan.condense" or "progression.jindan.select" or "progression.jindan.tribulation" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
         "item.discard" or "item.sell" or "trait.set" or TraitAwakeningCatalog.Command or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
 
@@ -5398,12 +5776,24 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private static bool HasJindanGradeIncreased(PlayerRuntimeSnapshot before, PlayerRuntimeSnapshot after)
     {
         var afterGrades = after.State.Progression.JindanPathGrades;
-        if (afterGrades is not { Count: > 0 }) return false;
-        var beforeGrades = before.State.Progression.JindanPathGrades;
-        foreach (var (pathId, grade) in afterGrades)
+        if (afterGrades is { Count: > 0 })
         {
-            var prev = beforeGrades is not null && beforeGrades.TryGetValue(pathId, out var g) ? g : 0;
-            if (grade > prev) return true;
+            var beforeGrades = before.State.Progression.JindanPathGrades;
+            foreach (var (pathId, grade) in afterGrades)
+            {
+                var prev = beforeGrades is not null && beforeGrades.TryGetValue(pathId, out var g) ? g : 0;
+                if (grade > prev) return true;
+            }
+        }
+        var afterPending = after.State.Progression.JindanPendingWaves;
+        if (afterPending is { Count: > 0 })
+        {
+            var beforePending = before.State.Progression.JindanPendingWaves;
+            foreach (var (pathId, wave) in afterPending)
+            {
+                var prev = beforePending is not null && beforePending.TryGetValue(pathId, out var w) ? w : 0;
+                if (wave > prev) return true;
+            }
         }
         return false;
     }
@@ -5507,7 +5897,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             ? new Dictionary<AssetKey, double>(prevMap)
             : new Dictionary<AssetKey, double>();
 
-        var simulation = ecs.DrainSimulationResult(playerId);
+        var simulation = await ReconcileLingtianConsumptionsAsync(
+            playerId, ecs.DrainSimulationResult(playerId), afterSnapshot.LastSimulatedAt, cancellationToken).ConfigureAwait(false);
         var flushed = false;
         try
         {

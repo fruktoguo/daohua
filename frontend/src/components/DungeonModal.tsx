@@ -79,6 +79,7 @@ export const DungeonModal = memo(function DungeonModal({
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
   const queueLength = useGameStore(state => (open ? state.queue.entries.length : 0))
+  const autoTravelEnabled = useGameStore(state => (open ? state.queue.autoTravelEnabled : true))
   const playerId = useGameStore(state => state.playerId)
   const realmLevel = useGameStore(state => (open ? state.stats.realmLevel : 1)) ?? 1
   const tiliValue = useGameStore(state => (open ? state.stats.tiliValue : undefined))
@@ -173,7 +174,9 @@ export const DungeonModal = memo(function DungeonModal({
   }
 
   const handleEnqueueSolo = (priority: boolean) => {
-    if (!atDungeonNode || !hasEnoughTili) return
+    // 异地历练只允许加入队列：锚定副本所在节点，由服务端自动移动过去后再开局
+    if (priority && !atDungeonNode) return
+    if (!hasEnoughTili) return
     if (gameClient.sendCommand('action.enqueue', {
       actionId: dungeon.dungeonId,
       ...loadout.payload,
@@ -181,9 +184,10 @@ export const DungeonModal = memo(function DungeonModal({
       pvpEnabled: false,
       difficulty,
       priority,
+      ...(atDungeonNode ? {} : { anchorNodeId: dungeon.nodeId }),
     })) {
       onClose()
-      setActiveTab('combat')
+      if (atDungeonNode) setActiveTab('combat')
     }
   }
 
@@ -469,6 +473,15 @@ export const DungeonModal = memo(function DungeonModal({
 
         {/* 底部操作区：挑战次数（次） + 单人立即开始/加入队列 + 组队入口 */}
         <footer className="dungeon-modal-footer">
+          {!atDungeonNode && (
+            <p className="dungeon-remote-hint">
+              {autoTravelEnabled ? (
+                <span>{t('app.action.remoteQueueHint', { name: nodeName })}</span>
+              ) : (
+                <span className="action-modal-remote-warn">{t('app.action.remoteQueueManualHint', { name: nodeName })}</span>
+              )}
+            </p>
+          )}
           <ActionLoadoutSelect hidden={!open} id={loadout.id} onSelect={loadout.setId} />
           <div className="dungeon-repeat-row">
             <span className="dungeon-repeat-label">{t('combat.dungeon.repeatLabel')}</span>
@@ -497,29 +510,38 @@ export const DungeonModal = memo(function DungeonModal({
               <span>{isPartyLeader ? t('combat.dungeon.syncPartyBtn') : t('combat.dungeon.goPartyBtn')}</span>
             </button>
 
-            {queueLength > 0 && hasEnoughTili && atDungeonNode && (
+            {(!atDungeonNode || queueLength > 0) && (
               <button
-                className="ghost-button dungeon-enter-btn"
+                className={`${atDungeonNode ? 'ghost-button' : 'confirm-primary'} dungeon-enter-btn`}
+                disabled={!hasEnoughTili}
                 onClick={() => handleEnqueueSolo(false)}
                 type="button"
               >
-                <span>{t('app.action.enqueueAction', { n: queueLength + 1 })}</span>
+                <span>
+                  {atDungeonNode
+                    ? t('app.action.enqueueAction', { n: queueLength + 1 })
+                    : hasEnoughTili
+                      ? (autoTravelEnabled ? t('app.action.enqueueRemoteTravel') : t('app.action.enqueueRemote'))
+                      : t('combat.dungeon.insufficientTiliBtn', { cost: energyCost, current: energy.current })}
+                </span>
               </button>
             )}
 
-            <button
-              className="confirm-primary dungeon-enter-btn"
-              disabled={!hasEnoughTili || !atDungeonNode}
-              onClick={() => handleEnqueueSolo(true)}
-              type="button"
-            >
-              <Icon name="combat" size={14} />
-              <span>
-                {hasEnoughTili
-                  ? t('combat.dungeon.startSoloBtn', { cost: energyCost })
-                  : t('combat.dungeon.insufficientTiliBtn', { cost: energyCost, current: energy.current })}
-              </span>
-            </button>
+            {atDungeonNode && (
+              <button
+                className="confirm-primary dungeon-enter-btn"
+                disabled={!hasEnoughTili}
+                onClick={() => handleEnqueueSolo(true)}
+                type="button"
+              >
+                <Icon name="combat" size={14} />
+                <span>
+                  {hasEnoughTili
+                    ? t('combat.dungeon.startSoloBtn', { cost: energyCost })
+                    : t('combat.dungeon.insufficientTiliBtn', { cost: energyCost, current: energy.current })}
+                </span>
+              </button>
+            )}
           </div>
         </footer>
       </div>

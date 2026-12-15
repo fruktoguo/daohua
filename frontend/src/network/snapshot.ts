@@ -44,6 +44,7 @@ import type {
   ExpeditionProgress,
   InventoryItem,
   LinggenValues,
+  LingtianPoolView,
   LoadoutPreset,
   MonsterDropDefinition,
   NearbyMonsterDefinition,
@@ -52,6 +53,7 @@ import type {
   PlayerSnapshot,
   QueueEntry,
   QueueState,
+  ResidenceKind,
   RespawnPolicy,
   Stats,
   TraitProgress,
@@ -898,6 +900,17 @@ function mapStats(value: unknown): Stats {
       }
       return Object.keys(out).length > 0 ? out : null
     })(),
+    jindanSelectedPathId: typeof row.jindanSelectedPathId === 'string' && row.jindanSelectedPathId.length > 0 ? row.jindanSelectedPathId : null,
+    jindanPendingWaves: (() => {
+      if (!row.jindanPendingWaves || typeof row.jindanPendingWaves !== 'object') return null
+      const out: Record<string, number> = {}
+      for (const [k, v] of Object.entries(row.jindanPendingWaves as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+          out[k] = Math.min(9, Math.trunc(v))
+        }
+      }
+      return Object.keys(out).length > 0 ? out : null
+    })(),
     jindanActiveGrade: Math.max(0, Math.min(9, Math.trunc(numberValue(row.jindanActiveGrade)))),
     jindanTitle: typeof row.jindanTitle === 'string' ? row.jindanTitle : '',
     jindanMaxGrade: Math.max(0, Math.min(9, Math.trunc(numberValue(row.jindanMaxGrade)))),
@@ -1305,14 +1318,47 @@ function mapTeleportAnchors(value: unknown): TeleportAnchor[] {
   return result
 }
 
+function mapLingtianPools(value: unknown): LingtianPoolView[] {
+  if (!Array.isArray(value)) return []
+  const result: LingtianPoolView[] = []
+  for (const item of value) {
+    const row = object(item)
+    const actionId = stringValue(row.actionId)
+    const itemId = stringValue(row.itemId)
+    if (!actionId || !itemId) continue
+    result.push({
+      actionId,
+      itemId,
+      dongfuStock: Math.max(0, numberValue(row.dongfuStock, 0)),
+      dongfuCapacity: Math.max(0, numberValue(row.dongfuCapacity, 0)),
+      dongfuHourlyRecovery: Math.max(0, numberValue(row.dongfuHourlyRecovery, 0)),
+      zongmenStock: Math.max(0, numberValue(row.zongmenStock, 0)),
+      zongmenCapacity: Math.max(0, numberValue(row.zongmenCapacity, 0)),
+      zongmenHourlyRecovery: Math.max(0, numberValue(row.zongmenHourlyRecovery, 0)),
+      totalStock: Math.max(0, numberValue(row.totalStock, 0)),
+      totalCapacity: Math.max(0, numberValue(row.totalCapacity, 0)),
+      totalHourlyRecovery: Math.max(0, numberValue(row.totalHourlyRecovery, 0)),
+    })
+  }
+  return result
+}
+
+function mapResidenceKind(value: unknown): ResidenceKind | null {
+  return value === 'zongmen' || value === 'dongfu' ? value : null
+}
+
 function mapWorld(value: unknown): WorldState {
   const row = object(value)
   const edgeId = typeof row.edgeId === 'string' && row.edgeId.length > 0 ? row.edgeId : null
   const nodeId = edgeId ? null : (typeof row.nodeId === 'string' && row.nodeId.length > 0 ? row.nodeId : 'node.yunxi-village')
+  const anchorNodeId = edgeId ? null : (typeof row.anchorNodeId === 'string' && row.anchorNodeId.length > 0 ? row.anchorNodeId : null)
+  const residenceKind = edgeId ? null : mapResidenceKind(row.residenceKind)
   const edgeProgress = numberValue(row.edgeProgress, 0)
   return {
     mapId: stringValue(row.mapId, 'map.qingyun-mountains'),
     nodeId,
+    anchorNodeId,
+    residenceKind,
     edgeId,
     edgeProgress,
     x: numberValue(row.x, 20),
@@ -1331,6 +1377,7 @@ function mapWorld(value: unknown): WorldState {
     buildableBuildingIds: Array.isArray(row.buildableBuildingIds)
       ? row.buildableBuildingIds.filter((id): id is string => typeof id === 'string')
       : null,
+    lingtianPools: mapLingtianPools(row.lingtianPools),
     minBudget: optionalWorldNumber(row.minBudget),
     maxBudget: optionalWorldNumber(row.maxBudget),
     eliteInterval: optionalWorldNumber(row.eliteInterval),

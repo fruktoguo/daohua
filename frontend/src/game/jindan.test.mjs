@@ -64,7 +64,7 @@ test('鸿钧特质额外容量与模拟器档案校验边界', () => {
   assert.ok(EMPTY_LINGGEN.fire === 0)
 })
 
-test('金丹天劫严格隐藏于历练与战斗快捷列表，且由半步金丹满修突破按钮经二次确认直入天劫战场', () => {
+test('金丹天劫严格隐藏于历练与战斗快捷列表，且半步金丹满修走「选择道途 → 重新选择道途+渡劫 → 击破首重后解锁突破凝丹」三阶段与双重二次确认', () => {
   const arenaSrc = readFileSync(new URL('../components/CombatArena.tsx', import.meta.url), 'utf8')
   const appSrc = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
   const insightSrc = readFileSync(new URL('../components/InsightPage.tsx', import.meta.url), 'utf8')
@@ -73,6 +73,13 @@ test('金丹天劫严格隐藏于历练与战斗快捷列表，且由半步金�
   assert.match(arenaSrc, /const availableActions = useMemo\(\(\) => actions\.filter\(action => \([\s\S]*?!action\.hiddenFromCatalog[\s\S]*?action\.executionKind !== 'tribulation'/)
   assert.match(appSrc, /const visibleActions = useMemo\(\(\) => actions\.filter\(action => \([\s\S]*?!action\.hiddenFromCatalog[\s\S]*?action\.executionKind !== 'tribulation'/)
   assert.match(insightSrc, /const showJindanSubTab = hasAnyJindan \|\| \(realmLevel >= JINDAN_REALM_LEVEL && expFull\)/)
-  assert.match(insightSrc, /onClick=\{\(\) => setIsJindanTribulationModalOpen\(true\)\}/)
+  assert.match(insightSrc, /showCondenseJindanBtn && !jindanSelectedPathId/)
+  assert.match(insightSrc, /insight\.jindan\.chooseBtn/)
+  assert.match(insightSrc, /insight\.jindan\.reselectBtn[\s\S]*?insight\.jindan\.tribulateBtn[\s\S]*?jindanSelectedPendingWave >= 1[\s\S]*?insight\.breakthroughBtn/)
+  assert.match(panelSrc, /export const JindanChoosePathModal/)
+  assert.match(panelSrc, /export const JindanCondenseConfirmModal/)
+  assert.match(panelSrc, /progression\.jindan\.choose/)
+  assert.match(panelSrc, /progression\.jindan\.condense/)
+  assert.match(panelSrc, /progression\.jindan\.tribulation/)
   assert.match(panelSrc, /useUiStore\.getState\(\)\.setActiveTab\('combat'\)/)
 })

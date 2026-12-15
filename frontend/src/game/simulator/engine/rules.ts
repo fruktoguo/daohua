@@ -168,6 +168,9 @@ export const BuffEffectChannel = {
   MaxHpDecayPerSecondRatio: 38,
   MaxMpDrainPerSecondRatio: 39,
   BasicAttackDamageTakenBonusPoints: 40,
+  NextHitDamageBlockRatio: 41,
+  NextHitDamageBlockMaxHpRatio: 42,
+  DelayedFlatHealOnExpire: 43,
 } as const
 export type BuffEffectChannel = (typeof BuffEffectChannel)[keyof typeof BuffEffectChannel]
 
@@ -229,6 +232,9 @@ export const BUFF_CHANNELS: readonly BuffEffectChannelInfo[] = [
   { channel: BuffEffectChannel.MaxHpDecayPerSecondRatio, configKey: 'maxHpDecayPerSecondRatio', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.Tick1s, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.MaxMpDrainPerSecondRatio, configKey: 'maxMpDrainPerSecondRatio', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.Tick1s, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.BasicAttackDamageTakenBonusPoints, configKey: 'basicAttackDamageTakenBonusPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.NextHitDamageBlockRatio, configKey: 'nextHitDamageBlockRatio', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.NextHitDamageBlockMaxHpRatio, configKey: 'nextHitDamageBlockMaxHpRatio', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.DelayedFlatHealOnExpire, configKey: 'delayedFlatHealOnExpire', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
 ]
 
 export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(
@@ -796,7 +802,15 @@ export const BuffIds = {
   Jilei: 'buff.jilei',
   KurongJieqi: 'buff.kurong-jieqi',
   ShilingLeiyu: 'buff.shiling-leiyu',
+  ChangshengReturn: 'buff.changsheng-return',
+  TiangangHuti: 'buff.tiangang-huti',
+  XuejiFormation: 'formation.xueji',
+  Xueji: 'buff.xueji',
 } as const
+
+/** 血祭阵盘物品标识与蓄能状态显示名（严格对应 Domain.Combat.CombatFormationRules）。 */
+export const XUEJI_FORMATION_ITEM_ID = 'item.xueji-formation-disk'
+export const XUEJI_STACK_BUFF_NAME = '血祭'
 
 export function isAttackConversionBuff(buffId: string): boolean {
   return buffId === BuffIds.ShuangjiYin || buffId === BuffIds.ShuangjiYinSuppression ||

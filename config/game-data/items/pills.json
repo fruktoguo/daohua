@@ -574,5 +574,33 @@
     },
     "subCategory": "enhancementSupply",
     "level": 30
+  },
+  {
+    "id": "item.taiqing-huajie-pill",
+    "name": "太清化劫丹",
+    "description": "太清灵光入腑，诸煞万厄一时俱化。\n消耗 40% 当前灵力，立即解除自身全部可驱散负面状态。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 4,
+    "sellPrice": 2600,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": false,
+      "cooldownSeconds": 120,
+      "currentManaCostRatio": 0.4,
+      "cleanseAllDebuffs": true,
+      "triggers": [
+        {
+          "dependency": "self",
+          "condition": "debuff-count",
+          "comparator": "greater-than-equal",
+          "value": 2
+        }
+      ]
+    },
+    "subCategory": "pill",
+    "level": 42
   }
 ]

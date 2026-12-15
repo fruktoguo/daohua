@@ -53,6 +53,16 @@ export function isZongmenResidenceNodeId(nodeId: string): boolean {
   return nodeId.startsWith('node.zongmen.')
 }
 
+/** 判定节点是否为个人洞府驻地投影（非大世界静态连通图节点，不作为队列自动赶路锚点） */
+export function isDongfuResidenceNodeId(nodeId: string): boolean {
+  return nodeId.startsWith('node.dongfu.')
+}
+
+/** 判定节点是否为私有驻地（宗门驻地或个人洞府） */
+export function isResidenceNodeId(nodeId: string | null | undefined): boolean {
+  return Boolean(nodeId && (isZongmenResidenceNodeId(nodeId) || isDongfuResidenceNodeId(nodeId)))
+}
+
 /**
  * 判定单个大世界节点对当前角色是否已感知可见（与大地图及服务端隐藏节点神识门槛完全同源）：
  * - 普通节点恒可见；
@@ -126,7 +136,7 @@ export function buildAvailableLocationGroups(params: {
     const localizedMapName = resolveLocalizedEntityName(translate, 'location', map.mapId, map.name)
     const nodes: QueueLocationNodeOption[] = []
     for (const node of map.nodes) {
-      if (isZongmenResidenceNodeId(node.nodeId)) continue
+      if (isResidenceNodeId(node.nodeId)) continue
       if (!isWorldNodePerceived(node, consciousnessLevel, currentNodeId)) continue
       if (!isActionNodeAllowed(effectiveAction, node.nodeId)) continue
       nodes.push({

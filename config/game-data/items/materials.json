@@ -602,6 +602,71 @@
     "level": 30
   },
   {
+    "id": "item.jingsha-talisman",
+    "name": "净煞符",
+    "description": "清辉涤晦，百煞自散。\n立即解除自身 1 个可驱散负面状态（优先解除当前层数最高者）。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 1740,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": false,
+      "cooldownSeconds": 60,
+      "manaCostRatio": 0.08,
+      "cleanseDebuffCount": 1,
+      "triggers": [
+        {
+          "dependency": "self",
+          "condition": "debuff-count",
+          "comparator": "greater-than-equal",
+          "value": 1
+        }
+      ]
+    },
+    "subCategory": "talisman",
+    "level": 36
+  },
+  {
+    "id": "item.tiangang-huti-talisman",
+    "name": "天罡护体符",
+    "description": "天罡敕护，万钧难摧。\n获得持续 5 秒的「天罡护体」：抵挡下一次受到的直接打击伤害的 80%（单次抵挡上限为自身最大气血的 200%），抵挡一次后消散。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 1740,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": false,
+      "cooldownSeconds": 60,
+      "manaCostRatio": 0.1,
+      "triggers": [
+        {
+          "dependency": "self",
+          "condition": "buff-stacks",
+          "comparator": "equal",
+          "value": 0,
+          "buffId": "buff.tiangang-huti"
+        }
+      ],
+      "buffs": [
+        {
+          "buffId": "buff.tiangang-huti",
+          "name": "天罡护体",
+          "durationSeconds": 5,
+          "nextHitDamageBlockRatio": 0.8,
+          "nextHitDamageBlockMaxHpRatio": 2
+        }
+      ]
+    },
+    "subCategory": "talisman",
+    "level": 38
+  },
+  {
     "id": "item.juling-formation-disk",
     "name": "聚灵阵盘",
     "description": "阵盘方寸聚灵潮。\n全队每 5 秒灵力回复增加 5 点，灵力回复提高 30%，持续 300 秒。",
@@ -834,6 +899,31 @@
     },
     "subCategory": "formation",
     "level": 30
+  },
+  {
+    "id": "item.xueji-formation-disk",
+    "name": "血祭阵盘",
+    "description": "血祭八荒汇万伤，满盈刹那倾天诛。\n布阵后，全场敌我任意单位每损失 1 点实际气血即为布阵者叠加 1 层「血祭」；当层数超过布阵者最大生命值时，清空全部层数并对当前生命值最高的敌方造成等同层数的阵法术法伤害，每场战斗结束后清空层数，阵势持续 300 秒。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 4,
+    "sellPrice": 4200,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": true,
+      "durationSeconds": 300,
+      "buffs": [
+        {
+          "buffId": "formation.xueji",
+          "name": "血祭阵",
+          "teamWide": false
+        }
+      ]
+    },
+    "subCategory": "formation",
+    "level": 40
   },
   {
     "id": "currency.spirit-stone",

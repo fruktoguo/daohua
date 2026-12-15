@@ -250,5 +250,34 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "formation.craft-xueji",
+    "name": "血祭阵盘",
+    "description": "以玄玉精髓刻录血祭阵纹、残墟灵印定阵枢、蕴灵石镇煞，布阵后汲取全场失血蓄层并在满盈时重创最高血量之敌。",
+    "type": "alchemy",
+    "technique": "formation",
+    "executionKind": "timed",
+    "level": 40,
+    "durationSeconds": 50,
+    "inputs": {
+      "item.xuanyu-essence": 6,
+      "item.ruin-seal": 4,
+      "item.yunling-stone": 5
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.xueji-formation-disk",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

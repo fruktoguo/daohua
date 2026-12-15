@@ -522,6 +522,8 @@ public sealed record PlayerSnapshotDeltaDto(
 /// <param name="AuxItemId">辅助物品标识，可选；强化行动用于指定护符等辅助消耗品</param>
 /// <param name="Difficulty">讨伐/秘境难度等级：野外 0~5（默认 0，T1~T5 为 1~5），秘境 0~11（普通/困难/噩梦/现世/凡阶~帝阶）</param>
 /// <param name="Priority">优先插队开关：为 true 时将行动直接插到队首（Index 0），原队首行动挂起，后续队列完整保留</param>
+/// <param name="PresetId">发起人所选配装预设 ID，可选；缺省不切换</param>
+/// <param name="AnchorNodeId">入队锚点（行动开始地点），可选；缺省按入队时所在地推导，异地历练预约入队时显式指定目标大世界节点</param>
 public sealed record ActionIntentRequest(
     string RequestId,
     string ActionId,
@@ -533,7 +535,8 @@ public sealed record ActionIntentRequest(
     string? AuxItemId = null,
     int Difficulty = 0,
     bool Priority = false,
-    Guid? PresetId = null);
+    Guid? PresetId = null,
+    string? AnchorNodeId = null);
 
 /// <summary>行动排队意图应答 DTO</summary>
 /// <param name="RequestId">请求唯一标识</param>

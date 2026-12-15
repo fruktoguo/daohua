@@ -4,6 +4,7 @@
 import {
   CombatEncounterState,
   CombatantState,
+  buffEffectValue,
   normalizeBuffStacks,
   type CombatEvent,
 } from './combatModels.ts'
@@ -110,6 +111,7 @@ interface PendingDamageEntry {
   accumulateXuyi: boolean
   bypassShield: boolean
   basicHit: BasicHitDamageSegment | null
+  accumulateXueji: boolean
 }
 
 export type WaveHealRecordKind = 'heal' | 'hpDrain'
@@ -143,6 +145,8 @@ export function limitDamageForHaste(
 export class SimultaneousCombatWave {
   private readonly _localVirtualHp = new Map<CombatantState, number>()
   private readonly _localVirtualShield = new Map<CombatantState, number>()
+  private readonly _localBlockConsumed = new Set<CombatantState>()
+  private readonly _blockBuffConsumed = new Set<CombatantState>()
   private readonly _damages: PendingDamageEntry[] = []
   private readonly _heals: PendingHealEntry[] = []
   private readonly _manaDeltas = new Map<CombatantState, number>()
@@ -155,6 +159,7 @@ export class SimultaneousCombatWave {
   private readonly _xuyiConsumed = new Set<CombatantState>()
   private readonly _shengjizhanfangGains = new Map<CombatantState, number>()
   private readonly _eventsStartIndex: number
+  private _xuejiExternalGain = 0
 
   constructor(eventsStartIndex: number) {
     this._eventsStartIndex = eventsStartIndex
@@ -164,6 +169,7 @@ export class SimultaneousCombatWave {
   beginActor(): void {
     this._localVirtualHp.clear()
     this._localVirtualShield.clear()
+    this._localBlockConsumed.clear()
   }
 
   /** 读取目标在当前出手者视角下的剩余气血。 */
@@ -200,10 +206,24 @@ export class SimultaneousCombatWave {
     accumulateXuyi: boolean,
     bypassShield = false,
     basicHit: BasicHitDamageSegment | null = null,
+    isDirectHit = true,
+    accumulateXueji = true,
   ): { damage: number; actual: number } {
     const virtualHp = this.getLocalVirtualHp(target)
     if (virtualHp <= 1e-12) return { damage: 0, actual: 0 }
     let remaining = Math.max(0, damage)
+    // 单次直接打击按比例抵挡（如天罡护体符），位于护盾结算前；仅直接打击触发且首次生效即消耗状态。
+    if (isDirectHit && remaining > 0 && !this._localBlockConsumed.has(target)) {
+      const blockRatio = target.buffTotal(BuffEffectChannel.NextHitDamageBlockRatio)
+      if (blockRatio > 0) {
+        const capRatio = target.buffTotal(BuffEffectChannel.NextHitDamageBlockMaxHpRatio)
+        const maxBlock = capRatio > 0 ? target.stats.maxHitpoints * capRatio : Number.POSITIVE_INFINITY
+        const blocked = Math.min(remaining * Math.min(1, blockRatio), maxBlock)
+        remaining = Math.max(0, remaining - blocked)
+        this._localBlockConsumed.add(target)
+        this._blockBuffConsumed.add(target)
+      }
+    }
     let shieldAbsorbed = 0
     if (!bypassShield) {
       const virtualShield = this.getLocalVirtualShield(target)
@@ -218,7 +238,7 @@ export class SimultaneousCombatWave {
     const actual = virtualHp - nextVirtualHp
     this._localVirtualHp.set(target, nextVirtualHp)
     const totalDealt = shieldAbsorbed + limitedHp
-    this._damages.push({ attacker, target, damage: totalDealt, accumulateXuyi, bypassShield, basicHit })
+    this._damages.push({ attacker, target, damage: totalDealt, accumulateXuyi, bypassShield, basicHit, accumulateXueji })
     return { damage: totalDealt, actual }
   }
 
@@ -281,8 +301,18 @@ export class SimultaneousCombatWave {
     this._shengjizhanfangGains.set(caster, (this._shengjizhanfangGains.get(caster) ?? 0) + stacks)
   }
 
+  /** 登记同刻波次内非伤害路径产生的实际掉血层数，波末一并计入血祭阵。 */
+  addXuejiGain(stacks: number): void {
+    if (!Number.isFinite(stacks) || stacks <= 0) return
+    this._xuejiExternalGain += stacks
+  }
+
   /** 波末原子提交全部同刻状态变更并回填事件资源快照。 */
-  commit(encounter: CombatEncounterState, events: CombatEvent[]): void {
+  commit(
+    encounter: CombatEncounterState,
+    events: CombatEvent[],
+    onXuejiGain?: (totalGain: number) => void,
+  ): void {
     const xuyiGains = new Map<CombatantState, number>()
     const jianjueHits = new Map<CombatantState, number>()
     const qingtianHits = new Map<CombatantState, number>()
@@ -298,6 +328,7 @@ export class SimultaneousCombatWave {
     for (const consumedUnit of this._shieldConsumed) {
       consumedUnit.shield = 0
     }
+    let xuejiDamageGain = 0
     for (let i = 0; i < this._damages.length; i++) {
       const entry = this._damages[i]
       if (!entry.target.isAlive) continue
@@ -312,6 +343,9 @@ export class SimultaneousCombatWave {
       const before = entry.target.hitpoints
       entry.target.hitpoints = Math.max(0, before - applied)
       const actual = before - entry.target.hitpoints
+      if (entry.accumulateXueji && actual > 0) {
+        xuejiDamageGain += normalizeBuffStacks(actual)
+      }
       if (!entry.target.isAlive) entry.target.shield = 0
       if (
         !entry.basicHit?.rage &&
@@ -427,6 +461,9 @@ export class SimultaneousCombatWave {
     for (const [unit, delta] of this._threatBonusDeltas.entries()) {
       unit.threatBonusPoints += delta
     }
+    for (const unit of this._blockBuffConsumed) {
+      unit.removeBuffsWhere((b) => buffEffectValue(b, BuffEffectChannel.NextHitDamageBlockRatio) > 0)
+    }
     for (let i = 0; i < this._buffRemoveOps.length; i++) {
       this._buffRemoveOps[i]()
     }
@@ -488,6 +525,11 @@ export class SimultaneousCombatWave {
       if (wasAliveBefore.get(u) !== u.isAlive) aliveChanged = true
     }
     if (aliveChanged) encounter.notifyAliveCountsChanged()
+
+    const totalXuejiGain = xuejiDamageGain + this._xuejiExternalGain
+    if (totalXuejiGain > 0 && onXuejiGain) {
+      onXuejiGain(totalXuejiGain)
+    }
 
     // 4. 回填本波次事件的气血、灵力与护盾终态快照
     for (let i = this._eventsStartIndex; i < events.length; i++) {
