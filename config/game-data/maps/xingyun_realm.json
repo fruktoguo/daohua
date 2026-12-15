@@ -26,7 +26,8 @@
         "x": 132,
         "y": 65,
         "availableActionIds": [
-          "explore.gather-banling-flower"
+          "explore.gather-banling-flower",
+          "combat.sweep-twilight-valley"
         ],
         "encounterIds": [
           "encounter.carrion-tomb"
@@ -40,7 +41,8 @@
         "x": 135,
         "y": 15,
         "availableActionIds": [
-          "explore.chop-yinlingsong"
+          "explore.chop-yinlingsong",
+          "combat.sweep-twilight-valley"
         ],
         "encounterIds": [
           "encounter.charred-pines"
@@ -54,7 +56,8 @@
         "x": 160,
         "y": 70,
         "availableActionIds": [
-          "explore.mine-crimson-copper"
+          "explore.mine-crimson-copper",
+          "combat.sweep-twilight-valley"
         ],
         "encounterIds": [
           "encounter.crimson-abyss"

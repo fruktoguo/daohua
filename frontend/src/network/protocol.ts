@@ -308,6 +308,8 @@ export interface ActionIntentRequest {
   auxItemId?: string | null
   /** 优先插队开关：为 true 时直接插入队首（Index 0），原队首行动挂起，后续队列完整保留 */
   priority?: boolean
+  /** 入队锚点（行动开始地点）：缺省为入队时所在地；异地历练入队时指定目标节点，服务端自动赶路 */
+  anchorNodeId?: string | null
   /** 发起人所选配装；缺省不切换。 */
   presetId?: string | null
 }

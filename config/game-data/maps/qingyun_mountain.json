@@ -81,7 +81,8 @@
         "x": 38,
         "y": 78,
         "availableActionIds": [
-          "explore.chop-peach-wood"
+          "explore.chop-peach-wood",
+          "combat.hunt-qi-beast"
         ],
         "encounterIds": [
           "encounter.sunset-ridge"
@@ -122,7 +123,9 @@
             "effect": "坊市挂单中介"
           }
         ],
-        "availableActionIds": [],
+        "availableActionIds": [
+          "combat.hunt-qi-beast"
+        ],
         "encounterIds": [
           "encounter.tea-house"
         ],

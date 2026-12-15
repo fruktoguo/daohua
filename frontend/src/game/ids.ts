@@ -545,6 +545,25 @@ export function resolveWorldLocationName(world: Pick<WorldState, 'nodeId' | 'loc
 }
 
 /**
+ * 把世界锚点投影到指定节点：异地历练预览时按「所查看节点」本地化行动名称与描述。
+ * 目标节点缺省、与当前驻地相同或目录里查不到该节点时原样返回。
+ */
+export function projectWorldAnchorToNode(
+  world: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
+  nodeId?: string | null,
+  maps?: readonly (Pick<WorldMapDefinition, 'mapId' | 'name'> & {
+    nodes?: readonly Pick<WorldNodeDefinition, 'nodeId' | 'name'>[]
+  })[],
+): Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'> {
+  if (!nodeId || !maps || world.nodeId === null || nodeId === world.nodeId) return world
+  for (const map of maps) {
+    const node = map.nodes?.find(item => item.nodeId === nodeId)
+    if (node) return { mapId: map.mapId, nodeId, locationName: node.name }
+  }
+  return world
+}
+
+/**
  * 解析队列条目的地点显示锚点：非旅行条目若显式绑定了 `anchorNodeId`，优先从 `maps` 反查该预约节点所属
  * `{ mapId, nodeId, locationName }`，使排队行动标题与右侧预约地点选择器严格一致；缺省回退玩家当前 `world`。
  */

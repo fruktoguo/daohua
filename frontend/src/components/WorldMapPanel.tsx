@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { isActionAvailableAtNode } from '../game/actionCalculations'
 import { useGameStoreWhenVisible } from '../game/gameStore'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { formatNumber } from '../game/format'
@@ -603,6 +604,8 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   const pendingFocusNodeIdRef = useRef<string | null>(null)
   const [focusRequestSeq, setFocusRequestSeq] = useState(0)
   const mapFocusNodeId = useUiStore(state => state.mapFocusNodeId)
+  const setActiveTab = useUiStore(state => state.setActiveTab)
+  const setExplorationFocusNodeId = useUiStore(state => state.setExplorationFocusNodeId)
   useEffect(() => {
     if (hidden) {
       setTravelModalOpen(false)
@@ -1321,9 +1324,13 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
     const list: { itemId: string; name: string; quantity: number }[] = []
     const seen = new Set<string>()
 
-    for (const actionId of selectedNode.availableActionIds) {
-      const action = actions.find(a => a.id === actionId)
-      if (!action?.yields) continue
+    // 与历练页、服务端准入同源：按行动的地点白名单判定，而非节点 availableActionIds 声明，
+    // 避免节点漏声明时地图详情少显示此地可执行的项目（采集资源、讨伐等）；
+    // 全图常驻/制造行动（无白名单）不属于某地专属资源，照旧排除
+    for (const action of actions) {
+      if (!action.availableNodeIds?.length) continue
+      if (action.hiddenFromCatalog || !isActionAvailableAtNode(action, selectedNode.nodeId)) continue
+      if (!action.yields) continue
       for (const yieldEntry of action.yields) {
         if (yieldEntry.kind !== 'item' || !yieldEntry.id) continue
         const itemId = yieldEntry.id
@@ -1816,9 +1823,9 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
               )}
             </div>
 
-            {/* 底部大横条按钮：仅在非当前地点显示 */}
-            {!atSelectedNode && (
-              <div className="world-location-actions">
+            {/* 底部大横条按钮：赶路入口仅在非当前地点显示；「查看历练」始终可切到选中地点的历练页 */}
+            <div className="world-location-actions">
+              {!atSelectedNode && (
                 <button
                   className="confirm-primary world-travel-btn is-ready"
                   data-tour="travel-plan"
@@ -1830,17 +1837,28 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                     ? <><Icon name="hourglass" size={13} /> {t('combat.map.travelling')}</>
                     : <><Icon name="walk" size={13} /> {t('combat.map.planTravel')}</>}
                 </button>
-                {activeTravel && (
-                  <button
-                    className="danger world-stop-btn"
-                    onClick={() => setPendingStopTravelId(activeTravel.entryId)}
-                    type="button"
-                  >
-                    {t('combat.map.stopTravel')}
-                  </button>
-                )}
-              </div>
-            )}
+              )}
+              <button
+                className={`world-explore-btn${atSelectedNode ? ' is-ready' : ''}`}
+                onClick={() => {
+                  setExplorationFocusNodeId(selectedNode.nodeId)
+                  setActiveTab('exploration')
+                }}
+                type="button"
+              >
+                <Icon name="exploration" size={13} />
+                {t('combat.map.viewLocationActions')}
+              </button>
+              {!atSelectedNode && activeTravel && (
+                <button
+                  className="danger world-stop-btn"
+                  onClick={() => setPendingStopTravelId(activeTravel.entryId)}
+                  type="button"
+                >
+                  {t('combat.map.stopTravel')}
+                </button>
+              )}
+            </div>
           </>
         ) : (
           <p className="world-map-select-prompt">{t('combat.map.selectPrompt')}</p>

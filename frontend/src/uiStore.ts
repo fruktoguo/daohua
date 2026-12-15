@@ -129,6 +129,10 @@ interface UiStore {
   clearEvictedDeviceAccounts: () => void
   /** 切换主页签 */
   setActiveTab: (tab: TabId) => void
+  /** 历练页异地预览节点：非空时历练页展示该地点的行动（地图点选后跳转）；null 表示跟随实际所在地 */
+  explorationFocusNodeId: string | null
+  /** 设置或清除历练页异地预览节点 */
+  setExplorationFocusNodeId: (nodeId: string | null) => void
   /** 技艺当前模式：炼丹 vs 炼器 */
   craftingMode: CraftingMode
   /** 切换技艺模式 */
@@ -290,6 +294,8 @@ const CLOSED_NAVIGATION_OVERLAYS = {
  */
 export const useUiStore = create<UiStore>(set => ({
   activeTab: 'exploration',
+  explorationFocusNodeId: null,
+  setExplorationFocusNodeId: nodeId => set({ explorationFocusNodeId: nodeId }),
   setActiveTab: activeTab => {
     // 'help' 与 'checkin' 以独立弹窗展示，不替换底层正在查看的主视图与导航记忆
     if (activeTab === 'help') {
