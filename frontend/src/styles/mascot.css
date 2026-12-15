@@ -1,5 +1,5 @@
 /* ============================================================================
- * 青玉莲灯少女（Live2D 看板娘）悬浮样式与深浅双主题适配
+ * 青玉莲灯少女（Live2D 看板娘）悬浮样式、多气泡上推渐隐动效与深浅双主题适配
  * z-index: 60 —— 位于主内容/底栏之上，严守在 Modal(1000)/FloatingPopover(3000)/引导层之下
  * ============================================================================ */
 
@@ -81,32 +81,231 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
 }
 
-/* 修仙风灵语气泡 */
-.mascot-bubble {
+/* ============================================================================
+ * 高价值播报多气泡堆栈：底端弹簧入场 + 丝滑上推撑开 + 顶层透视衰减 + 上飘渐隐退场
+ * ============================================================================ */
+.mascot-bubble-stack {
   position: absolute;
-  bottom: calc(100% - 14px);
+  bottom: calc(100% - 16px);
   left: 50%;
   transform: translateX(-50%);
-  width: max-content;
-  max-width: min(244px, calc(100vw - 24px));
-  padding: 8px 12px;
-  border-radius: 10px;
-  font-size: 12px;
-  line-height: 1.5;
-  letter-spacing: 0.02em;
-  color: var(--text-bright, #efe7d5);
-  background: rgba(16, 23, 26, 0.92);
-  border: 1px solid rgba(110, 218, 184, 0.44);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), 0 0 14px rgba(84, 200, 166, 0.16);
-  backdrop-filter: blur(8px);
-  pointer-events: auto;
-  cursor: pointer;
-  z-index: 5;
-  animation: mascot-bubble-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-  word-break: break-word;
+  width: min(266px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  z-index: 6;
 }
 
-.mascot-bubble::after {
+.mascot-bubble-stack.is-align-right {
+  left: auto;
+  right: 2px;
+  transform: none;
+  align-items: flex-end;
+}
+
+.mascot-bubble-stack.is-align-left {
+  left: 2px;
+  transform: none;
+  align-items: flex-start;
+}
+
+.mascot-bubble-stack.is-below {
+  bottom: auto;
+  top: calc(100% + 6px);
+  flex-direction: column-reverse;
+}
+
+/* 外层高度过渡槽：依靠 grid-template-rows 0fr <-> 1fr 实现零抖动平滑推挤 */
+.mascot-bubble-slot {
+  width: 100%;
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-top: 7px;
+  animation: mascot-slot-expand 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    grid-template-rows 0.36s cubic-bezier(0.4, 0, 0.2, 1),
+    margin-top 0.36s cubic-bezier(0.4, 0, 0.2, 1),
+    margin-bottom 0.36s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.mascot-bubble-slot:first-child {
+  margin-top: 0;
+}
+
+.mascot-bubble-stack.is-below .mascot-bubble-slot {
+  margin-top: 0;
+  margin-bottom: 7px;
+  animation-name: mascot-slot-expand-below;
+}
+
+.mascot-bubble-stack.is-below .mascot-bubble-slot:first-child {
+  margin-bottom: 0;
+}
+
+.mascot-bubble-slot.is-exiting {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  margin-bottom: 0;
+  pointer-events: none;
+}
+
+.mascot-bubble-clip {
+  min-height: 0;
+  overflow: visible;
+  display: flex;
+  justify-content: center;
+}
+
+.mascot-bubble-stack.is-align-right .mascot-bubble-clip {
+  justify-content: flex-end;
+}
+
+.mascot-bubble-stack.is-align-left .mascot-bubble-clip {
+  justify-content: flex-start;
+}
+
+.mascot-bubble-slot.is-exiting .mascot-bubble-clip {
+  overflow: hidden;
+}
+
+@keyframes mascot-slot-expand {
+  from {
+    grid-template-rows: 0fr;
+    margin-top: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    margin-top: 7px;
+  }
+}
+
+@keyframes mascot-slot-expand-below {
+  from {
+    grid-template-rows: 0fr;
+    margin-bottom: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    margin-bottom: 7px;
+  }
+}
+
+/* 单条修仙灵语播报卡片 */
+.mascot-bubble-card {
+  --mascot-accent: #72e2be;
+  --mascot-accent-soft: rgba(114, 226, 190, 0.16);
+  --mascot-border: rgba(114, 226, 190, 0.44);
+  --mascot-glow: rgba(84, 206, 168, 0.2);
+  --mascot-bubble-duration: 6000ms;
+
+  position: relative;
+  width: 100%;
+  padding: 8px 11px 10px;
+  border-radius: 12px;
+  color: var(--text-bright, #efe7d5);
+  background: linear-gradient(155deg, rgba(16, 26, 29, 0.94) 0%, rgba(11, 18, 21, 0.91) 100%);
+  border: 1px solid var(--mascot-border);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.44),
+    0 0 16px var(--mascot-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+  cursor: default;
+  transform-origin: center bottom;
+  will-change: transform, opacity;
+  animation: mascot-bubble-enter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    filter 0.32s ease;
+}
+
+.mascot-bubble-stack.is-below .mascot-bubble-card {
+  transform-origin: center top;
+  animation-name: mascot-bubble-enter-below;
+}
+
+.mascot-bubble-card.is-clickable {
+  cursor: pointer;
+}
+
+.mascot-bubble-card.is-clickable:hover {
+  border-color: var(--mascot-accent);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.5),
+    0 0 20px var(--mascot-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* 被新消息往上推后的层级衰减透视效果（越往上越柔和轻盈） */
+.mascot-bubble-card[data-age-rank="1"] {
+  opacity: 0.89;
+  transform: scale(0.972);
+}
+
+.mascot-bubble-card[data-age-rank="2"] {
+  opacity: 0.72;
+  transform: scale(0.942);
+  filter: saturate(0.9);
+}
+
+/* 鼠标悬停气泡堆栈时，将全部历史气泡温柔提亮便于从容阅读与点击 */
+.mascot-bubble-stack.is-paused .mascot-bubble-card[data-age-rank="1"],
+.mascot-bubble-stack.is-paused .mascot-bubble-card[data-age-rank="2"] {
+  opacity: 0.98;
+  transform: scale(0.99);
+  filter: none;
+}
+
+/* 超容推挤或倒计时结束：向上轻飘渐隐消散 */
+.mascot-bubble-slot.is-exiting .mascot-bubble-card {
+  opacity: 0 !important;
+  transform: translateY(-16px) scale(0.91) !important;
+  filter: blur(1px);
+  pointer-events: none;
+  animation: none;
+}
+
+.mascot-bubble-stack.is-below .mascot-bubble-slot.is-exiting .mascot-bubble-card {
+  transform: translateY(16px) scale(0.91) !important;
+}
+
+@keyframes mascot-bubble-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-1.5px) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mascot-bubble-enter-below {
+  0% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(1.5px) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 仅最贴近少女的最新气泡展示精致玉尾尖 */
+.mascot-bubble-card.is-latest::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -114,89 +313,210 @@
   width: 10px;
   height: 10px;
   transform: translateX(-50%) rotate(45deg);
-  background: inherit;
-  border-right: 1px solid rgba(110, 218, 184, 0.44);
-  border-bottom: 1px solid rgba(110, 218, 184, 0.44);
+  background: rgba(12, 20, 23, 0.94);
+  border-right: 1px solid var(--mascot-border);
+  border-bottom: 1px solid var(--mascot-border);
+  transition: border-color 0.2s ease;
 }
 
-.mascot-bubble.is-align-right {
-  left: auto;
-  right: 4px;
-  transform: none;
+.mascot-bubble-card.is-latest.is-clickable:hover::after {
+  border-color: var(--mascot-accent);
 }
 
-.mascot-bubble.is-align-right::after {
+.mascot-bubble-stack.is-align-right .mascot-bubble-card.is-latest::after {
   left: auto;
-  right: 42px;
+  right: 44px;
   transform: rotate(45deg);
 }
 
-.mascot-bubble.is-align-left {
-  left: 4px;
-  transform: none;
-}
-
-.mascot-bubble.is-align-left::after {
-  left: 42px;
+.mascot-bubble-stack.is-align-left .mascot-bubble-card.is-latest::after {
+  left: 44px;
   transform: rotate(45deg);
 }
 
-.mascot-bubble.is-below {
-  bottom: auto;
-  top: calc(100% + 4px);
-}
-
-.mascot-bubble.is-below::after {
+.mascot-bubble-stack.is-below .mascot-bubble-card.is-latest::after {
   bottom: auto;
   top: -6px;
+  background: rgba(16, 26, 29, 0.94);
   border-right: none;
   border-bottom: none;
-  border-left: 1px solid rgba(110, 218, 184, 0.44);
-  border-top: 1px solid rgba(110, 218, 184, 0.44);
+  border-left: 1px solid var(--mascot-border);
+  border-top: 1px solid var(--mascot-border);
 }
 
+/* 三套修仙语义品质配色：青玉 jade / 鎏金 gold / 朱砂 rose */
 .mascot-bubble--gold {
-  border-color: rgba(214, 182, 108, 0.56);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), 0 0 16px rgba(214, 182, 108, 0.2);
-}
-
-.mascot-bubble--gold::after {
-  border-color: rgba(214, 182, 108, 0.56);
+  --mascot-accent: #e7c676;
+  --mascot-accent-soft: rgba(231, 198, 118, 0.16);
+  --mascot-border: rgba(220, 186, 108, 0.54);
+  --mascot-glow: rgba(220, 186, 108, 0.22);
 }
 
 .mascot-bubble--rose {
-  border-color: rgba(226, 132, 148, 0.52);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), 0 0 14px rgba(226, 132, 148, 0.18);
+  --mascot-accent: #f095a6;
+  --mascot-accent-soft: rgba(240, 149, 166, 0.16);
+  --mascot-border: rgba(230, 134, 150, 0.52);
+  --mascot-glow: rgba(230, 134, 150, 0.2);
 }
 
-.mascot-bubble--rose::after {
-  border-color: rgba(226, 132, 148, 0.52);
+/* 气泡弹出时的灵光扫边（斜掠一次，清雅不杂乱） */
+.mascot-bubble-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-@keyframes mascot-bubble-in {
-  from {
+.mascot-bubble-sheen::before {
+  content: '';
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: -45%;
+  width: 38%;
+  transform: skewX(-24deg);
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.15) 50%, transparent 100%);
+  animation: mascot-bubble-sheen-sweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.08s 1 both;
+}
+
+@keyframes mascot-bubble-sheen-sweep {
+  0% {
+    left: -45%;
     opacity: 0;
-    transform: translateX(-50%) translateY(6px) scale(0.96);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    left: 135%;
+    opacity: 0;
+  }
+}
+
+.mascot-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.mascot-bubble-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--mascot-accent);
+  background: var(--mascot-accent-soft);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  line-height: 1.45;
+}
+
+.mascot-bubble-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mascot-accent);
+  box-shadow: 0 0 6px var(--mascot-accent);
+  animation: mascot-dot-pulse 1.9s ease-in-out infinite;
+}
+
+@keyframes mascot-dot-pulse {
+  0%, 100% {
+    opacity: 0.6;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+.mascot-bubble-close {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim, #9eb0aa);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.mascot-bubble-card:hover .mascot-bubble-close {
+  opacity: 0.92;
+}
+
+.mascot-bubble-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-bright, #fff);
+}
+
+.mascot-bubble-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mascot-bubble-text {
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  word-break: break-word;
+}
+
+.mascot-bubble-arrow {
+  flex: 0 0 auto;
+  font-size: 15px;
+  line-height: 1.15;
+  color: var(--mascot-accent);
+  opacity: 0.62;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.mascot-bubble-card.is-clickable:hover .mascot-bubble-arrow {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+/* 底部 2px 流光倒计时细丝（悬停气泡堆栈时自动定格暂停） */
+.mascot-bubble-progress {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--mascot-accent) 0%, transparent 100%);
+  opacity: 0.56;
+  transform-origin: left center;
+  pointer-events: none;
+  animation: mascot-bubble-timer var(--mascot-bubble-duration, 6000ms) linear forwards;
+}
+
+.mascot-bubble-stack.is-paused .mascot-bubble-progress {
+  animation-play-state: paused;
+}
+
+@keyframes mascot-bubble-timer {
+  from {
+    transform: scaleX(1);
   }
   to {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
-  }
-}
-
-.mascot-bubble.is-align-right,
-.mascot-bubble.is-align-left {
-  animation-name: mascot-bubble-in-edge;
-}
-
-@keyframes mascot-bubble-in-edge {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scaleX(0);
   }
 }
 
@@ -281,6 +601,19 @@
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
+.mascot-dock-orb.has-unread {
+  animation: mascot-orb-glow 2.2s ease-in-out infinite;
+}
+
+@keyframes mascot-orb-glow {
+  0%, 100% {
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42), 0 0 14px rgba(107, 240, 194, 0.32);
+  }
+  50% {
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.46), 0 0 24px rgba(107, 240, 194, 0.65);
+  }
+}
+
 .mascot-dock-orb:hover {
   transform: translateY(-2px) scale(1.04);
   border-color: rgba(154, 245, 214, 0.72);
@@ -298,16 +631,22 @@
   filter: drop-shadow(0 0 5px rgba(130, 245, 206, 0.55));
 }
 
-.mascot-dock-dot {
+.mascot-dock-badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #6bf0c2;
+  top: -3px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  color: #092019;
+  background: linear-gradient(135deg, #98f8d6 0%, #58dfaf 100%);
   border: 1.5px solid #102022;
-  box-shadow: 0 0 8px rgba(107, 240, 194, 0.85);
+  box-shadow: 0 0 10px rgba(107, 240, 194, 0.85);
 }
 
 /* FloatingPopover 表情/动作紧凑控制面板 */
@@ -385,34 +724,72 @@
   color: var(--text-bright, #f4ebd8);
 }
 
+/* 尊重系统减弱动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .mascot-bubble-slot,
+  .mascot-bubble-card,
+  .mascot-bubble-sheen::before,
+  .mascot-bubble-dot,
+  .mascot-dock-orb.has-unread {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* ============================================================================
  * 浅色宣纸玉韵主题适配
  * ============================================================================ */
-:root[data-theme="light"] .mascot-bubble {
+:root[data-theme="light"] .mascot-bubble-card {
+  --mascot-accent: #176043;
+  --mascot-accent-soft: rgba(23, 96, 67, 0.11);
+  --mascot-border: rgba(23, 96, 67, 0.36);
+  --mascot-glow: rgba(23, 96, 67, 0.1);
+
   color: var(--text-bright, #1c150b);
-  background: rgba(251, 248, 239, 0.96);
-  border-color: rgba(23, 96, 67, 0.36);
-  box-shadow: 0 8px 22px rgba(68, 52, 24, 0.16), 0 0 10px rgba(23, 96, 67, 0.08);
+  background: linear-gradient(155deg, rgba(252, 249, 241, 0.97) 0%, rgba(246, 241, 229, 0.95) 100%);
+  box-shadow:
+    0 10px 24px rgba(68, 52, 24, 0.16),
+    0 0 12px var(--mascot-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
-:root[data-theme="light"] .mascot-bubble::after {
-  border-color: rgba(23, 96, 67, 0.36);
+:root[data-theme="light"] .mascot-bubble-card.is-latest::after {
+  background: rgba(247, 242, 231, 0.97);
+}
+
+:root[data-theme="light"] .mascot-bubble-stack.is-below .mascot-bubble-card.is-latest::after {
+  background: rgba(252, 249, 241, 0.97);
 }
 
 :root[data-theme="light"] .mascot-bubble--gold {
-  border-color: rgba(125, 82, 26, 0.46);
-}
-
-:root[data-theme="light"] .mascot-bubble--gold::after {
-  border-color: rgba(125, 82, 26, 0.46);
+  --mascot-accent: #8f5a18;
+  --mascot-accent-soft: rgba(143, 90, 24, 0.12);
+  --mascot-border: rgba(143, 90, 24, 0.42);
+  --mascot-glow: rgba(143, 90, 24, 0.12);
 }
 
 :root[data-theme="light"] .mascot-bubble--rose {
-  border-color: rgba(178, 51, 39, 0.42);
+  --mascot-accent: #b23327;
+  --mascot-accent-soft: rgba(178, 51, 39, 0.11);
+  --mascot-border: rgba(178, 51, 39, 0.38);
+  --mascot-glow: rgba(178, 51, 39, 0.1);
 }
 
-:root[data-theme="light"] .mascot-bubble--rose::after {
-  border-color: rgba(178, 51, 39, 0.42);
+:root[data-theme="light"] .mascot-bubble-sheen::before {
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.55) 50%, transparent 100%);
+}
+
+:root[data-theme="light"] .mascot-bubble-tag {
+  border-color: rgba(23, 96, 67, 0.14);
+}
+
+:root[data-theme="light"] .mascot-bubble-close {
+  color: #6b5f4b;
+}
+
+:root[data-theme="light"] .mascot-bubble-close:hover {
+  background: rgba(28, 21, 11, 0.08);
+  color: #1c150b;
 }
 
 :root[data-theme="light"] .mascot-toolbar {
@@ -439,8 +816,9 @@
   box-shadow: 0 6px 16px rgba(48, 66, 56, 0.2), 0 0 10px rgba(23, 96, 67, 0.14);
 }
 
-:root[data-theme="light"] .mascot-dock-dot {
-  background: #178a5d;
+:root[data-theme="light"] .mascot-dock-badge {
+  color: #fff;
+  background: linear-gradient(135deg, #1d8a5e 0%, #146a47 100%);
   border-color: #f9f5ea;
 }
 

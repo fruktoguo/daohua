@@ -90,6 +90,7 @@ function compareMessage(left: ChatMessage, right: ChatMessage): number {
  */
 class ChatService {
   private readonly listeners = new Set<() => void>()
+  private readonly incomingListeners = new Set<(message: ChatMessage) => void>()
   private snapshot: ChatSnapshot = {
     playerId: null, revision: 0, conversations: new Map(),
     channelScopes: new Map(), friendScopes: new Map(), receivedCount: 0,
@@ -103,6 +104,15 @@ class ChatService {
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /**
+   * 订阅实时广播到达的新传音消息（仅在 appendMessage 写入未见消息时触发，
+   * 历史回放 applyHistory 与点赞更新绝不触发，适合作为看板娘等实时提醒源）。
+   */
+  readonly subscribeIncoming = (listener: (message: ChatMessage) => void): (() => void) => {
+    this.incomingListeners.add(listener)
+    return () => this.incomingListeners.delete(listener)
   }
 
   /** 读取当前快照（不可变引用，配合 revision 判断变更） */
@@ -126,6 +136,9 @@ class ChatService {
     if (this.seen.has(message.id)) return
     this.seen.add(message.id)
     this.append(message, 1)
+    if (this.incomingListeners.size > 0) {
+      for (const listener of this.incomingListeners) listener(message)
+    }
   }
 
   /** 只更新原消息；点赞不插入新消息，也不影响收信计数。 */

@@ -1,18 +1,39 @@
 import '../styles/mascot.css'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FloatingPopover, FloatingTooltip } from './FloatingPopover'
 import { MOBILE_LAYOUT_QUERY } from '../game/chatShare'
 import { useDocumentVisible } from '../game/combatVfxStore'
 import { hasCheckinRedDot, useCheckinStore } from '../game/checkinStore'
+import { resolveAssetName } from '../game/entityNames'
+import { useForumStore } from '../game/forumStore'
 import { useGameStore } from '../game/gameStore'
 import { useMailStore } from '../game/mailStore'
+import { countActiveNpcOffers } from '../game/marketNpcOffer'
+import { useMarketStore } from '../game/marketStore'
+import { useSocialStore } from '../game/socialStore'
 import { getT, useT } from '../i18n'
+import { chatService } from '../logging/chatService'
+import { useLogUnreadStore } from '../logging/logUnreadStore'
+import { fetchMarketOrders } from '../network/apiClient'
+import { getSessionGeneration } from '../network/sessionState'
+import { useUiStore } from '../uiStore'
 import { Live2DAtlasEngine } from '../mascot/atlasMeshEngine'
 import {
+  computeBubbleAgeRanks,
+  enqueueBroadcastBubble,
+  estimateSpeakDurationSec,
+  markBubbleExiting,
+  MASCOT_BUBBLE_EXIT_MS,
+  MASCOT_MAX_VISIBLE_BUBBLES,
+  removeBubbleById,
+} from '../mascot/mascotBubbleQueue'
+import {
+  buildCheckinReadyReaction,
   createMascotEventTrackerState,
-  evaluateMascotGameEvent,
-  resolveIdleCompanionKey,
-  resolveTimeGreetingKey,
+  evaluateIncomingChatBroadcast,
+  evaluateMarketOrderDiff,
+  evaluateMascotGameEvents,
+  type MascotEventReaction,
 } from '../mascot/mascotEvents'
 import { MASCOT_MAX_SCALE, MASCOT_MIN_SCALE, useMascotStore, type MascotPosition } from '../mascot/mascotStore'
 import { Live2DAnimator } from '../mascot/motions'
@@ -20,14 +41,15 @@ import { Live2DPhysicsSystem } from '../mascot/physics'
 import rawModelData from '../mascot/qingdengModelData.json'
 import type {
   MascotAtlasModelData,
-  MascotBubbleMessage,
+  MascotBroadcastAction,
+  MascotBroadcastBubble,
   MascotExpressionId,
-  MascotHitZone,
   MascotMotionId,
 } from '../mascot/types'
 
 const MODEL_DATA = rawModelData as unknown as MascotAtlasModelData
 
+/** 表情菜单（全部遵循「仅播报时张嘴」原则，常驻神态保持优雅闭嘴） */
 const EXPRESSION_OPTIONS: ReadonlyArray<{ id: MascotExpressionId; labelKey: string }> = [
   { id: 'default', labelKey: 'app.mascot.expressions.default' },
   { id: 'gentle', labelKey: 'app.mascot.expressions.gentle' },
@@ -35,10 +57,8 @@ const EXPRESSION_OPTIONS: ReadonlyArray<{ id: MascotExpressionId; labelKey: stri
   { id: 'wink', labelKey: 'app.mascot.expressions.wink' },
   { id: 'shy', labelKey: 'app.mascot.expressions.shy' },
   { id: 'puff_pout', labelKey: 'app.mascot.expressions.puffPout' },
-  { id: 'tongue_play', labelKey: 'app.mascot.expressions.tonguePlay' },
   { id: 'surprised', labelKey: 'app.mascot.expressions.surprised' },
   { id: 'calm', labelKey: 'app.mascot.expressions.calm' },
-  { id: 'lean_in', labelKey: 'app.mascot.expressions.leanIn' },
 ]
 
 const MOTION_OPTIONS: ReadonlyArray<{ id: MascotMotionId; labelKey: string }> = [
@@ -50,18 +70,21 @@ const MOTION_OPTIONS: ReadonlyArray<{ id: MascotMotionId; labelKey: string }> = 
   { id: 'idle', labelKey: 'app.mascot.motions.idle' },
 ]
 
-const HIT_LINE_KEYS: Readonly<Record<Exclude<MascotHitZone, 'background'>, readonly string[]>> = {
-  head: ['app.mascot.hits.head1', 'app.mascot.hits.head2'],
-  cheek: ['app.mascot.hits.cheek1', 'app.mascot.hits.cheek2'],
-  lantern: ['app.mascot.hits.lantern1', 'app.mascot.hits.lantern2'],
-  right_arm: ['app.mascot.hits.rightArm1', 'app.mascot.hits.rightArm2'],
-  left_arm: ['app.mascot.hits.leftArm1', 'app.mascot.hits.leftArm2'],
-  skirt: ['app.mascot.hits.skirt1', 'app.mascot.hits.skirt2'],
-}
-
 const ORB_SIZE = 44
 const VIEWPORT_MARGIN = 10
 const DRAG_THRESHOLD_PX = 6
+/** 存在活跃坊市挂单时的低频成交监听间隔（毫秒） */
+const MARKET_ORDER_POLL_INTERVAL_MS = 25_000
+/** 坊市页刚刚拉过订单时的防重复轮询静默窗（毫秒） */
+const MARKET_ORDER_FRESH_WINDOW_MS = 18_000
+/** 同时到达多条高价值播报时的视觉错峰间隔（毫秒），呈现优雅的逐条上推节奏 */
+const BURST_STAGGER_MS = 180
+
+interface BubbleTimerRecord {
+  timerId: number | null
+  remainingMs: number
+  startedAtMs: number
+}
 
 /** 监听当前是否处于移动/竖屏布局。 */
 function useIsMobileViewport(): boolean {
@@ -106,6 +129,46 @@ function clampPositionToViewport(pos: MascotPosition, width: number, height: num
   }
 }
 
+/** 执行点击播报气泡的快捷直达动作。 */
+function executeBroadcastAction(action: MascotBroadcastAction, isMobile: boolean): void {
+  const ui = useUiStore.getState()
+  switch (action.type) {
+    case 'open-mail':
+      ui.setMailOpen(true)
+      return
+    case 'open-checkin':
+      ui.setCheckinModalOpen(true)
+      return
+    case 'open-market-orders':
+      useMarketStore.getState().setActiveTab('orders')
+      ui.setActiveTab('market')
+      return
+    case 'open-insight':
+      ui.setActiveTab('insight')
+      return
+    case 'open-combat':
+      ui.setActiveTab('combat')
+      return
+    case 'open-exploration':
+      ui.setActiveTab('exploration')
+      return
+    case 'open-inventory':
+      if (isMobile) ui.setActiveTab('inventory')
+      else ui.setRightColumnTab('inventory')
+      return
+    case 'open-social':
+      ui.executeHelpJump({ tab: 'social', socialSubTab: action.subTab })
+      return
+    case 'open-chat':
+      if (action.channel === 'friend' && action.friendId) {
+        useSocialStore.getState().setActiveFriend(action.friendId)
+      }
+      useLogUnreadStore.getState().setActiveGroup(action.channel)
+      if (isMobile) ui.setActiveTab('log')
+      return
+  }
+}
+
 /** 青玉莲灯矢量图标（收起态浮标）。 */
 function LotusLanternGlyph(): React.JSX.Element {
   return (
@@ -122,9 +185,11 @@ function LotusLanternGlyph(): React.JSX.Element {
 
 /**
  * 青玉莲灯少女 Live2D 悬浮看板娘组件：
- * - 桌面端右下角自由悬浮（支持拖拽、缩放、收起为青玉莲灯浮标）；移动端竖屏默认收起为浮标；
- * - 底层采用图集化 WebGL2 引擎（2 张合图，CDN HD 优先 + 同源 SD 自动容灾兜底，<= 15° 黄金视觉角度护栏）；
- * - 支持全局温和视线追踪、六部位点击物理互动、表情/动作快速切换与游戏核心事件深度联动。
+ * - 严格贯彻「仅播报高价值信息时张嘴说话」：待机、表情、招式、六部位点击均保持温润闭嘴互动，零废话打扰；
+ * - 深度接入高价值提醒源：坊市成交、散修传音议价、聊天 `@` 艾特/回复/好友私聊、新仙门传书、稀世珍宝掉落、
+ *   组队邀请/好友申请/论坛回复、境界突破/修为圆满、挂机队列受阻中断、气血告急与每日未签到；
+ * - 支持多条并发动态播报气泡堆栈：新消息底端弹性入场、旧消息丝滑上推透视衰减、超容或到期自然上飘渐隐，
+ *   悬停暂停倒计时且点击气泡可一键直达处理。
  */
 export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | null {
   const t = useT()
@@ -143,12 +208,18 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
   const setPointerFollow = useMascotStore(state => state.setPointerFollow)
   const resetLayout = useMascotStore(state => state.resetLayout)
 
+  const playerId = useGameStore(state => state.playerId)
+  const connection = useGameStore(state => state.connection)
+  const hasReceivedSnapshot = useGameStore(state => state.hasReceivedSnapshot)
+  const ordersDirtySeq = useMarketStore(state => state.ordersDirtySeq)
+
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [activeExpression, setActiveExpression] = useState<MascotExpressionId>('default')
   const [activeMotion, setActiveMotion] = useState<MascotMotionId>('idle')
   const [menuOpen, setMenuOpen] = useState(false)
-  const [bubble, setBubble] = useState<MascotBubbleMessage | null>(null)
-  const [orbUnreadDot, setOrbUnreadDot] = useState(false)
+  const [bubbles, setBubbles] = useState<readonly MascotBroadcastBubble[]>([])
+  const [stackHovered, setStackHovered] = useState(false)
+  const [orbUnreadCount, setOrbUnreadCount] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [dragPos, setDragPos] = useState<MascotPosition | null>(null)
   const [, setViewportTick] = useState(0)
@@ -161,10 +232,13 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
   const animatorRef = useRef<Live2DAnimator | null>(null)
 
   const bubbleSeqRef = useRef(0)
-  const bubbleTimerRef = useRef<number | null>(null)
+  const bubbleTimersRef = useRef<Map<number, BubbleTimerRecord>>(new Map())
+  const exitTimersRef = useRef<Map<number, number>>(new Map())
+  const burstTimersRef = useRef<Set<number>>(new Set())
+  const stackHoveredRef = useRef(false)
   const eventTrackerRef = useRef(createMascotEventTrackerState())
-  const greetedPlayerRef = useRef<string | null>(null)
-  const hitCycleRef = useRef<Record<string, number>>({})
+  const checkinRemindedPlayerRef = useRef<string | null>(null)
+  const pendingCollapsedReactionsRef = useRef<MascotEventReaction[]>([])
   const collapsedRef = useRef(collapsed)
   collapsedRef.current = collapsed
 
@@ -181,34 +255,207 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
     boxHeight,
   )
 
-  const showBubble = useCallback((text: string, options?: { tone?: 'jade' | 'gold' | 'rose'; durationMs?: number; speakSec?: number }) => {
-    const durationMs = options?.durationMs ?? 4200
-    bubbleSeqRef.current += 1
-    setBubble({
-      id: bubbleSeqRef.current,
-      text,
-      tone: options?.tone ?? 'jade',
-      durationMs,
-    })
-    if (options?.speakSec && options.speakSec > 0) {
-      animatorRef.current?.speakFor(options.speakSec)
+  /** 清理单条气泡的存活计时器。 */
+  const clearLifeTimer = useCallback((id: number) => {
+    const rec = bubbleTimersRef.current.get(id)
+    if (rec?.timerId !== null && rec?.timerId !== undefined) {
+      window.clearTimeout(rec.timerId)
     }
-    if (bubbleTimerRef.current !== null) {
-      window.clearTimeout(bubbleTimerRef.current)
-    }
-    bubbleTimerRef.current = window.setTimeout(() => {
-      setBubble(null)
-      bubbleTimerRef.current = null
-    }, durationMs)
+    bubbleTimersRef.current.delete(id)
   }, [])
 
-  useEffect(() => {
-    return () => {
-      if (bubbleTimerRef.current !== null) {
-        window.clearTimeout(bubbleTimerRef.current)
+  /** 触发单条气泡上飘渐隐并在动画结束后从状态卸载。 */
+  const dismissBubble = useCallback((id: number) => {
+    clearLifeTimer(id)
+    setBubbles(prev => {
+      const { queue, changed } = markBubbleExiting(prev, id)
+      if (!changed) return prev
+      const hasAnyActive = queue.some(item => item.phase === 'active')
+      if (!hasAnyActive) {
+        animatorRef.current?.stopSpeaking()
+      }
+      return queue
+    })
+    if (!exitTimersRef.current.has(id)) {
+      const exitTimer = window.setTimeout(() => {
+        exitTimersRef.current.delete(id)
+        setBubbles(prev => removeBubbleById(prev, id))
+      }, MASCOT_BUBBLE_EXIT_MS)
+      exitTimersRef.current.set(id, exitTimer)
+    }
+  }, [clearLifeTimer])
+
+  /** 清空全部气泡与挂起定时器并立刻平稳合嘴。 */
+  const clearAllBubbles = useCallback(() => {
+    for (const rec of bubbleTimersRef.current.values()) {
+      if (rec.timerId !== null) window.clearTimeout(rec.timerId)
+    }
+    bubbleTimersRef.current.clear()
+    for (const timerId of exitTimersRef.current.values()) {
+      window.clearTimeout(timerId)
+    }
+    exitTimersRef.current.clear()
+    for (const timerId of burstTimersRef.current) {
+      window.clearTimeout(timerId)
+    }
+    burstTimersRef.current.clear()
+    setBubbles([])
+    setStackHovered(false)
+    stackHoveredRef.current = false
+    animatorRef.current?.stopSpeaking()
+  }, [])
+
+  /** 为某条活跃气泡启动/恢复存活倒计时。 */
+  const armLifeTimer = useCallback((id: number, durationMs: number) => {
+    clearLifeTimer(id)
+    const now = Date.now()
+    if (stackHoveredRef.current) {
+      bubbleTimersRef.current.set(id, {
+        timerId: null,
+        remainingMs: durationMs,
+        startedAtMs: now,
+      })
+      return
+    }
+    const timerId = window.setTimeout(() => {
+      dismissBubble(id)
+    }, durationMs)
+    bubbleTimersRef.current.set(id, {
+      timerId,
+      remainingMs: durationMs,
+      startedAtMs: now,
+    })
+  }, [clearLifeTimer, dismissBubble])
+
+  /** 将一条高价值播报事件送入气泡堆栈并同步张嘴朗读（收起态暂存到青玉浮标未读池）。 */
+  const emitReaction = useCallback((reaction: MascotEventReaction) => {
+    if (collapsedRef.current) {
+      const pool = pendingCollapsedReactionsRef.current
+      pool.push(reaction)
+      if (pool.length > MASCOT_MAX_VISIBLE_BUBBLES) {
+        pool.splice(0, pool.length - MASCOT_MAX_VISIBLE_BUBBLES)
+      }
+      setOrbUnreadCount(pool.length)
+      return
+    }
+
+    const translate = getT()
+    const params: Record<string, string | number> | undefined = reaction.channelLabelKey
+      ? { ...(reaction.messageParams ?? {}), channel: translate(reaction.channelLabelKey) }
+      : (reaction.messageParams as Record<string, string | number> | undefined)
+    const text = translate(reaction.messageKey, params)
+    const badgeText = translate(reaction.badgeKey)
+    const id = ++bubbleSeqRef.current
+    const durationMs = reaction.bubbleDurationMs
+
+    setBubbles(prev => {
+      const { queue, evictedIds } = enqueueBroadcastBubble(prev, {
+        id,
+        kind: reaction.kind,
+        badgeText,
+        text,
+        tone: reaction.tone,
+        durationMs,
+        createdAtMs: Date.now(),
+        action: reaction.action,
+      })
+      for (const evictedId of evictedIds) {
+        clearLifeTimer(evictedId)
+        if (!exitTimersRef.current.has(evictedId)) {
+          const exitTimer = window.setTimeout(() => {
+            exitTimersRef.current.delete(evictedId)
+            setBubbles(curr => removeBubbleById(curr, evictedId))
+          }, MASCOT_BUBBLE_EXIT_MS)
+          exitTimersRef.current.set(evictedId, exitTimer)
+        }
+      }
+      return queue
+    })
+
+    armLifeTimer(id, durationMs)
+
+    const animator = animatorRef.current
+    if (animator) {
+      animator.triggerTemporaryExpression(reaction.expression, reaction.expressionDurationSec)
+      if (reaction.motion) animator.playMotion(reaction.motion)
+      const speakSec = Math.max(reaction.speakDurationSec, estimateSpeakDurationSec(text))
+      animator.speakFor(speakSec)
+    }
+  }, [armLifeTimer, clearLifeTimer])
+
+  /** 批量错峰推送多条并发高价值提醒，保证每条都能展现清晰的上推入场节奏。 */
+  const emitReactions = useCallback((reactions: readonly MascotEventReaction[]) => {
+    if (reactions.length === 0) return
+    if (collapsedRef.current) {
+      for (const r of reactions) emitReaction(r)
+      return
+    }
+    reactions.forEach((reaction, index) => {
+      if (index === 0) {
+        emitReaction(reaction)
+        return
+      }
+      const timerId = window.setTimeout(() => {
+        burstTimersRef.current.delete(timerId)
+        emitReaction(reaction)
+      }, index * BURST_STAGGER_MS)
+      burstTimersRef.current.add(timerId)
+    })
+  }, [emitReaction])
+
+  /** 悬停气泡堆栈时暂停全部活跃倒计时，离开后从剩余时长续跑。 */
+  const handleStackMouseEnter = useCallback(() => {
+    if (stackHoveredRef.current) return
+    stackHoveredRef.current = true
+    setStackHovered(true)
+    const now = Date.now()
+    for (const [id, rec] of bubbleTimersRef.current.entries()) {
+      if (rec.timerId !== null) {
+        window.clearTimeout(rec.timerId)
+        const elapsed = Math.max(0, now - rec.startedAtMs)
+        bubbleTimersRef.current.set(id, {
+          timerId: null,
+          remainingMs: Math.max(450, rec.remainingMs - elapsed),
+          startedAtMs: now,
+        })
       }
     }
   }, [])
+
+  const handleStackMouseLeave = useCallback(() => {
+    if (!stackHoveredRef.current) return
+    stackHoveredRef.current = false
+    setStackHovered(false)
+    const now = Date.now()
+    for (const [id, rec] of bubbleTimersRef.current.entries()) {
+      if (rec.timerId === null) {
+        const delay = Math.max(450, rec.remainingMs)
+        const timerId = window.setTimeout(() => {
+          dismissBubble(id)
+        }, delay)
+        bubbleTimersRef.current.set(id, {
+          timerId,
+          remainingMs: delay,
+          startedAtMs: now,
+        })
+      }
+    }
+  }, [dismissBubble])
+
+  useEffect(() => {
+    return () => {
+      clearAllBubbles()
+    }
+  }, [clearAllBubbles])
+
+  // 切换角色或登出时清空残留播报与追踪基线
+  useEffect(() => {
+    clearAllBubbles()
+    pendingCollapsedReactionsRef.current = []
+    setOrbUnreadCount(0)
+    checkinRemindedPlayerRef.current = null
+    eventTrackerRef.current = createMascotEventTrackerState()
+  }, [playerId, clearAllBubbles])
 
   // 视口尺寸变化时触发重新钳位，确保看板娘始终可见
   useEffect(() => {
@@ -280,6 +527,19 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
     }
   }, [shouldKeepEngineAlive])
 
+  // 展开且渲染就绪后，自动回放收起期间暂存的高价值未读播报
+  useEffect(() => {
+    if (!enabled || collapsed || loadState !== 'ready') return
+    if (pendingCollapsedReactionsRef.current.length === 0) return
+    const queued = pendingCollapsedReactionsRef.current.splice(0)
+    setOrbUnreadCount(0)
+    const timerId = window.setTimeout(() => {
+      burstTimersRef.current.delete(timerId)
+      emitReactions(queued)
+    }, 260)
+    burstTimersRef.current.add(timerId)
+  }, [enabled, collapsed, loadState, emitReactions])
+
   // 根据画布尺寸与缩放实时调整镜头拟合（预留挥袖与底部微工具条安全呼吸边距，确保青灯与裙摆完整无裁切）
   useEffect(() => {
     const engine = engineRef.current
@@ -350,115 +610,230 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
     }
   }, [pointerFollow, collapsed, documentVisible, loadState])
 
-  // 游戏状态深度联动订阅（突破、证丹、稀世掉落、斩首、斗法、血危、新仙门传书）
+  // 1. 核心游戏状态深度订阅（破境、证丹、待突破、稀世掉落、传书、组队邀请、好友申请、论坛回复、队列受阻、血危落败）
   useEffect(() => {
     if (!enabled || !eventsEnabled) return undefined
 
     const evaluateCurrent = () => {
       const gs = useGameStore.getState()
-      const ms = useMailStore.getState()
       if (!gs.hasReceivedSnapshot || !gs.playerId) return
 
-      const headEntry = gs.queue.entries[0]
+      const ms = useMailStore.getState()
+      const social = useSocialStore.getState()
+      const forum = useForumStore.getState()
+      const market = useMarketStore.getState()
+
+      const headEntry = gs.queue.entries[0] ?? null
       const inCombat = Boolean(headEntry && (headEntry.type === 'combat' || headEntry.expedition?.phase === 'combat'))
       const res = gs.combatResources
       const hpRatio =
         res && res.maxHitpoints > 0 ? Math.max(0, Math.min(1, res.hitpoints / res.maxHitpoints)) : null
 
-      const reaction = evaluateMascotGameEvent(eventTrackerRef.current, {
+      const incomingIds: string[] = []
+      const incomingNames: Record<string, string> = {}
+      for (const req of social.incomingRequests) {
+        incomingIds.push(req.requestId)
+        incomingNames[req.requestId] = req.displayName
+      }
+
+      const reactions = evaluateMascotGameEvents(eventTrackerRef.current, {
         playerId: gs.playerId,
         realmLevel: gs.stats.realmLevel ?? 0,
         isPendingBreakthrough: gs.isPendingBreakthrough,
         jindanMaxGrade: gs.stats.jindanMaxGrade ?? 0,
-        bossKills: gs.stats.bossKills ?? 0,
-        duelWins: gs.stats.duelWins ?? 0,
         combatLosses: gs.stats.combatLosses ?? 0,
         duelLosses: gs.stats.duelLosses ?? 0,
         hpRatio,
         inCombat,
+        headQueueEntryId: headEntry?.entryId ?? null,
+        headQueueStatus: headEntry?.status ?? null,
+        headQueueName: headEntry?.actionName ?? '',
         mailPendingCount: (ms.summary.unreadCount ?? 0) + (ms.summary.claimableCount ?? 0),
         mailForceRedDot: Boolean(ms.summary.forceRedDot),
+        npcOfferBadgeCount: market.npcOfferBadgeCount,
+        partyInvitationId: social.partyInvitation?.partyId ?? null,
+        partyInviterName: social.partyInvitation?.inviterName ?? '',
+        incomingFriendRequestIds: incomingIds,
+        incomingFriendRequestNames: incomingNames,
+        forumUnreadCount: forum.unreadQuestionCount,
         inventory: gs.inventory,
         itemsCatalog: gs.items,
         equipmentCatalog: gs.equipment,
       })
 
-      if (!reaction) return
-      if (collapsedRef.current) {
-        setOrbUnreadDot(true)
-        return
+      if (reactions.length > 0) {
+        emitReactions(reactions)
       }
-
-      const animator = animatorRef.current
-      if (animator) {
-        animator.triggerTemporaryExpression(reaction.expression, reaction.expressionDurationSec)
-        if (reaction.motion) animator.playMotion(reaction.motion)
-      }
-      showBubble(getT()(reaction.messageKey, reaction.messageParams as Record<string, string | number> | undefined), {
-        tone: reaction.tone,
-        durationMs: reaction.bubbleDurationMs,
-        speakSec: reaction.speakDurationSec,
-      })
     }
 
     evaluateCurrent()
     const unsubGame = useGameStore.subscribe(evaluateCurrent)
     const unsubMail = useMailStore.subscribe(evaluateCurrent)
+    const unsubSocial = useSocialStore.subscribe(evaluateCurrent)
+    const unsubForum = useForumStore.subscribe(evaluateCurrent)
+    const unsubMarket = useMarketStore.subscribe(evaluateCurrent)
     return () => {
       unsubGame()
       unsubMail()
+      unsubSocial()
+      unsubForum()
+      unsubMarket()
     }
-  }, [enabled, eventsEnabled, showBubble])
+  }, [enabled, eventsEnabled, emitReactions])
 
-  // 首次进游温润问候 / 每日未签到温柔提醒（每个角色会话仅触发一次）
+  // 2. 实时传音监听（仅订阅增量实时消息：@ 艾特、引用回复我的消息、非当前直视的好友私聊）
   useEffect(() => {
-    if (!enabled || collapsed || loadState !== 'ready') return undefined
-    const playerId = useGameStore.getState().playerId
-    if (!playerId || greetedPlayerRef.current === playerId) return undefined
+    if (!enabled || !eventsEnabled) return undefined
 
-    const timer = window.setTimeout(() => {
-      if (greetedPlayerRef.current === playerId || collapsedRef.current) return
-      greetedPlayerRef.current = playerId
+    return chatService.subscribeIncoming(message => {
+      const gs = useGameStore.getState()
+      if (!gs.hasReceivedSnapshot || !gs.playerId) return
 
+      const logState = useLogUnreadStore.getState()
+      const social = useSocialStore.getState()
+      const viewingFriend =
+        message.channel === 'friend'
+        && logState.panelVisible
+        && logState.activeGroup === 'friend'
+        && social.activeFriendId === message.senderId
+
+      const reaction = evaluateIncomingChatBroadcast(
+        eventTrackerRef.current,
+        {
+          channel: message.channel,
+          senderId: message.senderId,
+          senderName: message.senderName,
+          body: message.body,
+          quoteSenderName: message.quote?.senderName ?? null,
+        },
+        {
+          selfPlayerId: gs.playerId,
+          selfDisplayName: gs.name,
+          isViewingFriendThread: viewingFriend,
+        },
+      )
+
+      if (reaction) emitReaction(reaction)
+    })
+  }, [enabled, eventsEnabled, emitReaction])
+
+  // 3. 坊市成交与云游散修议价精确差分监听（与 MarketPage 共享订单缓存；仅存在活跃挂单时低频轮询）
+  useEffect(() => {
+    if (!enabled || !eventsEnabled || !playerId || !hasReceivedSnapshot || connection !== 'online') {
+      return undefined
+    }
+
+    const runOrderDiff = () => {
+      const market = useMarketStore.getState()
+      if (market.trackedOrdersPlayerId !== playerId) return
+      const translate = getT()
+      const reactions = evaluateMarketOrderDiff(eventTrackerRef.current, {
+        playerId,
+        orders: market.trackedOrders,
+        locallyCancelledOrderIds: market.locallyCancelledOrderIds,
+        resolveItemLabel: (itemId, enhancementLevel) => {
+          const gs = useGameStore.getState()
+          const catalogName =
+            gs.equipment.find(e => e.equipmentId === itemId)?.name
+            ?? gs.items.find(i => i.itemId === itemId)?.name
+          const baseName = resolveAssetName(translate, itemId, catalogName)
+          return enhancementLevel > 0 ? `${baseName} +${enhancementLevel}` : baseName
+        },
+      })
+      if (reactions.length > 0) emitReactions(reactions)
+    }
+
+    // 监听来自 MarketPage 或本轮询回写的最新挂单快照
+    let prevOrdersRef = useMarketStore.getState().trackedOrders
+    const unsubOrders = useMarketStore.subscribe(state => {
+      if (state.trackedOrders !== prevOrdersRef) {
+        prevOrdersRef = state.trackedOrders
+        runOrderDiff()
+      }
+    })
+
+    let disposed = false
+    let activeController: AbortController | null = null
+    const generation = getSessionGeneration()
+
+    const fetchAndSync = (force: boolean) => {
+      if (disposed || document.visibilityState !== 'visible') return
+      if (useUiStore.getState().idleModeOpen) return
+      const market = useMarketStore.getState()
+      const now = Date.now()
+      if (!force && market.trackedOrdersPlayerId === playerId && now - market.trackedOrdersUpdatedAtMs < MARKET_ORDER_FRESH_WINDOW_MS) {
+        return
+      }
+      // 已建基线且当前无活跃挂单时，完全休眠不发后台轮询（等待玩家新挂单 ordersDirtySeq 唤醒）
+      if (!force && eventTrackerRef.current.marketInitialized && eventTrackerRef.current.marketPlayerId === playerId && market.trackedOrders.length === 0) {
+        return
+      }
+      activeController?.abort()
+      const controller = new AbortController()
+      activeController = controller
+      void fetchMarketOrders(playerId, controller.signal)
+        .then(orders => {
+          if (disposed || controller.signal.aborted || generation !== getSessionGeneration()) return
+          const store = useMarketStore.getState()
+          store.setNpcOfferBadgeCount(countActiveNpcOffers(orders))
+          store.syncTrackedOrders(playerId, orders, Date.now())
+        })
+        .catch(() => {})
+    }
+
+    // 首次上线或刚下完单后短暂延迟同步一次最新挂单
+    const kickoffDelay = ordersDirtySeq > 0 ? 280 : 1200
+    const kickoffTimer = window.setTimeout(() => fetchAndSync(true), kickoffDelay)
+    const intervalTimer = window.setInterval(() => fetchAndSync(false), MARKET_ORDER_POLL_INTERVAL_MS)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchAndSync(false)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+
+    return () => {
+      disposed = true
+      activeController?.abort()
+      window.clearTimeout(kickoffTimer)
+      window.clearInterval(intervalTimer)
+      document.removeEventListener('visibilitychange', onVisible)
+      unsubOrders()
+    }
+  }, [enabled, eventsEnabled, playerId, hasReceivedSnapshot, connection, ordersDirtySeq, emitReactions])
+
+  // 4. 每日未签到一次性价值提醒（若今日已签或关闭事件联动，则安静伴修绝不开口）
+  useEffect(() => {
+    if (!enabled || !eventsEnabled || !playerId || !hasReceivedSnapshot) return undefined
+    if (checkinRemindedPlayerRef.current === playerId) return undefined
+
+    const checkAndRemind = () => {
+      if (checkinRemindedPlayerRef.current === playerId) return
       const checkin = useCheckinStore.getState()
-      const canCheckin = eventsEnabled && hasCheckinRedDot(checkin.summary, checkin.status)
-      const msgKey = canCheckin ? 'app.mascot.events.checkinReady' : resolveTimeGreetingKey()
-      animatorRef.current?.playMotion(canCheckin ? 'lantern_lift' : 'wave_hello')
-      animatorRef.current?.triggerTemporaryExpression('gentle', 4.0)
-      showBubble(getT()(msgKey), {
-        tone: canCheckin ? 'gold' : 'jade',
-        durationMs: 4800,
-        speakSec: 1.9,
-      })
-    }, 1800)
+      if (!hasCheckinRedDot(checkin.summary, checkin.status)) return
+      checkinRemindedPlayerRef.current = playerId
+      emitReaction(buildCheckinReadyReaction())
+    }
 
-    return () => window.clearTimeout(timer)
-  }, [enabled, collapsed, loadState, eventsEnabled, showBubble])
+    const timer = window.setTimeout(checkAndRemind, 2200)
+    const unsubCheckin = useCheckinStore.subscribe(() => {
+      if (checkinRemindedPlayerRef.current === playerId) return
+      const checkin = useCheckinStore.getState()
+      if (hasCheckinRedDot(checkin.summary, checkin.status)) {
+        checkinRemindedPlayerRef.current = playerId
+        emitReaction(buildCheckinReadyReaction())
+      }
+    })
 
-  // 静默期偶发修仙伴修轻语（每 4 分钟至多一句，不抢占用户交互）
-  useEffect(() => {
-    if (!enabled || !eventsEnabled || collapsed || !documentVisible || loadState !== 'ready') return undefined
+    return () => {
+      window.clearTimeout(timer)
+      unsubCheckin()
+    }
+  }, [enabled, eventsEnabled, playerId, hasReceivedSnapshot, emitReaction])
 
-    const intervalId = window.setInterval(() => {
-      if (collapsedRef.current || document.visibilityState === 'hidden') return
-      const actionType = useGameStore.getState().queue.entries[0]?.type ?? null
-      const msgKey = resolveIdleCompanionKey(actionType)
-      animatorRef.current?.triggerTemporaryExpression('gentle', 3.4)
-      showBubble(getT()(msgKey), {
-        tone: 'jade',
-        durationMs: 4200,
-        speakSec: 1.6,
-      })
-    }, 240_000)
-
-    return () => window.clearInterval(intervalId)
-  }, [enabled, eventsEnabled, collapsed, documentVisible, loadState, showBubble])
-
-  // 统一处理展开态与收起态浮标的拖动与轻触互动（移动 > 6px 为拖动，<= 6px 为点击）
+  // 统一处理展开态与收起态浮标的拖动与无声部位物理互动（点击身体只产生轻柔物理反馈，不弹闲聊也不张嘴）
   const startPointerInteraction = useCallback(
     (event: React.PointerEvent<HTMLElement>, mode: 'stage' | 'orb') => {
       if (event.button !== 0) return
-      if (mode === 'stage' && (event.target as HTMLElement).closest('.mascot-toolbar, .mascot-bubble')) return
+      if (mode === 'stage' && (event.target as HTMLElement).closest('.mascot-toolbar, .mascot-bubble-stack')) return
 
       const startClientX = event.clientX
       const startClientY = event.clientY
@@ -495,7 +870,6 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
         }
 
         if (mode === 'orb') {
-          setOrbUnreadDot(false)
           setCollapsed(false)
           return
         }
@@ -504,24 +878,14 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
         const animator = animatorRef.current
         if (!engine || !animator) return
         const zone = engine.hitTest(e.clientX, e.clientY)
-        const hit = animator.triggerHit(zone)
-        if (!hit) return
-
-        const pool = HIT_LINE_KEYS[hit]
-        const nextIdx = (hitCycleRef.current[hit] ?? 0) % pool.length
-        hitCycleRef.current[hit] = nextIdx + 1
-        showBubble(getT()(pool[nextIdx]), {
-          tone: hit === 'lantern' ? 'gold' : hit === 'cheek' ? 'rose' : 'jade',
-          durationMs: 3800,
-          speakSec: 1.6,
-        })
+        animator.triggerHit(zone)
       }
 
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
       window.addEventListener('pointercancel', onUp)
     },
-    [resolvedPos, boxWidth, boxHeight, setPosition, setCollapsed, showBubble],
+    [resolvedPos, boxWidth, boxHeight, setPosition, setCollapsed],
   )
 
   const handleWheelZoom = useCallback(
@@ -545,21 +909,34 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
 
   const handleCollapse = useCallback(() => {
     setMenuOpen(false)
-    setBubble(null)
+    clearAllBubbles()
     setCollapsed(true)
-  }, [setCollapsed])
+  }, [clearAllBubbles, setCollapsed])
+
+  const handleBubbleClick = useCallback(
+    (item: MascotBroadcastBubble) => {
+      if (item.phase === 'exiting') return
+      if (item.action) {
+        executeBroadcastAction(item.action, isMobile)
+      }
+      dismissBubble(item.id)
+    },
+    [dismissBubble, isMobile],
+  )
+
+  const ageRanks = useMemo(() => computeBubbleAgeRanks(bubbles), [bubbles])
 
   if (!enabled) return null
 
-  // 按视口边界自适应气泡朝向（避免左右和上沿裁切）
+  // 按视口边界自适应气泡堆栈朝向（避免左右和上沿裁切）
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
   const bubbleAlignClass =
-    resolvedPos.x + boxWidth * 0.5 > vw - 140
+    resolvedPos.x + boxWidth * 0.5 > vw - 154
       ? ' is-align-right'
-      : resolvedPos.x + boxWidth * 0.5 < 140
+      : resolvedPos.x + boxWidth * 0.5 < 154
         ? ' is-align-left'
         : ''
-  const bubbleVerticalClass = resolvedPos.y < 92 ? ' is-below' : ''
+  const bubbleVerticalClass = resolvedPos.y < 256 ? ' is-below' : ''
 
   return (
     <div
@@ -572,12 +949,16 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
         <FloatingTooltip placement="left" title={t('app.mascot.expandTooltip')} tone="jade">
           <button
             type="button"
-            className="mascot-dock-orb"
+            className={`mascot-dock-orb${orbUnreadCount > 0 ? ' has-unread' : ''}`}
             aria-label={t('app.mascot.expandTooltip')}
             onPointerDown={e => startPointerInteraction(e, 'orb')}
           >
             <LotusLanternGlyph />
-            {orbUnreadDot && <span className="mascot-dock-dot" aria-hidden="true" />}
+            {orbUnreadCount > 0 && (
+              <span className="mascot-dock-badge" aria-hidden="true">
+                {orbUnreadCount}
+              </span>
+            )}
           </button>
         </FloatingTooltip>
       ) : (
@@ -587,14 +968,59 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
           onPointerDown={e => startPointerInteraction(e, 'stage')}
           onWheel={handleWheelZoom}
         >
-          {bubble && (
+          {bubbles.length > 0 && (
             <div
-              key={bubble.id}
-              role="status"
-              className={`mascot-bubble mascot-bubble--${bubble.tone ?? 'jade'}${bubbleAlignClass}${bubbleVerticalClass}`}
-              onClick={() => setBubble(null)}
+              className={`mascot-bubble-stack${bubbleAlignClass}${bubbleVerticalClass}${stackHovered ? ' is-paused' : ''}`}
+              aria-live="polite"
+              onMouseEnter={handleStackMouseEnter}
+              onMouseLeave={handleStackMouseLeave}
             >
-              {bubble.text}
+              {bubbles.map(item => {
+                const rank = ageRanks.get(item.id) ?? 0
+                const isLatest = item.phase === 'active' && rank === 0
+                return (
+                  <div
+                    key={item.id}
+                    className={`mascot-bubble-slot${item.phase === 'exiting' ? ' is-exiting' : ''}`}
+                  >
+                    <div className="mascot-bubble-clip">
+                      <div
+                        role="status"
+                        data-age-rank={Math.min(rank, MASCOT_MAX_VISIBLE_BUBBLES)}
+                        className={`mascot-bubble-card mascot-bubble--${item.tone}${isLatest ? ' is-latest' : ''}${item.action ? ' is-clickable' : ''}`}
+                        style={{ '--mascot-bubble-duration': `${item.durationMs}ms` } as React.CSSProperties}
+                        onClick={() => handleBubbleClick(item)}
+                      >
+                        <span className="mascot-bubble-sheen" aria-hidden="true" />
+                        <div className="mascot-bubble-head">
+                          <span className="mascot-bubble-tag">
+                            <span className="mascot-bubble-dot" aria-hidden="true" />
+                            <span>{item.badgeText}</span>
+                          </span>
+                          <button
+                            type="button"
+                            className="mascot-bubble-close"
+                            aria-label={t('app.mascot.dismissBubbleAria')}
+                            onClick={event => {
+                              event.stopPropagation()
+                              dismissBubble(item.id)
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                        <div className="mascot-bubble-body">
+                          <span className="mascot-bubble-text">{item.text}</span>
+                          {item.action && (
+                            <span className="mascot-bubble-arrow" aria-hidden="true">›</span>
+                          )}
+                        </div>
+                        <span className="mascot-bubble-progress" aria-hidden="true" />
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
 
@@ -735,7 +1161,7 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
                 aria-label={t('app.mascot.collapse')}
                 onClick={handleCollapse}
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                   <path d="M6 15l6-6 6 6" />
                 </svg>
               </button>

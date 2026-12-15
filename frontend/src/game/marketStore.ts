@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { resolveCatalogItemMetadata, type ItemMetadata } from './ids'
 import { getT, type TFunction } from '../i18n'
-import type { CombatEquipmentDefinition, ItemDefinition } from './types'
+import type { CombatEquipmentDefinition, ItemDefinition, MarketOrder } from './types'
 
 /** 坊市一级主分类 */
 export type MarketPrimaryCategory = 'all' | 'material' | 'equipment' | 'consumable' | 'manual'
@@ -115,6 +115,16 @@ export interface MarketUiState {
   amountDisplayMode: MarketAmountDisplayMode
   /** 当前待处理或交割中的云游散修传音议价数量（用于坊市侧栏/底栏与「我的订单」Tab 红点） */
   npcOfferBadgeCount: number
+  /** 最近一次拉取到的玩家活跃坊市挂单缓存（供坊市页与青灯看板娘共享，避免重复轮询） */
+  trackedOrders: readonly MarketOrder[]
+  /** 缓存挂单所属玩家 ID（切号时隔离） */
+  trackedOrdersPlayerId: string | null
+  /** 最近一次成功刷新活跃挂单的时间戳（Unix 毫秒） */
+  trackedOrdersUpdatedAtMs: number
+  /** 挂单变动序号（玩家提交新挂单成功时递增，驱动看板娘刷新监听基线） */
+  ordersDirtySeq: number
+  /** 玩家近期主动撤单登记（orderId -> 撤单时间戳，防止将主动撤单误报为坊市成交） */
+  locallyCancelledOrderIds: Readonly<Record<string, number>>
 
 
   /** 设置一级主分类并重置子分类与滚动位置 */
@@ -153,6 +163,14 @@ export interface MarketUiState {
   toggleAmountDisplayMode: () => void
   /** 更新坊市云游散修议价红点计数 */
   setNpcOfferBadgeCount: (count: number) => void
+  /** 同步最新拉取到的活跃坊市挂单列表（坊市页与后台轻监听共用单源） */
+  syncTrackedOrders: (playerId: string, orders: readonly MarketOrder[], updatedAtMs?: number) => void
+  /** 登记玩家本地主动发起的撤单（30s 内该单从活跃列表消失不误判为成交） */
+  markLocallyCancelledOrder: (orderId: string, nowMs?: number) => void
+  /** 标记玩家新下了坊市挂单，通知订阅者立即刷新监听基线 */
+  bumpOrdersDirty: () => void
+  /** 清空活跃挂单监听缓存（登出或切换账号时调用） */
+  resetTrackedOrders: () => void
   /** 重置全部过滤项至默认状态 */
   resetFilters: () => void
 }
@@ -182,6 +200,11 @@ export const useMarketStore = create<MarketUiState>((set) => ({
   gradeFilter: 0,
   amountDisplayMode: 'onSale',
   npcOfferBadgeCount: 0,
+  trackedOrders: [],
+  trackedOrdersPlayerId: null,
+  trackedOrdersUpdatedAtMs: 0,
+  ordersDirtySeq: 0,
+  locallyCancelledOrderIds: {},
 
 
   setPrimaryTab: (primaryTab) => set({ primaryTab, subCategory: 'all', scrollTop: 0 }),
@@ -221,6 +244,39 @@ export const useMarketStore = create<MarketUiState>((set) => ({
             : 'owned',
   })),
   setNpcOfferBadgeCount: (npcOfferBadgeCount) => set({ npcOfferBadgeCount: Math.max(0, Math.floor(npcOfferBadgeCount)) }),
+  syncTrackedOrders: (playerId, orders, updatedAtMs = Date.now()) => set(state => {
+    const cutoff = updatedAtMs - 90_000
+    let pruned: Record<string, number> | null = null
+    for (const [id, ts] of Object.entries(state.locallyCancelledOrderIds)) {
+      if (ts < cutoff) {
+        if (!pruned) pruned = { ...state.locallyCancelledOrderIds }
+        delete pruned[id]
+      }
+    }
+    return {
+      trackedOrders: orders,
+      trackedOrdersPlayerId: playerId,
+      trackedOrdersUpdatedAtMs: updatedAtMs,
+      ...(pruned ? { locallyCancelledOrderIds: pruned } : {}),
+    }
+  }),
+  markLocallyCancelledOrder: (orderId, nowMs = Date.now()) => set(state => {
+    if (!orderId) return state
+    return {
+      locallyCancelledOrderIds: {
+        ...state.locallyCancelledOrderIds,
+        [orderId]: nowMs,
+      },
+    }
+  }),
+  bumpOrdersDirty: () => set(state => ({ ordersDirtySeq: state.ordersDirtySeq + 1 })),
+  resetTrackedOrders: () => set({
+    trackedOrders: [],
+    trackedOrdersPlayerId: null,
+    trackedOrdersUpdatedAtMs: 0,
+    ordersDirtySeq: 0,
+    locallyCancelledOrderIds: {},
+  }),
   resetFilters: () => set({
     primaryTab: 'all',
     subCategory: 'all',

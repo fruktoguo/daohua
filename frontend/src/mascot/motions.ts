@@ -43,7 +43,6 @@ export const MASCOT_MOTIONS: readonly MascotMotionDef[] = [
       const p = Math.min(1, t / 4.2)
       const env = Math.sin(p * Math.PI)
       const elbowWave = Math.sin(t * 5.6) * 18.0 * env
-      const talk = (0.28 + 0.38 * Math.abs(Math.sin(t * 6.4))) * env
       return {
         ParamArmRightRaise: 29 * env,
         ParamArmRightElbow: 36 * env + elbowWave,
@@ -54,7 +53,6 @@ export const MASCOT_MOTIONS: readonly MascotMotionDef[] = [
         ParamBodyAngleZ: 3.2 * env,
         ParamEyeOpen: 1.0 - 0.94 * Math.sin(Math.min(1, p * 1.25) * Math.PI),
         ParamEyeSmile: 0.92 * env,
-        ParamMouthOpenY: talk,
         ParamMouthForm: 0.25 + 0.72 * env,
         ParamBlush: 0.62 * env,
       }
@@ -118,7 +116,6 @@ export const MASCOT_MOTIONS: readonly MascotMotionDef[] = [
         ParamAngleZ: Math.sin(t * 4.0) * 4.8 * env,
         ParamEyeOpen: 1.0 - env,
         ParamEyeSmile: env,
-        ParamMouthOpenY: 0.8 * env,
         ParamMouthForm: 1.0,
         ParamBlush: 0.72 * env,
         ParamLanternGlow: 0.9 + 0.45 * env,
@@ -145,7 +142,6 @@ export const MASCOT_MOTIONS: readonly MascotMotionDef[] = [
         ParamArmLeftElbow: 14.0 * env,
         ParamEyeOpen: 0.58 + 0.42 * (1 - env * 0.72),
         ParamEyeSmile: 0.52 * env,
-        ParamMouthOpenY: 0.14 * env,
         ParamMouthForm: 0.25 + 0.6 * env,
         ParamBlush: 0.48 * env,
         ParamLanternGlow: 0.9 + 0.48 * env,
@@ -290,9 +286,23 @@ export class Live2DAnimator {
     }
   }
 
-  /** 驱动短暂柔和的说话口型动画（配合气泡台词同步张合小嘴）。 */
-  speakFor(durationSec = 1.8): void {
-    this.speakRemaining = Math.max(this.speakRemaining, Math.min(3.5, Math.max(0.6, durationSec)))
+  /** 当前是否处于播报说话口型激活态。 */
+  get isSpeaking(): boolean {
+    return this.speakLevel > 0.01
+  }
+
+  /**
+   * 驱动播报口型动画（唯一允许张嘴的通道）：
+   * 仅在有高价值提醒气泡入队播报时调用；多条连发时平滑续期。
+   */
+  speakFor(durationSec = 2.0): void {
+    const safeDur = Math.min(4.0, Math.max(0.8, durationSec))
+    this.speakRemaining = Math.min(4.5, Math.max(this.speakRemaining, safeDur))
+  }
+
+  /** 主动停止播报并平滑合嘴（如手动清空气泡或收起看板娘时调用）。 */
+  stopSpeaking(): void {
+    this.speakRemaining = 0
   }
 
   /** 响应部位点击交互：施加物理冲量并触发柔和部位反应。 */
@@ -439,7 +449,6 @@ export class Live2DAnimator {
           this.params.ParamEyeLOpen = Math.min(this.params.ParamEyeLOpen ?? 1, 1.0 - env)
           this.params.ParamEyeSmile = Math.max(this.params.ParamEyeSmile, env)
           this.params.ParamMouthForm = Math.max(this.params.ParamMouthForm, 0.9 * env)
-          this.params.ParamMouthOpenY = Math.max(this.params.ParamMouthOpenY, 0.42 * env)
           this.params.ParamBlush = Math.max(this.params.ParamBlush, 0.85 * env)
           this.params.ParamAngleZ += 6.5 * env
         } else if (this.reaction.type === 'cheek') {
@@ -473,7 +482,10 @@ export class Live2DAnimator {
       }
     }
 
-    // 7. 气泡台词同步口型动画
+    // 7. 播报口型唯一总闸：非播报态恒强制闭嘴（禁止表情/动作/点击互动造成无故张嘴）
+    this.params.ParamMouthOpenY = 0
+    this.params.ParamTongueOut = 0
+
     if (this.speakRemaining > 0) {
       this.speakRemaining = Math.max(0, this.speakRemaining - safeDt)
       const fadeOut = Math.min(1, this.speakRemaining / 0.35)
@@ -490,7 +502,7 @@ export class Live2DAnimator {
     if (this.speakLevel > 0.01 && (this.params.ParamCheekPuff || 0) < 0.35) {
       const vWave = Math.sin(this.globalTime * 3.6)
       const uWave = Math.max(0, Math.sin(this.globalTime * 2.3 + 1.1))
-      this.params.ParamMouthOpenY = Math.max(this.params.ParamMouthOpenY, this.speakLevel)
+      this.params.ParamMouthOpenY = this.speakLevel
       this.params.ParamMouthForm = Math.max(this.params.ParamMouthForm, 0.22 + 0.38 * vWave * this.speakLevel)
       this.params.ParamMouthFunnel = Math.max(this.params.ParamMouthFunnel || 0, uWave * 0.45 * this.speakLevel)
     }

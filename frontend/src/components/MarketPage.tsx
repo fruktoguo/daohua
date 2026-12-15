@@ -290,6 +290,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
           const nextOrders = ordersResult.value
           setOrders(prev => (prev.length === 0 && nextOrders.length === 0 ? prev : nextOrders))
           setNpcOfferBadgeCount(countActiveNpcOffers(nextOrders))
+          useMarketStore.getState().syncTrackedOrders(playerId, nextOrders, now)
           lastOrdersAt = now
         } else if (ordersResult.status === 'rejected' && !isAbortError(ordersResult.reason)) {
           hasFailure = true

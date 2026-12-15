@@ -142,10 +142,30 @@ export type MascotPhysicsOutput = Record<string, number>
 /** 实时驱动参数字典 */
 export type MascotParamMap = Record<string, number>
 
-/** 看板娘气泡消息负载 */
-export interface MascotBubbleMessage {
+/** 播报气泡语义配色 */
+export type MascotBubbleTone = 'jade' | 'gold' | 'rose'
+
+/** 点击播报气泡时可选执行的快捷直达动作 */
+export type MascotBroadcastAction =
+  | { readonly type: 'open-mail' }
+  | { readonly type: 'open-checkin' }
+  | { readonly type: 'open-market-orders' }
+  | { readonly type: 'open-insight' }
+  | { readonly type: 'open-combat' }
+  | { readonly type: 'open-exploration' }
+  | { readonly type: 'open-inventory' }
+  | { readonly type: 'open-social'; readonly subTab: 'party' | 'guide' }
+  | { readonly type: 'open-chat'; readonly channel: 'world' | 'nearby' | 'party' | 'friend' | 'sect'; readonly friendId?: string }
+
+/** 看板娘播报气泡队列条目 */
+export interface MascotBroadcastBubble {
   readonly id: number
+  readonly kind: string
+  readonly badgeText: string
   readonly text: string
-  readonly tone?: 'jade' | 'gold' | 'rose'
+  readonly tone: MascotBubbleTone
   readonly durationMs: number
+  readonly createdAtMs: number
+  readonly phase: 'active' | 'exiting'
+  readonly action?: MascotBroadcastAction
 }
