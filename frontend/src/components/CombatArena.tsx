@@ -3872,7 +3872,8 @@ export const CombatArena = memo(function CombatArena({
         </div>
       </div>
 
-      {!isCombat && availableActions.length > 0 && (
+      {/* 仅在空闲无进行中行动时展示当前节点快捷讨伐入口，避免在采集/修炼/制造/赶路等详情中误现讨伐按钮 */}
+      {!current && availableActions.length > 0 && (
         <div className="combat-arena-controls">
           {availableActions.map(action => (
             <button key={action.id} onClick={() => onOpenAction(action)} type="button">
