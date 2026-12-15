@@ -23,6 +23,7 @@
 | `FB-PEND-014` | `04649b86-5cd9-4867-a05b-d9b7cd35c073` | `2026-12-14 01:02:03` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.22) | 觉醒石应该绑定个人 | 玩家建议将觉醒石改为个人绑定并取消坊市交易。现行配表（`config/game-data/items/materials.json:874-885`）设 `isTradable: true`，总纲 §7.12.4（`07-战斗数值与内视规约.md:966`）明确约定「觉醒石可在坊市自由交易」，并配合功德商店阶梯每日限购（`24-系统商店与每日限购.md:36-42`）与签到发绑定功德（`28-每日签到系统规约.md:14`）约束小号套利；改为不可交易将直接重塑特质洗炼经济与坊市活跃挂单 | 方案 A（维持可交易设定）：沿用总纲 §7.12.4 自由交易口径，继续通过功德来源绑定与阶梯限购防小号刷货，回复说明设计考量并结案；方案 B（区分绑定/非绑定觉醒石）：功德商店/活动产出改为绑定版，仅高阶掉落或特定渠道产可交易版（需新增物品 ID 与消耗品优先级逻辑）；方案 C（全面绑定）：将 `item.awakening-stone` 改为 `isTradable: false`（需停市撤单/退还坊市存量挂单并同步修改总纲） | `[待裁定]` |
 | `FB-PEND-015` | `5f07f99c-afe2-47ff-846a-d25f983e5e66` | `2026-12-14 01:07:36` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.22) | 战斗中卡了 | **已定位真实死锁根因（涉单测断言与战斗确定性对拍需人工裁定落地）**：截图实证对手 `掠灵邪修` 血量停在 **`0.47/9924`**（`CombatModels.cs:500` `IsAlive => Hitpoints > 1e-12` 仍存活），而发帖玩家携带「藏锋」（`trait.cangfeng`，不再普攻）且 4 个主动术法均未配自定义条件，回落配表 `defaultTriggers`（全部 19 个进攻技能均为 `target-enemy current-hp > 1`），导致 `0.47 > 1` 全槽判定为 `false`；同时 `CombatActSystem.ResolvePending`（`CombatActSystem.cs:308`）在藏锋空过时未递增 `unit.AttackCount`（对比同处停普攻保护 `CombatActSystem.cs:317` 已 `AttackCount += 1` 防止锁死同一目标），令每秒重评 `SelectEnemyTarget(..., ally.AttackCount, 3)` 永久锁死在 `0.47 HP` 目标上。完整修复需同步改 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers`（`CombatSkillState.cs:20-22`）从 `> 1` 改为 `> 0`（会直接击穿现有单测 `SkillTriggerEvaluatorTests.cs:174` `Assert.Equal(1.0, ...)` 及 `simulatorCatalog.json` 指纹），并裁定藏锋待机是否递增 `AttackCount`（影响双端战斗 RNG 对拍） | 方案 A（推荐 · 双管齐下彻底消除死锁）：① 将 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers` 统一由 `current-hp > 1` 改为 `current-hp > 0`（同步更新 `SkillTriggerEvaluatorTests.cs:174` 与 `simulatorCatalog.json`）；② 藏锋待机空过时在 C# `CombatActSystem.cs` 与 TS `combatEngine.ts` 同步递增 `AttackCount += 1`（与停普攻保护口径一致），避免自定义条件在多怪场景下锁死单一残血/不匹配目标；方案 B（仅修触发门槛）：只将出厂 `defaultTriggers` 与 `InferDefaultTriggers` 改为 `> 0`，不改藏锋 `AttackCount` 序列（保留多怪自定义条件锁靶风险）；方案 C（仅改藏锋空过换靶）：不改 `> 1` 门槛，但单怪残留 `0 < HP <= 1` 时藏锋仍会死锁 | `[待裁定]` |
 | `FB-PEND-016` | `afbfd0a7-aec7-43b3-9f65-a89b5c03e0ec` | `2026-12-14 05:59:13` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.22) | `<综合>`和`<系统>`频道 红点提示的优化 | 玩家认为当前每完成一次循环子动作（采集/炼丹/修炼等）都会给 `<综合>` 与 `<系统>` 频道推送红点未读计数，造成信息轰炸与前端重绘开销，建议改为「仅在当前队列工作完结时给予一次性提示」。现行协议 `LogEventDto`（`src/Protocol/Contracts.cs:864`）与前端 `LogEvent`（`frontend/src/game/types.ts:1470-1483`）仅区分 `channel = "system" \| "combat"`，无事件重要度/静默标记，且 `logUnreadStore.ts:226-242` 与既有门禁单测（`gameLogService.test.mjs:244,290`、`logUnreadStore.test.mjs`）显式锁定了「每条 `system` 日志均递增未读计数」的契约；一刀切静默中间日志会影响在世界/宗门频道聊天时关注实时产出/坊市成交/突破/异常掉落提示的玩家，存在体验正负取舍与协议/单测调整 | 方案 A（推荐 · 协议扩展静默/重要度分级或客户端设置开关）：在 `LogEventDto` 增加可选 `Silent`/`Importance`（或前端设置项「循环子动作不触发系统红点」），保留 `<系统>` 完整逐轮日志但默认仅对队列完结/突破/坊市/死亡/稀有事件触发红点，同步更新前端未读单测；方案 B（仅前端按模板归类降噪）：不改协议，在 `logUnreadStore.ts` 按事件类型屏蔽常规循环产出红点并更新单测；方案 C（维持现行实时未读计数设定）：回复说明红点实时同步系统日志的设计目的，暂不改动 | `[待裁定]` |
+| `FB-PEND-017` | `029b3671-411a-48a0-8a09-40c46e4a6ff0` | `2026-12-16 00:39:52` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.23) | 完了，又卡了，卡追忆副本里了 | **与 `FB-PEND-015` 同源复现（追忆·星陨古墟内再次触发藏锋残血死锁）**：玩家 `duel.reports` 证实 `2026-12-15T16:26:07Z → 16:40:41Z`（耗时 `874s`）单人追忆·星陨古墟仅推进至第 5 波（`encounters=5, normalKills=8, eliteKills=1, bossKills=0, deaths=0`）即停滞干挨打，发帖 49s 后手动中止并重开恢复正常通关（其余 3 把均正常 `986s~1068s` 通关 10 波）；存档核实玩家仍携带「藏锋」（`trait.cangfeng`）且 4 门主动雷系术法（`惊蛰`/`天雷破`/`雷光引`/`掌心雷`）均无自定义触发条件，回落出厂 `defaultTriggers`（`target-enemy current-hp > 1`）并叠加 `CombatActSystem.cs:308` 藏锋待机未递增 `AttackCount`。完整修复仍涉及改动 `SkillSlot.InferDefaultTriggers`（击穿 `SkillTriggerEvaluatorTests.cs:174` 单测断言）、19 门进攻功法配表、`simulatorCatalog.json` 与双端战斗 RNG 对拍，需随 `FB-PEND-015` 一并拍板落地 | 随 `FB-PEND-015` 方案 A 一并落地修复：① 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers` 由 `current-hp > 1` 改为 `> 0`（同步更新单测与 `simulatorCatalog.json`）；② C# `CombatActSystem.cs:308` 与 TS `combatEngine.ts:2884` 藏锋空过同步递增 `AttackCount += 1` | `[待裁定]` |
 
 ## 已自动采纳并落地记录（`auto_adopted`）
 
@@ -352,6 +353,23 @@
   - **方案 A（推荐 · 协议分级 + 可选设置开关）**：在 `LogEventDto` / `LogEvent` 增设可选重要度或 `silentBadge` 标记（或在客户端设置页增加「循环子动作不触发系统红点」开关），保持 `<系统>` 完整逐轮日志记录的同时，仅对队列完结/坊市/突破/战败/异常掉落等关键事件触发红点，并同步更新前端未读单测。
   - **方案 B（仅前端静态规则降噪）**：不改动服务端协议，在 `logUnreadStore.ts` 中对常规循环产出模板跳过红点累加，同步调整 `gameLogService.test.mjs` 断言。
   - **方案 C（维持现行实时未读设定）**：保留「任何系统日志均计入未读」的现行规则，向玩家说明红点用于提醒最新系统产出与事件。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-017]` 完了，又卡了，卡追忆副本里了
+
+- **帖子信息**：`postId = 029b3671-411a-48a0-8a09-40c46e4a6ff0` · 板块：`bug`（当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`，境界 Lv.23）· 发布时间：`2026-12-16 00:39:52 UTC+8`（`2026-12-15T16:39:52.848513+00:00`）
+- **玩家反馈原文**：
+  - 标题：`完了，又卡了，卡追忆副本里了`
+  - 正文：`干挨打，RT`（附战斗截图）
+- **线上存档与代码取证**：
+  - **正式服玩家存档与战报现场**：
+    1. `duel.reports` 记录 `2026-12-15T16:26:07Z → 16:40:41Z`（持续 `874s`）单人挑战 `追忆·星陨古墟`（`dungeon.starfall-ancient-ruin`，难度 1）仅停留在第 5 波（`encounters = 5`、`normalKills = 8`、`eliteKills = 1`、`bossKills = 0`、`deaths = 0`、`experience = 12,426`），与同日晚间其余 3 把正常通关记录（`986s~1068s`、`experience = 316,050`）形成鲜明对比；玩家于 `16:39:52Z` 发帖后 49 秒手动中止该局，并于 `16:40:52Z` 重开恢复正常通关。
+    2. `progression.traitIds` 仍为 `["trait.woyaodashige", "trait.cangfeng", "trait.ningshenfayan"]`（携带「藏锋」，禁止普攻）；`loadout.state.abilitySlots` 为内功 `玄元一气功 Lv.10` + 4 门主动雷系术法（`惊蛰 Lv.6`、`天雷破 Lv.5`、`雷光引 Lv.13`、`掌心雷 Lv.18`）；`loadout.state.abilityTriggers` 仍仅配置了 `ability.qingxin-jue` 与 `ability.tuna-gong`，**4 门主动进攻术法均无自定义条件**，全部回落出厂 `defaultTriggers`（`target-enemy current-hp > 1`）。
+  - **本地关联代码（与 `FB-PEND-015` 完全同源）**：
+    1. `src/Domain/Combat/CombatSkillState.cs:20-22`（`SkillSlot.EnemyDefault` / `InferDefaultTriggers`）与 19 门进攻功法配表默认触发条件为 `current-hp > 1`，敌怪浮点残血落入 `(1e-12, 1]` 时全技能判定 `false`。
+    2. `src/Ecs/Systems/CombatActSystem.cs:308`（与 `frontend/src/game/simulator/engine/combatEngine.ts:2884`）在藏锋空过时未递增 `unit.AttackCount`，导致永久锁死在同一名残血敌怪上。
+  - **为何保持 `open` 归入待裁定**：与 `FB-PEND-015` 为同一真实死锁根因在追忆副本中的复现；修复需同步修改 `SkillTriggerEvaluatorTests.cs:174` 单测断言、19 门功法配表、`simulatorCatalog.json` 与双端战斗 RNG 对拍，超出自动化巡检“严禁修改单测”的边界，需由开发者与 `FB-PEND-015` 一并拍板落地。
+- **待裁定分歧**：同 `FB-PEND-015`，推荐方案 A（统一将 19 门进攻功法 `defaultTriggers` 与 `InferDefaultTriggers` 从 `> 1` 改为 `> 0` + 同步更新单测与黄金目录 + 双端藏锋待机空过递增 `AttackCount += 1`），合并关闭 `FB-PEND-015` 与 `FB-PEND-017`。
 - **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
