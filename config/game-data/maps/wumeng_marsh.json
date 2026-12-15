@@ -13,6 +13,7 @@
         "y": -3,
         "availableActionIds": [
           "explore.chop-qingming-wood",
+          "explore.gather-wuling-grass",
           "combat.sweep-wumeng-marsh"
         ],
         "encounterIds": [
@@ -45,6 +46,7 @@
         "cultivationMultiplier": 1.15,
         "availableActionIds": [
           "explore.chop-qingming-wood",
+          "explore.gather-wuling-grass",
           "combat.sweep-wumeng-marsh"
         ],
         "encounterIds": [
