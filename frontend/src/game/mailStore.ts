@@ -15,6 +15,7 @@ import { isExternalLocaleActive } from './entityNames'
 import { formatNumber } from './format'
 import { useGameStore } from './gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata } from './ids'
+import { suppressMascotLootAlert } from '../mascot/mascotLootGuard'
 
 /** 邮件列表筛选器：全部 / 仅未读 / 仅可领附件 */
 export type MailFilter = 'all' | 'unread' | 'claimable'
@@ -276,6 +277,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     const busyKey = `claim:${mailKey}`
     if (get().actionBusyKey) return
     set({ actionBusyKey: busyKey, error: null })
+    suppressMascotLootAlert(4_000)
     try {
       const response = await claimMailAttachments(mailKey)
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
@@ -312,6 +314,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     const resetEpoch = mailResetEpoch
     if (get().actionBusyKey) return
     set({ actionBusyKey: 'claim-all', error: null })
+    suppressMascotLootAlert(4_000)
     try {
       const response = await claimAllMailAttachments()
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return

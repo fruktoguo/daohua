@@ -473,9 +473,24 @@
 
 .mascot-bubble-text {
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.6;
   letter-spacing: 0.02em;
   word-break: break-word;
+}
+
+.mascot-bubble-item-wrap {
+  display: inline;
+  white-space: nowrap;
+}
+
+/* 气泡内嵌系统原生物品高亮胶囊微调：贴合行高、保持品质高亮与悬停详情卡片 */
+.mascot-bubble-text .mascot-bubble-item-ref {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: -2px;
+  margin: 0 2px;
+  font-size: 11.5px;
+  line-height: 1.35;
 }
 
 .mascot-bubble-arrow {

@@ -254,6 +254,8 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   definition,
   equipmentDef,
   item,
+  located = false,
+  onLocateDismiss,
   occupiedCount,
   unitPrice,
 }: {
@@ -261,6 +263,8 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   definition?: ItemDefinition
   equipmentDef?: CombatEquipmentDefinition
   item: InventoryItem
+  located?: boolean
+  onLocateDismiss?: () => void
   occupiedCount: number
   unitPrice: number
 }): React.JSX.Element {
@@ -348,6 +352,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   }
   const handleContextMenu = (event: React.MouseEvent) => {
     event.preventDefault()
+    if (located) onLocateDismiss?.()
     if (usable) use()
   }
 
@@ -401,11 +406,20 @@ export const InventoryItemCell = memo(function InventoryItemCell({
         displayContents
         gap={6}
         onContextMenu={handleContextMenu}
+        onOpenChange={open => {
+          if (open && located) onLocateDismiss?.()
+        }}
         placement="right-start"
         size="auto"
         trigger="click"
       >
-        <ItemCard definition={definition} equipmentDefinition={equipmentDef} item={bagItem} />
+        <ItemCard
+          definition={definition}
+          equipmentDefinition={equipmentDef}
+          item={bagItem}
+          locateKey={`${item.itemId}#${enhancementLevel}`}
+          located={located}
+        />
       </FloatingPopover>
       {dialog !== null && (
         <ItemQuantityDialog

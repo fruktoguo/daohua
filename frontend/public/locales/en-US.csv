@@ -1,4 +1,4 @@
-key,zh_source,translation
+key,zh-CN,translation
 app.abilitiesPanel.chooseInternalTitle,选择心法内功,Select Internal Art
 app.abilitiesPanel.chooseSpellTitle,选择神通术法 · 槽位 {slot},Select Spell · Slot {slot}
 app.abilitiesPanel.equippedCount,{count} 槽位,{count} Slots
@@ -1041,20 +1041,20 @@ app.mascot.events.friendRequest,收到新的道友结交申请，记得查看哦
 app.mascot.events.friendRequestNamed,道友「{name}」请求结为好友。,"""{name}"" sent you a friend request."
 app.mascot.events.jindanAscend,金丹璀璨，大道可期！道友证道再升一品！,Your Golden Core shines brighter! A higher grade achieved!
 app.mascot.events.lowHp,气血已不足两成半，快留意丹药补给与护体神通！,HP dropped below 25%! Check your healing elixirs and wards!
-app.mascot.events.marketBoughtAll,坊市喜讯：求购的「{item}」×{count} 已全部购得！,"Market filled: your buy order for ""{item}"" x{count} is fully acquired!"
-app.mascot.events.marketBoughtPart,坊市成交：求购的「{item}」已购得 {count} 件。,"Market trade: acquired {count} of ""{item}"" from your buy order."
+app.mascot.events.marketBoughtAll,坊市喜讯：求购的 {item} 已全部购得入袋！,Market filled: {item} is fully acquired and in your bag!
+app.mascot.events.marketBoughtPart,坊市成交：求购的 {item} 已购得入袋。,Market trade: {item} has been acquired into your bag.
 app.mascot.events.marketNpcOfferGeneric,坊市有 {count} 条云游散修传音议价待你回应。,You have {count} wandering cultivator offer(s) waiting in the Market.
-app.mascot.events.marketNpcOfferNamed,云游散修就「{item}」传音议价 {price} 灵石，快去坊市瞧瞧吧。,"A wandering cultivator offered {price} Spirit Stones for ""{item}"" in the Market."
-app.mascot.events.marketSoldAll,坊市喜讯：挂单出售的「{item}」×{count} 已全部成交！,"Market filled: your sell order for ""{item}"" x{count} is completely sold!"
-app.mascot.events.marketSoldPart,坊市成交：挂单出售的「{item}」已成交 {count} 件。,"Market trade: {count} of your ""{item}"" sell order just sold."
-app.mascot.events.marketTradesBatch,坊市连连成交：「{item}」等 {count} 笔挂单均有入账！,"Market trades filled: ""{item}"" and {count} orders settled!"
+app.mascot.events.marketNpcOfferNamed,云游散修就 {item} 传音议价 {price} 灵石，快去坊市瞧瞧吧。,A wandering cultivator offered {price} Spirit Stones for {item} in the Market.
+app.mascot.events.marketSoldAll,坊市喜讯：挂单出售的 {item} 已全部成交！,Market filled: your sell order for {item} is completely sold!
+app.mascot.events.marketSoldPart,坊市成交：挂单出售的 {item} 刚刚成交啦。,Market trade: your sell order for {item} just matched.
+app.mascot.events.marketTradesBatch,坊市连连成交：{item} 等 {count} 笔挂单均有入账！,Market trades filled: {item} and {count} orders settled!
 app.mascot.events.newMail,有新的仙门传书送达，点击即可打开查收。,New Sect Mail has arrived. Click to open and claim.
 app.mascot.events.partyInvitation,道友「{name}」向你发来组队邀请。,"""{name}"" sent you a party invitation."
 app.mascot.events.partyInvitationAnon,有道友向你发来组队邀请，快去查看吧。,You received a new party invitation.
 app.mascot.events.queueBlocked,当前修行队列受阻停滞，记得前去查看。,Your cultivation queue is blocked and paused.
 app.mascot.events.queueBlockedNamed,行动「{action}」受阻停滞，记得检查材料或状态。,"Action ""{action}"" is blocked. Check your materials or status."
-app.mascot.events.rareLoot,鸿运当头！方才获得了稀世珍宝「{name}」！,"Rare fortune! You just obtained ""{name}""!"
-app.mascot.events.rareLootMulti,鸿运当头！获得了「{name}」等 {count} 件稀世珍宝！,"Rare fortune! You obtained ""{name}"" and {count} rare items!"
+app.mascot.events.rareLoot,鸿运当头！方才掉落了稀世珍宝 {item}！,Rare drop! You just obtained {item}!
+app.mascot.events.rareLootMulti,鸿运当头！掉落了 {item} 等 {count} 件稀世珍宝！,Rare drop! You obtained {item} and {count} rare treasures!
 app.mascot.events.realmBreakthrough,恭贺道友破境成功！灵气贯体，大道又进一步！,Congratulations on your Realm breakthrough! Your path advances anew!
 app.mascot.expandTooltip,唤出青灯少女（可拖动）,Summon Lantern Maiden (draggable)
 app.mascot.expressions.calm,闭目祈愿,Eyes Closed
@@ -6187,10 +6187,10 @@ insight.jindan.blockedInDuel,斗法进行中，不可引动金丹天劫。,Canno
 insight.jindan.blockedInParty,组队状态下不可引动金丹天劫，请先离队。,Cannot invoke Golden Core Tribulation while in a party. Please leave the party first.
 insight.jindan.blockedInTribulation,当前已在渡劫之中。,Already undergoing Heavenly Tribulation.
 insight.jindan.blockedNeedFullExp,需达半步金丹（Lv.42）且修为满层后方可首次引动天劫。,Requires Half-Step Golden Core (Lv.42) with full experience to invoke your first tribulation.
-insight.jindan.blockedNeedWaveOne,请先至少击破第一重天劫，方可突破凝丹。,"Clear at least Wave 1 of Heavenly Tribulation before forming your Golden Core."
+insight.jindan.blockedNeedWaveOne,请先至少击破第一重天劫，方可突破凝丹。,Clear at least Wave 1 of Heavenly Tribulation before forming your Golden Core.
 insight.jindan.chooseBackBtn,返回重选,Back to Selection
 insight.jindan.chooseBtn,选择道途,Choose Path
-insight.jindan.chooseBtnTooltip,半步金丹修为已圆满，点击从十五条金丹道途中择定本次渡劫道途,"Half-Step Golden Core cultivation is full. Click to choose one of the 15 Golden Core paths for tribulation."
+insight.jindan.chooseBtnTooltip,半步金丹修为已圆满，点击从十五条金丹道途中择定本次渡劫道途,Half-Step Golden Core cultivation is full. Click to choose one of the 15 Golden Core paths for tribulation.
 insight.jindan.chooseConfirmBtn,确认选定,Confirm Path
 insight.jindan.chooseConfirmInfoBody,选定道途后将显示「重新选择道途」与「渡劫」按钮；点击「渡劫」时还会再次确认并置顶加入行动队列，未突破凝丹前可随时更换道途。,"After confirming, Reselect Path and Tribulation buttons will appear. Invoking tribulation requires a second confirmation and inserts at the top of your queue. You may switch paths freely before forming your Golden Core."
 insight.jindan.chooseConfirmInfoTitle,择道说明（各道途已渡重数独立保留）,Path Selection Notes (Cleared Waves Kept Per Path)
@@ -6215,14 +6215,14 @@ insight.jindan.condenseBetaGateBody,当前版本境界暂止于半步金丹（Lv
 insight.jindan.condenseCardBtn,凝丹,Form Core
 insight.jindan.condenseConfirmBtn,确认突破凝丹,Confirm Golden Core Formation
 insight.jindan.condenseConfirmTitle,确认突破凝成「{title}」,"Confirm Formation of ""{title}"""
-insight.jindan.condenseFollowupBody,确认后将把该道途已渡重数正式落入已证金丹列表，随时可免渡劫切换生效。,"Confirming permanently records this path's cleared waves into your proven Golden Cores for free switching anytime."
+insight.jindan.condenseFollowupBody,确认后将把该道途已渡重数正式落入已证金丹列表，随时可免渡劫切换生效。,Confirming permanently records this path's cleared waves into your proven Golden Cores for free switching anytime.
 insight.jindan.condenseImmediateEffectLabel,立即生效道果,Immediate Bonus
 insight.jindan.condenseNineGradeNoteTitle,九品无上金丹 · 凝成即触发全服传音贺道！,Supreme Grade 9 Core · Triggers Server-Wide Announcement!
-insight.jindan.condensePartialNoteTitle,当前已渡 {wave}/{total} 重，凝丹后仍可继续补劫冲九品,"Cleared {wave}/{total} waves; you can continue challenging higher waves after forming your Core"
+insight.jindan.condensePartialNoteTitle,当前已渡 {wave}/{total} 重，凝丹后仍可继续补劫冲九品,Cleared {wave}/{total} waves; you can continue challenging higher waves after forming your Core
 insight.jindan.condenseResultLabel,即将凝成金丹,Golden Core to Form
 insight.jindan.condenseTopBtnTooltip,点击突破正式凝成「{title}」并立即生效金丹属性,"Click Breakthrough to formally condense ""{title}"" and activate its bonuses"
 insight.jindan.confirmBenefitLabel,九品圆满道果,Grade 9 Completion Bonus
-insight.jindan.confirmQueuePreserveBody,确认后九重天劫将置顶排入队首立即开始，原有队列中全部行动顺延保留，渡劫通关或败北离场后自动接续执行。,"Confirming inserts the Ninefold Tribulation at the front of your action queue immediately while keeping all existing actions to resume afterward."
+insight.jindan.confirmQueuePreserveBody,确认后九重天劫将置顶排入队首立即开始，原有队列中全部行动顺延保留，渡劫通关或败北离场后自动接续执行。,Confirming inserts the Ninefold Tribulation at the front of your action queue immediately while keeping all existing actions to resume afterward.
 insight.jindan.confirmQueuePreserveTitle,置顶加入当前行动队列，原有队列完整保留,Inserts at Queue Front — Existing Queue Preserved
 insight.jindan.confirmRule1,无需门票，连续迎战至多九重天劫，波间固定凝聚 10 秒，不产出掉落与常规修为。,"No entry fee. Face up to 9 consecutive Heavenly Tribulations with 10s intervals, no item drops or regular cultivation EXP."
 insight.jindan.confirmRule2,每重天劫自带专属主题特质，每秒自动消散 1% 最大生命（须弥 2%/s，可致死判胜），按血线轮转释放五阶 0 冷却天雷。,"Each tribulation carries themed combat traits, loses 1% Max HP per second (2%/s for Xumi, lethal), and cycles 0-CD Tier I-V thunders by HP phase."
@@ -6255,7 +6255,7 @@ insight.jindan.maxGradeLabel,最高品阶,Highest Grade
 insight.jindan.maxPreviewPrefix,九品圆满：,Grade 9 Max:
 insight.jindan.maxedStatus,九品圆满,Grade 9 Maxed
 insight.jindan.openBtn,凝成金丹,Form Golden Core
-insight.jindan.openBtnTooltip,半步金丹修为已圆满，请先选择金丹道途并渡劫凝丹,"Half-Step Golden Core cultivation is full. Choose a Golden Core path and face the tribulation to form your Core."
+insight.jindan.openBtnTooltip,半步金丹修为已圆满，请先选择金丹道途并渡劫凝丹,Half-Step Golden Core cultivation is full. Choose a Golden Core path and face the tribulation to form your Core.
 insight.jindan.pathEffect.buxiu,总减伤 +{value} 点,Total Damage Reduction +{value} pts
 insight.jindan.pathEffect.cangming,最大灵力独立乘区 +{value}%,Max MP Independent +{value}%
 insight.jindan.pathEffect.changsheng,最大生命独立乘区 +{value}%,Max HP Independent +{value}%
@@ -6315,7 +6315,7 @@ insight.jindan.pulse.offense,攻伐脉,Offense
 insight.jindan.pulse.swift,疾行脉,Swift
 insight.jindan.pulseFilterAria,金丹四脉筛选,Filter Golden Core paths by pulse
 insight.jindan.reselectBtn,重新选择道途,Reselect Path
-insight.jindan.reselectBtnTooltip,当前备劫道途：{name}；点击重新选择道途（各道途已渡重数独立保留）,"Selected Path: {name}. Click to switch path (cleared waves are kept independently per path)."
+insight.jindan.reselectBtnTooltip,当前备劫道途：{name}；点击重新选择道途（各道途已渡重数独立保留）,Selected Path: {name}. Click to switch path (cleared waves are kept independently per path).
 insight.jindan.reselectModalTitle,重新选择金丹道途,Reselect Golden Core Path
 insight.jindan.rulesLabel,丹道与天劫规则,Golden Core & Tribulation Rules
 insight.jindan.rulesTooltip,"· 15 条丹道彼此独立，多道途永久保留历史最高品阶（1~9品），同一时刻仅一条激活生效

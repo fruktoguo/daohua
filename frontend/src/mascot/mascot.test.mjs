@@ -23,10 +23,12 @@ import {
   removeBubbleById,
 } from './mascotBubbleQueue.ts'
 import {
+  buildCatalogRareDropSet,
   createMascotEventTrackerState,
   evaluateIncomingChatBroadcast,
   evaluateMarketOrderDiff,
   evaluateMascotGameEvents,
+  isExcludedLootItem,
   isNotableLootItem,
   isPlayerMentionedInChat,
 } from './mascotEvents.ts'
@@ -158,16 +160,70 @@ test('mascotStore 偏好持久化、默认折叠策略与缩放钳制', () => {
   assert.equal(loaded.collapsed, false)
 })
 
-test('高价值游戏事件并发追踪：建基线不误报、多类事件并发不互相吞噬、队列受阻与社交红点准确命中', () => {
+test('高价值游戏事件并发追踪：严格排除感悟/灵石/功德/制造产出，精准捕获战斗稀世掉落并附带背包定位与高亮引用', () => {
   const tracker = createMascotEventTrackerState()
   const equipmentCatalog = [
     { equipmentId: 'equipment.sky-sword', name: '天枢古剑', slot: 'weapon', tier: 5, quality: 5 },
+    { equipmentId: 'equipment.changhu-pendant', name: '伥虎妖坠', slot: 'trinket', tier: 2, quality: 2 },
     { equipmentId: 'equipment.iron-blade', name: '精铁刀', slot: 'weapon', tier: 1, quality: 1 },
   ]
   const itemsCatalog = [
+    { itemId: 'item.ganwu', name: '感悟', description: '', kind: 'currency', category: 'currency', tier: 5, sellPrice: 0, isTradable: false, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
+    { itemId: 'item.gongde', name: '功德', description: '', kind: 'currency', category: 'currency', tier: 5, sellPrice: 0, isTradable: true, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
+    { itemId: 'item.gongde-bound', name: '功德·绑定', description: '', kind: 'currency', category: 'currency', tier: 5, sellPrice: 0, isTradable: false, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
+    { itemId: 'currency.spirit-stone', name: '灵石', description: '', kind: 'currency', category: 'currency', tier: 5, sellPrice: 0, isTradable: false, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
     { itemId: 'item.tome.qinglian', name: '青莲剑诀', description: '', kind: 'consumable', category: 'manual', tier: 3, sellPrice: 100, isTradable: true, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
-    { itemId: 'item.broken-storage-bag', name: '破损的储物袋', description: '', kind: 'consumable', category: 'chest', tier: 2, sellPrice: 50, isTradable: true, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
+    { itemId: 'item.fragment.qinglian', name: '青莲剑诀·残卷', description: '', kind: 'consumable', category: 'manual', tier: 3, sellPrice: 20, isTradable: true, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
+    { itemId: 'item.storage-bag.broken', name: '破损的储物袋', description: '', kind: 'material', category: 'special', tier: 1, sellPrice: 50, isTradable: true, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
+    { itemId: 'item.dragon-pearl', name: '龙珠', description: '', kind: 'material', category: 'material', tier: 4, sellPrice: 800, isTradable: true, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
+    { itemId: 'item.ningxue-grass', name: '凝气草', description: '', kind: 'material', category: 'material', tier: 1, sellPrice: 5, isTradable: true, usableBars: [], cooldownSeconds: 0, hitpointRestore: 0 },
   ]
+  const rareDropIds = buildCatalogRareDropSet(
+    [
+      {
+        enemy: {
+          drops: [
+            { itemId: 'item.ningxue-grass', dropChance: 1.0, minQuantity: 1, maxQuantity: 3 },
+          ],
+        },
+        randomSpawns: [
+          {
+            enemy: {
+              drops: [
+                { itemId: 'item.fragment.qinglian', dropChance: 0.02, minQuantity: 1, maxQuantity: 1 },
+              ],
+            },
+          },
+        ],
+        bossEnemies: [
+          {
+            drops: [
+              { itemId: 'item.dragon-pearl', dropChance: 0.05, minQuantity: 1, maxQuantity: 1 },
+            ],
+          },
+        ],
+      },
+    ],
+    [
+      {
+        clearLootTable: [
+          { itemId: 'equipment.changhu-pendant', kind: 'rare', dropChance: 0.02, minQuantity: 1, maxQuantity: 1, minDifficulty: 3 },
+        ],
+      },
+    ],
+  )
+  assert.equal(rareDropIds.has('item.dragon-pearl'), true)
+  assert.equal(rareDropIds.has('equipment.changhu-pendant'), true)
+  assert.equal(rareDropIds.has('item.fragment.qinglian'), false)
+  assert.equal(rareDropIds.has('item.ningxue-grass'), false)
+
+  // 硬排除验证：感悟、灵石、功德、绑定功德、功法残卷一律被排除
+  assert.equal(isExcludedLootItem({ itemId: 'item.ganwu', subCategory: 'currency' }, itemsCatalog), true)
+  assert.equal(isExcludedLootItem({ itemId: 'item.gongde', subCategory: 'currency' }, itemsCatalog), true)
+  assert.equal(isExcludedLootItem({ itemId: 'item.gongde-bound', subCategory: 'currency' }, itemsCatalog), true)
+  assert.equal(isExcludedLootItem({ itemId: 'currency.spirit-stone', subCategory: 'currency' }, itemsCatalog), true)
+  assert.equal(isExcludedLootItem({ itemId: 'item.fragment.qinglian', subCategory: 'manualFragment' }, itemsCatalog), true)
+  assert.equal(isNotableLootItem({ itemId: 'item.ganwu', name: '感悟', subCategory: 'currency', tier: 5, amount: 99, tone: 'cyan', glyph: '悟' }, itemsCatalog, equipmentCatalog, { rareDropIds, mode: 'combat' }), false)
 
   const base = {
     playerId: 'p1',
@@ -177,10 +233,12 @@ test('高价值游戏事件并发追踪：建基线不误报、多类事件并�
     combatLosses: 0,
     duelLosses: 0,
     hpRatio: 1,
-    inCombat: false,
+    inCombat: true,
     headQueueEntryId: 'q1',
+    headQueueType: 'combat',
+    headQueueExecutionKind: 'combat-encounter',
     headQueueStatus: 'running',
-    headQueueName: '青云采药',
+    headQueueName: '古阶讨伐',
     mailPendingCount: 0,
     mailForceRedDot: false,
     npcOfferBadgeCount: 0,
@@ -192,12 +250,63 @@ test('高价值游戏事件并发追踪：建基线不误报、多类事件并�
     inventory: [],
     itemsCatalog,
     equipmentCatalog,
+    rareDropIds,
+    suppressLootUntilMs: 0,
   }
 
   // 1. 首次建立基线，不误报
   assert.deepEqual(evaluateMascotGameEvents(tracker, base, 1_000), [])
 
-  // 2. 同一刻并发发生「新传书 + 掉落稀世珍宝 + 收到组队邀请 + 队列受阻」，不同类事件全部输出不互相吞噬
+  // 2. 战斗中收获感悟、灵石、功德、残卷与常规材料 —— 零误报
+  const noiseOnly = evaluateMascotGameEvents(
+    tracker,
+    {
+      ...base,
+      inventory: [
+        { itemId: 'item.ganwu', name: '感悟', subCategory: 'currency', tier: 5, amount: 120, tone: 'cyan', glyph: '悟' },
+        { itemId: 'currency.spirit-stone', name: '灵石', subCategory: 'currency', tier: 5, amount: 500, tone: 'gold', glyph: '石' },
+        { itemId: 'item.gongde-bound', name: '功德·绑定', subCategory: 'currency', tier: 5, amount: 10, tone: 'gold', glyph: '德' },
+        { itemId: 'item.fragment.qinglian', name: '青莲剑诀·残卷', subCategory: 'manualFragment', tier: 3, amount: 2, tone: 'jade', glyph: '卷' },
+        { itemId: 'item.ningxue-grass', name: '凝气草', subCategory: 'spiritMaterial', tier: 1, amount: 10, tone: 'jade', glyph: '草' },
+      ],
+    },
+    2_000,
+  )
+  assert.deepEqual(noiseOnly, [])
+
+  // 3. 制造/炼器/强化行动中产出高阶装备 —— 零误报（不把制造产物当掉落）
+  const craftingEvt = evaluateMascotGameEvents(
+    tracker,
+    {
+      ...base,
+      inCombat: false,
+      headQueueType: 'alchemy',
+      headQueueExecutionKind: 'timed',
+      headQueueName: '锻造天枢古剑',
+      inventory: [
+        { itemId: 'equipment.sky-sword', name: '天枢古剑', subCategory: 'weapon', amount: 1, tone: 'gold', glyph: '剑' },
+      ],
+    },
+    3_000,
+  )
+  assert.deepEqual(craftingEvt, [])
+
+  // 4. 显式购买/领奖静默窗内获得稀世物 —— 零误报
+  const suppressedEvt = evaluateMascotGameEvents(
+    tracker,
+    {
+      ...base,
+      suppressLootUntilMs: 8_000,
+      inventory: [
+        { itemId: 'equipment.sky-sword', name: '天枢古剑', subCategory: 'weapon', amount: 1, tone: 'gold', glyph: '剑' },
+        { itemId: 'item.storage-bag.broken', name: '破损的储物袋', subCategory: 'special', amount: 1, tone: 'gold', glyph: '囊' },
+      ],
+    },
+    4_000,
+  )
+  assert.deepEqual(suppressedEvt, [])
+
+  // 5. 战斗中并发发生「新传书 + 掉落低爆率龙珠 + 组队邀请 + 队列受阻」，全部精准命中且稀有掉落带原生 itemRef 与背包定位动作
   const burst = evaluateMascotGameEvents(
     tracker,
     {
@@ -208,21 +317,27 @@ test('高价值游戏事件并发追踪：建基线不误报、多类事件并�
       partyInviterName: '墨渊真君',
       inventory: [
         { itemId: 'equipment.sky-sword', name: '天枢古剑', subCategory: 'weapon', amount: 1, tone: 'gold', glyph: '剑' },
+        { itemId: 'item.storage-bag.broken', name: '破损的储物袋', subCategory: 'special', amount: 1, tone: 'gold', glyph: '囊' },
+        { itemId: 'item.dragon-pearl', name: '龙珠', subCategory: 'material', tier: 4, amount: 1, tone: 'gold', glyph: '珠' },
       ],
     },
-    5_000,
+    9_000,
   )
   const kinds = burst.map(e => e.kind)
   assert.ok(kinds.includes('new_mail'))
   assert.ok(kinds.includes('rare_loot'))
   assert.ok(kinds.includes('party_invitation'))
   assert.ok(kinds.includes('queue_blocked'))
+  const lootReaction = burst.find(e => e.kind === 'rare_loot')
+  assert.equal(lootReaction?.itemRef?.itemId, 'item.dragon-pearl')
+  assert.deepEqual(lootReaction?.action, { type: 'locate-inventory-item', itemId: 'item.dragon-pearl', enhancementLevel: 0 })
 
-  // 3. 珍品识别：储物袋宝箱与地品以上装备命中，低阶铁刀排除
-  assert.equal(isNotableLootItem({ itemId: 'item.broken-storage-bag', name: '破损的储物袋', subCategory: 'chest', amount: 1, tone: 'gold', glyph: '袋' }, itemsCatalog, equipmentCatalog), true)
-  assert.equal(isNotableLootItem({ itemId: 'equipment.iron-blade', name: '精铁刀', subCategory: 'weapon', amount: 1, tone: 'jade', glyph: '刀' }, itemsCatalog, equipmentCatalog), false)
+  // 6. 探索采集常规高阶材料不误报，仅储物袋/秘籍类奇遇触发
+  assert.equal(isNotableLootItem({ itemId: 'item.dragon-pearl', name: '龙珠', subCategory: 'material', tier: 4, amount: 1, tone: 'gold', glyph: '珠' }, itemsCatalog, equipmentCatalog, { rareDropIds, mode: 'exploration' }), false)
+  assert.equal(isNotableLootItem({ itemId: 'item.storage-bag.broken', name: '破损的储物袋', subCategory: 'special', amount: 1, tone: 'gold', glyph: '囊' }, itemsCatalog, equipmentCatalog, { rareDropIds, mode: 'exploration' }), true)
+  assert.equal(isNotableLootItem({ itemId: 'equipment.iron-blade', name: '精铁刀', subCategory: 'weapon', amount: 1, tone: 'jade', glyph: '刀' }, itemsCatalog, equipmentCatalog, { rareDropIds, mode: 'combat' }), false)
 
-  // 4. 论坛提问回复与好友申请
+  // 7. 论坛提问回复与好友申请
   const socialEvt = evaluateMascotGameEvents(
     tracker,
     {
@@ -236,9 +351,11 @@ test('高价值游戏事件并发追踪：建基线不误报、多类事件并�
       incomingFriendRequestNames: { 'req-1': '玄清道友' },
       inventory: [
         { itemId: 'equipment.sky-sword', name: '天枢古剑', subCategory: 'weapon', amount: 1, tone: 'gold', glyph: '剑' },
+        { itemId: 'item.storage-bag.broken', name: '破损的储物袋', subCategory: 'special', amount: 1, tone: 'gold', glyph: '囊' },
+        { itemId: 'item.dragon-pearl', name: '龙珠', subCategory: 'material', tier: 4, amount: 1, tone: 'gold', glyph: '珠' },
       ],
     },
-    12_000,
+    18_000,
   )
   assert.deepEqual(socialEvt.map(e => e.kind), ['friend_request', 'forum_reply'])
 })
@@ -337,12 +454,17 @@ test('坊市成交差分：精准捕获部分成交、全部成交与散修议�
   })
   assert.deepEqual(step1.map(e => e.kind), ['market_trade_filled', 'market_npc_offer'])
   assert.equal(step1[0].messageKey, 'app.mascot.events.marketSoldPart')
-  assert.equal(step1[0].messageParams?.count, 4)
+  assert.equal(step1[0].itemRef?.itemId, 'item.pill')
+  assert.equal(step1[0].itemRef?.amount, 4)
+  assert.equal(step1[0].action?.type, 'open-market-orders')
+  assert.equal(step1[1].itemRef?.itemId, 'item.pill')
 
-  // 随后 o-sell 在有效期内全部被吃光消失 -> 判定全部成交
+  // 随后 o-sell 在有效期内全部被吃光消失 -> 判定全部成交；新增一笔买单成交 -> 点击直达背包定位
   const step2 = evaluateMarketOrderDiff(tracker, {
     playerId: 'p1',
-    orders: [],
+    orders: [
+      { orderId: 'o-buy', itemId: 'equipment.sky-sword', enhancementLevel: 12, side: 'buy', price: 5000, originalQuantity: 1, remainingQuantity: 1, filledQuantity: 0, status: 'active', sequence: 4, createdAt: '', expiresAt: futureExpiry, npcOffer: null },
+    ],
     locallyCancelledOrderIds: {},
     resolveItemLabel: resolveLabel,
     nowMs: 70_000,
@@ -350,7 +472,19 @@ test('坊市成交差分：精准捕获部分成交、全部成交与散修议�
   assert.equal(step2.length, 1)
   assert.equal(step2[0].kind, 'market_trade_filled')
   assert.equal(step2[0].messageKey, 'app.mascot.events.marketSoldAll')
-  assert.equal(step2[0].messageParams?.count, 6)
+  assert.equal(step2[0].itemRef?.amount, 6)
+
+  const step3 = evaluateMarketOrderDiff(tracker, {
+    playerId: 'p1',
+    orders: [],
+    locallyCancelledOrderIds: {},
+    resolveItemLabel: resolveLabel,
+    nowMs: 75_000,
+  })
+  assert.equal(step3.length, 1)
+  assert.equal(step3[0].messageKey, 'app.mascot.events.marketBoughtAll')
+  assert.equal(step3[0].itemRef?.enhancementLevel, 12)
+  assert.deepEqual(step3[0].action, { type: 'locate-inventory-item', itemId: 'equipment.sky-sword', enhancementLevel: 12 })
 })
 
 test('多气泡堆栈状态机：超容自动推挤最旧条渐隐、ageRank 分层与退场移除', () => {

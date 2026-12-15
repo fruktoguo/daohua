@@ -3,6 +3,7 @@ import { useGameStore } from '../game/gameStore'
 import { useMailStore } from '../game/mailStore'
 import { useMarketStore } from '../game/marketStore'
 import { useCheckinStore } from '../game/checkinStore'
+import { suppressMascotLootAlert } from '../mascot/mascotLootGuard'
 import { useForumStore } from '../game/forumStore'
 import { useSocialStore } from '../game/socialStore'
 import { finishPendingAwakening } from '../game/traitAwakeningSettlement'
@@ -473,6 +474,15 @@ export class GameClient {
       if (command.startsWith('zongmen.')) this.zongmenRequests.add(requestId)
       if (command.startsWith('dongfu.')) this.dongfuRequests.add(requestId)
       if (command.startsWith('lingtian.')) this.lingtianRequests.add(requestId)
+      if (
+        command === 'shop.buy'
+        || command === 'market.place'
+        || command === 'market.cancel'
+        || command === 'market.claim'
+        || command === 'item.use'
+      ) {
+        suppressMascotLootAlert(3_800)
+      }
       if (command === 'market.cancel') {
         const orderId = (payload as { orderId?: unknown }).orderId
         if (typeof orderId === 'string' && orderId.length > 0) {

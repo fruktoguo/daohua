@@ -2928,7 +2928,21 @@ export function ItemTile({
  *
  * 结合了 ItemTooltipTarget 与 ItemTile，用于背包格子的标准渲染。
  */
-export function ItemCard({ item, definition, equipmentDefinition }: { item: InventoryItem; definition?: ItemDefinition; equipmentDefinition?: CombatEquipmentDefinition }): React.JSX.Element {
+export function ItemCard({
+  item,
+  definition,
+  equipmentDefinition,
+  located = false,
+  locateKey,
+}: {
+  item: InventoryItem
+  definition?: ItemDefinition
+  equipmentDefinition?: CombatEquipmentDefinition
+  /** 是否处于储物袋精确定位高亮态（展示四角修仙准星定位指示框） */
+  located?: boolean
+  /** 储物袋滚动定位锚点键（`itemId#enhancementLevel`） */
+  locateKey?: string
+}): React.JSX.Element {
   // 订阅语言状态：resolveCatalogItemMetadata 返回的文案随语言切换刷新。
   const t = useT()
   const metadata = resolveCatalogItemMetadata(item.itemId, {
@@ -2945,7 +2959,7 @@ export function ItemCard({ item, definition, equipmentDefinition }: { item: Inve
   return (
     <ItemTooltipTarget
       amount={item.amount}
-      className="inventory-item-anchor"
+      className={`inventory-item-anchor${located ? ' is-inventory-located' : ''}`}
       definition={definition}
       disableActionMenu
       enhancementLevel={enhancementLevel}
@@ -2953,6 +2967,7 @@ export function ItemCard({ item, definition, equipmentDefinition }: { item: Inve
       itemId={item.itemId}
       metadata={metadata}
     >
+      {locateKey && <span aria-hidden="true" className="inventory-locate-marker" data-inventory-locate-key={locateKey} />}
       <ItemTile
         amount={item.amount}
         category={metadata.category}
@@ -2963,6 +2978,15 @@ export function ItemCard({ item, definition, equipmentDefinition }: { item: Inve
         name={displayName}
         rarity={metadata.rarity}
       />
+      {located && (
+        <span aria-hidden="true" className="inventory-locate-reticle">
+          <span className="inventory-locate-corner inventory-locate-corner--tl" />
+          <span className="inventory-locate-corner inventory-locate-corner--tr" />
+          <span className="inventory-locate-corner inventory-locate-corner--bl" />
+          <span className="inventory-locate-corner inventory-locate-corner--br" />
+          <span className="inventory-locate-pointer" />
+        </span>
+      )}
     </ItemTooltipTarget>
   )
 }

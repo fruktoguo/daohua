@@ -1,6 +1,7 @@
 import '../styles/mascot.css'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FloatingPopover, FloatingTooltip } from './FloatingPopover'
+import { ItemReference } from './ItemDisplay'
 import { MOBILE_LAYOUT_QUERY } from '../game/chatShare'
 import { useDocumentVisible } from '../game/combatVfxStore'
 import { hasCheckinRedDot, useCheckinStore } from '../game/checkinStore'
@@ -28,6 +29,7 @@ import {
   removeBubbleById,
 } from '../mascot/mascotBubbleQueue'
 import {
+  buildCatalogRareDropSet,
   buildCheckinReadyReaction,
   createMascotEventTrackerState,
   evaluateIncomingChatBroadcast,
@@ -35,6 +37,7 @@ import {
   evaluateMascotGameEvents,
   type MascotEventReaction,
 } from '../mascot/mascotEvents'
+import { getMascotLootSuppressUntilMs, suppressMascotLootAlert } from '../mascot/mascotLootGuard'
 import { MASCOT_MAX_SCALE, MASCOT_MIN_SCALE, useMascotStore, type MascotPosition } from '../mascot/mascotStore'
 import { Live2DAnimator } from '../mascot/motions'
 import { Live2DPhysicsSystem } from '../mascot/physics'
@@ -79,6 +82,8 @@ const MARKET_ORDER_POLL_INTERVAL_MS = 25_000
 const MARKET_ORDER_FRESH_WINDOW_MS = 18_000
 /** 同时到达多条高价值播报时的视觉错峰间隔（毫秒），呈现优雅的逐条上推节奏 */
 const BURST_STAGGER_MS = 180
+/** 译文中用于原位替换系统原生 ItemReference 高亮胶囊的哨兵标记 */
+const ITEM_REF_SENTINEL = '\uE000MASCOT_ITEM\uE000'
 
 interface BubbleTimerRecord {
   timerId: number | null
@@ -156,6 +161,9 @@ function executeBroadcastAction(action: MascotBroadcastAction, isMobile: boolean
       if (isMobile) ui.setActiveTab('inventory')
       else ui.setRightColumnTab('inventory')
       return
+    case 'locate-inventory-item':
+      ui.navigateToInventoryItem(action.itemId, action.enhancementLevel ?? 0, { isMobile })
+      return
     case 'open-social':
       ui.executeHelpJump({ tab: 'social', socialSubTab: action.subTab })
       return
@@ -211,7 +219,14 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
   const playerId = useGameStore(state => state.playerId)
   const connection = useGameStore(state => state.connection)
   const hasReceivedSnapshot = useGameStore(state => state.hasReceivedSnapshot)
+  const encounters = useGameStore(state => state.encounters)
+  const dungeons = useGameStore(state => state.dungeons)
   const ordersDirtySeq = useMarketStore(state => state.ordersDirtySeq)
+
+  // 从当前配表的怪物与副本掉落表动态派生低爆率（<=5%）稀世掉落集合
+  const rareDropIds = useMemo(() => buildCatalogRareDropSet(encounters, dungeons), [encounters, dungeons])
+  const rareDropIdsRef = useRef(rareDropIds)
+  rareDropIdsRef.current = rareDropIds
 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [activeExpression, setActiveExpression] = useState<MascotExpressionId>('default')
@@ -340,10 +355,17 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
     }
 
     const translate = getT()
-    const params: Record<string, string | number> | undefined = reaction.channelLabelKey
-      ? { ...(reaction.messageParams ?? {}), channel: translate(reaction.channelLabelKey) }
-      : (reaction.messageParams as Record<string, string | number> | undefined)
-    const text = translate(reaction.messageKey, params)
+    const baseParams: Record<string, string | number> = { ...(reaction.messageParams ?? {}) }
+    if (reaction.channelLabelKey) {
+      baseParams.channel = translate(reaction.channelLabelKey)
+    }
+    if (reaction.itemRef) {
+      baseParams.item = ITEM_REF_SENTINEL
+    }
+    const text = translate(reaction.messageKey, Object.keys(baseParams).length > 0 ? baseParams : undefined)
+    const spokenText = reaction.itemRef
+      ? text.replaceAll(ITEM_REF_SENTINEL, reaction.itemRef.label ?? '')
+      : text
     const badgeText = translate(reaction.badgeKey)
     const id = ++bubbleSeqRef.current
     const durationMs = reaction.bubbleDurationMs
@@ -354,6 +376,7 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
         kind: reaction.kind,
         badgeText,
         text,
+        ...(reaction.itemRef ? { itemRef: reaction.itemRef } : {}),
         tone: reaction.tone,
         durationMs,
         createdAtMs: Date.now(),
@@ -378,7 +401,7 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
     if (animator) {
       animator.triggerTemporaryExpression(reaction.expression, reaction.expressionDurationSec)
       if (reaction.motion) animator.playMotion(reaction.motion)
-      const speakSec = Math.max(reaction.speakDurationSec, estimateSpeakDurationSec(text))
+      const speakSec = Math.max(reaction.speakDurationSec, estimateSpeakDurationSec(spokenText))
       animator.speakFor(speakSec)
     }
   }, [armLifeTimer, clearLifeTimer])
@@ -646,6 +669,8 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
         hpRatio,
         inCombat,
         headQueueEntryId: headEntry?.entryId ?? null,
+        headQueueType: headEntry?.type ?? null,
+        headQueueExecutionKind: headEntry?.executionKind ?? null,
         headQueueStatus: headEntry?.status ?? null,
         headQueueName: headEntry?.actionName ?? '',
         mailPendingCount: (ms.summary.unreadCount ?? 0) + (ms.summary.claimableCount ?? 0),
@@ -659,6 +684,8 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
         inventory: gs.inventory,
         itemsCatalog: gs.items,
         equipmentCatalog: gs.equipment,
+        rareDropIds: rareDropIdsRef.current,
+        suppressLootUntilMs: getMascotLootSuppressUntilMs(),
       })
 
       if (reactions.length > 0) {
@@ -740,7 +767,12 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
           return enhancementLevel > 0 ? `${baseName} +${enhancementLevel}` : baseName
         },
       })
-      if (reactions.length > 0) emitReactions(reactions)
+      if (reactions.length > 0) {
+        if (reactions.some(r => r.kind === 'market_trade_filled')) {
+          suppressMascotLootAlert(3_500)
+        }
+        emitReactions(reactions)
+      }
     }
 
     // 监听来自 MarketPage 或本轮询回写的最新挂单快照
@@ -1010,7 +1042,43 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
                           </button>
                         </div>
                         <div className="mascot-bubble-body">
-                          <span className="mascot-bubble-text">{item.text}</span>
+                          <span className="mascot-bubble-text">
+                            {item.itemRef && item.text.includes(ITEM_REF_SENTINEL)
+                              ? (() => {
+                                  const parts = item.text.split(ITEM_REF_SENTINEL)
+                                  const ref = item.itemRef
+                                  // 将紧随物品胶囊后的句末标点与胶囊绑在一起，防止孤立标点折到行首
+                                  const nodes: React.JSX.Element[] = []
+                                  for (let idx = 0; idx < parts.length; idx += 1) {
+                                    let segment = parts[idx]
+                                    if (idx > 0 && /^[！。!.,，；;？?]/.test(segment)) {
+                                      segment = segment.slice(1)
+                                    }
+                                    if (segment) {
+                                      nodes.push(<span key={`t-${idx}`}>{segment}</span>)
+                                    }
+                                    if (idx < parts.length - 1) {
+                                      const nextSeg = parts[idx + 1] ?? ''
+                                      const trailingPunct = nextSeg.match(/^[！。!.,，；;？?]/)?.[0] ?? ''
+                                      nodes.push(
+                                        <span key={`r-${idx}`} className="mascot-bubble-item-wrap">
+                                          <ItemReference
+                                            amount={ref.amount}
+                                            className="mascot-bubble-item-ref"
+                                            disableActionMenu
+                                            enhancementLevel={ref.enhancementLevel}
+                                            itemId={ref.itemId}
+                                            label={ref.label}
+                                          />
+                                          {trailingPunct}
+                                        </span>,
+                                      )
+                                    }
+                                  }
+                                  return nodes
+                                })()
+                              : item.text}
+                          </span>
                           {item.action && (
                             <span className="mascot-bubble-arrow" aria-hidden="true">›</span>
                           )}

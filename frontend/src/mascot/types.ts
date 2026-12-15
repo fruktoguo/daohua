@@ -145,6 +145,14 @@ export type MascotParamMap = Record<string, number>
 /** 播报气泡语义配色 */
 export type MascotBubbleTone = 'jade' | 'gold' | 'rose'
 
+/** 播报气泡内嵌的系统原生物品高亮引用（复用 ItemReference 展示品质色、图标与详情悬浮卡） */
+export interface MascotBroadcastItemRef {
+  readonly itemId: string
+  readonly enhancementLevel?: number
+  readonly amount?: number
+  readonly label?: string
+}
+
 /** 点击播报气泡时可选执行的快捷直达动作 */
 export type MascotBroadcastAction =
   | { readonly type: 'open-mail' }
@@ -154,6 +162,7 @@ export type MascotBroadcastAction =
   | { readonly type: 'open-combat' }
   | { readonly type: 'open-exploration' }
   | { readonly type: 'open-inventory' }
+  | { readonly type: 'locate-inventory-item'; readonly itemId: string; readonly enhancementLevel?: number }
   | { readonly type: 'open-social'; readonly subTab: 'party' | 'guide' }
   | { readonly type: 'open-chat'; readonly channel: 'world' | 'nearby' | 'party' | 'friend' | 'sect'; readonly friendId?: string }
 
@@ -163,6 +172,8 @@ export interface MascotBroadcastBubble {
   readonly kind: string
   readonly badgeText: string
   readonly text: string
+  /** 携带原生物品高亮引用时的结构化模板（含哨兵标记，渲染期替换为 ItemReference） */
+  readonly itemRef?: MascotBroadcastItemRef
   readonly tone: MascotBubbleTone
   readonly durationMs: number
   readonly createdAtMs: number

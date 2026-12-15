@@ -42,6 +42,14 @@ export type CodexCategory = 'material' | 'crafting' | 'building' | 'ability' | '
 /** 独立物品图鉴详情面板左侧页签：来源（获取途径） vs 用途（动态反推去向） */
 export type ItemCodexTab = 'sources' | 'usages'
 
+/** 外部（如看板娘高价值播报气泡）请求在储物袋中定位并高亮的目标物品 */
+export interface InventoryFocusTarget {
+  readonly itemId: string
+  readonly enhancementLevel: number
+  /** 递增序号：保证连续点击同一件物品也能重新触发滚动与指示框动效 */
+  readonly seq: number
+}
+
 /** 独立物品图鉴弹窗当前查看目标 */
 export interface ItemCodexTarget {
   itemId: string
@@ -224,6 +232,12 @@ interface UiStore {
   setGuideFocusPostId: (postId: string | null) => void
   /** 快捷直达「同道 → 攻略」并打开指定攻略详情 */
   navigateToGuidePost: (postId: string) => void
+  /** 储物袋精确定位并高亮的目标物品（由看板娘播报气泡等触发） */
+  inventoryFocusTarget: InventoryFocusTarget | null
+  /** 快捷直达储物袋、平滑滚动到指定物品并点亮修仙定位指示框 */
+  navigateToInventoryItem: (itemId: string, enhancementLevel?: number, options?: { isMobile?: boolean }) => void
+  /** 清除储物袋物品定位高亮状态 */
+  clearInventoryFocus: () => void
   /** 各分组记忆的落点页签：切回分组时直达上次所见的子项 */
   mobileNavMemory: Record<MobileNavGroupId, TabId>
   /** 按分组激活其记忆页签（首次为组内首项）并展开子行 */
@@ -461,6 +475,25 @@ export const useUiStore = create<UiStore>(set => ({
       mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf(targetTab)]: targetTab },
     }))
   },
+  inventoryFocusTarget: null,
+  navigateToInventoryItem: (itemId, enhancementLevel = 0, options) => {
+    const cleanLvl = Number.isFinite(enhancementLevel) ? Math.max(0, Math.floor(enhancementLevel)) : 0
+    set(state => {
+      const nextSeq = (state.inventoryFocusTarget?.seq ?? 0) + 1
+      return {
+        ...CLOSED_NAVIGATION_OVERLAYS,
+        rightColumnTab: 'inventory',
+        ...(options?.isMobile
+          ? {
+              activeTab: 'inventory' as TabId,
+              mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf('inventory')]: 'inventory' as TabId },
+            }
+          : {}),
+        inventoryFocusTarget: { itemId, enhancementLevel: cleanLvl, seq: nextSeq },
+      }
+    })
+  },
+  clearInventoryFocus: () => set({ inventoryFocusTarget: null }),
   mobileNavMemory: INITIAL_NAV_MEMORY,
   activateMobileNavGroup: group => set(state => {
     // 已在该分组且传书弹窗未打开：子行本就展开，重复点击不再改签，避免误触把玩家从子页签踢回首项；

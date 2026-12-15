@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import { INVENTORY_GROUP_ORDER, calculateEquipmentSellPrice, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveInventoryGroup, resolveProtectionUnitPrice, type InventoryGroupKey } from '../game/ids'
@@ -29,6 +29,20 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
   const occupiedCounts = useGameStore(state => getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries))
+  const inventoryFocusTarget = useUiStore(state => state.inventoryFocusTarget)
+  const clearInventoryFocus = useUiStore(state => state.clearInventoryFocus)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  const [locatedKey, setLocatedKey] = useState<string | null>(null)
+  const locateTimerRef = useRef<number | null>(null)
+
+  const dismissLocated = useCallback(() => {
+    if (locateTimerRef.current !== null) {
+      window.clearTimeout(locateTimerRef.current)
+      locateTimerRef.current = null
+    }
+    setLocatedKey(null)
+    clearInventoryFocus()
+  }, [clearInventoryFocus])
 
   // 阶段一（重）：按配表分组 + 排序。结果只取决于背包与配表，与「已穿戴/强化锁定」无关，
   // 因此不再被高频的队列补丁牵着走——此前每次队列推进都要对整包做一遍 localeCompare 排序。
@@ -110,8 +124,75 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
       })
       .filter(group => group.list.length > 0)
   }, [sortedGroups, occupiedCounts, items, equipment])
+
+  // 响应外部（如青灯看板娘高价值播报气泡）的储物袋物品定位指令：
+  // 精确匹配 itemId#enhancementLevel（缺省回退匹配同 itemId 首项），丝滑滚入视口中央并点亮 4.5s 修仙准星指示框。
+  useEffect(() => {
+    if (!inventoryFocusTarget) {
+      setLocatedKey(null)
+      return undefined
+    }
+
+    const exactKey = `${inventoryFocusTarget.itemId}#${inventoryFocusTarget.enhancementLevel}`
+    let matchedKey: string | null = null
+    for (const group of groups) {
+      for (const entry of group.entries) {
+        const key = `${entry.item.itemId}#${parseEnhancementVariant(entry.item.variant)}`
+        if (key === exactKey) {
+          matchedKey = key
+          break
+        }
+        if (matchedKey === null && entry.item.itemId === inventoryFocusTarget.itemId) {
+          matchedKey = key
+        }
+      }
+      if (matchedKey === exactKey) break
+    }
+
+    if (!matchedKey) {
+      setLocatedKey(null)
+      return undefined
+    }
+
+    setLocatedKey(matchedKey)
+    if (locateTimerRef.current !== null) {
+      window.clearTimeout(locateTimerRef.current)
+    }
+    locateTimerRef.current = window.setTimeout(() => {
+      locateTimerRef.current = null
+      setLocatedKey(null)
+      useUiStore.getState().clearInventoryFocus()
+    }, 4500)
+
+    const keyToScroll = matchedKey
+    const rafId = window.requestAnimationFrame(() => {
+      const container = panelRef.current
+      if (!container) return
+      const markers = container.querySelectorAll<HTMLElement>('[data-inventory-locate-key]')
+      for (const marker of markers) {
+        if (marker.dataset.inventoryLocateKey === keyToScroll) {
+          const anchor = marker.closest<HTMLElement>('.inventory-item-anchor') ?? marker
+          anchor.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
+          break
+        }
+      }
+    })
+
+    return () => {
+      window.cancelAnimationFrame(rafId)
+    }
+  }, [inventoryFocusTarget, groups])
+
+  useEffect(() => {
+    return () => {
+      if (locateTimerRef.current !== null) {
+        window.clearTimeout(locateTimerRef.current)
+      }
+    }
+  }, [])
+
   return (
-    <div className={`inventory-view-panel ${className}`.trim()}>
+    <div className={`inventory-view-panel ${className}`.trim()} ref={panelRef}>
       {playerId && pendingAwakening && (
         <AwakeningSettlementButton className="option-toggle-btn" playerId={playerId} requestId={pendingAwakening} />
       )}
@@ -135,17 +216,22 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
             <span className="inventory-group-count">{group.list.length}</span>
           </div>
           <div className="inventory-grid">
-            {group.entries.map(({ item, definition, equipmentDef, occupiedCount, unitPrice }) => (
-              <InventoryItemCell
-                combatLoadoutLocked={locked && group.key === 'equipment'}
-                definition={definition}
-                equipmentDef={equipmentDef}
-                item={item}
-                key={`${item.itemId}#${item.variant ?? ''}`}
-                occupiedCount={occupiedCount}
-                unitPrice={unitPrice}
-              />
-            ))}
+            {group.entries.map(({ item, definition, equipmentDef, occupiedCount, unitPrice }) => {
+              const cellLocateKey = `${item.itemId}#${parseEnhancementVariant(item.variant)}`
+              return (
+                <InventoryItemCell
+                  combatLoadoutLocked={locked && group.key === 'equipment'}
+                  definition={definition}
+                  equipmentDef={equipmentDef}
+                  item={item}
+                  key={`${item.itemId}#${item.variant ?? ''}`}
+                  located={locatedKey === cellLocateKey}
+                  occupiedCount={occupiedCount}
+                  onLocateDismiss={dismissLocated}
+                  unitPrice={unitPrice}
+                />
+              )
+            })}
           </div>
         </section>
       ))}

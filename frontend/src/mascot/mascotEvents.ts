@@ -1,5 +1,9 @@
 import type {
+  ActionExecutionKind,
+  ActionType,
+  CombatEncounterDefinition,
   CombatEquipmentDefinition,
+  DungeonDefinition,
   InventoryItem,
   ItemDefinition,
   MarketOrder,
@@ -8,12 +12,13 @@ import type {
 import type { ChatChannel } from '../network/protocol'
 import type {
   MascotBroadcastAction,
+  MascotBroadcastItemRef,
   MascotBubbleTone,
   MascotExpressionId,
   MascotMotionId,
 } from './types'
 
-/** 看板娘高价值播报事件种类（严格聚焦对玩家有实际价值的提醒，拒绝无意义闲聊） */
+/** 看板娘高价值播报事件种类（严格聚焦对玩家有实际价值的提醒，拒绝无意义闲聊与日常产出刷屏） */
 export type MascotGameEventKind =
   | 'market_trade_filled'
   | 'market_npc_offer'
@@ -45,6 +50,8 @@ export interface MascotEventReaction {
   readonly messageParams?: Readonly<Record<string, string | number>>
   /** 传音频道名称的 i18n 键（渲染时先翻译为 `{ channel }` 填入 messageParams） */
   readonly channelLabelKey?: string
+  /** 气泡内嵌的系统原生物品高亮链接（替换文案中的 `{item}` 占位符） */
+  readonly itemRef?: MascotBroadcastItemRef
   readonly bubbleDurationMs: number
   readonly speakDurationSec: number
   readonly action?: MascotBroadcastAction
@@ -61,6 +68,8 @@ export interface MascotGameStateSample {
   readonly hpRatio: number | null
   readonly inCombat: boolean
   readonly headQueueEntryId: string | null
+  readonly headQueueType: ActionType | null
+  readonly headQueueExecutionKind?: ActionExecutionKind | null
   readonly headQueueStatus: QueueEntryStatus | null
   readonly headQueueName: string
   readonly mailPendingCount: number
@@ -74,6 +83,10 @@ export interface MascotGameStateSample {
   readonly inventory: readonly InventoryItem[]
   readonly itemsCatalog: readonly ItemDefinition[]
   readonly equipmentCatalog: readonly CombatEquipmentDefinition[]
+  /** 由配表怪物与副本掉落表动态派生的真实低爆率（<=5%）稀有掉落 ID 集合 */
+  readonly rareDropIds?: ReadonlySet<string>
+  /** 显式资产操作（买东西/坊市成交/撤单/领邮件/使用道具）后的稀有掉落静默截止时刻 */
+  readonly suppressLootUntilMs?: number
 }
 
 /** 轻量坊市活跃挂单快照（用于无误报差分检测成交与散修议价） */
@@ -122,7 +135,7 @@ const COOLDOWN_BY_KIND_MS: Readonly<Record<MascotGameEventKind, number>> = {
   chat_reply: 2_000,
   chat_friend_dm: 6_000,
   new_mail: 4_000,
-  rare_loot: 1_500,
+  rare_loot: 2_000,
   party_invitation: 3_000,
   friend_request: 4_000,
   forum_reply: 8_000,
@@ -135,7 +148,21 @@ const COOLDOWN_BY_KIND_MS: Readonly<Record<MascotGameEventKind, number>> = {
   checkin_ready: 60_000,
 }
 
+const RARE_LOOT_PER_ITEM_COOLDOWN_MS = 8_000
 const MARKET_EXPIRY_GRACE_MS = 5_000
+/** 怪物/秘境配表中视为「稀世掉落」的基准掉率上限（5%） */
+const RARE_DROP_CHANCE_THRESHOLD = 0.05
+
+/**
+ * 显式排除的货币与常驻资源 ID：
+ * 感悟（item.ganwu）、功德（item.gongde / item.gongde-bound）在前端元数据中具有高品阶展示色，
+ * 但本质属于日常高频积累的货币/资源，绝不可误报为稀世掉落。
+ */
+const EXCLUDED_CURRENCY_OR_RESOURCE_IDS = new Set<string>([
+  'item.ganwu',
+  'item.gongde',
+  'item.gongde-bound',
+])
 
 /** 构造空事件追踪器状态。 */
 export function createMascotEventTrackerState(): MascotEventTrackerState {
@@ -164,8 +191,14 @@ export function createMascotEventTrackerState(): MascotEventTrackerState {
   }
 }
 
-function allowKind(tracker: MascotEventTrackerState, kind: MascotGameEventKind, nowMs: number, subKey?: string): boolean {
-  const cooldown = COOLDOWN_BY_KIND_MS[kind]
+function allowKind(
+  tracker: MascotEventTrackerState,
+  kind: MascotGameEventKind,
+  nowMs: number,
+  subKey?: string,
+  overrideCooldownMs?: number,
+): boolean {
+  const cooldown = overrideCooldownMs ?? COOLDOWN_BY_KIND_MS[kind]
   if (cooldown <= 0) return true
   const bucketKey = subKey ? `${kind}:${subKey}` : kind
   const lastAt = tracker.lastEmitByKind.get(bucketKey) ?? Number.NEGATIVE_INFINITY
@@ -185,43 +218,170 @@ function parseVariantLevel(variant?: string | null): number {
 }
 
 /**
- * 判定物品是否属于值得青灯少女主动播报的稀世珍宝：
- * - 地品 Q4+ 装备或强化 +10 以上装备；
- * - 完整功法秘籍、觉醒石、月令、储物袋/宝箱类奇遇珍品；
- * - 5 阶及以上非普通堆叠素材道具。
+ * 判定物品是否属于必须严格排除的货币、资源（灵石/感悟/功德等）或高频功法残卷。
+ */
+export function isExcludedLootItem(
+  row: Pick<InventoryItem, 'itemId' | 'subCategory'>,
+  itemsCatalog: readonly ItemDefinition[],
+): boolean {
+  const id = row.itemId
+  if (!id) return true
+  if (
+    id.startsWith('currency.')
+    || id.startsWith('item.fragment.')
+    || EXCLUDED_CURRENCY_OR_RESOURCE_IDS.has(id)
+  ) {
+    return true
+  }
+  if (row.subCategory === 'currency' || row.subCategory === 'resource') {
+    return true
+  }
+  const itemDef = itemsCatalog.find(i => i.itemId === id)
+  if (itemDef) {
+    if (
+      itemDef.kind === 'currency'
+      || itemDef.kind === 'resource'
+      || itemDef.category === 'currency'
+      || itemDef.category === 'resource'
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * 从当前游戏静态配表（怪物遭遇与追忆秘境）动态提取真实低爆率（<= 5% 或 rare 标记）的稀世掉落 ID 集合，
+ * 自动排除货币/资源与普通功法残卷，随版本新增 Boss 掉落自动生效。
+ */
+export function buildCatalogRareDropSet(
+  encounters: readonly CombatEncounterDefinition[],
+  dungeons: readonly DungeonDefinition[],
+): ReadonlySet<string> {
+  const rareIds = new Set<string>()
+
+  const consider = (itemId: string | undefined, chance: number | undefined, isExplicitRare = false) => {
+    if (!itemId) return
+    if (
+      itemId.startsWith('currency.')
+      || itemId.startsWith('item.fragment.')
+      || EXCLUDED_CURRENCY_OR_RESOURCE_IDS.has(itemId)
+    ) {
+      return
+    }
+    if (isExplicitRare || (typeof chance === 'number' && chance > 0 && chance <= RARE_DROP_CHANCE_THRESHOLD)) {
+      rareIds.add(itemId)
+    }
+  }
+
+  const scanDrops = (drops: readonly { readonly itemId: string; readonly dropChance: number }[] | undefined) => {
+    if (!drops) return
+    for (const drop of drops) {
+      consider(drop.itemId, drop.dropChance, false)
+    }
+  }
+
+  for (const encounter of encounters) {
+    scanDrops(encounter.enemy?.drops)
+    for (const spawn of encounter.randomSpawns ?? []) {
+      scanDrops(spawn.enemy?.drops)
+    }
+    for (const enemy of encounter.eliteEnemies ?? []) {
+      scanDrops(enemy?.drops)
+    }
+    for (const enemy of encounter.bossEnemies ?? []) {
+      scanDrops(enemy?.drops)
+    }
+  }
+
+  for (const dungeon of dungeons) {
+    for (const entry of dungeon.clearLootTable ?? []) {
+      consider(entry.itemId, entry.dropChance, entry.kind === 'rare')
+    }
+  }
+
+  return rareIds
+}
+
+/**
+ * 判定物品在指定获取语境下是否属于值得青灯少女主动播报的稀世掉落：
+ * - 一律排除灵石、感悟、功德、资源及普通功法残卷；
+ * - 战斗/副本语境：完整功法秘籍、储物袋/宝箱、觉醒石/月令、配表低爆率（<=5%）Boss 珍材或副本稀世装备、地品 Q4+ 掉落装备；
+ * - 探索语境：仅放行储物袋/宝箱、完整秘籍、觉醒石/月令等奇遇珍品，绝不把常规采集草药矿石当成稀有掉落。
  */
 export function isNotableLootItem(
   row: InventoryItem,
   itemsCatalog: readonly ItemDefinition[],
   equipmentCatalog: readonly CombatEquipmentDefinition[],
+  options?: {
+    readonly rareDropIds?: ReadonlySet<string>
+    readonly mode?: 'combat' | 'exploration'
+  },
 ): boolean {
+  if (isExcludedLootItem(row, itemsCatalog)) return false
+
   const id = row.itemId
-  if (!id || id.startsWith('currency.')) return false
-  if (parseVariantLevel(row.variant) >= 10) return true
+  const mode = options?.mode ?? 'combat'
+  const itemDef = itemsCatalog.find(i => i.itemId === id)
+
+  // 全场景通用奇遇珍品（完整秘籍、储物袋/宝箱、觉醒石、月令）
   if (
     id.startsWith('item.tome.')
-    || id.includes('awaken-stone')
-    || id.includes('monthly-card')
-    || id.includes('storage-bag')
+    || id.startsWith('item.storage-bag')
+    || id === 'item.awakening-stone'
+    || id === 'item.monthly-card'
+    || itemDef?.category === 'chest'
+    || row.subCategory === 'chest'
   ) {
     return true
   }
 
+  // 探索采集语境只认上述奇遇珍品，杜绝常规采集材料误报
+  if (mode === 'exploration') {
+    return false
+  }
+
+  // 战斗/副本语境：命中配表实测 <= 5% 爆率稀有掉落表（Boss 核心珍材 / 副本专属掉落装备）
+  if (options?.rareDropIds?.has(id)) {
+    return true
+  }
+
+  // 战斗掉落的高阶装备（地品 Q4+ 或高强变体）
+  if (parseVariantLevel(row.variant) >= 10) return true
   const equipDef = equipmentCatalog.find(e => e.equipmentId === id)
   if (equipDef) {
     const quality = equipDef.quality ?? equipDef.tier
     return quality >= 4
   }
 
-  const itemDef = itemsCatalog.find(i => i.itemId === id)
-  if (itemDef) {
-    if (itemDef.category === 'chest') return true
-    if (itemDef.tier >= 5 && itemDef.kind !== 'material') return true
-    if (itemDef.category === 'manual' && id.startsWith('item.tome.')) return true
-  }
+  return false
+}
 
-  if (row.subCategory === 'chest') return true
-  return (row.tier ?? 0) >= 5 && row.subCategory !== 'material'
+/** 根据当前行动上下文与显式资产操作静默窗，判定是否允许把背包增量解读为「稀世掉落」。 */
+function resolveLootAlertMode(sample: MascotGameStateSample, nowMs: number): 'combat' | 'exploration' | 'none' {
+  if (sample.suppressLootUntilMs !== undefined && nowMs < sample.suppressLootUntilMs) {
+    return 'none'
+  }
+  // 制造（炼丹/炼器/符箓/阵法）、强化（强化/化灵/分解/转化）、打坐修炼绝不触发「稀有掉落」
+  if (
+    sample.headQueueType === 'alchemy'
+    || sample.headQueueType === 'enhancement'
+    || sample.headQueueType === 'cultivation'
+  ) {
+    return 'none'
+  }
+  if (
+    sample.inCombat
+    || sample.headQueueType === 'combat'
+    || sample.headQueueExecutionKind === 'combat-encounter'
+    || sample.headQueueExecutionKind === 'dungeon'
+  ) {
+    return 'combat'
+  }
+  if (sample.headQueueType === 'exploration') {
+    return 'exploration'
+  }
+  return 'none'
 }
 
 function buildInventoryMap(inventory: readonly InventoryItem[]): Map<string, number> {
@@ -257,8 +417,8 @@ function syncTrackerSnapshot(tracker: MascotEventTrackerState, sample: MascotGam
 /**
  * 对比前后游戏运行态快照，提取本次全部有价值的并发播报事件列表：
  * - 首次加载或切换角色时仅锚定基线，绝不把存量数据误报为新事件；
- * - 不同类别事件互不屏蔽，支持同一刻同时推入多气泡堆栈（如破境+掉落+传书）；
- * - 仅针对同类高频事件执行独立防抖。
+ * - 稀有掉落严格结合行动情境（排除制造/强化/修炼/买卖/领奖）与配表货币/感悟黑名单；
+ * - 不同类别事件互不屏蔽，支持同一刻同时推入多气泡堆栈。
  */
 export function evaluateMascotGameEvents(
   tracker: MascotEventTrackerState,
@@ -325,33 +485,66 @@ export function evaluateMascotGameEvents(
     })
   }
 
-  // 2. 稀世珍宝掉落/获取（同拍至多展开 2 条，避免开大箱刷屏）
-  const notableGains: { name: string; delta: number }[] = []
-  for (const row of sample.inventory) {
-    const prevAmt = tracker.inventoryAmounts.get(inventoryRowKey(row)) ?? 0
-    const delta = row.amount - prevAmt
-    if (delta > 0 && isNotableLootItem(row, sample.itemsCatalog, sample.equipmentCatalog)) {
-      const displayName = row.variant ? `${row.name} ${row.variant}` : row.name
-      notableGains.push({ name: displayName, delta })
+  // 2. 智能稀世掉落检测（严格排除感悟/灵石/功德、制造/强化/修炼及主动买卖领奖静默窗）
+  const lootMode = resolveLootAlertMode(sample, nowMs)
+  if (lootMode !== 'none') {
+    const notableGains: {
+      readonly itemId: string
+      readonly enhancementLevel: number
+      readonly label: string
+      readonly delta: number
+    }[] = []
+
+    for (const row of sample.inventory) {
+      const prevAmt = tracker.inventoryAmounts.get(inventoryRowKey(row)) ?? 0
+      const delta = row.amount - prevAmt
+      if (
+        delta > 0
+        && isNotableLootItem(row, sample.itemsCatalog, sample.equipmentCatalog, {
+          rareDropIds: sample.rareDropIds,
+          mode: lootMode,
+        })
+      ) {
+        const enhancementLevel = parseVariantLevel(row.variant)
+        notableGains.push({
+          itemId: row.itemId,
+          enhancementLevel,
+          label: row.name,
+          delta: Math.round(delta * 100) / 100,
+        })
+      }
     }
-  }
-  if (notableGains.length > 0 && allowKind(tracker, 'rare_loot', nowMs)) {
-    const first = notableGains[0]
-    emitted.push({
-      kind: 'rare_loot',
-      badgeKey: 'app.mascot.badges.loot',
-      motion: 'wave_hello',
-      expression: 'wink',
-      expressionDurationSec: 4.4,
-      tone: 'gold',
-      messageKey: notableGains.length > 1 ? 'app.mascot.events.rareLootMulti' : 'app.mascot.events.rareLoot',
-      messageParams: notableGains.length > 1
-        ? { name: first.name, count: notableGains.length }
-        : { name: first.name },
-      bubbleDurationMs: 6200,
-      speakDurationSec: 2.2,
-      action: { type: 'open-inventory' },
-    })
+
+    if (notableGains.length > 0) {
+      const first = notableGains[0]
+      const passPerItem = allowKind(tracker, 'rare_loot', nowMs, first.itemId, RARE_LOOT_PER_ITEM_COOLDOWN_MS)
+      const passGlobal = passPerItem && allowKind(tracker, 'rare_loot', nowMs)
+      if (passGlobal) {
+        emitted.push({
+          kind: 'rare_loot',
+          badgeKey: 'app.mascot.badges.loot',
+          motion: 'wave_hello',
+          expression: 'wink',
+          expressionDurationSec: 4.6,
+          tone: 'gold',
+          messageKey: notableGains.length > 1 ? 'app.mascot.events.rareLootMulti' : 'app.mascot.events.rareLoot',
+          ...(notableGains.length > 1 ? { messageParams: { count: notableGains.length } } : {}),
+          itemRef: {
+            itemId: first.itemId,
+            enhancementLevel: first.enhancementLevel,
+            ...(first.delta > 1 ? { amount: first.delta } : {}),
+            label: first.label,
+          },
+          bubbleDurationMs: 6800,
+          speakDurationSec: 2.3,
+          action: {
+            type: 'locate-inventory-item',
+            itemId: first.itemId,
+            enhancementLevel: first.enhancementLevel,
+          },
+        })
+      }
+    }
   }
 
   // 3. 新仙门传书 / 待领附件
@@ -452,7 +645,7 @@ export function evaluateMascotGameEvents(
     })
   }
 
-  // 8. 挂机队列队首受阻中断（极高实用价值：避免玩家挂机停了不知情）
+  // 8. 挂机队列队首受阻中断
   const becameBlocked =
     sample.headQueueEntryId !== null
     && sample.headQueueStatus === 'blocked'
@@ -579,7 +772,6 @@ export function evaluateMarketOrderDiff(
     nextMap.set(order.orderId, toOrderSnapshot(order))
   }
 
-  // 首次初始化或切换账号：仅锚定基线，绝不误报既有挂单
   if (!tracker.marketInitialized || tracker.marketPlayerId !== ctx.playerId) {
     tracker.marketPlayerId = ctx.playerId
     tracker.marketInitialized = true
@@ -589,19 +781,22 @@ export function evaluateMarketOrderDiff(
 
   const emitted: MascotEventReaction[] = []
   const filledTrades: {
+    readonly itemId: string
+    readonly enhancementLevel: number
     readonly side: 'buy' | 'sell'
     readonly itemLabel: string
     readonly quantity: number
     readonly completed: boolean
   }[] = []
 
-  // 检查仍在活跃列表中的订单：是否发生部分成交或出现新散修议价
   for (const order of ctx.orders) {
     const prev = tracker.marketOrders.get(order.orderId)
     if (prev) {
       const filledDelta = order.filledQuantity - prev.filledQuantity
       if (filledDelta > 0) {
         filledTrades.push({
+          itemId: order.itemId,
+          enhancementLevel: order.enhancementLevel,
           side: order.side,
           itemLabel: ctx.resolveItemLabel(order.itemId, order.enhancementLevel),
           quantity: Math.round(filledDelta * 100) / 100,
@@ -622,8 +817,13 @@ export function evaluateMarketOrderDiff(
           expressionDurationSec: 4.5,
           tone: 'gold',
           messageKey: 'app.mascot.events.marketNpcOfferNamed',
-          messageParams: { item: itemLabel, price: Math.round(offer.quotedPrice) },
-          bubbleDurationMs: 6500,
+          messageParams: { price: Math.round(offer.quotedPrice) },
+          itemRef: {
+            itemId: order.itemId,
+            enhancementLevel: order.enhancementLevel,
+            label: itemLabel,
+          },
+          bubbleDurationMs: 6600,
           speakDurationSec: 2.3,
           action: { type: 'open-market-orders' },
         })
@@ -631,13 +831,14 @@ export function evaluateMarketOrderDiff(
     }
   }
 
-  // 检查先前活跃但本次已消失的订单：排除主动撤单与自然过期后，即为全部成交
   for (const [orderId, prev] of tracker.marketOrders.entries()) {
     if (nextMap.has(orderId)) continue
     if (ctx.locallyCancelledOrderIds[orderId] !== undefined) continue
     if (prev.expiresAtMs > 0 && nowMs >= prev.expiresAtMs - MARKET_EXPIRY_GRACE_MS) continue
     if (prev.remainingQuantity <= 0) continue
     filledTrades.push({
+      itemId: prev.itemId,
+      enhancementLevel: prev.enhancementLevel,
       side: prev.side,
       itemLabel: ctx.resolveItemLabel(prev.itemId, prev.enhancementLevel),
       quantity: Math.round(prev.remainingQuantity * 100) / 100,
@@ -660,10 +861,18 @@ export function evaluateMarketOrderDiff(
         messageKey: first.side === 'sell'
           ? (first.completed ? 'app.mascot.events.marketSoldAll' : 'app.mascot.events.marketSoldPart')
           : (first.completed ? 'app.mascot.events.marketBoughtAll' : 'app.mascot.events.marketBoughtPart'),
-        messageParams: { item: first.itemLabel, count: first.quantity },
-        bubbleDurationMs: 6600,
+        itemRef: {
+          itemId: first.itemId,
+          enhancementLevel: first.enhancementLevel,
+          amount: first.quantity,
+          label: first.itemLabel,
+        },
+        bubbleDurationMs: 6800,
         speakDurationSec: 2.4,
-        action: { type: 'open-market-orders' },
+        // 买单购得物品已直接入袋：点击气泡定位背包该物品；卖单成交跳转坊市我的订单
+        action: first.side === 'buy'
+          ? { type: 'locate-inventory-item', itemId: first.itemId, enhancementLevel: first.enhancementLevel }
+          : { type: 'open-market-orders' },
       })
     } else {
       emitted.unshift({
@@ -674,8 +883,13 @@ export function evaluateMarketOrderDiff(
         expressionDurationSec: 4.8,
         tone: 'gold',
         messageKey: 'app.mascot.events.marketTradesBatch',
-        messageParams: { item: first.itemLabel, count: filledTrades.length },
-        bubbleDurationMs: 6600,
+        messageParams: { count: filledTrades.length },
+        itemRef: {
+          itemId: first.itemId,
+          enhancementLevel: first.enhancementLevel,
+          label: first.itemLabel,
+        },
+        bubbleDurationMs: 6800,
         speakDurationSec: 2.4,
         action: { type: 'open-market-orders' },
       })

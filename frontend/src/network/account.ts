@@ -12,6 +12,7 @@ import { useDongfuStore } from '../game/dongfuStore'
 import { gameLogService } from '../logging/gameLogService'
 import { useLogUnreadStore } from '../logging/logUnreadStore'
 import { useUiStore } from '../uiStore'
+import { resetMascotLootSuppress } from '../mascot/mascotLootGuard'
 import { requestJson, resolveApiErrorMessage } from './apiClient'
 import { gameClient } from './gameClient'
 import { getSessionGeneration, setSessionAccount, updateSessionDisplayName } from './sessionState'
@@ -333,6 +334,8 @@ function activateSession(info: StoredAccountInfo | null): void {
   ui.setMapFocusNodeId(null)
   ui.setExplorationFocusNodeId(null)
   ui.setGuideFocusPostId(null)
+  ui.clearInventoryFocus()
+  resetMascotLootSuppress()
   ui.clearEvictedDeviceAccounts()
   useMailStore.getState().reset()
   useCheckinStore.getState().reset()

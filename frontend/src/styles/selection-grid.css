@@ -59,6 +59,131 @@
   justify-self: start;
 }
 
+/* 储物袋物品定位锚点与修仙四角准星指示框（由看板娘高价值播报等快捷跳转点亮） */
+.inventory-locate-marker {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.inventory-item-anchor.is-inventory-located {
+  z-index: 16;
+}
+
+.inventory-locate-reticle {
+  position: absolute;
+  inset: -2px;
+  border-radius: 9px;
+  pointer-events: none;
+  z-index: 25;
+  border: 1.5px solid rgba(114, 232, 194, 0.88);
+  box-shadow:
+    0 0 0 1.5px rgba(114, 232, 194, 0.24),
+    0 0 16px rgba(114, 232, 194, 0.52),
+    inset 0 0 10px rgba(231, 198, 118, 0.22);
+  animation: inventory-locate-pulse 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.inventory-locate-corner {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-color: #f3d47a;
+  border-style: solid;
+  border-width: 0;
+  filter: drop-shadow(0 0 4px rgba(243, 212, 122, 0.85));
+}
+
+.inventory-locate-corner--tl {
+  top: -1.5px;
+  left: -1.5px;
+  border-top-width: 2.5px;
+  border-left-width: 2.5px;
+  border-top-left-radius: 4px;
+}
+
+.inventory-locate-corner--tr {
+  top: -1.5px;
+  right: -1.5px;
+  border-top-width: 2.5px;
+  border-right-width: 2.5px;
+  border-top-right-radius: 4px;
+}
+
+.inventory-locate-corner--bl {
+  bottom: -1.5px;
+  left: -1.5px;
+  border-bottom-width: 2.5px;
+  border-left-width: 2.5px;
+  border-bottom-left-radius: 4px;
+}
+
+.inventory-locate-corner--br {
+  bottom: -1.5px;
+  right: -1.5px;
+  border-bottom-width: 2.5px;
+  border-right-width: 2.5px;
+  border-bottom-right-radius: 4px;
+}
+
+.inventory-locate-pointer {
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 4.5px solid transparent;
+  border-right: 4.5px solid transparent;
+  border-top: 6px solid #8bf5d1;
+  filter: drop-shadow(0 0 4px rgba(114, 232, 194, 0.9));
+  animation: inventory-locate-bounce 0.85s ease-in-out infinite;
+}
+
+@keyframes inventory-locate-pulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow:
+      0 0 0 2px rgba(114, 232, 194, 0.28),
+      0 0 16px rgba(114, 232, 194, 0.48),
+      inset 0 0 10px rgba(231, 198, 118, 0.2);
+  }
+  50% {
+    transform: scale(1.045);
+    box-shadow:
+      0 0 0 5px rgba(114, 232, 194, 0.14),
+      0 0 24px rgba(114, 232, 194, 0.72),
+      inset 0 0 14px rgba(243, 212, 122, 0.34);
+  }
+}
+
+@keyframes inventory-locate-bounce {
+  0%, 100% {
+    transform: translateX(-50%) translateY(0);
+  }
+  50% {
+    transform: translateX(-50%) translateY(3px);
+  }
+}
+
+:root[data-theme="light"] .inventory-locate-reticle {
+  border-color: rgba(23, 122, 84, 0.9);
+  box-shadow:
+    0 0 0 2px rgba(23, 122, 84, 0.24),
+    0 0 14px rgba(23, 122, 84, 0.38),
+    inset 0 0 8px rgba(180, 122, 24, 0.18);
+}
+
+:root[data-theme="light"] .inventory-locate-corner {
+  border-color: #b47318;
+  filter: drop-shadow(0 0 3px rgba(180, 115, 24, 0.5));
+}
+
+:root[data-theme="light"] .inventory-locate-pointer {
+  border-top-color: #177a54;
+  filter: drop-shadow(0 0 4px rgba(23, 122, 84, 0.55));
+}
+
 :is(
   .item-tile,
   .item-use-slot--empty,
