@@ -573,7 +573,7 @@
     3. `装备`：复用右侧 `EquipmentPanel` 六部位三栏 `.equipment-stage`（左：武器/头部/下装；中：`CharacterAvatar` + `RealmBadge`；右：副手/衣服/饰品；不放生活工具），点击呼出 `ItemGridPicker` (`ignoreQuantity`) 选择配表全部装备（无背包与境界限制），舞台下方提供全装备 `+0~+20` 强化步进条及多饰品增补管理；
     4. `功法`：复用战斗详情 `CombatLoadoutPanel` 的 `.combat-slot-grid--abilities` 五槽布局（0 号内功 + 1~4 号神通）+ `ConditionedTile` + `AbilityGridPicker`（可选配表全部功法、同招式互换去重）+ `CombatTriggerEditor`，下方配置条支持自由调节 `1~127` 级（同步更新 `abilityExperiences`）及直击施法条件；
     5. `消耗品`：复用战斗详情 `AutoUseSlotGroup` 双组 6 槽布局（药品 0~2 + 通用 3~5）+ `ItemUseSlot`（`ignoreQuantity`）+ `ItemGridPicker`（`ignoreQuantity`）+ `CombatTriggerEditor`，与背包数量彻底解耦（隐藏库存角标与缺货置灰、无数量框），仅配置物品、启停与触发条件；
-  - **高信息密度目标与参数区**：右栏「目标地点」将标题/已选数/区域筛选/全选清空压缩至顶部工具条并采用多列紧凑网格（卡片仅保留地名与 `加成×N` 徽记，完整环境加成与所属区域改为悬停复用 `FloatingPopover` + `FloatingInfoCard` 惰性展示），「难度」（默认/T1~T5 + 全选/仅默认）与「模拟时长」「随机种子」分别单行紧凑排列（移动端自动折行）；通过 Worker `listCombatNodeIds` 复用引擎 `resolveCombatAction` 的行动匹配规则，严格筛选具备讨伐行动的战斗节点与所属地图（自动排除无讨伐行动节点如 `node.tea-house` 与纯非战斗地图）；
+  - **高信息密度目标与参数区**：右栏「目标地点」将标题/已选数/区域筛选/全选清空压缩至顶部工具条并采用多列紧凑网格（卡片仅保留地名与 `加成×N` 徽记，完整环境加成与所属区域改为悬停复用 `FloatingPopover` + `FloatingInfoCard` 惰性展示），「难度」（默认/T1~T5 + 全选/仅默认）与「模拟时长」「随机种子」分别单行紧凑排列（移动端自动折行）；通过 Worker `listCombatNodeIds` 复用引擎 `resolveCombatAction` 的行动匹配规则，严格筛选具备讨伐行动的战斗节点与所属地图（自动排除无讨伐行动节点与纯非战斗地图）；
   - **综合报表展示（真实修为口径）**：
     - 修为总计与速率统一取纯净产出的真实修为 `lifetimeExperience`（剥离居底蕴 3 倍燃烧增幅且不受境界修为上限截断），完整呈现战斗经验、六维经验、遭遇/轮次/击杀（普/精/首领）/死亡、战利品与冻结行情净估值、Buff/冷却残留及事件日志与 `DroppedEventCount`；全表大型数值统一复用 `UnitNumber`（中文单位 + 悬停 4 位中文分段明细）。
     - **高信息密度对比页**：顶部「最高地点」卡片压缩为单行条带，移除地点表中的「建筑加成」列（悬停地点单元格复用 `FloatingPopover` + `FloatingInfoCard` 惰性展示所属区域与建筑/阵法/拥挤加成）及冗余「时长」显示，支持「场次/时」（讨伐成功完成场次速率）「修为/时」「六维/时」「净估值/时」「死亡」五项指标点击排序及正倒序切换。
@@ -833,9 +833,9 @@
   - 全游戏右上/右下自由悬浮的青玉莲灯少女 Live2D 看板娘（`z-index: 60`，严守在 `Modal`/`FloatingPopover`/引导层之下），桌面端默认右下角展开、竖屏移动布局默认收起为 44px 青玉莲灯浮标（`.mascot-dock-orb`），命令行挂机伪装模式自动隐藏；关闭总开关时彻底卸载 WebGL2 上下文与动画循环，后台标签页经 `useDocumentVisible` 自动停帧零耗电。
   - **图集化 WebGL2 渲染与双档 CDN 容灾**：经 [`scripts/pack-mascot-atlas.py`](../../scripts/pack-mascot-atlas.py) 将 76 层散图打包为 2 张偶数对齐外扩合图（HD 母模 `art/mascot/qingdeng-{diffuse,normal}.webp` 同步至蜜蜂图床 `daohua-cdn` 的 `mascot:*` 键，同源 0.5x 标清兜底落盘 `frontend/public/mascot/`），共享归一化 UV，支持 CDN 跨域加载失败自动无缝切回同源。
   - **15° 黄金视觉角度硬约束**：模型参数边界、鼠标眼神微倾系数、53 通道物理与渲染投影四层联合收敛，确保头身转动幅度始终 ≤ 15° 零畸变。
-  - **互动与深度事件联动**：支持自由拖拽定位/边界钳位、滚轮（`Alt`+滚轮）与微工具条缩放、`FloatingPopover` 紧凑表情/动作控制面板、六部位点击物理反馈与 VBridger 说话口型、以及境界突破/金丹证道/稀世珍宝/斩首/斗法胜负/血危/仙门传书/签到与伴修轻语事件联动；设置项收拢于 `SettingsPage`「显示 → 青灯伴修」。
+  - **严格仅播报时张嘴 + 高价值多气泡堆栈**：平时待机、表情切换、招式动作与六部位点击互动一律保持优雅闭嘴与轻柔物理反馈，零废话闲聊；仅在有实际价值的情报到达（坊市挂单部分/全部成交、云游散修传音议价、聊天 `@` 艾特/引用回复/好友私聊、新仙门传书、稀世珍宝掉落、组队邀请/好友申请/论坛提问回复、境界突破/金丹证道/修为圆满、行动队列受阻中断、血危落败与每日未签到）时，以多条动态堆栈气泡弹出（最多同屏 3 条，新消息底端弹性入场并丝滑上推旧消息、按新鲜度柔和透视衰减，超容或到期自然上飘渐隐，悬停暂停倒计时，点击气泡可直达对应界面），并同步驱动口型朗读；收起态暂存最新未读并于青玉莲灯浮标展示未读角标，展开后自动回放；设置项收拢于 `SettingsPage`「显示 → 青灯伴修」。
 - **组件与引擎源码**：
   - [`frontend/src/components/MascotWidget.tsx`](../../frontend/src/components/MascotWidget.tsx)
   - [`frontend/src/mascot/atlasMeshEngine.ts`](../../frontend/src/mascot/atlasMeshEngine.ts)
-  - [`frontend/src/mascot/physics.ts`](../../frontend/src/mascot/physics.ts) / [`motions.ts`](../../frontend/src/mascot/motions.ts) / [`mascotEvents.ts`](../../frontend/src/mascot/mascotEvents.ts) / [`mascotStore.ts`](../../frontend/src/mascot/mascotStore.ts)
+  - [`frontend/src/mascot/physics.ts`](../../frontend/src/mascot/physics.ts) / [`motions.ts`](../../frontend/src/mascot/motions.ts) / [`mascotEvents.ts`](../../frontend/src/mascot/mascotEvents.ts) / [`mascotBubbleQueue.ts`](../../frontend/src/mascot/mascotBubbleQueue.ts) / [`mascotStore.ts`](../../frontend/src/mascot/mascotStore.ts)
 - **样式文件**：[`frontend/src/styles/mascot.css`](../../frontend/src/styles/mascot.css)（含暗墨/浅宣双主题与移动端触控适配）

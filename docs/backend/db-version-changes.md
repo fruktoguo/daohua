@@ -1184,3 +1184,96 @@
   - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 61` 推进至 `62`；
   - 写入 `platform.schema_version = 90`。
 - 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v90 -> v91
+
+- **变更日期**：2026-12-15 19:00:00
+- **关联任务**：`TASK-20261215-02`（个人洞府系统、宗门/洞府建筑 `1/4` 效果同锚点叠加、专属灵田与宗门独立灵田权限）
+- **数据库版本**：`PostgresSchema.Version` 90 -> 91
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 62 -> 63；`MinReadableSchemaVersion` 62 -> 63
+- **迁移脚本状态**：已完成 `migrations/0091_v90_to_v91.sql`（支持目标版本幂等重试）
+- **存量处理结论**：新增 `game.dongfu`、`game.lingtian_slots` 两张表及 `social.zongmen_members.can_manage_lingtian` 列，并推进三处玩家存档标签 `62 -> 63`（不重写载荷字节与校验和）
+
+### 1. 变了什么
+- 【库结构/权限】
+  - `social.zongmen_members` 新增 `can_manage_lingtian boolean NOT NULL DEFAULT false` 列，承载宗门独立灵田开垦/铲除管理权限（宗主默认拥有，可对成员单独开关）；
+  - 新增 `game.dongfu` 表（`player_id` 主键、`name`、`anchor_node_id`、`created_at`、`last_relocated_at` 及 `ix_dongfu_anchor` 索引）；
+  - 新增 `game.lingtian_slots` 表（`(node_id, slot_index)` 主键、`(node_id, item_id)` 唯一约束，记录 `action_id`、`level`、`target_level`、`contributed_amount`、`stock`、`stock_updated_at`、`updated_at` 及 `ix_lingtian_slots_node` 索引）；
+  - 同步更新 `deploy/postgres-local-roles.sql` 为 `daohua_api` 授予两张新表最小 DML 权限，并从 `daohua_worker` 显式撤销。
+- 【存档载荷】`world` 分段 `PlayerWorldStateDocument` 新增三个可缺省解码字段：
+  - `anchorNodeId`（`string?`，缺省 `null`，身处宗门/洞府时记录挂靠大地图锚点）；
+  - `lingtianPools`（`IReadOnlyList<PlayerLingtianPoolState>?`，缺省 `null`，当前锚点下合并后的灵田可用池投影）；
+  - `lingtianPoolAnchorNodeId`（`string?`，缺省 `null`，防跨锚点池投影泄漏）；
+  - 同步推进快照读者地板 `MinReadableSchemaVersion` 至 `63`，确保前端切至洞府、灵田与 `1/4` 建筑效果展示口径。
+- 【配表/持久化语义】`config/game-data/buildings/zongmen.json` 新增专属建筑 `building.lingtian`（灵田）；现有宗门建筑效果按新 `1/4` 口径实时推导，无破档改动。
+
+### 2. 是否需要处理存量数据
+- **仅执行增量 DDL 与存档标签推进**：既有 `social.zongmen_members` 行新增 `can_manage_lingtian = false` 默认值；既有 JSON 存档字节与 SHA-256 校验和在 v63 解码器下完全合法，停写后推进三处 `schema_version` `62 -> 63` 即可。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0091_v90_to_v91.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `90`（或重试时 `91`）；
+  - 幂等为 `social.zongmen_members` 增列 `can_manage_lingtian`，幂等创建 `game.dongfu`、`game.lingtian_slots` 及索引并收敛角色权限；
+  - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 62` 推进至 `63`；
+  - 写入 `platform.schema_version = 91`。
+- 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v91 -> v92
+
+- **变更日期**：2026-12-15 20:00:00
+- **关联任务**：`TASK-20261215-03`（全通用净化/挡伤战斗符丹与金丹七道天劫磨炼重构）
+- **数据库版本**：`PostgresSchema.Version` 91 -> 92
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 63 -> 64；`MinReadableSchemaVersion` 63 -> 64
+- **迁移脚本状态**：已完成 `migrations/0092_v91_to_v92.sql`（支持目标版本幂等重试）
+- **存量处理结论**：仅推进三处玩家存档载荷标签 `63 -> 64` 与库版本号，不改写载荷字节与校验和
+
+### 1. 变了什么
+- 【库结构/权限】无变更。
+- 【存档载荷】全部为可缺省解码扩展与枚举末尾追加：
+  - `loadout` 分段触发条件集合与 `actionQueue` 分段 `playerWaveAbilities[*].triggers` 新增单体数值条件枚举 `debuff-count`（负面状态种类数）与 `debuff-stacks`（负面状态总层数）；
+  - `BuffEffectChannel` 末尾追加 `41..43`（`NextHitDamageBlockRatio`、`NextHitDamageBlockMaxHpRatio`、`DelayedFlatHealOnExpire`）；
+  - 因旧版前端解码器白名单不含 `debuff-count` / `debuff-stacks` 与新 Buff 通道，同步将快照读者地板 `MinReadableSchemaVersion` 推进至 `64`，引导旧客户端刷新升级。
+- 【配表/持久化语义】新增 4 件全通用战斗消耗品（`item.jingsha-talisman`、`item.tiangang-huti-talisman`、`item.taiqing-huajie-pill`〔含 `currentManaCostRatio`〕、`item.xueji-formation-disk`〔`formation.xueji` + 战内蓄能 `buff.xueji`〕）及对应 4 条制造配方；重构金丹 7 条镇守/奇道磨炼规则（均运行时派生，无破档改动）。
+
+### 2. 是否需要处理存量数据
+- **仅推进存档标签**：既有 JSON 字节与 SHA-256 校验和在 v64 解码器下完全合法，停写后推进三处 `schema_version` `63 -> 64` 并登记 `platform.schema_version = 92` 即可。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0092_v91_to_v92.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `91`（或重试时 `92`）；
+  - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 63` 推进至 `64`；
+  - 写入 `platform.schema_version = 92`。
+- 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v92 -> v93
+
+- **变更日期**：2026-12-15 23:10:00
+- **关联任务**：`TASK-20261215-04`（金丹择道二段式凝丹与渡劫置顶插队优化）
+- **数据库版本**：`PostgresSchema.Version` 92 -> 93
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 64 -> 65；`MinReadableSchemaVersion` 64 -> 65
+- **迁移脚本状态**：已完成 `migrations/0093_v92_to_v93.sql`（支持目标版本幂等重试）
+- **存量处理结论**：仅推进三处玩家存档载荷标签 `64 -> 65` 与库版本号，不改写载荷字节与校验和
+
+### 1. 变了什么
+- 【库结构/权限】无变更。
+- 【存档载荷】`progression` 分段 `PlayerProgressionStateDocument` 末尾追加两个可缺省解码字段：
+  - `jindanSelectedPathId`（`string?`，缺省 `null`，首次凝丹前通过「选择道途 / 重新选择道途」锁定的当前备劫道途）；
+  - `jindanPendingWaves`（`IReadOnlyDictionary<string, int>?`，缺省 `null`，首次凝丹前各道途已击破但尚未点击「突破」正式凝丹的重数 1..9，重选道途独立保留）；
+  - 同步推进快照读者地板 `MinReadableSchemaVersion` 至 `65`，确保客户端切至「选择道途 → 重新选择道途 / 渡劫 → 突破凝丹」三阶段按钮流与新命令（`progression.jindan.choose` / `progression.jindan.condense`）。
+- 【配表/持久化语义】无破档配表改动；渡劫行动 `combat.jindan-tribulation` 改为置顶插队不清空原队列。
+
+### 2. 是否需要处理存量数据
+- **仅推进存档标签**：既有 JSON 字节与 SHA-256 校验和在 v65 解码器下完全合法（已结丹玩家直接沿用 `jindanPathGrades` 与 `jindanActivePathId`，未结丹玩家缺省 `null`），停写后推进三处 `schema_version` `64 -> 65` 并登记 `platform.schema_version = 93` 即可。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0093_v92_to_v93.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `92`（或重试时 `93`）；
+  - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 64` 推进至 `65`；
+  - 写入 `platform.schema_version = 93`。
+- 【离线脚本 / 人工步骤】：无。
