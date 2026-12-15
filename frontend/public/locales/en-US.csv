@@ -14,6 +14,7 @@ app.abilitiesPanel.slotSpell,术法 {n},Spell {n}
 app.abilitiesPanel.triggerEditorTitle,{name} · 触发条件,{name} · Trigger Conditions
 app.action.autoUseLabel,物品使用,Item Use
 app.action.autoUseTrayAria,{name}物品配置,{name} item configuration
+app.action.backToCurrentLocation,回到当前地点,Back to Current Location
 app.action.baseDuration,基准 {seconds}s,Base {seconds}s
 app.action.bonusBreakdownTitle,加成构成明细,Bonus Breakdown
 app.action.bonusBuffDesc,状态增益【{name}】提供 {percent}% 效果,Buff [{name}] grants {percent}% effect
@@ -55,6 +56,8 @@ app.action.duel.title,斗法,Duel
 app.action.duration,耗时,Duration
 app.action.durationPerRound,{seconds}s / 次,{seconds}s / round
 app.action.enqueueAction,添加到队列 #{n},Add to Queue #{n}
+app.action.enqueueRemote,加入队列,Add to Queue
+app.action.enqueueRemoteTravel,加入队列（自动赶路）,Add to Queue (Auto-Travel)
 app.action.foundationCost,感悟 {amount}（现有 {current}）,Insight {amount} (Owned {current})
 app.action.ganwuYieldLabel,感悟,Insight
 app.action.insights,感悟,Insights
@@ -68,6 +71,10 @@ app.action.pendingBreakthroughDesc,当前境界圆满待突破，修炼所得修
 app.action.pendingBreakthroughTag,圆满待突破,Peak · Breakthrough Ready
 app.action.pipelineNoInsightDesc,特质【流水线】使制造不再产出任何感悟（技艺经验、伴生底蕴与感悟、六维经验及修为归零）,"Trait [Assembly Line] suppresses all crafting gains (Art EXP, companion Foundation & Insight, Six-Dim EXP, and Cultivation reduced to 0)"
 app.action.pipelineNoInsightTag,流水线 · 无感悟,Assembly Line · No Insight
+app.action.remoteLocationBadge,异地 · {name},Remote · {name}
+app.action.remotePreviewHint,（产出与耗时按此地灵脉估算，不含此地公共建筑加成，实际以抵达后结算为准）,"(Output and duration are estimated from this location's spirit vein without its public building bonuses — final values settle after arrival)"
+app.action.remoteQueueAutoTravelOff,（未开启「自动移动」，加入后需自行赶路或开启该开关才会执行）,"(Auto Move is off — you'll need to travel there yourself, or switch it on, before this runs)"
+app.action.remoteQueueHint,当前不在此地：加入队列后将自动赶路前往 {name},Not at this location: adding to the queue will auto-travel here ({name})
 app.action.repeats,次数,Repeats
 app.action.repeatsAria,行动次数,Action repeats
 app.action.spiritStoneBadge,{count}/轮,{count}/round
@@ -1896,6 +1903,7 @@ combat.map.travelSpeedTooltip,"大地图移速 {percent}%（+{bonus}%）
 Mid Realms ×{mid} (+{midBonus}%) · Major Realms ×{major} (+{majorBonus}%)
 +5% per Mid Realm, +30% per Major Realm"
 combat.map.travelling,正在前往途中...,Traveling...
+combat.map.viewLocationActions,查看此地历练,View Activities Here
 combat.map.zoomIn,放大,Zoom In
 combat.map.zoomOut,缩小,Zoom Out
 combat.nearby.attrAlchemyOutput,炼丹炼器收益,Alchemy & Forging Yield

@@ -1,6 +1,6 @@
 import React from 'react'
 import { getT, type TFunction } from '../i18n'
-import { GANWU_ITEM_ID } from './actionCalculations'
+import { GANWU_ITEM_ID, isActionAvailableAtNode } from './actionCalculations'
 import { localeListSep, resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
 import { isGanwuCostAction, resolveActionLevel } from './ids'
@@ -503,8 +503,16 @@ function rebuildIndexIfNeeded(
         requiredConsciousness: node.requirements?.consciousness,
       }
 
+      // 节点声明优先（服务端准入同源），再按行动地点白名单补漏：节点声明漏项也不漏来源；
+      // 无白名单的全图常驻/制造行动不生成地点来源
       for (const actionId of node.availableActionIds ?? []) {
         appendUniqueLocation(nextActionLocations, actionId, loc)
+      }
+      for (const action of actions) {
+        if (!action.availableNodeIds?.length) continue
+        if (action.hiddenFromCatalog) continue
+        if (!isActionAvailableAtNode(action, node.nodeId)) continue
+        appendUniqueLocation(nextActionLocations, action.id, loc)
       }
       for (const dungeonId of node.dungeonIds ?? []) {
         appendUniqueLocation(nextDungeonLocations, dungeonId, loc)

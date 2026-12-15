@@ -420,6 +420,7 @@ export const combatZh = {
       stopTravelConfirmDesc: '确定中断前往“{name}”的赶路吗？',
       stopTravelConfirmBtn: '中断',
       selectPrompt: '选择一个地图节点查看详情。',
+      viewLocationActions: '查看此地历练',
     },
     // 追忆副本备战弹窗与十波战场横幅
     dungeon: {

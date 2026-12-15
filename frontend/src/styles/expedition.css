@@ -5949,3 +5949,90 @@
     overflow: hidden auto;
   }
 }
+
+
+/* ── 地图节点详情「查看此地历练」与异地历练预览 ──
+   三按钮（启程/查看历练/中断赶路）需要自适应换行，覆盖早前的两列 grid。 */
+.world-location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.world-location-actions button {
+  flex: 1 1 auto;
+  min-height: 36px;
+}
+
+.world-explore-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--gold-faint);
+  border-radius: 3px;
+  color: var(--gold-bright);
+  background: rgba(201, 180, 109, 0.08);
+  font-family: var(--font-serif);
+  font-size: 13px;
+}
+
+.world-explore-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: rgba(201, 180, 109, 0.16);
+}
+
+.location-sub-badge.is-remote {
+  border-color: rgba(190, 120, 60, 0.55);
+  color: #f0c08a;
+  background: rgba(190, 110, 50, 0.12);
+}
+
+.exploration-back-btn {
+  margin-left: 6px;
+  padding: 2px 9px;
+  min-height: 24px;
+  font-size: 12px;
+}
+
+.action-modal-remote-hint {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  border-left: 2px solid rgba(190, 120, 60, 0.6);
+  border-radius: 2px;
+  color: var(--text-dim);
+  background: rgba(190, 110, 50, 0.08);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.action-modal-remote-warn {
+  display: block;
+  margin-top: 3px;
+  color: #e0a05a;
+}
+
+/* 异地预估口径说明：信息性文字，与橙色警告区分，避免两条提示同时抢眼 */
+.action-modal-remote-note {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-dim);
+  opacity: 0.85;
+}
+
+.action-modal-button-group.is-remote {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.dungeon-remote-hint {
+  margin: 0 0 8px;
+  padding: 6px 9px;
+  border-left: 2px solid rgba(190, 120, 60, 0.6);
+  border-radius: 2px;
+  color: var(--text-dim);
+  background: rgba(190, 110, 50, 0.08);
+  font-size: 12px;
+  line-height: 1.5;
+}
