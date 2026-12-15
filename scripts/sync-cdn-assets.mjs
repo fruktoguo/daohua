@@ -3,7 +3,7 @@
  * 游戏静态图片资源 HD CDN 增量同步脚本（蜜蜂图床 v2，独立 200 MB 配额上限）
  *
  * 职责与开源隔离约束：
- * 1. 优先采集 HD 高清优化版图片（art/avatars、art/items、art/legacy_128、art/buildings、art/scenes）
+ * 1. 优先采集 HD 高清优化版图片（art/avatars、art/items、art/legacy_128、art/buildings、art/scenes、art/mascot）
  *    并结合 Web 兜底资源与内置动态表情（frontend/public/emotes/*.gif），按稳定资源键生成增量清单；
  * 2. 严格执行 200 MB（默认 209,715,200 字节）配额硬上限，绝不侵占传音 200 MB 与 150 MB 备用配额；
  * 3. 输出精简的 `manifest.json`（仅含 key -> URL）与本地锁文件 `manifest.lock.json` 到私有目录
@@ -171,6 +171,10 @@ function scanLocalCdnAssets() {
     ...collectCategory('scene', [
       { dir: path.join(rootDir, 'art', 'scenes'), tier: 3, exts: new Set(['.webp']) },
       { dir: path.join(rootDir, 'frontend', 'src', 'assets', 'scenes'), tier: 1, exts: new Set(['.webp']) },
+    ]),
+    ...collectCategory('mascot', [
+      { dir: path.join(rootDir, 'art', 'mascot'), tier: 3, exts: new Set(['.webp']) },
+      { dir: path.join(rootDir, 'frontend', 'public', 'mascot'), tier: 1, exts: new Set(['.webp']) },
     ]),
     ...collectCategory(
       'emote',

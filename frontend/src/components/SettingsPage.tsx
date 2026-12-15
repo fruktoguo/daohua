@@ -17,6 +17,7 @@ import { LOCALES, resolveLocaleDisplayName, useI18nStore, useT } from '../i18n'
 import { AVATAR_OPTIONS, getPlayerAvatarSrc, normalizePlayerAvatarId, useAvatarStore, type AvatarOption } from '../game/avatarStore'
 import { useCheckinStore } from '../game/checkinStore'
 import { useThemeStore } from '../game/themeStore'
+import { useMascotStore } from '../mascot/mascotStore'
 import { useUiStore } from '../uiStore'
 import { TUTORIAL_DONE } from '../tutorial/steps'
 import { CLIENT_DISPLAY_VERSION, CLIENT_VERSION } from '../network/versionManager'
@@ -234,6 +235,13 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
   const theme = useThemeStore(state => state.theme)
   const setTheme = useThemeStore(state => state.setTheme)
   const setIdleModeOpen = useUiStore(state => state.setIdleModeOpen)
+  const mascotEnabled = useMascotStore(state => state.enabled)
+  const mascotPointerFollow = useMascotStore(state => state.pointerFollow)
+  const mascotEventsEnabled = useMascotStore(state => state.eventsEnabled)
+  const setMascotEnabled = useMascotStore(state => state.setEnabled)
+  const setMascotPointerFollow = useMascotStore(state => state.setPointerFollow)
+  const setMascotEventsEnabled = useMascotStore(state => state.setEventsEnabled)
+  const resetMascotLayout = useMascotStore(state => state.resetLayout)
 
   const avatarId = useAvatarStore(state => state.avatarId)
   const setAvatarId = useAvatarStore(state => state.setAvatarId)
@@ -568,6 +576,90 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                   </button>
                 </div>
                 <p className="setting-desc">{t('app.settings.idleModeDesc')}</p>
+              </section>
+              <section className="settings-group" aria-label={t('app.settings.mascotHeading')}>
+                <h3 className="settings-group-title">{t('app.settings.mascotHeading')}</h3>
+                <div className="setting-row">
+                  <span className="setting-label">{t('app.settings.mascotEnabledLabel')}</span>
+                  <div className="presence-options" role="group" aria-label={t('app.settings.mascotEnabledLabel')}>
+                    <button
+                      aria-pressed={mascotEnabled}
+                      className={mascotEnabled ? 'active' : ''}
+                      onClick={() => setMascotEnabled(true)}
+                      type="button"
+                    >
+                      {t('app.settings.mascotOn')}
+                    </button>
+                    <button
+                      aria-pressed={!mascotEnabled}
+                      className={!mascotEnabled ? 'active' : ''}
+                      onClick={() => setMascotEnabled(false)}
+                      type="button"
+                    >
+                      {t('app.settings.mascotOff')}
+                    </button>
+                  </div>
+                </div>
+                {mascotEnabled && (
+                  <>
+                    <div className="setting-row">
+                      <span className="setting-label">{t('app.settings.mascotPointerFollowLabel')}</span>
+                      <div className="presence-options" role="group" aria-label={t('app.settings.mascotPointerFollowLabel')}>
+                        <button
+                          aria-pressed={mascotPointerFollow}
+                          className={mascotPointerFollow ? 'active' : ''}
+                          onClick={() => setMascotPointerFollow(true)}
+                          type="button"
+                        >
+                          {t('app.settings.mascotOn')}
+                        </button>
+                        <button
+                          aria-pressed={!mascotPointerFollow}
+                          className={!mascotPointerFollow ? 'active' : ''}
+                          onClick={() => setMascotPointerFollow(false)}
+                          type="button"
+                        >
+                          {t('app.settings.mascotOff')}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="setting-row">
+                      <span className="setting-label">{t('app.settings.mascotEventsLabel')}</span>
+                      <div className="presence-options" role="group" aria-label={t('app.settings.mascotEventsLabel')}>
+                        <button
+                          aria-pressed={mascotEventsEnabled}
+                          className={mascotEventsEnabled ? 'active' : ''}
+                          onClick={() => setMascotEventsEnabled(true)}
+                          type="button"
+                        >
+                          {t('app.settings.mascotOn')}
+                        </button>
+                        <button
+                          aria-pressed={!mascotEventsEnabled}
+                          className={!mascotEventsEnabled ? 'active' : ''}
+                          onClick={() => setMascotEventsEnabled(false)}
+                          type="button"
+                        >
+                          {t('app.settings.mascotOff')}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="setting-row">
+                      <span className="setting-label">{t('app.settings.mascotResetLabel')}</span>
+                      <button
+                        type="button"
+                        className="inline-modify-btn"
+                        onClick={() => {
+                          resetMascotLayout()
+                          useGameStore.getState().setNotice(t('app.settings.mascotResetDone'))
+                        }}
+                      >
+                        {t('app.settings.mascotResetBtn')}
+                      </button>
+                    </div>
+                  </>
+                )}
+                <p className="setting-desc">{t('app.settings.mascotDesc')}</p>
               </section>
             </>
           )}

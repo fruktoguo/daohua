@@ -1005,6 +1005,69 @@ app.mail.sentAtLabel,传书时刻：{time},Sent: {time}
 app.mail.showAllBtn,查看全部传书,Show All Missives
 app.mail.title,仙门传书,Immortal Missives
 app.mail.unreadBadge,未读,Unread
+app.mascot.collapse,收起为莲灯,Collapse to Orb
+app.mascot.companion.combat,刀光剑影不惧分毫，我提着青灯为你掠阵助威！,Fear not blade or spell—I will raise the jade lantern and cheer you on!
+app.mascot.companion.crafting,火候正好、灵纹渐成，祝道友这一炉出个上品！,The spiritual flame is just right—may this batch yield a superior masterpiece!
+app.mascot.companion.cultivation,灵气如溪归海，道友吐纳得十分沉稳呢。,Spiritual Qi flows like streams to the sea—your breathing is wonderfully steady.
+app.mascot.companion.enhancement,器纹流转，气运加持，祈愿道友此番强化顺遂！,Runes shimmer and fortune gathers—may this enhancement succeed smoothly!
+app.mascot.companion.exploration,灵山草木葱郁，说不定下一刻就能觅得机缘呢。,These spiritual peaks teem with vitality; a fated encounter may lie right ahead.
+app.mascot.companion.idle,微风正好，道友若暂歇片刻，不如随我一起赏灯？,"The breeze is lovely. While you pause to rest, care to admire the lantern with me?"
+app.mascot.events.bossKill,好身手！强敌伏诛，青灯替道友记下一功！,Magnificent! The formidable foe falls—another triumph by lantern light!
+app.mascot.events.breakthroughReady,道友修为已臻圆满，快去内视突破瓶颈吧！,Your cultivation has reached perfection—head to Insight and break through your bottleneck!
+app.mascot.events.checkinReady,道友今日尚未签到，快领了仙门福禄再安心修行吧。,You have not signed in today—claim your daily sect blessings before settling in!
+app.mascot.events.combatLoss,胜败乃兵家常事，莫气馁，调息稳妥再战一局！,Victory and defeat are part of the Dao. Regain your breath and strike back stronger!
+app.mascot.events.duelWin,斗法大胜！道友风采惊艳，我都在一旁看入神啦。,A glorious duel victory! Your prowess left me watching in awe.
+app.mascot.events.jindanAscend,金丹璀璨，大道可期！青灯为道友映照仙途！,Your Golden Core shines resplendent! May the jade lantern illuminate your immortal path!
+app.mascot.events.lowHp,道友气血告急！快留意丹药补给与护体神通呀！,Your vitality is running dangerously low! Watch your elixirs and protective arts!
+app.mascot.events.newMail,叮咚，有新的仙门传书送达，道友记得查收哦。,Chime! A new Immortal Sect missive has arrived—remember to check your mail.
+app.mascot.events.rareLoot,哇，道友鸿运当头，竟得稀世珍宝「{name}」！,"What splendid fortune! You obtained the rare treasure ""{name}""!"
+app.mascot.events.realmBreakthrough,恭贺道友破境成功！灵气贯体，大道又进一步！,Congratulations on your breakthrough! Spiritual Qi surges as your Dao advances!
+app.mascot.expandTooltip,唤出青灯少女（可拖动）,Summon Lantern Maiden (draggable)
+app.mascot.expressions.calm,闭目祈愿,Eyes Closed
+app.mascot.expressions.default,默认赏灯,Serene
+app.mascot.expressions.gentle,含笑眯眼,Gentle Smile
+app.mascot.expressions.happy,欣喜笑眼,Joyful
+app.mascot.expressions.leanIn,凑近凝视,Lean Closer
+app.mascot.expressions.puffPout,气鼓鼓腮,Pouty Cheeks
+app.mascot.expressions.shy,娇羞微低,Shy
+app.mascot.expressions.surprised,惊颤张望,Startled
+app.mascot.expressions.tonguePlay,吐舌卖萌,Cheeky
+app.mascot.expressions.wink,俏皮眨眼,Playful Wink
+app.mascot.greetings.afternoon,午后清风徐来，最宜静坐吐纳，我提灯替你守着。,A gentle afternoon breeze is perfect for quiet breathing. I will hold the lantern and keep watch.
+app.mascot.greetings.evening,暮色四合，正是青玉莲灯大放清辉之时，道友晚安。,"Dusk settles and the Jade Lotus Lantern shines its brightest. Good evening, Fellow Daoist."
+app.mascot.greetings.lateNight,夜深露重，青灯长明伴你挂机，道友也早些歇息呀。,The night grows deep and chilly. My lantern will stay lit beside your idle cultivation—get some rest too.
+app.mascot.greetings.morning,晨露未晞，道友早安！青灯已燃，今日也要精进修为哦。,"Morning dew still lingers—good morning, Fellow Daoist! The jade lantern is lit for a productive day."
+app.mascot.greetings.noon,日正当午，灵脉舒展，道友可曾小憩片刻？,"High noon and calm meridians—have you taken a short rest, Fellow Daoist?"
+app.mascot.hits.cheek1,喂喂，不许总戳人家脸颊，再戳真要气鼓鼓啦！,"Hey, stop poking my cheeks or I will really puff up!"
+app.mascot.hits.cheek2,哼，趁着打坐偷戳我，待会儿不帮你看炉火了哦。,"Hmph, sneaking pokes during meditation? I might stop watching your alchemy furnace!"
+app.mascot.hits.head1,唔……道友再摸发髻，梅花簪子可要歪啦。,Mmm... keep patting my hair buns and my plum hairpins will go crooked.
+app.mascot.hits.head2,嗯哼，道友掌心暖暖的，青灯也亮了几分呢。,"Hehe, your palm is warm—even the jade lantern glows a little brighter."
+app.mascot.hits.lantern1,这盏青玉莲灯可是引路灵宝，轻晃一下便生清辉。,This Jade Lotus Lantern is a spirit guide—give it a gentle sway and its radiance blooms.
+app.mascot.hits.lantern2,青灯摇曳，照见道友今日气运颇佳呢。,"The jade flame sways softly; your fortune looks auspicious today, Fellow Daoist."
+app.mascot.hits.leftArm1,小心些，我正稳稳提着青竹灯竿呢。,"Careful now, I am steadying the bamboo lantern staff."
+app.mascot.hits.leftArm2,提灯伴修最讲究沉心静气，道友别晃我手腕呀。,Carrying a lantern takes a calm hand—please do not jostle my wrist.
+app.mascot.hits.rightArm1,轻牵广袖作甚？可是想邀我同游云海？,Tugging my sleeve? Are you inviting me to stroll across the sea of clouds?
+app.mascot.hits.rightArm2,袖间青玉流苏响叮当，道友可听出清音？,Hear the jade tassels chime on my sleeve? Such a crisp tone.
+app.mascot.hits.skirt1,清风拂过青绿裙裾，倒真有几分御风而行的自在。,"A cool breeze sweeps across the jade pleats, light as riding the wind."
+app.mascot.hits.skirt2,道友莫要拉扯裙摆，汉服褶皱弄乱了可不好理。,Please do not tug my skirt hem—these pleats are tricky to smooth back out.
+app.mascot.loading,青灯点亮中…,Lighting the jade lantern...
+app.mascot.menuExpressions,神态表情,Expressions
+app.mascot.menuMotions,招式动作,Motions
+app.mascot.menuTooltip,表情与动作,Expressions & Motions
+app.mascot.motions.breeze,清风拂袖,Gentle Breeze
+app.mascot.motions.idle,待机赏灯,Idle Lantern
+app.mascot.motions.joyfulArms,欣喜欢呼,Cheer
+app.mascot.motions.lanternLift,提灯巡夜,Lift Lantern
+app.mascot.motions.leanCloser,凑近赏灯,Gaze Closer
+app.mascot.motions.waveHello,挥袖致意,Wave Hello
+app.mascot.name,青玉莲灯少女,Jade Lotus Lantern Maiden
+app.mascot.pointerFollowOff,视线跟随：已关闭,Gaze follow: Off
+app.mascot.pointerFollowOn,视线跟随：已开启,Gaze follow: On
+app.mascot.resetLayout,恢复停靠,Reset Dock
+app.mascot.toolbarAria,青灯少女互动工具栏,Lantern Maiden controls
+app.mascot.webglUnavailable,当前环境未启用 WebGL2,WebGL2 is unavailable in this browser
+app.mascot.zoomInTooltip,放大看板娘,Zoom in mascot
+app.mascot.zoomOutTooltip,缩小看板娘,Zoom out mascot
 app.messages.catalogLoadFailed,游戏目录加载失败。,Failed to load game catalog.
 app.messages.catalogLoadFailedDetail,游戏目录加载失败：{message},Failed to load game catalog: {message}
 app.mingshiModal.alreadyHere,已身处该地点,Already here
@@ -1261,6 +1324,16 @@ app.settings.logoutBtn,退出登录,Log Out
 app.settings.logoutConfirmBtn,登出账号,Log Out
 app.settings.logoutConfirmDesc,确定要退出当前修士账号并返回登录界面吗？,Log out of the current cultivator account and return to the login screen?
 app.settings.logoutConfirmTitle,确认登出,Confirm Log Out
+app.settings.mascotDesc,青玉莲灯少女会在界面角落伴你修行：可自由拖动、缩放或收起为青玉莲灯浮标，点击不同部位可互动，并在突破、得宝、来信与险境时主动相告；进入命令行挂机模式时自动隐匿。,"The Jade Lotus Lantern Maiden accompanies your cultivation from the corner of the screen: drag, resize, or collapse her into a jade lantern orb, tap to interact, and receive reactions on breakthroughs, rare drops, mail, and peril. Automatically hides in terminal idle mode."
+app.settings.mascotEnabledLabel,悬浮看板娘,Floating Mascot
+app.settings.mascotEventsLabel,修行事件联动,Game Event Reactions
+app.settings.mascotHeading,青灯伴修,Lantern Companion
+app.settings.mascotOff,关闭,Off
+app.settings.mascotOn,开启,On
+app.settings.mascotPointerFollowLabel,视线微倾跟随,Gaze Following
+app.settings.mascotResetBtn,恢复默认停靠,Reset Dock
+app.settings.mascotResetDone,青灯少女已恢复至默认停靠位置与大小。,Lantern maiden has been reset to her default dock position and scale.
+app.settings.mascotResetLabel,位置与缩放,Position & Scale
 app.settings.modifyNameBtn,修改道号,Rename
 app.settings.nativeUpdateBtn,检查新版本,Check for Updates
 app.settings.nativeUpdateChecking,正在感应仙途灵脉更新中...,Sensing immortal spirit vein updates...

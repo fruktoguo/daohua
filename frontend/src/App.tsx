@@ -88,6 +88,7 @@ import { installAntiMultiOpen, disposeAntiMultiOpen, useAntiMultiOpenStore, Mult
 import { useAccountStore } from './network/account'
 import { fetchGameCatalog, fetchMarketNpcOfferSummary, resolveApiErrorMessage } from './network/apiClient'
 import { useUiStore, type TabId, type CraftingMode, type AlchemySubTab, type ForgingSubTab, type EnhancementSubTab, type SocialSubTab } from './uiStore'
+import { useMascotStore } from './mascot/mascotStore'
 import { MOBILE_NAV_GROUPS, TAB_ICON, mobileNavGroupById, mobileNavGroupIdOf } from './mobileNav'
 import { computeTotalLogUnreadBadge, useLogUnreadStore } from './logging/logUnreadStore'
 import { useT, getT } from './i18n'
@@ -109,6 +110,7 @@ const CheckinModal = lazy(() => import('./components/CheckinModal').then(module 
 const CombatArena = lazy(() => import('./components/CombatArena').then(module => ({ default: module.CombatArena })))
 const CombatSimulatorModal = lazy(() => import('./components/simulator/CombatSimulatorModal').then(module => ({ default: module.CombatSimulatorModal })))
 const TerminalIdleOverlay = lazy(() => import('./components/TerminalIdleOverlay').then(module => ({ default: module.TerminalIdleOverlay })))
+const MascotWidget = lazy(() => import('./components/MascotWidget').then(module => ({ default: module.MascotWidget })))
 
 /** 延迟模块的可见加载态；复用已有进度样式和页面名称，不吞掉模块加载异常。 */
 function PanelLoading({ label }: { label: string }): React.JSX.Element {
@@ -4311,6 +4313,7 @@ export default function App(): React.JSX.Element {
   }, [currentAccount, sessionChecked, catalogAttempt])
 
   const showIdleOverlay = Boolean(currentAccount && !tabBlocked && idleModeOpen)
+  const mascotEnabled = useMascotStore(state => state.enabled)
 
   let content: React.JSX.Element
   if (tabBlocked) {
@@ -4409,6 +4412,11 @@ export default function App(): React.JSX.Element {
         {simulatorOpen && (
           <Suspense fallback={null}>
             <CombatSimulatorModal open={simulatorOpen} onClose={() => setSimulatorOpen(false)} />
+          </Suspense>
+        )}
+        {mascotEnabled && !showIdleOverlay && (
+          <Suspense fallback={null}>
+            <MascotWidget />
           </Suspense>
         )}
       </div>

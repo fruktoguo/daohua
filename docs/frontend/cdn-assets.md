@@ -30,7 +30,7 @@
 
 ## 3. 新增 / 修改游戏图片资源的标准流程（优先自动走 HD CDN）
 
-### 3.1 自动纳入 HD CDN 的五类资产与优先级
+### 3.1 自动纳入 HD CDN 的六类资产与优先级
 
 `scripts/sync-cdn-assets.mjs` 会按 **HD 母模优先** 自动扫描以下目录并生成资源键：
 
@@ -40,6 +40,7 @@
 | `item:<itemId>` | `art/items/*.webp` → `art/legacy_128/*.webp` → `frontend/src/assets/items/*.webp` | `frontend/src/assets/items/*.webp`（48px） | `frontend/src/game/itemIcons.ts` + `ItemIcon.tsx` / `ItemDisplay.tsx` / `FloatingPopover.tsx` |
 | `building:<id>` | `art/buildings/*.webp` → `frontend/src/assets/buildings/*.webp` | `frontend/src/assets/buildings/*.webp` | `frontend/src/game/buildingIcons.ts` |
 | `scene:<name>` | `art/scenes/*.webp` → `frontend/src/assets/scenes/*.webp` | `frontend/src/assets/scenes/*.webp` | 场景图片资源（经 `resolveCdnAssetUrl('scene:<name>', localUrl)`） |
+| `mascot:<id>` | `art/mascot/*.webp` → `frontend/public/mascot/*.webp` | `frontend/public/mascot/*.webp`（0.5x 标清同拓扑图集） | `frontend/src/mascot/` Live2D 看板娘 WebGL2 渲染器（经 `resolveCdnAssetUrl('mascot:<id>', localUrl)` 跨域加载并支持单图容灾回退） |
 | `emote:<qsid>` | `frontend/public/emotes/s<qsid>.gif` | `frontend/public/emotes/s<qsid>.gif` | `frontend/src/game/qqEmojis.ts` + `QqEmoji.tsx` |
 
 > **关键约定**：每次新增或替换立绘、道具/功法图标、建筑图标、场景图或内置表情时：

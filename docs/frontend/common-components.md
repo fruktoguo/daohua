@@ -824,3 +824,18 @@
   - [`frontend/src/components/JindanPanel.tsx`](../../frontend/src/components/JindanPanel.tsx)
   - [`frontend/src/game/jindanCalculations.ts`](../../frontend/src/game/jindanCalculations.ts)
 - **样式文件**：[`frontend/src/styles/jindan.css`](../../frontend/src/styles/jindan.css)（含深/浅双主题与 `≤720px` 竖屏自适应）
+
+---
+
+## 51. 青玉莲灯少女 Live2D 悬浮看板娘 (`MascotWidget` / `Live2DAtlasEngine`)
+
+- **适用场景**：
+  - 全游戏右上/右下自由悬浮的青玉莲灯少女 Live2D 看板娘（`z-index: 60`，严守在 `Modal`/`FloatingPopover`/引导层之下），桌面端默认右下角展开、竖屏移动布局默认收起为 44px 青玉莲灯浮标（`.mascot-dock-orb`），命令行挂机伪装模式自动隐藏；关闭总开关时彻底卸载 WebGL2 上下文与动画循环，后台标签页经 `useDocumentVisible` 自动停帧零耗电。
+  - **图集化 WebGL2 渲染与双档 CDN 容灾**：经 [`scripts/pack-mascot-atlas.py`](../../scripts/pack-mascot-atlas.py) 将 76 层散图打包为 2 张偶数对齐外扩合图（HD 母模 `art/mascot/qingdeng-{diffuse,normal}.webp` 同步至蜜蜂图床 `daohua-cdn` 的 `mascot:*` 键，同源 0.5x 标清兜底落盘 `frontend/public/mascot/`），共享归一化 UV，支持 CDN 跨域加载失败自动无缝切回同源。
+  - **15° 黄金视觉角度硬约束**：模型参数边界、鼠标眼神微倾系数、53 通道物理与渲染投影四层联合收敛，确保头身转动幅度始终 ≤ 15° 零畸变。
+  - **互动与深度事件联动**：支持自由拖拽定位/边界钳位、滚轮（`Alt`+滚轮）与微工具条缩放、`FloatingPopover` 紧凑表情/动作控制面板、六部位点击物理反馈与 VBridger 说话口型、以及境界突破/金丹证道/稀世珍宝/斩首/斗法胜负/血危/仙门传书/签到与伴修轻语事件联动；设置项收拢于 `SettingsPage`「显示 → 青灯伴修」。
+- **组件与引擎源码**：
+  - [`frontend/src/components/MascotWidget.tsx`](../../frontend/src/components/MascotWidget.tsx)
+  - [`frontend/src/mascot/atlasMeshEngine.ts`](../../frontend/src/mascot/atlasMeshEngine.ts)
+  - [`frontend/src/mascot/physics.ts`](../../frontend/src/mascot/physics.ts) / [`motions.ts`](../../frontend/src/mascot/motions.ts) / [`mascotEvents.ts`](../../frontend/src/mascot/mascotEvents.ts) / [`mascotStore.ts`](../../frontend/src/mascot/mascotStore.ts)
+- **样式文件**：[`frontend/src/styles/mascot.css`](../../frontend/src/styles/mascot.css)（含暗墨/浅宣双主题与移动端触控适配）
