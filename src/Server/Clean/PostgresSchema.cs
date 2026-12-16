@@ -130,9 +130,13 @@ public static class PostgresSchema
     /// v92：全通用净化/挡伤战斗符丹与金丹七道磨炼重构（TASK-20261215-03）——新增 debuff-count/debuff-stacks 释放条件与 BuffEffectChannel 41..43，
     /// 存档标签与快照读者地板同步推进至 v64（旧载荷零改动可缺省解码），无 DDL 变更。
     /// v93：金丹择道二段式凝丹与渡劫置顶插队优化（TASK-20261215-04）——progression 分段新增可缺省解码字段 jindanSelectedPathId / jindanPendingWaves，
-    /// 存档标签与快照读者地板同步推进至 v65（旧载荷零改动可缺省解码），无 DDL 变更。
+    /// v93：金丹择道二段式凝丹与渡劫置顶插队优化（TASK-20261215-04）——progression 分段新增可缺省字段
+    /// jindanSelectedPathId / jindanPendingWaves；存档标签与快照读者地板同步推进至 v65，无 DDL 变更。
+    /// v94：战斗消耗品与持续效果统一时钟分流（回复类寻怪生效并扣减，纯战斗类寻怪冻结）——
+    /// social.party_sessions / party_session_inbox 载荷中 SessionConsumableSlot 将墙钟字段
+    /// sustainedExpiresAtUnixSeconds 收口为剩余秒数 sustainedRemainingSeconds；玩家八分段存档标签保持 v65，无 DDL 变更。
     /// </summary>
-    public const int Version = 93;
+    public const int Version = 94;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -1339,7 +1343,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now())
+        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now()), (94, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

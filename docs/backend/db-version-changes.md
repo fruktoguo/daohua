@@ -1277,3 +1277,30 @@
   - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 64` 推进至 `65`；
   - 写入 `platform.schema_version = 93`。
 - 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v93 -> v94
+
+- **变更日期**：2026-12-16 20:30:00
+- **关联任务**：战斗消耗品与持续效果统一时钟分流（回复类寻怪生效并扣减、纯战斗类寻怪冻结）
+- **数据库版本**：`PostgresSchema.Version` 93 -> 94
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 保持 `65`；`MinReadableSchemaVersion` 保持 `65`（玩家八分段无结构变更）
+- **迁移脚本状态**：已完成 `migrations/0094_v93_to_v94.sql`（支持目标版本幂等重试）
+- **存量处理结论**：幂等转换 `social.party_sessions` 活跃/存量运行态与 `social.party_session_inbox` 未消费结算中 `sustainedExpiresAtUnixSeconds -> sustainedRemainingSeconds`，并写入库版本号 `94`
+
+### 1. 变了什么
+- 【库结构/权限】无变更。
+- 【存档载荷】玩家八分段载荷与标签保持 `v65` 不变；组队会话检查点（`social.party_sessions.runtime_state.consumableLedger[*]`）与个人结算收件箱（`social.party_session_inbox.payload.consumableSlots[*]`）中的 `SessionConsumableSlot` 字段由绝对墙钟 `sustainedExpiresAtUnixSeconds` 收口为剩余有效秒数 `sustainedRemainingSeconds`（与单人 `AutoUseSlotState.RemainingDurationSeconds` 和开打定格 `ActionConsumableSlot.SustainedRemainingSeconds` 语义完全对齐）。
+- 【配表/持久化语义】新增 `BuffClockScope`（按 `Regen5s` 通道自动推导回复类墙钟 vs 纯战斗类战斗时钟，支持配表可选 `clockScope`/`resetOnWave`）；现有配表无破档改动。
+
+### 2. 是否需要处理存量数据
+- **需要（幂等 JSONB 键转换）**：若停服升级瞬间存在未结束的 `social.party_sessions` 检查点或尚未消费的 `social.party_session_inbox` 行，其 `sustainedExpiresAtUnixSeconds` 需按 `GREATEST(0, sustainedExpiresAtUnixSeconds - advancedAtUnixSeconds / toUnix)` 折算为 `sustainedRemainingSeconds`，避免存量组队成员恢复时丢失剩余阵盘时长。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0094_v93_to_v94.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `93`（或重试时 `94`）；
+  - 将 `social.party_sessions.runtime_state -> 'consumableLedger'` 中含 `sustainedExpiresAtUnixSeconds` 的条目折算为 `sustainedRemainingSeconds` 并移除旧键；
+  - 将未消费 `social.party_session_inbox.payload -> 'consumableSlots'` 中含 `sustainedExpiresAtUnixSeconds` 的条目按 `to` 时刻折算为 `sustainedRemainingSeconds` 并移除旧键；
+  - 写入 `platform.schema_version = 94`。
+- 【离线脚本 / 人工步骤】：无。
