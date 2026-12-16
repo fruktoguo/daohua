@@ -90,14 +90,21 @@ test('强化成功率消耗品仅对装备强化行动生效，秘法行动不�
   assert.equal(hasActiveSustainedEffect(powder, disassembleAction, 'enhancement'), false)
 })
 
-test('战斗槽只在 combat 阶段使用同步后的遭遇战时间', () => {
-  const battlePill = pill({ usableBars: ['combat'], buffEffects: [{ durationSeconds: 60 }] })
+test('战斗槽按回复类与纯战斗类分流寻怪期时钟：纯战斗阵盘冻结、回复类阵盘继续倒计时', () => {
+  const battleDisk = pill({ usableBars: ['combat'], buffEffects: [{ durationSeconds: 300, actionSpeedPoints: 10 }] })
+  const julingDisk = pill({ usableBars: ['combat'], buffEffects: [{ durationSeconds: 300, mpRegen: 5, mpRegenPostRatio: 0.3 }] })
   assert.deepEqual(resolveSustainedDurationClock(
-    'combat', battlePill, action({ type: 'combat' }), entry({ type: 'combat', progressSeconds: 25, expedition: { phase: 'search' } }), false, 2,
+    'combat', battleDisk, action({ type: 'combat' }), entry({ type: 'combat', progressSeconds: 25, expedition: { phase: 'search' } }), false, 2,
   ), { mode: 'frozen' })
+  assert.deepEqual(resolveSustainedDurationClock(
+    'combat', julingDisk, action({ type: 'combat' }), entry({ type: 'combat', progressSeconds: 25, expedition: { phase: 'search' } }), false, 2,
+  ), { mode: 'combat', elapsedSinceSyncSeconds: 2 })
+  assert.deepEqual(resolveSustainedDurationClock(
+    'combat', julingDisk, action({ type: 'combat' }), entry({ type: 'combat', progressSeconds: 25, expedition: { phase: 'respawn' } }), false, 1.5,
+  ), { mode: 'combat', elapsedSinceSyncSeconds: 1.5 })
 
   assert.deepEqual(resolveSustainedDurationClock(
-    'combat', battlePill, action({ type: 'combat' }), entry({
+    'combat', battleDisk, action({ type: 'combat' }), entry({
       type: 'combat', progressSeconds: 25, expedition: { phase: 'combat', battleElapsedSeconds: 8 },
     }), false, 0.75,
   ), { mode: 'combat', elapsedSinceSyncSeconds: 0.75 })

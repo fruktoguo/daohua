@@ -2413,18 +2413,34 @@ interface AllyDisplayState {
  */
 const WAVE_PERMANENT_THRESHOLD_SECONDS = 900_000
 
+function hasOutOfCombatRecoveryEffect(effects: CombatBuffEntry['effects']): boolean {
+  if (!effects || effects.length === 0) return false
+  for (const effect of effects) {
+    if (effect.value !== 0
+      && (effect.channel === 'hpRegen'
+        || effect.channel === 'mpRegen'
+        || effect.channel === 'hpRegenPostRatio'
+        || effect.channel === 'mpRegenPostRatio')) {
+      return true
+    }
+  }
+  return false
+}
+
 function combatBuffToBuff(entry: CombatBuffEntry, battleElapsedSeconds: number, serverNowUnixMilliseconds: number, freeze = false): ArenaBuff {
   const remaining = Math.max(0, entry.expiresAtSeconds - battleElapsedSeconds)
   const isPermanent =
     !Number.isFinite(entry.expiresAtSeconds) ||
     entry.expiresAtSeconds >= WAVE_PERMANENT_THRESHOLD_SECONDS ||
     remaining >= WAVE_PERMANENT_THRESHOLD_SECONDS
+  // 回复类 Buff（含 hpRegen/mpRegen 等 5s 回复通道）在寻怪期照常生效并倒计时，纯战斗类 Buff 寻怪期冻结定格。
+  const shouldFreeze = freeze && !hasOutOfCombatRecoveryEffect(entry.effects)
   return {
     buffId: entry.buffId,
     name: entry.name,
     stacks: entry.stacks,
     expiresAtUnixSeconds: isPermanent ? 1e15 : serverNowUnixMilliseconds / 1000 + remaining,
-    frozenRemainingSeconds: !isPermanent && freeze ? remaining : undefined,
+    frozenRemainingSeconds: !isPermanent && shouldFreeze ? remaining : undefined,
     effects: entry.effects,
     statRatios: entry.statRatios ?? null,
   }

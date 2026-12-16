@@ -1476,6 +1476,8 @@ export interface ItemBuffEffectDefinition extends BuffModifiers {
   durationSeconds: number
   /** 是否全队共享光环（阵法类消耗品，false 时为使用者个人独立生效） */
   teamWide?: boolean
+  /** 持续效果时钟作用域（wall：寻怪期继续生效并消耗；combat：寻怪期冻结） */
+  clockScope?: 'wall' | 'combat'
 }
 
 /**

@@ -208,7 +208,19 @@ export function hasActiveSustainedEffect(
     && action.id === ENHANCE_ACTION_ID
 }
 
-/** 将非战斗行动进度、战斗存活时钟和队列暂停统一为槽位显示时钟。 */
+/** 判定持续消耗品是否归属回复类墙钟（如聚灵阵盘）：寻怪/复活等待期间亦持续生效并扣减剩余时长。 */
+export function isWallClockSustainedConsumable(item: ItemDefinition | undefined): boolean {
+  if (!item?.buffEffects || item.buffEffects.length === 0) return false
+  return item.buffEffects.some(b =>
+    b.clockScope === 'wall'
+    || (b.clockScope !== 'combat'
+      && ((b.hpRegen ?? 0) !== 0
+        || (b.mpRegen ?? 0) !== 0
+        || (b.hpRegenPostRatio ?? 0) !== 0
+        || (b.mpRegenPostRatio ?? 0) !== 0)))
+}
+
+/** 将非战斗行动进度、战斗存活时钟、回复类寻怪时钟和队列暂停统一为槽位显示时钟。 */
 export function resolveSustainedDurationClock(
   bar: AutoUseBarType,
   item: ItemDefinition | undefined,
@@ -220,8 +232,15 @@ export function resolveSustainedDurationClock(
   if (queuePaused || !entry || entry.status !== 'running') return { mode: 'frozen' }
 
   if (bar === 'combat') {
-    if (entry.expedition?.phase !== 'combat') return { mode: 'frozen' }
-    return { mode: 'combat', elapsedSinceSyncSeconds: Math.max(0, elapsedSinceSyncSeconds) }
+    const phase = entry.expedition?.phase
+    if (phase === 'combat') {
+      return { mode: 'combat', elapsedSinceSyncSeconds: Math.max(0, elapsedSinceSyncSeconds) }
+    }
+    if ((phase === 'initial-search' || phase === 'search' || phase === 'respawn')
+      && isWallClockSustainedConsumable(item)) {
+      return { mode: 'combat', elapsedSinceSyncSeconds: Math.max(0, elapsedSinceSyncSeconds) }
+    }
+    return { mode: 'frozen' }
   }
 
   if (!hasActiveSustainedEffect(item, action, bar)) return { mode: 'frozen' }
