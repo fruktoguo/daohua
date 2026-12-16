@@ -33,6 +33,10 @@ public sealed class ActionParticipationSessionEngine
     private bool _hasCastingRemainingConsumableTrigger;
     /// <summary>共享钱包脏标记：余额自上次战斗推进后变更过时置位，下一边界以外部事实唤醒受库存门控的槽位。</summary>
     private bool _walletDirty;
+    /// <summary>当前战局内已对持续消耗品槽完成扣减的战斗时钟游标。</summary>
+    private double _battleSustainedDrainedUntil;
+    /// <summary>本窗口内是否有持续消耗品槽在战斗扣减中耗尽归零，用于窗末立刻触发补能复查。</summary>
+    private bool _sustainedDepletedThisWindow;
     private readonly Dictionary<(int MemberIndex, AssetKey Asset), double> _workingWallet = [];
     private readonly Dictionary<(int MemberIndex, AssetKey Asset), double> _offlineReserves = [];
     private readonly Dictionary<(int MemberIndex, AssetKey Asset), double> _assetDeltas = [];
@@ -180,8 +184,7 @@ public sealed class ActionParticipationSessionEngine
             if (spec.Members[i].ConsumableSlots is { Count: > 0 } slots)
                 foreach (var slot in slots)
                     (ledger ??= []).Add(new SessionConsumableSlot(i, slot.ItemId, slot.Group, slot.SlotIndex,
-                        slot.CooldownUntilUnixSeconds, slot.SustainedRemainingSeconds > 0
-                            ? spec.StartedAtUnixSeconds + slot.SustainedRemainingSeconds : 0));
+                        slot.CooldownUntilUnixSeconds, slot.SustainedRemainingSeconds));
         _consumables = ledger?.ToArray();
         BuildWakeMasks();
         SynchronizeViews();
@@ -417,9 +420,12 @@ public sealed class ActionParticipationSessionEngine
         var stats = engine.Canonical.Duel.ReportFor(engine.Action.Id)!.CombatStats;
         foreach (var row in document.CombatStats) stats.Import(row);
         if (document.EndsAtUnixSeconds is null && document.Expedition.Phase == CombatExpeditionPhase.Combat)
+        {
             engine._battle = CombatActionRules.RestoreCombatBattle(engine.Canonical, engine.Action,
                 CombatActionRules.ResolveEncounter(catalog, document.Expedition.EncounterId), catalog,
                 deferTraitReconciliation);
+            engine._battleSustainedDrainedUntil = engine._battle.ElapsedSeconds;
+        }
         foreach (var collector in engine._collectors) collector.Reset();
         engine.SynchronizeViews();
         return engine;
@@ -597,6 +603,7 @@ public sealed class ActionParticipationSessionEngine
             // 事件驱动：窗口恰停在冷却/持续到期唤醒边界时同刻复查，战外由 EvaluateConsumables 内部闸回。
             else if (PendingConsumableWake(ToUnix(cursor)))
             {
+                _sustainedDepletedThisWindow = false;
                 EvaluateConsumableCascade(cursor, tags);
             }
             // 窗口末即时打击符箓清空本波末敌时，同刻执行零预算波次收尾与秘境终局裁决，防止残留非 Running 的 _battle 引发 0ms 空转或漏判通关。
@@ -730,14 +737,15 @@ public sealed class ActionParticipationSessionEngine
             var entryAt = from.AddSecondsExact((target - from).TotalSeconds - (remaining - preparationSeconds));
             if (!TryChargeDungeonStartEnergy(dungeonId, entryAt))
             {
-                AdvancePreparationResources(preparationSeconds);
+                AdvancePreparationResources(preparationSeconds, entryAt);
                 SynchronizeViews();
                 return Math.Max(0, remaining - preparationSeconds);
             }
             Action.Expedition = Action.Expedition! with { DungeonEnergyCharged = true };
         }
         var wasRespawning = expedition.Phase == CombatExpeditionPhase.Respawning;
-        AdvancePreparationResources(preparationSeconds);
+        var prepEndAt = from.AddSecondsExact((target - from).TotalSeconds - (remaining - preparationSeconds));
+        AdvancePreparationResources(preparationSeconds, prepEndAt);
         var step = CombatActionRules.AdvanceCombatPreparation(Canonical, Action,
             _catalog.Actions.Get(_spec.ActionId), _catalog, null, from, target, remaining, mutation,
             participation: tags);
@@ -766,6 +774,7 @@ public sealed class ActionParticipationSessionEngine
         _battle = step.Battle;
         if (_battle is { } enteredBattle)
         {
+            _battleSustainedDrainedUntil = enteredBattle.ElapsedSeconds;
             Canonical.Resources.Hitpoints = enteredBattle.Player.Hitpoints;
             Canonical.Resources.Manapoints = enteredBattle.Player.Manapoints;
             Canonical.Combat.Skills = PlayerCombatSkillState.FromCombatant(enteredBattle.Player, enteredBattle.ElapsedSeconds);
@@ -775,7 +784,7 @@ public sealed class ActionParticipationSessionEngine
             if (_scheduleMode == ConsumableScheduleMode.PeriodicTick
                 && ToUnix(entryAt) >= _nextConsumableEvaluation - 1e-9) _nextConsumableEvaluation += 5;
             EvaluateConsumableCascade(entryAt, tags);
-            OverlaySessionSustained(ToUnix(entryAt));
+            OverlaySessionSustained();
         }
         SynchronizeViews();
         return step.RemainingSeconds;
@@ -799,11 +808,20 @@ public sealed class ActionParticipationSessionEngine
         if (_scheduleMode == ConsumableScheduleMode.EventDriven && _battle is null) return 0;
         var activated = 0;
         var now = ToUnix(at);
+        if (_battle is not null)
+        {
+            var pendingBattleSeconds = Math.Max(0, _battle.ElapsedSeconds - _battleSustainedDrainedUntil);
+            if (pendingBattleSeconds > 0)
+            {
+                DrainSessionSustainedSlots(pendingBattleSeconds, at, wallClockOnly: false);
+                _battleSustainedDrainedUntil = _battle.ElapsedSeconds;
+            }
+        }
         if (_battle is { Outcome: CombatOutcome.Running }
             && (wakeDelta is null || (wakeDelta.Value.AllyUnion & UnitChannel.Alive) != 0)
-            && HasActiveSustainedConsumable(now))
+            && HasActiveSustainedConsumable())
         {
-            OverlaySessionSustained(now);
+            OverlaySessionSustained();
         }
         for (var s = 0; s < _consumables.Length; s++)
         {
@@ -822,6 +840,7 @@ public sealed class ActionParticipationSessionEngine
             }
             else if (EvaluateInstant(s, row, item, consumable, at, now)) activated++;
         }
+        _sustainedDepletedThisWindow = false;
         return activated;
     }
 
@@ -830,17 +849,10 @@ public sealed class ActionParticipationSessionEngine
         ConsumableDefinition consumable, DateTimeOffset at, double now)
     {
         if (_battle is not null && _battle.PlayerAllies[row.MemberIndex].IsTimeFrozen) return false;
-        if (row.SustainedExpiresAtUnixSeconds > 0 && row.SustainedExpiresAtUnixSeconds <= now)
-        {
-            _consumables![index] = row = row with { SustainedExpiresAtUnixSeconds = 0, CooldownUntilUnixSeconds = 0 };
-            OverlaySessionSustained(now);
-            _collectors[row.MemberIndex].Events.Add(new(at, "auto-use.depleted",
-                $"{item.Name} 的持续时间已耗尽。", _spec.ActionId));
-        }
-        if (_battle is not { Outcome: CombatOutcome.Running } || row.SustainedExpiresAtUnixSeconds > 0
+        if (_battle is not { Outcome: CombatOutcome.Running } || row.SustainedRemainingSeconds > 1e-7
             || AvailableQuantity(row.MemberIndex, row.ItemId) < 1) return false;
         var caster = _battle.PlayerAllies[row.MemberIndex];
-        // 倒地成员不再充能新周期（与单人 Hitpoints<=0 跳过同口径）；已生效周期按墙钟照常耗竭。
+        // 倒地成员不再充能新周期（与单人 Hitpoints<=0 跳过同口径）；已生效周期按对应时钟照常耗竭。
         if (!caster.IsAlive) return false;
         // 小组会话同样按物品 ID 读取该成员的自定义条件（组队冻结槽只冻结槽配置与时钟，不冻结条件本体）。
         var triggerList = ConsumableTriggerResolver.Resolve(item.Id.Value, consumable,
@@ -853,9 +865,9 @@ public sealed class ActionParticipationSessionEngine
         }
         SpendBalance(row.MemberIndex, row.ItemId);
         _consumables![index] = _consumables![index] with {
-            SustainedExpiresAtUnixSeconds = now + consumable.DurationSeconds,
+            SustainedRemainingSeconds = consumable.DurationSeconds,
             CooldownUntilUnixSeconds = 0 };
-        OverlaySessionSustained(now);
+        OverlaySessionSustained();
         SpendConsumable(row.MemberIndex, item, at, now,
             $"自动使用 {item.Name}，可生效 {consumable.DurationSeconds:0.######} 秒。");
         return true;
@@ -875,16 +887,18 @@ public sealed class ActionParticipationSessionEngine
         var shieldMaxHpRatio = Read(raw, "shieldMaxHpRatio");
         var hasCleanse = consumable.CleanseAllDebuffs || consumable.CleanseDebuffCount > 0;
         var hasBuffs = raw.TryGetProperty("buffs", out var buffs) && buffs.ValueKind == JsonValueKind.Array;
-        var hasCombatOnlyBlockBuff = false;
+        var hasWallClockBuff = false;
+        var hasCombatClockBuff = false;
         if (hasBuffs)
         {
             foreach (var buff in buffs.EnumerateArray())
             {
-                if (Read(buff, "nextHitDamageBlockRatio") > 0)
-                {
-                    hasCombatOnlyBlockBuff = true;
-                    break;
-                }
+                if (buff.ValueKind != JsonValueKind.Object) continue;
+                var parsedEffects = BuffEffectParser.Parse(buff, 1.0);
+                if (BuffEffectRegistry.ResolveClockScope(buff, parsedEffects) == BuffClockScope.WallClock)
+                    hasWallClockBuff = true;
+                else
+                    hasCombatClockBuff = true;
             }
         }
         var strike = consumable.Strike;
@@ -893,7 +907,7 @@ public sealed class ActionParticipationSessionEngine
         // 施放方与敌方上下文：战斗相位取 canonical 单位；非战斗相位以冻结面板+成员资源装配（无敌方目标）。
         // 求值单位只是只读替身，不能进入回血/Buff/打击的写路径——那些只认战内真单位或成员资源池。
         CombatantState? caster = _battle?.PlayerAllies[memberIndex];
-        if ((shieldMaxHpRatio > 0 || hasCleanse || hasCombatOnlyBlockBuff) && (!hasBuffs || hasCombatOnlyBlockBuff) && hp == 0 && hpRegenRatio == 0 && mp == 0 && strike is null
+        if ((shieldMaxHpRatio > 0 || hasCleanse || hasCombatClockBuff) && !hasWallClockBuff && hp == 0 && hpRegenRatio == 0 && mp == 0 && strike is null
             && _battle is not { Outcome: CombatOutcome.Running })
             return false;
         // 倒地或时间冻结单位不吃药、不打符，现有持续周期按单位冻结时钟顺延。
@@ -1058,12 +1072,12 @@ public sealed class ActionParticipationSessionEngine
         if (hasBuffs)
             foreach (var buff in buffs.EnumerateArray())
             {
+                if (buff.ValueKind != JsonValueKind.Object) continue;
                 var buffId = buff.GetProperty("buffId").GetString()!;
                 var duration = Read(buff, "durationSeconds");
                 if (duration <= 0) continue;
                 var effects = BuffEffectParser.Parse(buff, 1.0);
-                var resetOnWave = (buff.TryGetProperty("resetOnWave", out var rw) && rw.ValueKind == JsonValueKind.True)
-                    || Read(buff, "nextHitDamageBlockRatio") > 0;
+                var resetOnWave = BuffEffectRegistry.IsResetOnWave(buff, effects);
                 if (caster is not null)
                 {
                     CombatBuffTags.Refresh(_battle!, caster, new CombatBuffState(buffId, _battle!.ElapsedSeconds + duration,
@@ -1108,7 +1122,7 @@ public sealed class ActionParticipationSessionEngine
         }
     }
 
-    /// <summary>单成员时间冻结期间同步顺延该成员的战斗自动消耗品冷却与持续生效截止时刻。</summary>
+    /// <summary>单成员时间冻结期间同步顺延该成员的战斗自动消耗品冷却与持续剩余时长（抵消本段战斗时钟扣减）。</summary>
     internal void ShiftFrozenMemberConsumableCooldowns(int memberIndex, double dt)
     {
         if (dt <= 0 || _consumables is null) return;
@@ -1117,9 +1131,9 @@ public sealed class ActionParticipationSessionEngine
             var slot = _consumables[i];
             if (slot.MemberIndex != memberIndex) continue;
             var cd = slot.CooldownUntilUnixSeconds > 0 ? slot.CooldownUntilUnixSeconds + dt : slot.CooldownUntilUnixSeconds;
-            var sus = slot.SustainedExpiresAtUnixSeconds > 0 ? slot.SustainedExpiresAtUnixSeconds + dt : slot.SustainedExpiresAtUnixSeconds;
-            if (cd != slot.CooldownUntilUnixSeconds || sus != slot.SustainedExpiresAtUnixSeconds)
-                _consumables[i] = slot with { CooldownUntilUnixSeconds = cd, SustainedExpiresAtUnixSeconds = sus };
+            var sus = slot.SustainedRemainingSeconds > 0 ? slot.SustainedRemainingSeconds + dt : slot.SustainedRemainingSeconds;
+            if (cd != slot.CooldownUntilUnixSeconds || sus != slot.SustainedRemainingSeconds)
+                _consumables[i] = slot with { CooldownUntilUnixSeconds = cd, SustainedRemainingSeconds = sus };
         }
     }
 
@@ -1143,7 +1157,7 @@ public sealed class ActionParticipationSessionEngine
                 continue;
             if (consumable is { IsContinuous: true, DurationSeconds: > 0 })
             {
-                if (row.SustainedExpiresAtUnixSeconds > nowUnix) continue;
+                if (row.SustainedRemainingSeconds > 1e-7) continue;
             }
             else if (row.CooldownUntilUnixSeconds > nowUnix)
             {
@@ -1160,22 +1174,63 @@ public sealed class ActionParticipationSessionEngine
     }
 
     /// <summary>
-    /// 事件驱动唤醒边界：战斗相位中最近的冷却/持续到期墙钟；无待唤醒时返回 +∞，
-    /// 此时窗口由回复与相位边界主导，战外天然零消耗品判定。
+    /// 事件驱动唤醒边界：
+    /// 交战相位纳入全部冷却与启用中持续槽的到期时刻；
+    /// 非交战准备相位（寻怪/复活等待）仅纳入回复类（WallClock）持续槽与回复类携带 Buff 的到期时刻，
+    /// 纯战斗阵盘与纯战斗符咒 Buff 在寻怪期完全冻结不产生唤醒边界。
     /// </summary>
     private double ConsumableWakeUnix(double now)
     {
         if (_scheduleMode == ConsumableScheduleMode.PeriodicTick) return _nextConsumableEvaluation;
-        if (_battle is null) return double.PositiveInfinity;
         var wake = double.PositiveInfinity;
-        if (_consumables is { } rows)
-            foreach (var row in rows)
+        if (_battle is not null)
+        {
+            if (_consumables is { } rows)
             {
-                if (row.CooldownUntilUnixSeconds > now) wake = Math.Min(wake, row.CooldownUntilUnixSeconds);
-                if (row.SustainedExpiresAtUnixSeconds > now) wake = Math.Min(wake, row.SustainedExpiresAtUnixSeconds);
+                var elapsedSinceDrain = Math.Max(0, _battle.ElapsedSeconds - _battleSustainedDrainedUntil);
+                foreach (var row in rows)
+                {
+                    if (row.CooldownUntilUnixSeconds > now) wake = Math.Min(wake, row.CooldownUntilUnixSeconds);
+                    var remaining = row.SustainedRemainingSeconds - elapsedSinceDrain;
+                    if (remaining > 1e-9)
+                        wake = Math.Min(wake, now + Math.Max(remaining, TimeSpan.FromTicks(1).TotalSeconds));
+                }
             }
+            return wake;
+        }
+        // 非交战相位：仅回复类持续槽与回复类携带 Buff 继续流逝，需要按其到期点切分窗口以对齐 5 秒自然回复。
+        if (_consumables is { } prepRows)
+        {
+            foreach (var row in prepRows)
+            {
+                if (row.SustainedRemainingSeconds > 1e-9 && IsWallClockSustainedRow(row))
+                    wake = Math.Min(wake, now + Math.Max(row.SustainedRemainingSeconds, TimeSpan.FromTicks(1).TotalSeconds));
+            }
+        }
+        ConsiderWallClockCarryWake(Canonical.Combat.Buffs, now, ref wake);
+        if (Action.Expedition?.Allies is { Count: > 0 } allies)
+        {
+            for (var i = 0; i < allies.Count; i++)
+                ConsiderWallClockCarryWake(allies[i].CombatBuffs, now, ref wake);
+        }
         return wake;
     }
+
+    private static void ConsiderWallClockCarryWake(PlayerCombatBuffState? carried, double now, ref double wake)
+    {
+        if (carried is not { Buffs.Count: > 0 }) return;
+        for (var i = 0; i < carried.Buffs.Count; i++)
+        {
+            var entry = carried.Buffs[i];
+            if (entry.RemainingSeconds > 1e-9 && BuffEffectRegistry.ResolveClockScope(entry.Effects) == BuffClockScope.WallClock)
+                wake = Math.Min(wake, now + Math.Max(entry.RemainingSeconds, TimeSpan.FromTicks(1).TotalSeconds));
+        }
+    }
+
+    private bool IsWallClockSustainedRow(SessionConsumableSlot row)
+        => _catalog.Items.TryGetValue(new ItemId(row.ItemId), out var item)
+            && item.Consumable is { IsContinuous: true, DurationSeconds: > 0, Durable: false } consumable
+            && CombatActionRules.IsWallClockSustainedItem(_catalog, item, consumable);
 
     /// <summary>
     /// 将消耗品唤醒墙钟秒数换算为推进至首个 <c>ToUnix(candidate) &gt;= targetUnix</c>（且 <c>candidate &gt; cursor</c>）
@@ -1195,13 +1250,13 @@ public sealed class ActionParticipationSessionEngine
         return (candidate - cursor).Ticks;
     }
 
-    /// <summary>检查是否有槽位时钟已越过当前时刻（冷却/持续到期），需要在窗口边界复查。</summary>
+    /// <summary>检查是否有槽位时钟已越过当前时刻（冷却到期或本窗刚耗尽持续槽），需要在交战窗口边界复查。</summary>
     private bool PendingConsumableWake(double now)
     {
-        if (_consumables is not { } rows) return false;
+        if (_battle is null || _consumables is not { } rows) return false;
+        if (_sustainedDepletedThisWindow) return true;
         foreach (var row in rows)
-            if ((row.CooldownUntilUnixSeconds > 0 && row.CooldownUntilUnixSeconds <= now + 1e-9)
-                || (row.SustainedExpiresAtUnixSeconds > 0 && row.SustainedExpiresAtUnixSeconds <= now + 1e-9))
+            if (row.CooldownUntilUnixSeconds > 0 && row.CooldownUntilUnixSeconds <= now + 1e-9)
                 return true;
         return false;
     }
@@ -1250,23 +1305,60 @@ public sealed class ActionParticipationSessionEngine
         throw new DomainException(DomainErrorCode.InvariantViolation, "会话消耗品共享余额不足。");
     }
 
-    private bool HasActiveSustainedConsumable(double nowUnix)
+    private bool HasActiveSustainedConsumable()
     {
         if (_consumables is null) return false;
         for (var i = 0; i < _consumables.Length; i++)
         {
-            if (_consumables[i].SustainedExpiresAtUnixSeconds > nowUnix)
+            if (_consumables[i].SustainedRemainingSeconds > 1e-7)
                 return true;
         }
         return false;
     }
 
     /// <summary>
-    /// 波次入场后的台账覆盖：spec 定格只注入开打时已充能的持续 Buff，
-    /// 台账是权威——仅对“当前没有任何有效槽位覆盖”的目标单位清理过期/未充能持续 Buff，
-    /// 再把存续/新充能槽按墙钟剩余重注入（避免后序队友空槽反手抹除前序队友已激活的全队阵盘）。
+    /// 按已推进秒数扣减组队会话的持续消耗品剩余时长：
+    /// 交战期扣减全部活跃槽（<paramref name="wallClockOnly"/>=false）；
+    /// 寻怪/复活准备期仅扣减回复类持续槽（<paramref name="wallClockOnly"/>=true，如聚灵阵盘），纯战斗阵盘保持冻结。
     /// </summary>
-    private void OverlaySessionSustained(double nowUnix)
+    private bool DrainSessionSustainedSlots(double seconds, DateTimeOffset at, bool wallClockOnly)
+    {
+        if (seconds <= 0 || _consumables is null) return false;
+        var anyDepleted = false;
+        for (var i = 0; i < _consumables.Length; i++)
+        {
+            var row = _consumables[i];
+            if (row.SustainedRemainingSeconds <= 0) continue;
+            if (!_catalog.Items.TryGetValue(new ItemId(row.ItemId), out var item)
+                || item.Consumable is not { IsContinuous: true, DurationSeconds: > 0, Durable: false } consumable)
+                continue;
+            if (wallClockOnly && !CombatActionRules.IsWallClockSustainedItem(_catalog, item, consumable))
+                continue;
+            var remaining = row.SustainedRemainingSeconds - seconds;
+            if (remaining <= 1e-7) remaining = 0d;
+            _consumables[i] = row with { SustainedRemainingSeconds = remaining };
+            if (remaining > 0) continue;
+            anyDepleted = true;
+            _collectors[row.MemberIndex].Events.Add(new(at, "auto-use.depleted",
+                $"{item.Name} 的持续时间已耗尽。", _spec.ActionId));
+        }
+        if (anyDepleted)
+        {
+            if (_battle is not null)
+            {
+                _sustainedDepletedThisWindow = true;
+                OverlaySessionSustained();
+            }
+        }
+        return anyDepleted;
+    }
+
+    /// <summary>
+    /// 波次入场与耗尽/补能后的台账覆盖：台账剩余秒数是唯一权威——
+    /// 仅对“当前没有任何有效槽位覆盖”的目标单位清理过期/未充能持续 Buff，
+    /// 再把存续/新充能槽按剩余战斗秒数重注入（避免后序队友空槽反手抹除前序队友已激活的全队阵盘）。
+    /// </summary>
+    private void OverlaySessionSustained()
     {
         if (_consumables is null || _battle is null) return;
         var cleared = new HashSet<(int UnitIndex, string BuffId)>();
@@ -1274,7 +1366,7 @@ public sealed class ActionParticipationSessionEngine
         for (var s = 0; s < _consumables.Length; s++)
         {
             var row = _consumables[s];
-            var remaining = row.SustainedExpiresAtUnixSeconds - nowUnix;
+            var remaining = row.SustainedRemainingSeconds;
             if (!TryGetSustainedBuffs(row.ItemId, out var baseTeamWide, out var buffs)) continue;
             foreach (var buff in buffs.EnumerateArray())
             {
@@ -1288,7 +1380,7 @@ public sealed class ActionParticipationSessionEngine
                     if (!teamWide && u != row.MemberIndex) continue;
                     var key = (u, buffId);
                     cleared.Add(key);
-                    if (remaining <= 0 || !_battle.PlayerAllies[u].IsAlive) continue;
+                    if (remaining <= 1e-7 || !_battle.PlayerAllies[u].IsAlive) continue;
                     if (!best.TryGetValue(key, out var prev) || remaining > prev.RemainingSeconds)
                     {
                         if (!parsedEffectsReady)
@@ -1467,7 +1559,7 @@ public sealed class ActionParticipationSessionEngine
         => buff.TryGetProperty("name", out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? buffId : buffId;
 
-    private void AdvancePreparationResources(double seconds)
+    private void AdvancePreparationResources(double seconds, DateTimeOffset endAt)
     {
         var expedition = Action.Expedition!;
         var allies = expedition.Allies?.ToArray() ?? [];
@@ -1475,7 +1567,9 @@ public sealed class ActionParticipationSessionEngine
         {
             var member = _members[i];
             var hpBefore = member.Resources.Hitpoints;
-            ActionExecutionRules.CompleteResourceRegeneration(member, _catalog, seconds, regenerateAllies: false);
+            var prepBonus = ComputeMemberPreparationRegenBonus(i, allies);
+            ActionExecutionRules.CompleteResourceRegeneration(member, _catalog, seconds, regenerateAllies: false,
+                searchSustainedRegen: prepBonus);
             if (i == 0)
             {
                 if (member.Resources.Hitpoints <= 0 && expedition.PlayerRespawnAtSeconds is { } remainingSelf)
@@ -1484,13 +1578,17 @@ public sealed class ActionParticipationSessionEngine
                     if (next <= 0)
                     {
                         member.Resources.Hitpoints = member.Resources.MaxHitpoints;
-                        expedition = expedition with { PlayerHitpoints = member.Resources.MaxHitpoints, PlayerRespawnAtSeconds = null };
+                        expedition = expedition with { PlayerHitpoints = member.Resources.MaxHitpoints, PlayerManapoints = member.Resources.Manapoints, PlayerRespawnAtSeconds = null };
                         _collectors[0].Events.Add(new(_advancedAt, "combat.respawned", "复活完成，气血与灵力恢复。", _spec.ActionId));
                     }
                     else
                     {
-                        expedition = expedition with { PlayerRespawnAtSeconds = next };
+                        expedition = expedition with { PlayerHitpoints = member.Resources.Hitpoints, PlayerManapoints = member.Resources.Manapoints, PlayerRespawnAtSeconds = next };
                     }
+                }
+                else
+                {
+                    expedition = expedition with { PlayerHitpoints = member.Resources.Hitpoints, PlayerManapoints = member.Resources.Manapoints };
                 }
                 continue;
             }
@@ -1522,14 +1620,121 @@ public sealed class ActionParticipationSessionEngine
                 allies[index] = allies[index] with { State = allyState };
             }
         }
+        // 5 秒自然回复结算完毕后再扣减寻怪期回复类持续槽（如聚灵阵盘）与回复类携带 Buff（如止血散/顺气丸）：
+        // 保证恰在 5 秒边界到期的回复效果仍计入该跳回复，与战外 ActiveBuff 及战内周期同序。
+        if (seconds > 0)
+        {
+            DrainSessionSustainedSlots(seconds, endAt, wallClockOnly: true);
+            if (!Canonical.Combat.Buffs.IsEmpty)
+                Canonical.Combat.Buffs = DrainWallClockCarriedBuffs(Canonical.Combat.Buffs, seconds);
+            for (var i = 0; i < allies.Length; i++)
+            {
+                if (allies[i].CombatBuffs is { IsEmpty: false } allyBuffs)
+                    allies[i] = allies[i] with { CombatBuffs = DrainWallClockCarriedBuffs(allyBuffs, seconds) };
+            }
+        }
         Action.Expedition = allies.Length > 0 ? expedition with { Allies = allies } : expedition;
+    }
+
+    /// <summary>汇总单名成员在非交战准备期可享用的回复类（WallClock）持续消耗品槽与回复类携带 Buff 5 秒回复加成。</summary>
+    private SustainedRegenBonus ComputeMemberPreparationRegenBonus(int memberIndex, ExpeditionAllyState[] allies)
+    {
+        double hpFlat = 0, mpFlat = 0, hpPost = 0, mpPost = 0;
+        HashSet<string>? seenBuffs = null;
+        if (_consumables is { Length: > 0 })
+        {
+            for (var s = 0; s < _consumables.Length; s++)
+            {
+                var row = _consumables[s];
+                if (row.SustainedRemainingSeconds <= 1e-7) continue;
+                if (!TryGetSustainedBuffs(row.ItemId, out var baseTeamWide, out var buffs)) continue;
+                foreach (var buff in buffs.EnumerateArray())
+                {
+                    if (buff.ValueKind != JsonValueKind.Object) continue;
+                    var teamWide = IsBuffTeamWide(baseTeamWide, buff);
+                    if (!teamWide && row.MemberIndex != memberIndex) continue;
+                    var effects = BuffEffectParser.Parse(buff, 1.0);
+                    if (BuffEffectRegistry.ResolveClockScope(buff, effects) != BuffClockScope.WallClock || effects is not { Count: > 0 })
+                        continue;
+                    var buffId = buff.GetProperty("buffId").GetString()!;
+                    seenBuffs ??= new HashSet<string>(StringComparer.Ordinal);
+                    if (!seenBuffs.Add(buffId)) continue;
+                    AccumulateRegenEffects(effects, 1.0, ref hpFlat, ref mpFlat, ref hpPost, ref mpPost);
+                }
+            }
+        }
+        var carried = memberIndex == 0
+            ? Canonical.Combat.Buffs
+            : allies.FirstOrDefault(a => a.MemberIndex == memberIndex)?.CombatBuffs;
+        if (carried is { Buffs.Count: > 0 })
+        {
+            for (var i = 0; i < carried.Buffs.Count; i++)
+            {
+                var entry = carried.Buffs[i];
+                if (entry.RemainingSeconds <= 1e-7 || entry.Effects is not { Count: > 0 }) continue;
+                if (BuffEffectRegistry.ResolveClockScope(entry.Effects) != BuffClockScope.WallClock) continue;
+                seenBuffs ??= new HashSet<string>(StringComparer.Ordinal);
+                if (!seenBuffs.Add(entry.BuffId)) continue;
+                AccumulateRegenEffects(entry.Effects, entry.Stacks, ref hpFlat, ref mpFlat, ref hpPost, ref mpPost);
+            }
+        }
+        return new SustainedRegenBonus(hpFlat, mpFlat, hpPost, mpPost);
+    }
+
+    private static void AccumulateRegenEffects(IReadOnlyList<BuffEffect> effects, double stacks,
+        ref double hpFlat, ref double mpFlat, ref double hpPost, ref double mpPost)
+    {
+        for (var i = 0; i < effects.Count; i++)
+        {
+            var effect = effects[i];
+            var info = BuffEffectRegistry.Info(effect.Channel);
+            var value = info.StackMode == BuffEffectStackMode.PerStack ? effect.Value * stacks : effect.Value;
+            switch (effect.Channel)
+            {
+                case BuffEffectChannel.HpRegen: hpFlat += value; break;
+                case BuffEffectChannel.MpRegen: mpFlat += value; break;
+                case BuffEffectChannel.HpRegenPostRatio: hpPost += value; break;
+                case BuffEffectChannel.MpRegenPostRatio: mpPost += value; break;
+            }
+        }
+    }
+
+    /// <summary>仅扣减回复类（WallClock）跨波携带 Buff 的剩余秒数并移除到期条目；纯战斗类（CombatClock）保持冻结。</summary>
+    private static PlayerCombatBuffState DrainWallClockCarriedBuffs(PlayerCombatBuffState carried, double seconds)
+    {
+        if (carried.IsEmpty || seconds <= 0) return carried;
+        List<CombatBuffCarry>? updated = null;
+        for (var i = 0; i < carried.Buffs.Count; i++)
+        {
+            var entry = carried.Buffs[i];
+            if (BuffEffectRegistry.ResolveClockScope(entry.Effects) != BuffClockScope.WallClock)
+            {
+                updated?.Add(entry);
+                continue;
+            }
+            if (updated is null)
+            {
+                updated = new List<CombatBuffCarry>(carried.Buffs.Count);
+                for (var j = 0; j < i; j++) updated.Add(carried.Buffs[j]);
+            }
+            var remaining = entry.RemainingSeconds - seconds;
+            if (remaining > 1e-7)
+                updated.Add(entry with { RemainingSeconds = remaining });
+        }
+        return updated is null
+            ? carried
+            : updated.Count == 0 ? PlayerCombatBuffState.Empty : new PlayerCombatBuffState(updated);
     }
 
     private double AdvanceBattle(DateTimeOffset from, DateTimeOffset target, double remaining, ParticipationSessionTags? tags)
     {
         var definition = _catalog.Actions.Get(_spec.ActionId);
         var encounter = CombatActionRules.ResolveEncounter(_catalog, Action.Expedition!.EncounterId);
-        _battle ??= CombatActionRules.RestoreCombatBattle(Canonical, Action, encounter, _catalog);
+        if (_battle is null)
+        {
+            _battle = CombatActionRules.RestoreCombatBattle(Canonical, Action, encounter, _catalog);
+            _battleSustainedDrainedUntil = _battle.ElapsedSeconds;
+        }
         var host = tags?.Bind(_battle);
         var dispatcher = tags is null ? null : EcsCombatPhaseDispatcher.Instance;
         var before = CombatActionRules.CaptureCombatState(_battle, Action.Expedition!);
@@ -1553,9 +1758,8 @@ public sealed class ActionParticipationSessionEngine
             if (_battle.Outcome == CombatOutcome.Running
                 && ((result.PlayerRespawnTimestamps is { Count: > 0 }) || (result.AllyRespawnMarks is { Count: > 0 })))
             {
-                var nowUnix = ToUnix(from.AddSecondsExact(Math.Max(0, _battle.ElapsedSeconds - battleFrom)));
-                if (HasActiveSustainedConsumable(nowUnix))
-                    OverlaySessionSustained(nowUnix);
+                if (HasActiveSustainedConsumable())
+                    OverlaySessionSustained();
             }
         }
         CombatAdvanceCount++;
@@ -1571,6 +1775,13 @@ public sealed class ActionParticipationSessionEngine
     {
         var (from, target, remaining, before, completedRepeatsBefore, result, definition, encounter) = settlement;
         var battle = _battle ?? throw new InvalidOperationException("组队结算缺少共享战斗。");
+        var tailDrain = Math.Max(0, battle.ElapsedSeconds - _battleSustainedDrainedUntil);
+        if (tailDrain > 0)
+        {
+            var drainAt = from.AddSecondsExact(Math.Clamp(battle.ElapsedSeconds - before.BattleElapsedSeconds, 0, remaining));
+            DrainSessionSustainedSlots(tailDrain, drainAt, wallClockOnly: false);
+            _battleSustainedDrainedUntil = battle.ElapsedSeconds;
+        }
         // 仅结算阶段创建成员视角；这些状态从不进入 AdvanceTo，不能再次消费随机流或触发器。
         for (var i = 1; i < _members.Length; i++)
         {
@@ -1594,7 +1805,11 @@ public sealed class ActionParticipationSessionEngine
                 member.Resources.RegenCarrySeconds = 0;
         }
         var outcome = battle.Outcome;
-        if (outcome != CombatOutcome.Running) _battle = null;
+        if (outcome != CombatOutcome.Running)
+        {
+            _battle = null;
+            _sustainedDepletedThisWindow = false;
+        }
         if (_spec.DungeonId is { } dungeonId && outcome != CombatOutcome.Running)
         {
             var endAt = from.AddSecondsExact((target - from).TotalSeconds - next);

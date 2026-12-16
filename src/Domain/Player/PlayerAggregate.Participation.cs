@@ -165,7 +165,7 @@ public sealed partial class PlayerAggregate
                     && slot.Group == clock.Group && slot.SlotIndex == clock.SlotIndex && slot.ItemId == clock.ItemId);
                 if (index < 0) continue;
                 var slot = Settings.AutoUseSlots[index];
-                var remaining = Math.Max(0, clock.SustainedExpiresAtUnixSeconds - now);
+                var remaining = Math.Max(0, clock.SustainedRemainingSeconds);
                 if (slot.CooldownUntilUnixSeconds == clock.CooldownUntilUnixSeconds
                     && slot.RemainingDurationSeconds == remaining) continue;
                 Settings.AutoUseSlots[index] = slot with

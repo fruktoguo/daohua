@@ -124,7 +124,9 @@ public static class StaticGameCatalogMapper
                     magicResistancePostRatio = ReadDouble(b, "magicResistancePostRatio", 0),
                     threatPoints = ReadDouble(b, "threatPoints", 0),
                     nextHitDamageBlockRatio = ReadDouble(b, "nextHitDamageBlockRatio", 0),
-                    nextHitDamageBlockMaxHpRatio = ReadDouble(b, "nextHitDamageBlockMaxHpRatio", 0)
+                    nextHitDamageBlockMaxHpRatio = ReadDouble(b, "nextHitDamageBlockMaxHpRatio", 0),
+                    clockScope = BuffEffectRegistry.ResolveClockScope(b, BuffEffectParser.Parse(b, 1.0)) == BuffClockScope.WallClock
+                        ? "wall" : "combat"
                 }).ToArray()
                 : [];
 

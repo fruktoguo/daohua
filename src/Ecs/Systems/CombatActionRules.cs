@@ -299,6 +299,12 @@ internal static class CombatActionRules
             remainingSeconds -= step;
             action.Expedition = expedition with { PhaseElapsedSeconds = expedition.PhaseElapsedSeconds + step };
             action.ProgressSeconds = action.Expedition.PhaseElapsedSeconds;
+            if (step > 0 && action.Participation?.Spec is null)
+            {
+                DrainCombatSustainedSlots(player, gameData, step,
+                    from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds),
+                    definition.Id, ref events, wallClockOnly: true);
+            }
             if (action.ProgressSeconds + 1e-9 < expedition.PhaseDurationSeconds)
             {
                 if (step > 0 && ActionExecutionRules.AdvanceIdleSkillResources(player, step))
@@ -329,6 +335,12 @@ internal static class CombatActionRules
         {
             var step = AdvanceCombatSearchPhase(action, remainingSeconds);
             remainingSeconds -= step;
+            if (step > 0 && action.Participation?.Spec is null)
+            {
+                DrainCombatSustainedSlots(player, gameData, step,
+                    from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds),
+                    definition.Id, ref events, wallClockOnly: true);
+            }
             if (step > 0 && ActionExecutionRules.AdvanceIdleSkillResources(player, step))
                 idleSkillChanged = true;
             var updated = action.Expedition!;
@@ -1470,8 +1482,9 @@ internal static class CombatActionRules
                     }
                 }
                 unit.ExternalBuffStacks = buffId => SumFrozenBuffStacks(member.ExternalBuffs, buffId);
-                // 持续消耗品 Buff 按开打定格注入：剩余时长按会话墙钟折算（入场时刻 - 开打时刻），
-                // 波间搜索同样消耗 Buff 时长；会话期间不补能、不扣减本地槽位（各成员推演位级一致）。
+                // 持续消耗品 Buff 按开打定格剩余秒数注入（无台账直推路径兜底）：
+                // 回复类（WallClock）按会话墙钟折算，纯战斗类（CombatClock）寻怪冻结不扣；
+                // 正式组队会话随后由 OverlaySessionSustained 按台账剩余时钟权威覆盖。
                 if (member.SustainedBuffs is { } sustained)
                 {
                     var entryAtUnix = entryAt.ToUnixTimeMilliseconds() / 1000d;
@@ -1479,7 +1492,9 @@ internal static class CombatActionRules
                     foreach (var frozen in sustained)
                     {
                         if (frozen.TeamWide) continue;
-                        var sustainedRemaining = frozen.RemainingSeconds - sessionElapsed;
+                        var sustainedRemaining = BuffEffectRegistry.ResolveClockScope(frozen.Effects) == BuffClockScope.WallClock
+                            ? frozen.RemainingSeconds - sessionElapsed
+                            : frozen.RemainingSeconds;
                         if (sustainedRemaining <= 0) continue;
                         CombatBuffTags.Set(battle, unit, new CombatBuffState(frozen.BuffId, battle.ElapsedSeconds + sustainedRemaining,
                             frozen.Stacks, frozen.Name, ResetOnWave: true,
@@ -1498,7 +1513,9 @@ internal static class CombatActionRules
                     foreach (var frozen in sustained)
                     {
                         if (!frozen.TeamWide) continue;
-                        var sustainedRemaining = frozen.RemainingSeconds - sessionElapsed;
+                        var sustainedRemaining = BuffEffectRegistry.ResolveClockScope(frozen.Effects) == BuffClockScope.WallClock
+                            ? frozen.RemainingSeconds - sessionElapsed
+                            : frozen.RemainingSeconds;
                         if (sustainedRemaining <= 0) continue;
                         for (var unitIndex = 0; unitIndex < battle.PlayerAllies.Count; unitIndex++)
                         {
@@ -2151,6 +2168,10 @@ internal static class CombatActionRules
         {
             foreach (var buff in buffsEl.EnumerateArray())
             {
+                var effects = BuffEffectParser.Parse(buff, 1.0);
+                // 仅携带战外回复通道（WallClock）的消耗品 Buff 落入战外 Active 池；纯战斗符咒 Buff（CombatClock）不污染战外墙钟。
+                if (BuffEffectRegistry.ResolveClockScope(buff, effects) != BuffClockScope.WallClock)
+                    continue;
                 var buffId = buff.GetProperty("buffId").GetString()!;
                 var duration = JsonRead.Number(buff, "durationSeconds");
                 var proposedExpiresAt = eventUnix + duration;
@@ -2168,7 +2189,7 @@ internal static class CombatActionRules
                 {
                     player.Buffs.Active.Add(new(buffId, mergedExpiresAt, 1,
                         JsonRead.Text(buff, "name") ?? buffId, item.Id.Value,
-                        Effects: BuffEffectParser.Parse(buff, 1.0)));
+                        Effects: effects));
                 }
                 player.MarkDirty(PlayerSectionKind.Buffs);
             }
@@ -2919,7 +2940,8 @@ internal static class CombatActionRules
         bool BaseTeamWide,
         bool? ExplicitTeamWide,
         string Name,
-        IReadOnlyList<BuffEffect>? Effects)
+        IReadOnlyList<BuffEffect>? Effects,
+        BuffClockScope ClockScope)
     {
         public bool IsTeamWide => BaseTeamWide && (ExplicitTeamWide ?? true);
     }
@@ -2927,6 +2949,7 @@ internal static class CombatActionRules
     private sealed class SustainedCombatCatalogCache
     {
         public readonly HashSet<string> AllBuffIds = new(StringComparer.Ordinal);
+        public readonly HashSet<string> WallClockItemIds = new(StringComparer.Ordinal);
         public readonly Dictionary<string, SustainedCombatBuffSpec[]> ByItemId = new(StringComparer.Ordinal);
     }
 
@@ -2948,6 +2971,7 @@ internal static class CombatActionRules
 
             var baseTeamWide = string.Equals(item.DisplaySubCategory, Domain.GameData.AutoUseBar.Formation, StringComparison.Ordinal);
             List<SustainedCombatBuffSpec>? list = null;
+            var isWallClock = consumable.ClockScope == BuffClockScope.WallClock;
             foreach (var buff in buffs.EnumerateArray())
             {
                 if (!buff.TryGetProperty("buffId", out var buffIdElem) || buffIdElem.ValueKind != JsonValueKind.String)
@@ -2960,14 +2984,66 @@ internal static class CombatActionRules
                         : null;
                 var name = JsonRead.Text(buff, "name") ?? buffId;
                 var effects = BuffEffectParser.Parse(buff, 1.0);
+                var scope = BuffEffectRegistry.ResolveClockScope(buff, effects);
+                if (scope == BuffClockScope.WallClock) isWallClock = true;
                 cache.AllBuffIds.Add(buffId);
-                (list ??= []).Add(new SustainedCombatBuffSpec(buffId, baseTeamWide, explicitTeamWide, name, effects));
+                (list ??= []).Add(new SustainedCombatBuffSpec(buffId, baseTeamWide, explicitTeamWide, name, effects, scope));
             }
 
+            if (isWallClock)
+                cache.WallClockItemIds.Add(item.Id.Value);
             if (list is { Count: > 0 })
                 cache.ByItemId[item.Id.Value] = list.ToArray();
         }
         return cache;
+    }
+
+    /// <summary>判定战斗持续消耗品是否归属回复类墙钟（如聚灵阵盘）：寻怪/复活等待期间亦持续生效并扣减剩余时长。</summary>
+    internal static bool IsWallClockSustainedItem(GameDataCatalog gameData, ItemDefinition item, ConsumableDefinition consumable)
+    {
+        if (consumable.ClockScope == BuffClockScope.WallClock) return true;
+        var cache = s_sustainedCombatCatalogCache.GetValue(gameData, s_buildSustainedCombatCatalogCache);
+        return cache.WallClockItemIds.Contains(item.Id.Value);
+    }
+
+    /// <summary>
+    /// 汇总玩家当前已开启的回复类战斗持续消耗品槽（如聚灵阵盘）的 5 秒自然回复加成：
+    /// 同 buffId 去重（与战内注入语义一致），供单人非交战搜寻/复活期 5 秒自然回复直接叠入。
+    /// </summary>
+    internal static SustainedRegenBonus ComputeActiveWallClockSustainedRegen(IPlayerResourceContext player, GameDataCatalog gameData)
+    {
+        var cache = s_sustainedCombatCatalogCache.GetValue(gameData, s_buildSustainedCombatCatalogCache);
+        if (cache.WallClockItemIds.Count == 0) return default;
+        var slots = player.Settings.AutoUseSlots;
+        HashSet<string>? seenBuffs = null;
+        double hpFlat = 0, mpFlat = 0, hpPost = 0, mpPost = 0;
+        for (var i = 0; i < slots.Count; i++)
+        {
+            if (!TryGetCombatSustainedSlot(player, gameData, i, out var slot, out var item, out var consumable)
+                || slot.RemainingDurationSeconds <= 1e-9
+                || !IsWallClockSustainedItem(gameData, item, consumable)
+                || !cache.ByItemId.TryGetValue(item.Id.Value, out var specs))
+                continue;
+            for (var k = 0; k < specs.Length; k++)
+            {
+                var spec = specs[k];
+                if (spec.ClockScope != BuffClockScope.WallClock || spec.Effects is not { Count: > 0 } effects)
+                    continue;
+                seenBuffs ??= new HashSet<string>(StringComparer.Ordinal);
+                if (!seenBuffs.Add(spec.BuffId)) continue;
+                for (var e = 0; e < effects.Count; e++)
+                {
+                    switch (effects[e].Channel)
+                    {
+                        case BuffEffectChannel.HpRegen: hpFlat += effects[e].Value; break;
+                        case BuffEffectChannel.MpRegen: mpFlat += effects[e].Value; break;
+                        case BuffEffectChannel.HpRegenPostRatio: hpPost += effects[e].Value; break;
+                        case BuffEffectChannel.MpRegenPostRatio: mpPost += effects[e].Value; break;
+                    }
+                }
+            }
+        }
+        return new SustainedRegenBonus(hpFlat, mpFlat, hpPost, mpPost);
     }
 
     /// <summary>
@@ -3101,14 +3177,16 @@ internal static class CombatActionRules
         CombatEncounterState battle, YuoEntity? entryOwner)
         => ReconcileSustainedCombatBuffs(player, gameData, battle, entryOwner);
 
-    /// <summary>战斗存活时钟扣减：仅对本场实际推进的战斗秒数生效。</summary>
+    /// <summary>战斗持续消耗品时长扣减：交战期扣减全部启用槽；寻怪/复活等待期仅扣减回复类（<paramref name="wallClockOnly"/>=true）。</summary>
     internal static void DrainCombatSustainedSlots(IPlayerResourceContext player, GameDataCatalog gameData,
-        double consumedBattleSeconds, DateTimeOffset at, ActionId actionId, ref SimulationEventTail? events)
+        double consumedBattleSeconds, DateTimeOffset at, ActionId actionId, ref SimulationEventTail? events,
+        bool wallClockOnly = false)
     {
         if (consumedBattleSeconds <= 0) return;
         for (var index = 0; index < player.Settings.AutoUseSlots.Count; index++)
         {
             if (!TryGetCombatSustainedSlot(player, gameData, index, out var slot, out var item, out var consumable)) continue;
+            if (wallClockOnly && !IsWallClockSustainedItem(gameData, item, consumable)) continue;
             if (slot.RemainingDurationSeconds <= 0) continue;
             var remaining = slot.RemainingDurationSeconds - consumedBattleSeconds;
             // 亚 tick（<= 1e-7s = 100ns）尾差无法被 DateTimeOffset 推进，直接归零触发耗尽与续用，避免 0-tick 死循环。

@@ -437,7 +437,7 @@ public static partial class SimulationEngine
             repeats += result.CompletedRepeats;
             windowChanged |= result.Changed || result.AssetDeltas.Count > 0;
             changed |= result.Changed;
-            var regenChanged = CompleteResourceRegeneration(player, gameData, step);
+            var regenChanged = CompleteResourceRegeneration(player, gameData, step, resourceBoundary.SearchSustainedRegen);
             windowChanged |= regenChanged;
             changed |= regenChanged;
             var stepEndUnix = now.AddSecondsExact(step).ToUnixTimeMilliseconds() / 1000d;

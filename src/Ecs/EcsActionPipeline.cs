@@ -55,6 +55,8 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal long WindowDirtyMarkFloor;
     /// <summary>当前自然资源窗口开窗准备阶段是否已产生可见状态变更。</summary>
     internal bool WindowPlanChanged;
+    /// <summary>当前窗口起点定格的非交战回复类持续消耗品加成（确保恰在 5 秒边界耗尽时同刻仍生效）。</summary>
+    internal SustainedRegenBonus WindowSearchSustainedRegen;
 
     // —— 同步队首准入：只在 Tag 派发期间承载当前尝试和消费结果 ——
     internal (QueuedAction Action, ActionDefinition Definition)? AdmissionRequest;

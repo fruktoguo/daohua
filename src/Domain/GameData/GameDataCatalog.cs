@@ -259,7 +259,8 @@ public sealed record ConsumableDefinition(
     double ShieldMaxHpRatio = 0,
     int CleanseDebuffCount = 0,
     bool CleanseAllDebuffs = false,
-    double CurrentManaCostRatio = 0)
+    double CurrentManaCostRatio = 0,
+    BuffClockScope ClockScope = BuffClockScope.CombatClock)
 {
     /// <summary>药品类消耗品分类键：战斗域药品栏仅接受本分类的即时消耗品。</summary>
     public const string CategoryPill = "pill";
@@ -1337,6 +1338,21 @@ public sealed class GameDataCatalog
             var currentManaCostRatio = JsonRead.Number(consumableProperty, "currentManaCostRatio");
             if (!double.IsFinite(currentManaCostRatio) || currentManaCostRatio < 0 || currentManaCostRatio > 1)
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"消耗品 {id} 的 currentManaCostRatio 必须为 [0, 1] 范围内的有限数。");
+            var clockScope = BuffClockScope.CombatClock;
+            if (consumableProperty.TryGetProperty("buffs", out var buffsProperty)
+                && buffsProperty.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var buff in buffsProperty.EnumerateArray())
+                {
+                    if (buff.ValueKind != JsonValueKind.Object) continue;
+                    var parsedEffects = BuffEffectParser.Parse(buff, 1.0);
+                    if (BuffEffectRegistry.ResolveClockScope(buff, parsedEffects) == BuffClockScope.WallClock)
+                    {
+                        clockScope = BuffClockScope.WallClock;
+                        break;
+                    }
+                }
+            }
             consumable = new ConsumableDefinition(
                 new ReadOnlySet<string>(usableBars),
                 JsonRead.Number(consumableProperty, "durationSeconds"),
@@ -1357,7 +1373,8 @@ public sealed class GameDataCatalog
                 shieldMaxHpRatio,
                 cleanseDebuffCount,
                 cleanseAllDebuffs,
-                currentManaCostRatio);
+                currentManaCostRatio,
+                clockScope);
         }
         var category = entry.TryGetProperty("category", out var categoryProperty)
             ? categoryProperty.GetString() ?? "general" : "general";

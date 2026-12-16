@@ -79,13 +79,14 @@ public sealed record SessionConsumableBalance(int MemberIndex, string ItemId, st
 }
 
 /// <summary>会话消耗槽的独立时钟；库存不在槽行中保存，散场时续写成员同配置槽。</summary>
+/// <param name="SustainedRemainingSeconds">已充能持续消耗品的剩余有效秒数（纯战斗阵盘仅交战扣减、寻怪冻结；回复类阵盘寻怪亦扣减）；0 表示未生效。</param>
 public sealed record SessionConsumableSlot(
     int MemberIndex,
     string ItemId,
     string Group,
     int SlotIndex,
     double CooldownUntilUnixSeconds = 0,
-    double SustainedExpiresAtUnixSeconds = 0)
+    double SustainedRemainingSeconds = 0)
 {
     /// <summary>持久化不变量。</summary>
     public bool IsValid => MemberIndex >= 0
@@ -93,7 +94,7 @@ public sealed record SessionConsumableSlot(
         && (Group == AutoUseSlotState.SlotGroupGeneral || Group == AutoUseSlotState.SlotGroupPotion || Group == AutoUseSlotState.SlotGroupAbility)
         && SlotIndex >= 0
         && double.IsFinite(CooldownUntilUnixSeconds) && CooldownUntilUnixSeconds >= 0
-        && double.IsFinite(SustainedExpiresAtUnixSeconds) && SustainedExpiresAtUnixSeconds >= 0;
+        && double.IsFinite(SustainedRemainingSeconds) && SustainedRemainingSeconds >= 0;
 }
 
 /// <summary>配表指纹不一致时的安全收尾结果：不读取新配表、不产生收益，只关闭旧检查点。</summary>

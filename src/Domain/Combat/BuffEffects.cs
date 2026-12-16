@@ -22,6 +22,17 @@ public enum BuffEffectTickGroup : byte
     Tick1s = 2
 }
 
+/// <summary>
+/// 消耗品持续效果的时钟作用域（总纲 §6.2.3）：决定该效果在寻怪/波间/复活等待等非交战相位是否继续生效并扣减时长。
+/// </summary>
+public enum BuffClockScope : byte
+{
+    /// <summary>战斗时钟：仅在交战进行中生效与扣减，寻怪/波间/复活等待期间冻结。</summary>
+    CombatClock = 0,
+    /// <summary>墙钟/战外回复时钟：携带回血/回蓝通道，寻怪与战外期间照常生效并持续扣减。</summary>
+    WallClock = 1
+}
+
 /// <summary>战外（脱战）面板折算目标：ActiveBuff 通道在属性解析中的落点；None 表示战外不折算（战内专属通道）。</summary>
 public enum BuffOutOfCombatPanel : byte
 {
@@ -272,6 +283,64 @@ public static class BuffEffectRegistry
     /// <summary>按配表 JSON 键查通道；未命中返回 false（生命周期键等非效果键走这里）。</summary>
     public static bool TryGetByConfigKey(string configKey, out BuffEffectChannelInfo info)
         => ConfigKeyMap.TryGetValue(configKey, out info!);
+
+    /// <summary>判定效果载荷是否携带战外 5 秒回复通道（气血/灵力固定回复或后段回复乘区）。</summary>
+    public static bool HasOutOfCombatRecovery(IReadOnlyList<BuffEffect>? effects)
+    {
+        if (effects is not { Count: > 0 }) return false;
+        for (var i = 0; i < effects.Count; i++)
+        {
+            if (effects[i].Value != 0 && Info(effects[i].Channel).TickGroup == BuffEffectTickGroup.Regen5s)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>按效果载荷自动推导时钟作用域：携带回血/回蓝通道归 <see cref="BuffClockScope.WallClock"/>，其余归 <see cref="BuffClockScope.CombatClock"/>。</summary>
+    public static BuffClockScope ResolveClockScope(IReadOnlyList<BuffEffect>? effects)
+        => HasOutOfCombatRecovery(effects) ? BuffClockScope.WallClock : BuffClockScope.CombatClock;
+
+    /// <summary>
+    /// 解析配表 Buff 的时钟作用域：若显式声明 <c>clockScope</c>（<c>"wall"</c> / <c>"combat"</c>）则优先按显式口径；
+    /// 缺省时由效果通道自动推导（含回血/回蓝通道归墙钟，纯战斗效果归战斗时钟）。
+    /// </summary>
+    public static BuffClockScope ResolveClockScope(JsonElement buffJson, IReadOnlyList<BuffEffect>? effects)
+    {
+        if (buffJson.ValueKind == JsonValueKind.Object
+            && buffJson.TryGetProperty("clockScope", out var scopeProp)
+            && scopeProp.ValueKind == JsonValueKind.String)
+        {
+            var text = scopeProp.GetString();
+            if (string.Equals(text, "wall", StringComparison.OrdinalIgnoreCase))
+                return BuffClockScope.WallClock;
+            if (string.Equals(text, "combat", StringComparison.OrdinalIgnoreCase))
+                return BuffClockScope.CombatClock;
+        }
+        return ResolveClockScope(effects);
+    }
+
+    /// <summary>
+    /// 判定消耗品 Buff 是否每波清零（不跨波携带）：若配表显式声明 <c>resetOnWave</c> 则以显式为准；
+    /// 缺省时仅单次消耗型挡伤通道（<see cref="BuffEffectChannel.NextHitDamageBlockRatio"/>）默认每波清零，其余战斗时钟 Buff 默认跨波冻结携带。
+    /// </summary>
+    public static bool IsResetOnWave(JsonElement buffJson, IReadOnlyList<BuffEffect>? effects)
+    {
+        if (buffJson.ValueKind == JsonValueKind.Object
+            && buffJson.TryGetProperty("resetOnWave", out var resetProp)
+            && resetProp.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            return resetProp.GetBoolean();
+        }
+        if (effects is { Count: > 0 })
+        {
+            for (var i = 0; i < effects.Count; i++)
+            {
+                if (effects[i].Channel == BuffEffectChannel.NextHitDamageBlockRatio && effects[i].Value > 0)
+                    return true;
+            }
+        }
+        return false;
+    }
 
     private static BuffEffectChannelInfo[] BuildChannelIndex()
     {

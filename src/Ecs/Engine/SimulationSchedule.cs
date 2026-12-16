@@ -230,13 +230,25 @@ public static class SimulationSchedule
         var inSoloActiveCombat = player is not PlayerAggregate { IsParticipationSessionContainer: true }
             && !player.Settings.QueuePaused
             && action is { Participation: null, Status: not ActionQueueStatus.Blocked, Expedition.Phase: CombatExpeditionPhase.Combat };
+        var inSoloSearchOrRespawn = player is not PlayerAggregate { IsParticipationSessionContainer: true }
+            && !player.Settings.QueuePaused
+            && action is { Participation: null, Status: not ActionQueueStatus.Blocked }
+            && (action.Expedition is
+                {
+                    Phase: CombatExpeditionPhase.InitialSearch or CombatExpeditionPhase.Search or CombatExpeditionPhase.Respawning
+                }
+                || (action.Expedition is null
+                    && gameData.Actions.TryGet(action.Intent.ActionId, out var headActionDef)
+                    && headActionDef.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation));
         for (var i = 0; i < player.Settings.AutoUseSlots.Count; i++)
         {
             var slot = player.Settings.AutoUseSlots[i];
             if (!slot.Enabled) continue;
             ConsiderUnix(slot.CooldownUntilUnixSeconds);
-            if (inSoloActiveCombat && slot.RemainingDurationSeconds > 1e-9
-                && CombatActionRules.TryGetCombatSustainedSlot(player, gameData, i, out _, out _, out _))
+            if ((inSoloActiveCombat || inSoloSearchOrRespawn)
+                && slot.RemainingDurationSeconds > 1e-9
+                && CombatActionRules.TryGetCombatSustainedSlot(player, gameData, i, out _, out var sustainedItem, out var sustainedConsumable)
+                && (inSoloActiveCombat || CombatActionRules.IsWallClockSustainedItem(gameData, sustainedItem, sustainedConsumable)))
             {
                 Consider(slot.RemainingDurationSeconds);
             }

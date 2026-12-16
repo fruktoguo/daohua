@@ -79,6 +79,7 @@ internal static partial class ActionExecutionRules
             FlushCombatState(e);
             var plan = PrepareResourceBoundary(e.Player, e.Catalog, e.WorkingWallet, e.ComputeTarget, e.Request, e);
             e.WindowPlanChanged = plan.Changed;
+            e.WindowSearchSustainedRegen = plan.SearchSustainedRegen;
             e.WindowStepSeconds = plan.StepSeconds;
             e.WindowEnd = e.WindowStart.AddSecondsExact(plan.StepSeconds);
             e.WindowElapsedSeconds = (e.WindowEnd - e.WindowStart).TotalSeconds;
@@ -313,7 +314,7 @@ internal static partial class ActionExecutionRules
         // 不计入会让队列显示长期停在「排队中」直到下一次真实转移。
         e.Versions.RecordCoreStep(e.Transitions > 0 || headActivated, endsNaturalBoundary: true);
         var changed = CompleteResourceBoundary(e.Player, e.Catalog, e.WorkingWallet,
-            e.WindowStart, e.WindowStepSeconds, e.Core, e.Request);
+            e.WindowStart, e.WindowStepSeconds, e.Core, e.Request, e.WindowSearchSustainedRegen);
         var windowMutated = e.Transitions > 0
             || headActivated
             || changed
@@ -326,6 +327,7 @@ internal static partial class ActionExecutionRules
         e.Changed |= e.Transitions > 0 || headActivated || changed;
         e.WindowOpen = false;
         e.WindowPlanChanged = false;
+        e.WindowSearchSustainedRegen = default;
         e.Waiting = false;
         e.PreparedAction = null;
         e.Definition = null;

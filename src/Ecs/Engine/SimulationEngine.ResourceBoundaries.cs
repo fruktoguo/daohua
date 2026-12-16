@@ -9,8 +9,23 @@ using Domain.Simulation;
 using Domain.World;
 namespace DaoHua.Ecs;
 
+/// <summary>非交战搜寻/复活期激活中的回复类持续消耗品（如聚灵阵盘）在窗口起点定格的 5 秒自然回复加成。</summary>
+public readonly record struct SustainedRegenBonus(
+    double HpRegenFlat = 0,
+    double MpRegenFlat = 0,
+    double HpRegenPostRatio = 0,
+    double MpRegenPostRatio = 0)
+{
+    /// <summary>是否存在任意非零回复加成。</summary>
+    public bool HasAny => HpRegenFlat != 0 || MpRegenFlat != 0 || HpRegenPostRatio != 0 || MpRegenPostRatio != 0;
+}
+
 /// <summary>资源系统选出的一个自然窗口，普通行动可在该窗口内继续切分单轮边界。</summary>
-public readonly record struct ResourceBoundaryPlan(double StepSeconds, bool ReachesNaturalBoundary, bool Changed);
+public readonly record struct ResourceBoundaryPlan(
+    double StepSeconds,
+    bool ReachesNaturalBoundary,
+    bool Changed,
+    SustainedRegenBonus SearchSustainedRegen = default);
 
 public static partial class SimulationEngine
 {
@@ -49,8 +64,10 @@ public static partial class SimulationEngine
     private static bool AdvanceIdleSkillResources(IPlayerResourceContext player, double stepSeconds)
         => DaoHua.Ecs.Systems.ActionExecutionRules.AdvanceIdleSkillResources(player, stepSeconds);
 
-    private static bool CompleteResourceRegeneration(IPlayerResourceContext player, GameDataCatalog gameData, double stepSeconds)
-        => DaoHua.Ecs.Systems.ActionExecutionRules.CompleteResourceRegeneration(player, gameData, stepSeconds);
+    private static bool CompleteResourceRegeneration(IPlayerResourceContext player, GameDataCatalog gameData,
+        double stepSeconds, SustainedRegenBonus? searchSustainedRegen = null)
+        => DaoHua.Ecs.Systems.ActionExecutionRules.CompleteResourceRegeneration(player, gameData, stepSeconds,
+            searchSustainedRegen: searchSustainedRegen);
 
     /// <summary>超过离线收益上限后只清理过期状态与推进时钟，不推进任何行动；
     /// emitEvent 仅在本请求实际跨越封顶边界时为 true。</summary>

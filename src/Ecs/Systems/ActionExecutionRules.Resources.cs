@@ -81,11 +81,25 @@ internal static partial class ActionExecutionRules
         if (double.IsFinite(nextBuffExpiry))
             naturalStep = Math.Min(naturalStep, SecondsUntilUnixBoundary(now, nowUnix, nextBuffExpiry));
         var step = Math.Min((computeTarget - now).TotalSeconds, naturalStep);
+        var headAction = player.Actions.Count > 0 ? player.Actions[0] : null;
         var inSoloActiveCombat = !waitsForSession
             && player is not PlayerAggregate { IsParticipationSessionContainer: true }
             && !player.Settings.QueuePaused
-            && player.Actions.Count > 0
-            && player.Actions[0] is { Participation: null, Status: not ActionQueueStatus.Blocked, Expedition.Phase: CombatExpeditionPhase.Combat };
+            && headAction is { Participation: null, Status: not ActionQueueStatus.Blocked, Expedition.Phase: CombatExpeditionPhase.Combat };
+        var inSoloSearchOrRespawn = !waitsForSession
+            && player is not PlayerAggregate { IsParticipationSessionContainer: true }
+            && !player.Settings.QueuePaused
+            && headAction is { Participation: null, Status: not ActionQueueStatus.Blocked }
+            && (headAction.Expedition is
+                {
+                    Phase: CombatExpeditionPhase.InitialSearch or CombatExpeditionPhase.Search or CombatExpeditionPhase.Respawning
+                }
+                || (headAction.Expedition is null
+                    && gameData.Actions.TryGet(headAction.Intent.ActionId, out var headDef)
+                    && headDef.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation));
+        var searchSustainedRegen = inSoloSearchOrRespawn
+            ? CombatActionRules.ComputeActiveWallClockSustainedRegen(player, gameData)
+            : default;
         var slots = player.Settings.AutoUseSlots;
         for (var i = 0; i < slots.Count; i++)
         {
@@ -101,8 +115,9 @@ internal static partial class ActionExecutionRules
                 naturalStep = Math.Min(naturalStep, untilCooldown);
                 step = Math.Min(step, untilCooldown);
             }
-            if (inSoloActiveCombat
-                && CombatActionRules.TryGetCombatSustainedSlot(player, gameData, i, out _, out _, out _))
+            if ((inSoloActiveCombat || inSoloSearchOrRespawn)
+                && CombatActionRules.TryGetCombatSustainedSlot(player, gameData, i, out _, out var sustainedItem, out var sustainedConsumable)
+                && (inSoloActiveCombat || CombatActionRules.IsWallClockSustainedItem(gameData, sustainedItem, sustainedConsumable)))
             {
                 if (slot.RemainingDurationSeconds > 1e-9)
                 {
@@ -111,7 +126,8 @@ internal static partial class ActionExecutionRules
                     naturalStep = Math.Min(naturalStep, untilDeplete);
                     step = Math.Min(step, untilDeplete);
                 }
-                else if (player.Actions[0].Expedition is { PlayerHitpoints: <= 0, PlayerRespawnAtSeconds: { } respawnAt } exp
+                else if (inSoloActiveCombat
+                    && player.Actions[0].Expedition is { PlayerHitpoints: <= 0, PlayerRespawnAtSeconds: { } respawnAt } exp
                     && double.IsFinite(respawnAt) && respawnAt > exp.BattleElapsedSeconds + 1e-9)
                 {
                     // 躺尸期间耗尽的持续槽被存活守卫挂起：在原地复活起身点精确切窗立即补能，对齐在线调度与离线整窗。
@@ -167,7 +183,7 @@ internal static partial class ActionExecutionRules
         var maxStep = (computeTarget - now).TotalSeconds;
         if (maxStep > 0 && now.AddSecondsExact(step) <= now)
             step = Math.Min(maxStep, TimeSpan.FromTicks(1).TotalSeconds);
-        return new(step, naturalStep <= step + 1e-9, changed);
+        return new(step, naturalStep <= step + 1e-9, changed, searchSustainedRegen);
     }
 
     /// <summary>永驻/不可到达边界阈值（如 durable buff 的 double.MaxValue）；低于此值才纳入时钟换算。</summary>
@@ -196,7 +212,8 @@ internal static partial class ActionExecutionRules
     /// <summary>资源窗口收尾按暂存入账、技能时钟、行动资产、事件、回复的既有顺序执行。</summary>
     public static bool CompleteResourceBoundary(IPlayerResourceContext player, GameDataCatalog gameData,
         AssetWallet wallet, DateTimeOffset windowStart, double stepSeconds,
-        ActionMutationBatch core, ActionMutationBatch request)
+        ActionMutationBatch core, ActionMutationBatch request,
+        SustainedRegenBonus? searchSustainedRegen = null)
     {
         var at = windowStart.AddSecondsExact(stepSeconds);
         var stagedItems = SettleResourceItems(player, at.ToUnixTimeMilliseconds() / 1000d,
@@ -224,7 +241,7 @@ internal static partial class ActionExecutionRules
         request.MergeLingtianConsumptions(core);
         request.ActionCount += core.ActionCount;
         request.RepeatCount += core.RepeatCount;
-        changed |= CompleteResourceRegeneration(player, gameData, stepSeconds);
+        changed |= CompleteResourceRegeneration(player, gameData, stepSeconds, searchSustainedRegen: searchSustainedRegen);
         var atUnix = at.ToUnixTimeMilliseconds() / 1000d;
         // 窗口终点清理恰好到期的战外 Buff 与符箓冷却，保证宿主在 NextVisibleBoundaryUtc 醒来单步推进至整毫秒边界后当场生效。
         if (player.Buffs.Active.Count > 0)
@@ -328,7 +345,7 @@ internal static partial class ActionExecutionRules
 
     /// <summary>累进 5 秒回复游标并在满周期时结算玩家（及可选非战相位组队盟友）的气血/灵力自然回复。</summary>
     internal static bool CompleteResourceRegeneration(IPlayerResourceContext player, GameDataCatalog gameData,
-        double stepSeconds, bool regenerateAllies = true)
+        double stepSeconds, bool regenerateAllies = true, SustainedRegenBonus? searchSustainedRegen = null)
     {
         if (player.Actions.Count > 0 && player.Actions[0].Participation is not null
             && player is not PlayerAggregate { IsParticipationSessionContainer: true }) return false;
@@ -383,6 +400,25 @@ internal static partial class ActionExecutionRules
         var pausedSoloCombat = entryExpedition is null && participationSpec is null && player.Actions.Count > 0
             && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat } pausedExp
             ? pausedExp : null;
+        SustainedRegenBonus extraRegen = default;
+        if (participant is not null)
+        {
+            if (searchSustainedRegen is { HasAny: true } partyBonus)
+                extraRegen = partyBonus;
+        }
+        else if (entryExpedition is not null
+            || (player.Actions.Count > 0 && player.Actions[0].Expedition is
+            {
+                Phase: CombatExpeditionPhase.InitialSearch or CombatExpeditionPhase.Search or CombatExpeditionPhase.Respawning
+            }))
+        {
+            extraRegen = searchSustainedRegen ?? CombatActionRules.ComputeActiveWallClockSustainedRegen(player, gameData);
+        }
+        if (extraRegen.HasAny)
+        {
+            hpRegen = (hpRegen + extraRegen.HpRegenFlat) * (1 + extraRegen.HpRegenPostRatio);
+            mpRegen = (mpRegen + extraRegen.MpRegenFlat) * (1 + extraRegen.MpRegenPostRatio);
+        }
         var baseHp = entryExpedition?.PreHp ?? pausedSoloCombat?.PlayerHitpoints ?? hitpoints;
         var baseMp = entryExpedition?.PreMp ?? pausedSoloCombat?.PlayerManapoints ?? manapoints;
         var nextBaseHp = baseHp > 0 ? Math.Min(maxHitpoints, baseHp + hpRegen) : baseHp;
@@ -695,20 +731,23 @@ internal static partial class ActionExecutionRules
             var hasCleanse = definition.CleanseAllDebuffs || definition.CleanseDebuffCount > 0;
             if (definition.CooldownSeconds <= 0) throw new DomainException(DomainErrorCode.InvalidArgument, "自动即时消耗品必须配置正冷却。");
             var hasBuffArray = raw.TryGetProperty("buffs", out var buffs) && buffs.ValueKind == JsonValueKind.Array;
-            var hasCombatOnlyBlockBuff = false;
+            var hasWallClockBuff = false;
+            var hasCombatClockBuff = false;
             if (hasBuffArray)
             {
                 foreach (var buff in buffs.EnumerateArray())
                 {
-                    if (Read(buff, "nextHitDamageBlockRatio") > 0)
-                    {
-                        hasCombatOnlyBlockBuff = true;
-                        break;
-                    }
+                    if (buff.ValueKind != JsonValueKind.Object) continue;
+                    var parsedEffects = BuffEffectParser.Parse(buff, 1.0);
+                    if (BuffEffectRegistry.ResolveClockScope(buff, parsedEffects) == BuffClockScope.WallClock)
+                        hasWallClockBuff = true;
+                    else
+                        hasCombatClockBuff = true;
                 }
             }
             if (!hasBuffArray && hp == 0 && hpRegenRatio == 0 && mp == 0 && shieldMaxHpRatio == 0 && !hasCleanse && definition.Strike is null) continue;
-            if ((shieldMaxHpRatio > 0 || hasCleanse || hasCombatOnlyBlockBuff) && (!hasBuffArray || hasCombatOnlyBlockBuff) && hp == 0 && hpRegenRatio == 0 && mp == 0 && definition.Strike is null)
+            // 纯战斗效果消耗品（无瞬回、无打击、无战外回复类 WallClock Buff）仅在交战运行中允许激活。
+            if ((shieldMaxHpRatio > 0 || hasCleanse || hasCombatClockBuff) && !hasWallClockBuff && hp == 0 && hpRegenRatio == 0 && mp == 0 && definition.Strike is null)
             {
                 var combatRunning = liveBattle is not null
                     ? liveBattle.Outcome == CombatOutcome.Running
@@ -1001,68 +1040,81 @@ internal static partial class ActionExecutionRules
                     }
                 }
             }
+            var activeBuffsTouched = false;
             if (hasBuffArray)
             {
+                List<CombatBuffState>? battleBuffs = null;
+                var battleExpedition = player.Actions[0] is QueuedAction headQueued
+                    && headQueued.Expedition is { Phase: CombatExpeditionPhase.Combat } activeExp
+                    ? activeExp : null;
                 foreach (var buff in buffs.EnumerateArray())
                 {
-                    // 单次消耗型战内挡伤状态（如天罡护体）仅存战内，不写入战外 Active 池以防被打碎后换波复活。
-                    if (Read(buff, "nextHitDamageBlockRatio") > 0) continue;
+                    if (buff.ValueKind != JsonValueKind.Object) continue;
                     var buffId = buff.GetProperty("buffId").GetString()!;
-                    var proposedActiveExp = now + Read(buff, "durationSeconds");
-                    var existingActive = player.Buffs.Active.FirstOrDefault(current => current.BuffId == buffId);
-                    var mergedActiveExp = existingActive is not null && !IsInfiniteOrBeyondMaxUnixBoundary(existingActive.ExpiresAtUnixSeconds)
-                        ? Math.Max(existingActive.ExpiresAtUnixSeconds, proposedActiveExp)
-                        : proposedActiveExp;
-                    player.Buffs.Active.RemoveAll(current => current.BuffId == buffId);
-                    player.Buffs.Active.Add(new(buffId, mergedActiveExp, 1,
-                        buff.GetProperty("name").GetString()!, id.Value,
-                        Effects: BuffEffectParser.Parse(buff, 1.0)));
-                }
-                if (player.Actions[0] is QueuedAction headQueued
-                    && headQueued.Expedition is { Phase: CombatExpeditionPhase.Combat } battleExpedition)
-                {
-                    var battleBuffs = new List<CombatBuffState>();
-                    foreach (var buff in buffs.EnumerateArray())
+                    var duration = Read(buff, "durationSeconds");
+                    var buffName = buff.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String
+                        ? nameProp.GetString()! : buffId;
+                    var effects = BuffEffectParser.Parse(buff, 1.0);
+                    var clockScope = BuffEffectRegistry.ResolveClockScope(buff, effects);
+                    if (clockScope == BuffClockScope.WallClock)
                     {
-                        var duration = Read(buff, "durationSeconds");
-                        if (duration <= 0) continue;
-                        battleBuffs.Add(new CombatBuffState(buff.GetProperty("buffId").GetString()!,
-                            battleExpedition.BattleElapsedSeconds + duration, 1,
-                            buff.GetProperty("name").GetString()!, ResetOnWave: true,
-                            Effects: BuffEffectParser.Parse(buff, 1.0)));
+                        var proposedActiveExp = now + duration;
+                        var existingActive = player.Buffs.Active.FirstOrDefault(current => current.BuffId == buffId);
+                        var mergedActiveExp = existingActive is not null && !IsInfiniteOrBeyondMaxUnixBoundary(existingActive.ExpiresAtUnixSeconds)
+                            ? Math.Max(existingActive.ExpiresAtUnixSeconds, proposedActiveExp)
+                            : proposedActiveExp;
+                        player.Buffs.Active.RemoveAll(current => current.BuffId == buffId);
+                        player.Buffs.Active.Add(new(buffId, mergedActiveExp, 1, buffName, id.Value, Effects: effects));
+                        activeBuffsTouched = true;
+                        if (battleExpedition is not null && duration > 0)
+                        {
+                            // 墙钟 Buff 的战内镜像恒置 ResetOnWave=true：波间由战外 Active 池接管并继续走墙钟，下波入场再重注入，避免双计。
+                            (battleBuffs ??= []).Add(new CombatBuffState(buffId,
+                                battleExpedition.BattleElapsedSeconds + duration, 1,
+                                buffName, ResetOnWave: true, Effects: effects));
+                        }
                     }
-                    if (battleBuffs.Count > 0)
+                    else if (battleExpedition is not null && duration > 0)
                     {
-                        if (liveBattle is { } buffBattle)
+                        // 战斗时钟 Buff（如神行符、隐身符、天罡护体符）绝不写入战外 Active 池：
+                        // 仅在战内时钟消耗，寻怪期随 PlayerCombatBuffState 自动冻结（声明 resetOnWave 或单次挡伤类每波清零）。
+                        var resetOnWave = BuffEffectRegistry.IsResetOnWave(buff, effects);
+                        (battleBuffs ??= []).Add(new CombatBuffState(buffId,
+                            battleExpedition.BattleElapsedSeconds + duration, 1,
+                            buffName, ResetOnWave: resetOnWave, Effects: effects));
+                    }
+                }
+                if (battleExpedition is not null && battleBuffs is { Count: > 0 } && player.Actions[0] is QueuedAction queuedCombat)
+                {
+                    if (liveBattle is { } buffBattle)
+                    {
+                        var liveUnit = buffBattle.Player;
+                        foreach (var battleBuff in battleBuffs)
                         {
-                            var liveUnit = buffBattle.Player;
-                            foreach (var battleBuff in battleBuffs)
-                            {
-                                var proposedExp = buffBattle.ElapsedSeconds + (battleBuff.ExpiresAtSeconds - battleExpedition.BattleElapsedSeconds);
-                                CombatBuffTags.Refresh(buffBattle, liveUnit, battleBuff with { ExpiresAtSeconds = proposedExp });
-                            }
+                            var proposedExp = buffBattle.ElapsedSeconds + (battleBuff.ExpiresAtSeconds - battleExpedition.BattleElapsedSeconds);
+                            CombatBuffTags.Refresh(buffBattle, liveUnit, battleBuff with { ExpiresAtSeconds = proposedExp });
                         }
-                        if (battleExpedition.PlayerState is { } playerState)
+                    }
+                    if (battleExpedition.PlayerState is { } playerState)
+                    {
+                        var merged = playerState.Buffs is { Count: > 0 } existing ? existing.ToList() : [];
+                        foreach (var battleBuff in battleBuffs)
                         {
-                            var merged = playerState.Buffs is { Count: > 0 } existing ? existing.ToList() : [];
-                            foreach (var battleBuff in battleBuffs)
-                            {
-                                var prev = merged.FirstOrDefault(current => current.BuffId == battleBuff.BuffId);
-                                var mergedExp = CombatTraitRules.MergeBuffExpiry(prev?.ExpiresAtSeconds, battleBuff.ExpiresAtSeconds);
-                                merged.RemoveAll(current => current.BuffId == battleBuff.BuffId);
-                                merged.Add(battleBuff with { ExpiresAtSeconds = mergedExp });
-                            }
-                            headQueued.Expedition = battleExpedition with
-                            {
-                                PlayerState = playerState with { Buffs = merged }
-                            };
-                            player.MarkDirty(PlayerSectionKind.ActionQueue);
+                            var prev = merged.FirstOrDefault(current => current.BuffId == battleBuff.BuffId);
+                            var mergedExp = CombatTraitRules.MergeBuffExpiry(prev?.ExpiresAtSeconds, battleBuff.ExpiresAtSeconds);
+                            merged.RemoveAll(current => current.BuffId == battleBuff.BuffId);
+                            merged.Add(battleBuff with { ExpiresAtSeconds = mergedExp });
                         }
+                        queuedCombat.Expedition = battleExpedition with
+                        {
+                            PlayerState = playerState with { Buffs = merged }
+                        };
+                        player.MarkDirty(PlayerSectionKind.ActionQueue);
                     }
                 }
             }
             CommitSlotCooldown();
-            player.MarkDirty(PlayerSectionKind.Buffs);
+            if (activeBuffsTouched) player.MarkDirty(PlayerSectionKind.Buffs);
             player.MarkDirty(PlayerSectionKind.Combat);
             (deltas ??= []).Add(new AssetDelta(player.PlayerId, new AssetKey(id), -1, "auto-use"));
             evalCaster = null;
