@@ -2913,11 +2913,29 @@ export const CombatArena = memo(function CombatArena({
   const activeEncounterId = expedition?.encounterId ?? activeAction?.combatEncounterId
 
   const availableActions = useMemo(() => actions.filter(action => (
-    action.type === 'combat'
-      && !action.hiddenFromCatalog
+    !action.hiddenFromCatalog
       && action.executionKind !== 'tribulation'
-      && (!action.availableNodeIds?.length || (world.nodeId !== null && action.availableNodeIds.includes(world.nodeId)))
+      && action.executionKind !== 'dungeon'
+      && action.executionKind !== 'travel'
+      && (
+        (action.type === 'exploration' && Boolean(action.availableNodeIds?.length) && world.nodeId !== null && action.availableNodeIds!.includes(world.nodeId))
+        || (action.type === 'combat' && (!action.availableNodeIds?.length || (world.nodeId !== null && action.availableNodeIds.includes(world.nodeId))))
+      )
   )), [actions, world.nodeId])
+
+  // 非战斗详情底部快捷按钮：
+  // - 正在执行采集/挖掘/修炼/制造等生活行动（不含需选目标物的强化/秘法）时，显示当前行动本身；
+  // - 空闲待机时，展示当前节点可用的采集/挖掘与讨伐快捷入口；赶路或强化/秘法时不展示无关按钮。
+  const quickActions = useMemo<ActionDefinition[]>(() => {
+    if (isCombat || isTravel) return []
+    if (isLifeAction) {
+      if (activeAction && !activeAction.hiddenFromCatalog && activeAction.type !== 'enhancement') {
+        return [activeAction]
+      }
+      return []
+    }
+    return availableActions
+  }, [isCombat, isTravel, isLifeAction, activeAction, availableActions])
 
   const playerMaxHp = Math.max(1, combatResources?.maxHitpoints ?? combatAttributes?.maxHitpoints ?? 1)
   const playerMaxMp = Math.max(1, combatResources?.maxManapoints ?? combatAttributes?.maxManapoints ?? 1)
@@ -3872,10 +3890,9 @@ export const CombatArena = memo(function CombatArena({
         </div>
       </div>
 
-      {/* 仅在空闲无进行中行动时展示当前节点快捷讨伐入口，避免在采集/修炼/制造/赶路等详情中误现讨伐按钮 */}
-      {!current && availableActions.length > 0 && (
+      {quickActions.length > 0 && (
         <div className="combat-arena-controls">
-          {availableActions.map(action => (
+          {quickActions.map(action => (
             <button key={action.id} onClick={() => onOpenAction(action)} type="button">
               {localizeActionDisplayText(action.name, world, maps)}
             </button>
