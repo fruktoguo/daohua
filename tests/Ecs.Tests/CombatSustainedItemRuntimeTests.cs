@@ -117,19 +117,47 @@ public sealed class CombatSustainedItemRuntimeTests
     public async Task EntryInjectsCarriedDurationWithoutChargingInventory()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
-        var player = CreatePlayer(catalog);
-        player.Settings.AutoUseSlots[0] = player.Settings.AutoUseSlots[0] with { RemainingDurationSeconds = 12 };
-        using var runtime = new EcsGameRuntime(catalog, From);
-        var id = runtime.CreatePlayer(player);
-        QueueDungeon(runtime, id);
+        // 聚灵阵盘携带 mpRegen（回复类 WallClock）：寻怪期亦持续生效并扣减剩余时长，入场按扣减后余量注入且不扣库存。
+        var julingPlayer = CreatePlayer(catalog);
+        julingPlayer.Settings.AutoUseSlots[0] = julingPlayer.Settings.AutoUseSlots[0] with { RemainingDurationSeconds = 12 };
+        using (var runtime = new EcsGameRuntime(catalog, From))
+        {
+            var id = runtime.CreatePlayer(julingPlayer);
+            QueueDungeon(runtime, id);
 
-        await runtime.RunPlayerOnceAsync(id, EnteredAt);
-        var result = Assert.IsType<SimulationResult>(runtime.DrainSimulationResult(id));
-        Assert.Empty(result.AssetDeltas);
-        Assert.DoesNotContain(result.Events, e => e.Code == "auto-use.activated");
-        var state = runtime.ExportSnapshot(id).State;
-        Assert.Equal(12d, Assert.Single(state.Settings.AutoUseSlots!).RemainingDurationSeconds);
-        AssertBuffEndsAt(Assert.IsType<CombatExpeditionState>(Assert.Single(state.Actions).Expedition), 12);
+            await runtime.RunPlayerOnceAsync(id, EnteredAt);
+            var result = Assert.IsType<SimulationResult>(runtime.DrainSimulationResult(id));
+            Assert.Empty(result.AssetDeltas);
+            Assert.DoesNotContain(result.Events, e => e.Code == "auto-use.activated");
+            var state = runtime.ExportSnapshot(id).State;
+            var expectedRemaining = 12d - DungeonDefinition.InitialSearchSeconds;
+            Assert.Equal(expectedRemaining, Assert.Single(state.Settings.AutoUseSlots!).RemainingDurationSeconds, 6);
+            AssertBuffEndsAt(Assert.IsType<CombatExpeditionState>(Assert.Single(state.Actions).Expedition), expectedRemaining);
+        }
+
+        // 纯战斗阵盘（迷踪阵盘，CombatClock）：寻怪期时钟冻结，入场原样保留全部 12 秒且不扣库存。
+        var mizongDisk = new ItemId("item.mizong-formation-disk");
+        var mizongPlayer = CreatePlayer(catalog);
+        mizongPlayer.Settings.AutoUseSlots[0] = mizongPlayer.Settings.AutoUseSlots[0] with
+        {
+            ItemId = mizongDisk.Value,
+            RemainingDurationSeconds = 12
+        };
+        using (var runtime = new EcsGameRuntime(catalog, From))
+        {
+            var id = runtime.CreatePlayer(mizongPlayer);
+            QueueDungeon(runtime, id);
+
+            await runtime.RunPlayerOnceAsync(id, EnteredAt);
+            var result = Assert.IsType<SimulationResult>(runtime.DrainSimulationResult(id));
+            Assert.Empty(result.AssetDeltas);
+            Assert.DoesNotContain(result.Events, e => e.Code == "auto-use.activated");
+            var state = runtime.ExportSnapshot(id).State;
+            Assert.Equal(12d, Assert.Single(state.Settings.AutoUseSlots!).RemainingDurationSeconds, 6);
+            var buff = Assert.Single(Assert.IsType<CombatExpeditionState>(Assert.Single(state.Actions).Expedition).PlayerState!.Buffs!,
+                b => b.BuffId == "formation.mizong");
+            Assert.Equal(12d, buff.ExpiresAtSeconds, 6);
+        }
     }
 
     private static async Task<List<(double? Consumed, long UnitEntity, long OwnerEntity)>> ObservePhases(EcsGameRuntime runtime, Guid id)

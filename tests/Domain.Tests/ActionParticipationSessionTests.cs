@@ -587,7 +587,8 @@ public sealed class ActionParticipationSessionTests
         Assert.Empty(engine.Export().OfflineReserves!);
         Assert.Equal(10, Assert.Single(members[0].Settings.AutoUseSlots, slot => slot.ItemId == SupplyId)
             .CooldownUntilUnixSeconds - original.StartedAtUnixSeconds);
-        Assert.Equal(2, Assert.Single(members[0].Settings.AutoUseSlots, slot => slot.ItemId == DurationId).RemainingDurationSeconds);
+        // 持续槽在 t=1s 激活（总时长 10s），t=7s 散场时余 4s；成员在 t=7..9s 离战空闲不再白烧持续时长。
+        Assert.Equal(4, Assert.Single(members[0].Settings.AutoUseSlots, slot => slot.ItemId == DurationId).RemainingDurationSeconds);
     }
 
     [Fact]

@@ -563,12 +563,16 @@ public sealed class ParticipationPersistenceTests
         Assert.Equal(2, await ScalarAsync("SELECT jsonb_array_length(payload->'consumableSlots') FROM social.party_session_inbox WHERE session_id=$1 AND player_id=$2 AND sequence=1", endedId, fixture.Players[0]));
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM social.party_session_inbox WHERE session_id=$1", endedId));
         Assert.Equal(at.UtcDateTime, await ScalarAsync("SELECT ended_at FROM social.party_sessions WHERE session_id=$1", invalidId));
-        var checkpoint = JsonSerializer.Deserialize<ActionParticipationSessionDocument>((string)(await ScalarAsync("SELECT runtime_state::text FROM social.party_sessions WHERE session_id=$1", fixture.SessionId))!, PersistenceJson.Options)!;
+        var checkpointJson = (string)(await ScalarAsync("SELECT runtime_state::text FROM social.party_sessions WHERE session_id=$1", fixture.SessionId))!;
+        var checkpoint = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(checkpointJson, PersistenceJson.Options)!;
         Assert.Equal(2, checkpoint.Sequence);
         Assert.Equal(seconds, checkpoint.EndsAtUnixSeconds);
         Assert.Empty(checkpoint.OfflineReserves!);
         Assert.Equal(3, checkpoint.ConsumableLedger!.Count);
-        Assert.Equal(seconds + 30, checkpoint.ConsumableLedger[0].SustainedExpiresAtUnixSeconds);
+        using (var v37Doc = JsonDocument.Parse(checkpointJson))
+        {
+            Assert.Equal(seconds + 30, v37Doc.RootElement.GetProperty("consumableLedger")[0].GetProperty("sustainedExpiresAtUnixSeconds").GetDouble());
+        }
         Assert.Equal(1, checkpoint.Expedition!.PlayerHitpoints);
         var payload = JsonSerializer.Deserialize<ActionParticipationMemberSettlement>((string)(await ScalarAsync("SELECT payload::text FROM social.party_session_inbox WHERE session_id=$1 AND player_id=$2 AND sequence=2", fixture.SessionId, fixture.Players[0]))!, PersistenceJson.Options)!;
         Assert.Equal(fixture.Players[0], payload.PlayerId.Value);
