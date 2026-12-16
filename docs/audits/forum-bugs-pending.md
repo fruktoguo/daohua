@@ -24,6 +24,7 @@
 | `FB-PEND-015` | `5f07f99c-afe2-47ff-846a-d25f983e5e66` | `2026-12-14 01:07:36` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.22) | 战斗中卡了 | **已定位真实死锁根因（涉单测断言与战斗确定性对拍需人工裁定落地）**：截图实证对手 `掠灵邪修` 血量停在 **`0.47/9924`**（`CombatModels.cs:500` `IsAlive => Hitpoints > 1e-12` 仍存活），而发帖玩家携带「藏锋」（`trait.cangfeng`，不再普攻）且 4 个主动术法均未配自定义条件，回落配表 `defaultTriggers`（全部 19 个进攻技能均为 `target-enemy current-hp > 1`），导致 `0.47 > 1` 全槽判定为 `false`；同时 `CombatActSystem.ResolvePending`（`CombatActSystem.cs:308`）在藏锋空过时未递增 `unit.AttackCount`（对比同处停普攻保护 `CombatActSystem.cs:317` 已 `AttackCount += 1` 防止锁死同一目标），令每秒重评 `SelectEnemyTarget(..., ally.AttackCount, 3)` 永久锁死在 `0.47 HP` 目标上。完整修复需同步改 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers`（`CombatSkillState.cs:20-22`）从 `> 1` 改为 `> 0`（会直接击穿现有单测 `SkillTriggerEvaluatorTests.cs:174` `Assert.Equal(1.0, ...)` 及 `simulatorCatalog.json` 指纹），并裁定藏锋待机是否递增 `AttackCount`（影响双端战斗 RNG 对拍） | 方案 A（推荐 · 双管齐下彻底消除死锁）：① 将 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers` 统一由 `current-hp > 1` 改为 `current-hp > 0`（同步更新 `SkillTriggerEvaluatorTests.cs:174` 与 `simulatorCatalog.json`）；② 藏锋待机空过时在 C# `CombatActSystem.cs` 与 TS `combatEngine.ts` 同步递增 `AttackCount += 1`（与停普攻保护口径一致），避免自定义条件在多怪场景下锁死单一残血/不匹配目标；方案 B（仅修触发门槛）：只将出厂 `defaultTriggers` 与 `InferDefaultTriggers` 改为 `> 0`，不改藏锋 `AttackCount` 序列（保留多怪自定义条件锁靶风险）；方案 C（仅改藏锋空过换靶）：不改 `> 1` 门槛，但单怪残留 `0 < HP <= 1` 时藏锋仍会死锁 | `[待裁定]` |
 | `FB-PEND-016` | `afbfd0a7-aec7-43b3-9f65-a89b5c03e0ec` | `2026-12-14 05:59:13` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.22) | `<综合>`和`<系统>`频道 红点提示的优化 | 玩家认为当前每完成一次循环子动作（采集/炼丹/修炼等）都会给 `<综合>` 与 `<系统>` 频道推送红点未读计数，造成信息轰炸与前端重绘开销，建议改为「仅在当前队列工作完结时给予一次性提示」。现行协议 `LogEventDto`（`src/Protocol/Contracts.cs:864`）与前端 `LogEvent`（`frontend/src/game/types.ts:1470-1483`）仅区分 `channel = "system" \| "combat"`，无事件重要度/静默标记，且 `logUnreadStore.ts:226-242` 与既有门禁单测（`gameLogService.test.mjs:244,290`、`logUnreadStore.test.mjs`）显式锁定了「每条 `system` 日志均递增未读计数」的契约；一刀切静默中间日志会影响在世界/宗门频道聊天时关注实时产出/坊市成交/突破/异常掉落提示的玩家，存在体验正负取舍与协议/单测调整 | 方案 A（推荐 · 协议扩展静默/重要度分级或客户端设置开关）：在 `LogEventDto` 增加可选 `Silent`/`Importance`（或前端设置项「循环子动作不触发系统红点」），保留 `<系统>` 完整逐轮日志但默认仅对队列完结/突破/坊市/死亡/稀有事件触发红点，同步更新前端未读单测；方案 B（仅前端按模板归类降噪）：不改协议，在 `logUnreadStore.ts` 按事件类型屏蔽常规循环产出红点并更新单测；方案 C（维持现行实时未读计数设定）：回复说明红点实时同步系统日志的设计目的，暂不改动 | `[待裁定]` |
 | `FB-PEND-017` | `029b3671-411a-48a0-8a09-40c46e4a6ff0` | `2026-12-16 00:39:52` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.23) | 完了，又卡了，卡追忆副本里了 | **与 `FB-PEND-015` 同源复现（追忆·星陨古墟内再次触发藏锋残血死锁）**：玩家 `duel.reports` 证实 `2026-12-15T16:26:07Z → 16:40:41Z`（耗时 `874s`）单人追忆·星陨古墟仅推进至第 5 波（`encounters=5, normalKills=8, eliteKills=1, bossKills=0, deaths=0`）即停滞干挨打，发帖 49s 后手动中止并重开恢复正常通关（其余 3 把均正常 `986s~1068s` 通关 10 波）；存档核实玩家仍携带「藏锋」（`trait.cangfeng`）且 4 门主动雷系术法（`惊蛰`/`天雷破`/`雷光引`/`掌心雷`）均无自定义触发条件，回落出厂 `defaultTriggers`（`target-enemy current-hp > 1`）并叠加 `CombatActSystem.cs:308` 藏锋待机未递增 `AttackCount`。完整修复仍涉及改动 `SkillSlot.InferDefaultTriggers`（击穿 `SkillTriggerEvaluatorTests.cs:174` 单测断言）、19 门进攻功法配表、`simulatorCatalog.json` 与双端战斗 RNG 对拍，需随 `FB-PEND-015` 一并拍板落地 | 随 `FB-PEND-015` 方案 A 一并落地修复：① 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers` 由 `current-hp > 1` 改为 `> 0`（同步更新单测与 `simulatorCatalog.json`）；② C# `CombatActSystem.cs:308` 与 TS `combatEngine.ts:2884` 藏锋空过同步递增 `AttackCount += 1` | `[待裁定]` |
+| `FB-PEND-018` | `94ca6daa-51aa-4404-8de0-38812bffca6d` | `2026-12-16 03:35:44` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.23) | 宗门建筑显示的问题 | 玩家（单人宗门「东大」宗主，驻地已建 12 座建筑且当前 8 座在升）提出三项联动体验诉求：① `<宗门><建筑>` 当前按总纲 §25.1（`ZongmenPage.tsx:445-624`）仅展示宗门大殿，玩家希望同页展示驻地全部建筑及升级进度并保留前往驻地快捷入口（与 `FB-PEND-004` 远程查看 vs 远程营造范围交叉）；② 建筑升级完工后在 `<宗门>` / 青萍看板娘 / 系统消息给予红点或提醒（当前 `NodeBuildingRegistry.cs:970` 仅写服务端日志，无跨端完工推送/未读红点协议，且需权衡通知渠道与 `FB-PEND-016` 红点降噪口径）；③ 建筑投料弹窗（`NearbyPanel.tsx:867-921`、`ZongmenPage.tsx:796-838`）增加「一键提交」，因投料不可逆需裁定是「一键填满（仍走二次确认）」还是直投 | 方案 A（推荐 · 分项落地且无副作用）：① `<宗门><建筑>` 复用 `/api/v1/world/node-buildings` 展示驻地全部建筑与实时升级进度（只读+前往驻地，或随 `FB-PEND-004` 裁定是否开放远程升级/投料）；② 建筑完工接入青萍看板娘情报气泡（或 `<宗门>` 页签红点）并区分宗门/洞府；③ 投料弹窗增加「一键填满」按钮（自动按 `min(剩余需求, 背包持有)` 填入全部输入框，保留原二次确认防误点）；方案 B（全量含后端推送）：在方案 A 基础上为 `NodeBuildingRegistry` 增加完工事件推送至宗门成员系统日志/未读状态；方案 C：仅先落地投料「一键填满」与 `<宗门><建筑>` 只读全览，完工提醒暂缓 | `[待裁定]` |
 
 ## 已自动采纳并落地记录（`auto_adopted`）
 
@@ -370,6 +371,29 @@
     2. `src/Ecs/Systems/CombatActSystem.cs:308`（与 `frontend/src/game/simulator/engine/combatEngine.ts:2884`）在藏锋空过时未递增 `unit.AttackCount`，导致永久锁死在同一名残血敌怪上。
   - **为何保持 `open` 归入待裁定**：与 `FB-PEND-015` 为同一真实死锁根因在追忆副本中的复现；修复需同步修改 `SkillTriggerEvaluatorTests.cs:174` 单测断言、19 门功法配表、`simulatorCatalog.json` 与双端战斗 RNG 对拍，超出自动化巡检“严禁修改单测”的边界，需由开发者与 `FB-PEND-015` 一并拍板落地。
 - **待裁定分歧**：同 `FB-PEND-015`，推荐方案 A（统一将 19 门进攻功法 `defaultTriggers` 与 `InferDefaultTriggers` 从 `> 1` 改为 `> 0` + 同步更新单测与黄金目录 + 双端藏锋待机空过递增 `AttackCount += 1`），合并关闭 `FB-PEND-015` 与 `FB-PEND-017`。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-018]` 宗门建筑显示的问题
+
+- **帖子信息**：`postId = 94ca6daa-51aa-4404-8de0-38812bffca6d` · 板块：`bug`（当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`，境界 Lv.23）· 发布时间：`2026-12-16 03:35:44 UTC+8`（`2026-12-15T19:35:44.230101+00:00`）
+- **玩家反馈原文**：
+  - 标题：`宗门建筑显示的问题`
+  - 正文：
+    > `<宗门><建筑>，里面应该显示当前宗门的所有建筑，而不是只显示一个宗门大殿，还得走到宗门所在地才能看到建筑，或者要手动移动地图，点到宗门上才能看到宗门建筑。不然每次宗门建筑升级是否完成都要来回看好多遍，徒做无用功。`
+    > `建议：`
+    > `1、<宗门><建筑>标签页显示当前所有建筑及升级状态，与点击地图上宗门地点的建筑标签显示相同，只是增加了前往宗门驻地的快捷链接；`
+    > `2、宗门建筑升级有完成的，在<宗门 >(或青萍)（或系统消息）那里给予红点提示；`
+    > `3、宗门建筑升级弹窗，建议加入<一键提交>按钮，每次输入数据太烦了。`
+- **线上存档与代码取证**：
+  - **正式服宗门与建筑现场**：`social.zongmen` 与 `game.node_buildings` 查询证实，玩家为宗门「东大」（`zongmen_id = 9e57c929-1832-20ec-e740-ea7a34387ac9`，挂靠 `node.cloud-peak`）宗主（`role = 0`），驻地 `node.zongmen.9e57c929183220ece740ea7a34387ac9` 已建 12 座建筑，其中 8 座处于升级中（丹炉 51→52、强化室 41→42、锻造台 42→43、阵台 40→41、打坐台 53→54、符室 42→43、镇魔阵 0→1、宗门大殿 1→2），高频查进度与逐项手输投料痛点真实存在。
+  - **本地关联代码与设计文档**：
+    1. `docs/design/总纲/25-宗门与专属驻地.md:16` 与 `frontend/src/components/ZongmenPage.tsx:445-624`（`ZongmenBuildingsSection`）：当前 `<宗门><建筑>` 仅展示 `building.zongmen-dadian`（宗门大殿）卡片与文字指引，未拉取 `/api/v1/world/node-buildings` 渲染驻地其余 11 座通用建筑及灵田；同时与 `FB-PEND-004`（是否开放宗门面板远程管理建筑）存在范围交叉。
+    2. `src/Server/Clean/NodeBuildingRegistry.cs:970`：建筑完工仅写服务端 `LogInformation("节点建筑完工 ...")`，尚未建立面向宗门成员的完工推送、红点未读状态或青萍看板娘情报气泡触发通道（且与 `FB-PEND-016` 红点频率控制存在口径权衡）。
+    3. `frontend/src/components/NearbyPanel.tsx:867-921` 与 `frontend/src/components/ZongmenPage.tsx:796-838`：建筑投料弹窗目前仅对每种材料提供独立 `<input type="number">`，缺少「一键填满」快捷按钮；因投料不可逆，需明确是否保留二次确认防误点。
+- **待裁定分歧**：
+  - **方案 A（推荐 · 三项协同平稳落地）**：① `<宗门><建筑>` 复用 `/api/v1/world/node-buildings` 完整展示驻地全部建筑与升级进度（附前往驻地快捷入口，并与 `FB-PEND-004` 合并裁定只读 vs 远程操作）；② 完工提醒接入青萍看板娘情报气泡（或 `<宗门>` 红点，避免刷屏 `<系统>`）；③ 投料弹窗增加「一键填满」按钮（自动填入 `min(剩余需求, 背包持有)`，保留原二次确认提交防误操作）。
+  - **方案 B（全链路服务端推送）**：在方案 A 基础上扩展后端建筑完工广播事件至宗门成员 `<系统>` 日志与持久化未读红点。
+  - **方案 C（轻量先行）**：仅先上线 `<宗门><建筑>` 只读全览与投料「一键填满」，完工提醒待红点治理（`FB-PEND-016`）定案后统一接入。
 - **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
