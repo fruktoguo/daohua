@@ -96,6 +96,15 @@ interface AttrPill {
 /** 默认值判定容差：吸收点数求和的双精度残差。 */
 const DEFAULT_EPSILON = 1e-9
 
+const multiplierLabels = new Map([
+  ['maxHitpoints', 'hp'], ['maxManapoints', 'mp'],
+  ['physicalAttack', 'physAtk'], ['spellAttack', 'spellAtk'],
+  ['physicalArmor', 'armor'], ['spellResistance', 'magicRes'],
+  ['accuracy', 'accuracy'], ['evasion', 'evasion'],
+  ['criticalChance', 'crit'], ['criticalAvoidance', 'critAvoid'],
+  ['break', 'parryBreak'], ['parry', 'parryResolve'],
+])
+
 /**
  * 斗法战斗属性统一面板 (CombatAttributePanel)
  *
@@ -336,38 +345,29 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
               <h4 className="insight-pill-group-title">{t('insight.combat.independentMultipliersTitle')}</h4>
               <div className="independent-layers-row">
                 {attributes.independentMultiplierLayers.map(layer => {
-                  const entries = Object.entries(layer.ratios)
-                    .filter(([, r]) => Number.isFinite(r) && r !== 0)
-                    .map(([statKey, r]) => {
-                      const labelKey =
-                        statKey === 'maxHitpoints' ? 'insight.combat.hp'
-                          : statKey === 'maxManapoints' ? 'insight.combat.mp'
-                          : statKey === 'physicalAttack' ? 'insight.combat.physAtk'
-                          : statKey === 'spellAttack' ? 'insight.combat.spellAtk'
-                          : statKey === 'physicalArmor' ? 'insight.combat.armor'
-                          : statKey === 'spellResistance' ? 'insight.combat.magicRes'
-                          : statKey === 'accuracy' ? 'insight.combat.accuracy'
-                          : statKey === 'evasion' ? 'insight.combat.evasion'
-                          : statKey === 'criticalChance' ? 'insight.combat.crit'
-                          : statKey === 'criticalAvoidance' ? 'insight.combat.critAvoid'
-                          : statKey === 'break' ? 'insight.combat.parryBreak'
-                          : statKey === 'parry' ? 'insight.combat.parryResolve'
-                          : null
-                      const name = labelKey ? t(labelKey) : statKey
-                      const pct = +(r * 100).toFixed(1)
-                      return `${name} ×${(1 + r).toFixed(2)} (${pct > 0 ? '+' : ''}${pct}%)`
-                    })
-                  if (entries.length === 0) return null
+                  const groups = new Map<number, string[]>()
+                  for (const [statKey, ratio] of Object.entries(layer.ratios)) {
+                    if (!Number.isFinite(ratio) || ratio === 0) continue
+                    const label = multiplierLabels.get(statKey)
+                    const name = label ? t(`insight.combat.${label}`) : statKey
+                    const names = groups.get(ratio)
+                    if (names) names.push(name)
+                    else groups.set(ratio, [name])
+                  }
                   const layerSourceName =
                     layer.sourceId === 'linggen' ? t('insight.combat.independentLayerLinggen')
                       : layer.sourceId === 'jindan' ? t('insight.combat.independentLayerJindan')
                       : layer.displayName
-                  return (
-                    <span className="independent-layer-chip" key={layer.sourceId}>
-                      <span className="independent-layer-source">{layerSourceName}</span>
-                      <span>{entries.join(' · ')}</span>
+                  return Array.from(groups, ([ratio, names]) => (
+                    <span className="independent-layer-chip" key={`${layer.sourceId}:${ratio}`}>
+                      <span className="independent-layer-source">
+                        {layerSourceName} {ratio > 0 ? '+' : ''}{Number((ratio * 100).toFixed(1))}%
+                      </span>
+                      <span className="independent-layer-stats">
+                        {names.map(name => <span key={name}>{name}</span>)}
+                      </span>
                     </span>
-                  )
+                  ))
                 })}
               </div>
             </div>

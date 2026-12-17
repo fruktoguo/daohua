@@ -273,7 +273,7 @@ test('CombatAttributePanel 独立乘区胶囊在 en-US 下按 sourceId 渲染 Sp
     earthDamageBonusPoints: 0,
     earthDamageReductionPoints: 0,
     independentMultiplierLayers: [
-      { sourceId: 'linggen', displayName: '灵根', ratios: { spellAttack: 0.2 } },
+      { sourceId: 'linggen', displayName: '灵根', ratios: { spellAttack: 0.2, physicalAttack: 0.2, accuracy: 0.45 } },
       { sourceId: 'jindan', displayName: '金丹', ratios: { criticalChance: 0.45 } },
     ],
   }
@@ -281,8 +281,10 @@ test('CombatAttributePanel 独立乘区胶囊在 en-US 下按 sourceId 渲染 Sp
   await setTestLocale('en-US')
   try {
     const html = renderToStaticMarkup(React.createElement(CombatAttributePanel, { attributes: sampleAttrs }))
-    assert.match(html, /Spirit Root/)
-    assert.match(html, /Golden Core/)
+    assert.equal(html.match(/Spirit Root \+20%/g)?.length, 1)
+    assert.match(html, /Spirit Root \+20%.*Spell ATK.*Physical ATK/)
+    assert.match(html, /Spirit Root \+45%/)
+    assert.match(html, /Golden Core \+45%/)
     assert.equal(/灵根|金丹/.test(html), false, `en-US CombatAttributePanel leaked Chinese: ${html}`)
   } finally {
     await setTestLocale('zh-CN')
