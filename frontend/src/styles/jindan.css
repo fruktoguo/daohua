@@ -600,40 +600,6 @@
   letter-spacing: 0.03em;
 }
 
-/* 通用独立乘区层展示芯片 */
-.independent-layers-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.independent-layer-chip {
-  display: inline-flex;
-  flex-wrap: wrap;
-  min-width: 0;
-  align-items: center;
-  gap: 4px 10px;
-  padding: 5px 9px;
-  border-radius: 6px;
-  font-size: 12px;
-  border: 1px solid rgba(99, 230, 190, 0.3);
-  background: rgba(15, 28, 36, 0.6);
-  color: var(--text-primary, #e2e8f0);
-}
-
-.independent-layer-source {
-  white-space: nowrap;
-  font-weight: 700;
-  color: #63e6be;
-}
-
-.independent-layer-stats {
-  display: flex;
-  flex: 1 1 12em;
-  flex-wrap: wrap;
-  gap: 3px 1em;
-}
-
 /* 战场九重天劫专属横幅 */
 .arena-tribulation-banner {
   border-color: rgba(168, 85, 247, 0.42) !important;
@@ -885,16 +851,6 @@
   color: #854d0e;
   background: linear-gradient(135deg, rgba(234, 179, 8, 0.22), rgba(217, 119, 6, 0.12));
   border-color: rgba(161, 98, 7, 0.42);
-}
-
-[data-theme='light'] .independent-layer-chip {
-  background: rgba(240, 249, 247, 0.9);
-  border-color: rgba(15, 118, 110, 0.3);
-  color: #1f2937;
-}
-
-[data-theme='light'] .independent-layer-source {
-  color: #0f766e;
 }
 
 [data-theme='light'] .arena-tribulation-banner {

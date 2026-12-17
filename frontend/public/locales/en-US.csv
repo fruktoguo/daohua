@@ -5840,9 +5840,6 @@ insight.combat.hpRegenTooltip,"每5秒自然恢复的生命值
 角色自身固定回血（基础/体魄/装备/内功）随中境界阶梯放大（凡俗玄/天及修真每大境界中/后/极各 +1 倍），建筑与丹药固定回血不重复乘玩家阶梯","HP naturally restored every 5 seconds.
 Character flat HP Regen (Base / Stamina / Gear / Internal Art) scales with the mid-realm ladder (+1x at Mortal Mystic/Heaven and each Mid/Late/Peak sub-stage); Building and Pill flat regen are not multiplied again."
 insight.combat.hpTooltip,能够承受的伤害上限，归零则倒地,Maximum damage you can endure; reaching zero results in defeat.
-insight.combat.independentLayerJindan,金丹,Golden Core
-insight.combat.independentLayerLinggen,灵根,Spirit Root
-insight.combat.independentMultipliersTitle,独立乘区,Independent Multipliers
 insight.combat.loadoutAbilities,功法,Abilities
 insight.combat.loadoutEmpty,暂无功法、装备与特质,"No Abilities, equipment, or Traits equipped."
 insight.combat.loadoutEquipment,装备,Equipment

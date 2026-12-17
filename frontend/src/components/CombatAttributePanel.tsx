@@ -96,15 +96,6 @@ interface AttrPill {
 /** 默认值判定容差：吸收点数求和的双精度残差。 */
 const DEFAULT_EPSILON = 1e-9
 
-const multiplierLabels = new Map([
-  ['maxHitpoints', 'hp'], ['maxManapoints', 'mp'],
-  ['physicalAttack', 'physAtk'], ['spellAttack', 'spellAtk'],
-  ['physicalArmor', 'armor'], ['spellResistance', 'magicRes'],
-  ['accuracy', 'accuracy'], ['evasion', 'evasion'],
-  ['criticalChance', 'crit'], ['criticalAvoidance', 'critAvoid'],
-  ['break', 'parryBreak'], ['parry', 'parryResolve'],
-])
-
 /**
  * 斗法战斗属性统一面板 (CombatAttributePanel)
  *
@@ -340,38 +331,6 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
       {activeGroup === 'base' && (
         <div className="insight-base-layout">
           {renderRows(baseRows, 'insight-base-row')}
-          {attributes.independentMultiplierLayers && attributes.independentMultiplierLayers.length > 0 && (
-            <div className="insight-pill-group">
-              <h4 className="insight-pill-group-title">{t('insight.combat.independentMultipliersTitle')}</h4>
-              <div className="independent-layers-row">
-                {attributes.independentMultiplierLayers.map(layer => {
-                  const groups = new Map<number, string[]>()
-                  for (const [statKey, ratio] of Object.entries(layer.ratios)) {
-                    if (!Number.isFinite(ratio) || ratio === 0) continue
-                    const label = multiplierLabels.get(statKey)
-                    const name = label ? t(`insight.combat.${label}`) : statKey
-                    const names = groups.get(ratio)
-                    if (names) names.push(name)
-                    else groups.set(ratio, [name])
-                  }
-                  const layerSourceName =
-                    layer.sourceId === 'linggen' ? t('insight.combat.independentLayerLinggen')
-                      : layer.sourceId === 'jindan' ? t('insight.combat.independentLayerJindan')
-                      : layer.displayName
-                  return Array.from(groups, ([ratio, names]) => (
-                    <span className="independent-layer-chip" key={`${layer.sourceId}:${ratio}`}>
-                      <span className="independent-layer-source">
-                        {layerSourceName} {ratio > 0 ? '+' : ''}{Number((ratio * 100).toFixed(1))}%
-                      </span>
-                      <span className="independent-layer-stats">
-                        {names.map(name => <span key={name}>{name}</span>)}
-                      </span>
-                    </span>
-                  ))
-                })}
-              </div>
-            </div>
-          )}
         </div>
       )}
 

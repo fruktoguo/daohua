@@ -219,7 +219,7 @@ test('配表真源对齐：5 门天劫雷技、金丹天劫行动及 15 道途�
   }
 })
 
-test('CombatAttributePanel 独立乘区胶囊在 en-US 下按 sourceId 渲染 Spirit Root / Golden Core', async () => {
+test('CombatAttributePanel 基础属性只展示最终数值，不显示独立乘区明细', async () => {
   const sampleAttrs = {
     maxHitpoints: 5000,
     maxManapoints: 3000,
@@ -281,11 +281,8 @@ test('CombatAttributePanel 独立乘区胶囊在 en-US 下按 sourceId 渲染 Sp
   await setTestLocale('en-US')
   try {
     const html = renderToStaticMarkup(React.createElement(CombatAttributePanel, { attributes: sampleAttrs }))
-    assert.equal(html.match(/Spirit Root \+20%/g)?.length, 1)
-    assert.match(html, /Spirit Root \+20%.*Spell ATK.*Physical ATK/)
-    assert.match(html, /Spirit Root \+45%/)
-    assert.match(html, /Golden Core \+45%/)
-    assert.equal(/灵根|金丹/.test(html), false, `en-US CombatAttributePanel leaked Chinese: ${html}`)
+    assert.match(html, /Spell ATK.*420/)
+    assert.doesNotMatch(html, /Independent Multipliers|Spirit Root|Golden Core|独立乘区|灵根|金丹/)
   } finally {
     await setTestLocale('zh-CN')
   }
