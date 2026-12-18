@@ -174,6 +174,9 @@ public sealed class EcsStateRoundTripTests
         await restored.RunPlayerOnceAsync(playerId, changed.State.LastSimulatedAt.AddMilliseconds(10));
         var resumed = restored.ExportSnapshot(playerId);
         Assert.Contains(CombatTraitRules.DuelKingTraitId, resumed.State.Actions[0].Expedition!.PlayerState!.Traits.Ids);
+        Assert.Empty(resumed.State.Progression.TraitIds ?? []);
+        Assert.DoesNotContain(resumed.State.Progression.UnlockedTraits ?? [], t => t.Id == CombatTraitRules.DuelKingTraitId);
+        Assert.Throws<DomainException>(() => PlayerAggregate.Restore(resumed.State).Progression.SetTraits([CombatTraitRules.DuelKingTraitId]));
     }
 
     [Fact]

@@ -25,7 +25,8 @@ internal static partial class ActionExecutionRules
     internal static PlayerLoadoutPresetApplication? ResolveLoadoutHandoff(IPlayerResourceContext player,
         IPlayerActionState action, GameDataCatalog? gameData, AssetWallet? assets, IReadOnlyDictionary<AssetKey, double>? deltas)
     {
-        if (action.Intent.LoadoutPreset is not { } preset || player.Settings.AppliedPresetActionId == action.Id || gameData is null)
+        if (action.Intent.LoadoutPreset is not { UseCurrent: false } preset || action.FrozenLoadout is not null
+            || player.Settings.AppliedPresetActionId == action.Id || gameData is null)
             return null;
         return PlayerLoadoutPresets.Resolve(player, preset, gameData,
             key => (assets?.Get(key) ?? 0d) + (deltas?.GetValueOrDefault(key) ?? 0d));
@@ -38,7 +39,7 @@ internal static partial class ActionExecutionRules
         GameDataCatalog? gameData,
         IReadOnlyDictionary<AssetKey, double> assetBalances)
     {
-        if (action.Intent.LoadoutPreset is not { } preset || player.Settings.AppliedPresetActionId == action.Id || gameData is null)
+        if (action.Intent.LoadoutPreset is not { UseCurrent: false } preset || player.Settings.AppliedPresetActionId == action.Id || gameData is null)
             return null;
         return PlayerLoadoutPresets.Resolve(player, preset, gameData,
             key => assetBalances.GetValueOrDefault(key));
@@ -59,7 +60,7 @@ internal static partial class ActionExecutionRules
                 (events ??= new()).Add(new SimulationEvent(at, "action.loadout-partial",
                     $"配装已切换，部分条目不可用：{PlayerLoadoutPresets.FormatSkippedRichReferences(candidate.Skipped, gameData)}。", action.Intent.ActionId));
         }
-        else if (action.Intent.LoadoutPreset is null)
+        else if (action.Intent.LoadoutPreset is null or { UseCurrent: true })
             PlayerLoadoutPresets.ObserveHandoff(player, null);
     }
 

@@ -11,6 +11,7 @@ import type {
   PartySeekerDto,
   PlayerCardDto,
   RespawnPolicyCommandPayload,
+  SocialActionDto,
   SocialStateDto,
   ValuationBreakdownDto,
 } from '../network/protocol'
@@ -143,7 +144,7 @@ interface SocialStore {
    * 本人切换为已准备（party.ready 社交指令）。
    * 无队伍、本人已准备或会话进行中（阵容锁定）时不派发，返回 false。
    */
-  readyParty: (presetId?: string) => boolean
+  readyParty: (presets: Pick<SocialActionDto, 'presetId' | 'bossPresetId' | 'duelPresetId'>) => boolean
   /**
    * 本人取消准备（party.unready 社交指令）。
    * 无队伍或本人未准备时不派发；会话进行中取消即触发全队散场（服务端裁决），仍允许派发。
@@ -370,7 +371,7 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     for (const requestId of pendingCards.keys()) takeCardRequest(requestId)
     set({ ...EMPTY })
   },
-  readyParty: presetId => {
+  readyParty: ({ presetId, bossPresetId, duelPresetId }) => {
     const party = get().party
     if (!party || party.activeSession) return false
     const self = party.members.find(member => member.playerId === gameClient.playerId)
@@ -382,6 +383,8 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     set({ readyPendingGeneration: generation })
     const sent = gameClient.sendSocialAction('party.ready', undefined, undefined, {
       partyId: party.partyId, preparationGeneration: generation, presetId,
+      bossPresetId: party.activityKind === 'combat' || party.activityKind === 'any' ? bossPresetId : undefined,
+      duelPresetId: party.activityKind === 'combat' && party.pvpEnabled ? duelPresetId : undefined,
     }, done)
     if (!sent) done()
     return sent

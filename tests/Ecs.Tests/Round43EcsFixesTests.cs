@@ -10,7 +10,7 @@ namespace Ecs.Tests;
 
 /// <summary>
 /// 第 43 轮 ECS 战斗与准入回归单测（<c>GA-FIX-20261213-34</c>、<c>GA-FIX-20261213-36</c>、<c>GA-FIX-20261213-37</c>）：
-/// 1. 单人 PVE 波内停用或替换持续战斗阵盘立即摘除战态 Buff 止损，且单槽轮换不叠多阵盘；
+/// 1. 单人 PVE 波内编辑阵盘不改本次行动，新行动按新配置生效且不残留旧阵盘；
 /// 2. 单人追忆秘境体力充足时在 <c>InitialSearch</c> 准备阶段前立即切装，体力不足时不误切装；
 /// 3. 组队盟友战内复活时即时重获在途 <c>300s</c> 团队阵盘光环，且其自身空置无条件阵盘同刻由 <see cref="UnitChannel.Alive"/> 唤醒充能。
 /// </summary>
@@ -20,11 +20,10 @@ public sealed class Round43EcsFixesTests
     private static readonly DateTimeOffset Baseline = new(2026, 12, 13, 4, 0, 0, TimeSpan.Zero);
 
     /// <summary>
-    /// <c>GA-FIX-20261213-34</c>：单人 PVE 波次进行中将「血煞阵盘」替换为「聚灵阵盘」或停用后，
-    /// 战态单位上的旧阵盘 Buff 必须立即摘除，既不允许单槽轮换白嫖双阵并存，也确保停用血煞阵后跨越 5s 周期不再继续自残扣血。
+    /// <c>GA-FIX-20261213-34</c>：波内编辑不得叠加双阵，新行动停用血煞阵后跨越 5s 周期不再扣血。
     /// </summary>
     [Fact]
-    public async Task SoloPve_MidWaveReplaceOrDisableSustainedFormation_RemovesBuffAndStopsUpkeepBleed()
+    public async Task SoloPve_MidWaveFormationEditsTakeEffectOnlyOnRestartWithoutStackingOrUpkeepBleed()
     {
         var embedded = GameDataCatalog.LoadEmbedded();
         var sandbagMonster = new CombatMonsterDefinition(
@@ -94,28 +93,42 @@ public sealed class Round43EcsFixesTests
         Assert.Equal(CombatExpeditionPhase.Combat, snap1.Actions[0].Expedition!.Phase);
         Assert.Contains(snap1.Actions[0].Expedition!.PlayerState!.Buffs!, b => b.BuffId == "formation.xuesha");
 
-        // 2) 波内同槽替换为聚灵阵盘并推进 1s：聚灵阵盘补能生效，旧血煞阵 Buff 必须已被摘除（不双阵叠加）
+        // 2) 波内同槽改为聚灵阵盘，编辑已保存，但本次讨伐仍只使用血煞阵。
         runtime.MutatePlayer(playerId, agg =>
             agg.ConfigureAutoUse(AutoUseBar.Combat, 0, julingId.Value, 1, true, AutoUseSlotState.SlotGroupGeneral, gameData: catalog));
         var tSwapped = tWave.AddSeconds(1);
         await runtime.RunPlayerOnceAsync(playerId, tSwapped);
         var snap2 = runtime.ExportSnapshot(playerId).State;
         var buffsAfterSwap = snap2.Actions[0].Expedition!.PlayerState!.Buffs!;
-        Assert.Contains(buffsAfterSwap, b => b.BuffId == "formation.juling");
-        Assert.DoesNotContain(buffsAfterSwap, b => b.BuffId == "formation.xuesha");
+        Assert.Contains(buffsAfterSwap, b => b.BuffId == "formation.xuesha");
+        Assert.DoesNotContain(buffsAfterSwap, b => b.BuffId == "formation.juling");
+        Assert.Equal(julingId.Value, Assert.Single(snap2.Settings.AutoUseSlots!).ItemId);
+        Assert.Equal(3d, runtime.GetAssetBalances(playerId)[new AssetKey(julingId)]);
 
-        // 3) 再次切回血煞阵激活后立即设为 enabled: false 停用，推进 1s 摘除后再跨 6s 周期：无阵盘 Buff 残留且零自残扣血
+        async Task<DateTimeOffset> Restart()
+        {
+            var state = runtime.ExportSnapshot(playerId).State;
+            runtime.MutatePlayer(playerId, agg => agg.RemoveAction(state.Actions[0].Id), destroyEncounters: true);
+            runtime.EnqueueAction(playerId, sandbagAction.Id, -1);
+            var at = state.LastSimulatedAt.AddSeconds(6);
+            await runtime.RunPlayerOnceAsync(playerId, at);
+            return at;
+        }
+        await Restart();
+        var swapped = runtime.ExportSnapshot(playerId).State.Actions[0].Expedition!.PlayerState!.Buffs!;
+        Assert.Contains(swapped, b => b.BuffId == "formation.juling");
+        Assert.DoesNotContain(swapped, b => b.BuffId == "formation.xuesha");
+
+        // 3) 新开血煞阵，在波中停用后仍保留至本次行动结束，再开场不得继续自残。
         runtime.MutatePlayer(playerId, agg =>
             agg.ConfigureAutoUse(AutoUseBar.Combat, 0, xueshaId.Value, 1, true, AutoUseSlotState.SlotGroupGeneral, gameData: catalog));
-        var tReEquip = tSwapped.AddSeconds(1);
-        await runtime.RunPlayerOnceAsync(playerId, tReEquip);
-        Assert.Contains(runtime.ExportSnapshot(playerId).State.Actions[0].Expedition!.PlayerState!.Buffs!,
-            b => b.BuffId == "formation.xuesha");
-
+        var tReEquip = await Restart();
         runtime.MutatePlayer(playerId, agg =>
             agg.ConfigureAutoUse(AutoUseBar.Combat, 0, xueshaId.Value, 1, false, AutoUseSlotState.SlotGroupGeneral, gameData: catalog));
-        var tCleared = tReEquip.AddSeconds(1);
-        await runtime.RunPlayerOnceAsync(playerId, tCleared);
+        await runtime.RunPlayerOnceAsync(playerId, tReEquip.AddSeconds(1));
+        Assert.Contains(runtime.ExportSnapshot(playerId).State.Actions[0].Expedition!.PlayerState!.Buffs!,
+            b => b.BuffId == "formation.xuesha");
+        var tCleared = await Restart();
         var hpAfterClear = runtime.ExportSnapshot(playerId).State.Actions[0].Expedition!.PlayerHitpoints;
 
         var tDisabled = tCleared.AddSeconds(6);

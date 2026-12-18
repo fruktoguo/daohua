@@ -58,13 +58,19 @@ public sealed class PostgresDuelLogRepository(NpgsqlDataSource dataSource) : IDu
     public async ValueTask RecordAsync(DuelLogEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await RecordAsync(connection, null, entry, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async ValueTask RecordAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction,
+        DuelLogEntry entry, CancellationToken cancellationToken)
+    {
         var outcome = entry.Outcome is "initiator_win" or "target_win" or "draw" ? entry.Outcome : "draw";
         var initiatorGainsJson = JsonSerializer.Serialize(entry.InitiatorGains);
         var initiatorLossesJson = JsonSerializer.Serialize(entry.InitiatorLosses);
         var targetGainsJson = JsonSerializer.Serialize(entry.TargetGains);
         var targetLossesJson = JsonSerializer.Serialize(entry.TargetLosses);
 
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("""
             INSERT INTO game.duel_logs (
                 duel_log_id, duel_id,
@@ -81,7 +87,7 @@ public sealed class PostgresDuelLogRepository(NpgsqlDataSource dataSource) : IDu
                 $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb,
                 $17, $18)
             ON CONFLICT (duel_id) DO NOTHING
-            """, connection);
+            """, connection, transaction);
         command.Parameters.Add(new NpgsqlParameter { Value = Guid.NewGuid() });
         command.Parameters.Add(new NpgsqlParameter { Value = Truncate(entry.DuelId, 96) });
         command.Parameters.Add(new NpgsqlParameter { Value = entry.InitiatorPlayerId });

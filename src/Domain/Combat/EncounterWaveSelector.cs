@@ -10,6 +10,13 @@ namespace Domain.Combat;
 /// </summary>
 public static class EncounterWaveSelector
 {
+    private static bool IsBossInterval(CombatEncounterDefinition encounter, int waveNumber)
+        => waveNumber > 0 && waveNumber % (encounter.BattlesPerBoss > 0 ? encounter.BattlesPerBoss : 20) == 0;
+
+    /// <summary>选怪、临时配装与详情投影共用妖王轮次边界。</summary>
+    public static bool IsBossRound(CombatEncounterDefinition encounter, int waveNumber)
+        => encounter.BossEnemyIds.Count > 0 && IsBossInterval(encounter, waveNumber);
+
     /// <summary>单人单波满编怪物数量（1 特殊怪 + 2 护从 / 3 普通怪）。</summary>
     public const int MaxWaveSize = 3;
 
@@ -60,9 +67,8 @@ public static class EncounterWaveSelector
         if (waveNumber < 1 || !double.IsFinite(encounter.MinBudget) || !double.IsFinite(encounter.MaxBudget)
             || encounter.MinBudget <= 0 || encounter.MaxBudget < encounter.MinBudget)
             throw new DomainException(DomainErrorCode.InvalidArgument, "遭遇波次或预算无效。");
-        var bossInterval = encounter.BattlesPerBoss > 0 ? encounter.BattlesPerBoss : 20;
         var eliteInterval = encounter.BattlesPerElite > 0 ? encounter.BattlesPerElite : 5;
-        var special = waveNumber % bossInterval == 0 ? encounter.BossEnemyIds : waveNumber % eliteInterval == 0 ? encounter.EliteEnemyIds : null;
+        var special = IsBossInterval(encounter, waveNumber) ? encounter.BossEnemyIds : waveNumber % eliteInterval == 0 ? encounter.EliteEnemyIds : null;
         var threatMultiplier = GetPartyThreatMultiplier(partySize);
         var minBudget = encounter.MinBudget * threatMultiplier;
         var maxBudget = encounter.MaxBudget * threatMultiplier;

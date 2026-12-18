@@ -10,7 +10,7 @@ namespace Ecs.Tests;
 /// <summary>
 /// 第 44 轮 ECS 战斗与跨波作用域回归单测（<c>GA-FIX-20261213-48</c>、<c>GA-FIX-20261213-50</c>）：
 /// 1. 单人讨伐仅携带 <c>trait.shengjizhanfang</c>（无 <c>双极</c>）时，第 1 波波末累积的 <c>buff.shengjizhanfang</c> 仅存入行动私有 <c>SoloConversionCarry</c>（不污染角色全局 <c>Combat.Buffs</c>），并在同行动第 2 波 <c>t = 1.0s</c> 正常继承引爆；
-/// 2. 波间或快照中卸下 <c>trait.shengjizhanfang</c> 改换 <c>trait.huoshen</c> 等增伤特质后，第 2 波自动清层且跨越整秒零爆发伤害，彻底封堵 20 点特质预算白嫖。
+/// 2. 波间编辑不影响当前行动；妖王装配或快照中确实不含生机绽放时，清除残留层数且不引爆。
 /// </summary>
 [Collection("ECS telemetry")]
 public sealed class Round44EcsFixesTests
@@ -71,14 +71,15 @@ public sealed class Round44EcsFixesTests
     }
 
     /// <summary>
-    /// <c>GA-FIX-20261213-50</c>：第 1 波攒出 <c>buff.shengjizhanfang</c> 后，在波间卸下 <c>trait.shengjizhanfang</c> 改挂 <c>trait.huoshen</c>，
-    /// 或单位快照残留 <c>buff.shengjizhanfang</c> 但已无该特质时，第 2 波入场及 <c>t = 1.0s</c> 整秒结算均自动清除残留层数且不造成任何爆发伤害。
+    /// <c>GA-FIX-20261213-50</c>：仅妖王实际切换至火神装配时清除残留层数，不能同时获得火神和生机绽放伤害。
     /// </summary>
-    [Fact]
-    public async Task SoloPve_UnequipShengjiZhanfangBetweenWavesOrInSnapshot_ClearsStacksWithoutBurstDamage()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SoloPve_OnlyBossPresetChangesShengjiZhanfangBetweenWaves(bool switchAtBoss)
     {
         var (catalog, combatAction) = BuildSandbagCatalog();
-        var player = CreateWave1FinishingShengjiPlayer(catalog, combatAction, "禁白嫖修士");
+        var player = CreateWave1FinishingShengjiPlayer(catalog, combatAction, "禁白嫖修士", switchAtBoss);
 
         using var runtime = new EcsGameRuntime(catalog, Baseline);
         var playerId = runtime.CreatePlayer(player.ExportState(), []);
@@ -101,19 +102,27 @@ public sealed class Round44EcsFixesTests
             PlayerAttributeResolver.Apply(agg, catalog);
         });
 
-        // 推进完剩余 Search 读条 + 第 2 波前 1.2s（跨越 t = 1.0s 整秒结算点）：不得触发任何生机绽放伤害日志，残留层数已被摘除
+        // 推进至第二波引爆点，编辑态均为火神，战斗内只有预选妖王装配时才会换掉生机绽放。
         var searchRemaining = searchExp.PhaseDurationSeconds - searchExp.PhaseElapsedSeconds;
         var wave2After1s = wave1ClearAt.AddSeconds(searchRemaining + 1.2);
         await runtime.RunPlayerOnceAsync(playerId, wave2After1s);
 
         var wave2Events = runtime.DrainSimulationEvents(playerId);
-        Assert.DoesNotContain(wave2Events, e => e.Message.Contains("生机绽放", StringComparison.Ordinal));
+        Assert.Equal(!switchAtBoss, wave2Events.Any(e => e.Message.Contains("生机绽放", StringComparison.Ordinal)));
 
         var inWave2 = runtime.ExportSnapshot(playerId).State;
         var wave2Exp = inWave2.Actions[0].Expedition!;
         Assert.Equal(CombatExpeditionPhase.Combat, wave2Exp.Phase);
+        Assert.Contains(CombatTraitRules.HuoshenTraitId, inWave2.Progression.TraitIds!);
+        Assert.Equal(switchAtBoss, wave2Exp.PlayerState!.Traits.Ids.Contains(CombatTraitRules.HuoshenTraitId));
+        Assert.Equal(!switchAtBoss, wave2Exp.PlayerState.Traits.Ids.Contains(CombatTraitRules.ShengjiZhanfangTraitId));
         Assert.DoesNotContain(wave2Exp.PlayerState!.Buffs ?? [], b => b.BuffId == CombatTraitRules.ShengjiZhanfangBuffId);
+    }
 
+    [Fact]
+    public async Task SoloPve_SnapshotWithoutShengjiZhanfangClearsStacksWithoutBurstDamage()
+    {
+        var (catalog, combatAction) = BuildSandbagCatalog();
         // 再验证快照恢复防线：即便战中快照人为带有残留 buff.shengjizhanfang 而面板无该特质（下次普攻排在 10.0s），跨过 1.0s 整秒亦只清层零伤害
         var restoredPlayer = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "快照防线修士", Baseline, catalog.Fingerprint);
         restoredPlayer.SkipTutorial();
@@ -179,7 +188,7 @@ public sealed class Round44EcsFixesTests
     private static PlayerAggregate CreateWave1FinishingShengjiPlayer(
         GameDataCatalog catalog,
         ActionDefinition combatAction,
-        string name)
+        string name, bool switchAtBoss = false)
     {
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), name, Baseline, catalog.Fingerprint);
         player.SkipTutorial();
@@ -196,7 +205,10 @@ public sealed class Round44EcsFixesTests
         player.Resources.Hitpoints = player.Resources.MaxHitpoints;
         player.Resources.Manapoints = player.Resources.MaxManapoints;
 
-        var head = player.Enqueue(new ActionIntent(combatAction.Id, RepeatCount: -1), Baseline, catalog.Actions);
+        var current = PlayerLoadoutPresets.Capture(player, catalog);
+        var boss = current with { TraitIds = [CombatTraitRules.XueqihuadunTraitId, CombatTraitRules.HuoshenTraitId] };
+        var head = player.Enqueue(new ActionIntent(combatAction.Id, RepeatCount: -1,
+            LoadoutPreset: switchAtBoss ? current with { UseCurrent = true, BossPreset = boss } : null), Baseline, catalog.Actions);
         head.Expedition = new CombatExpeditionState(
             EncounterId: combatAction.CombatEncounterId!,
             Phase: CombatExpeditionPhase.Combat,
@@ -259,8 +271,8 @@ public sealed class Round44EcsFixesTests
             PlayerRespawnSeconds: 10,
             [new CombatSpawnDefinition(targetMonster.Id, 1, 1)],
             [],
-            [],
-            0);
+            [targetMonster.Id],
+            2);
         var action = new ActionDefinition(
             new ActionId("combat.round44-shengji"),
             "生机讨伐",

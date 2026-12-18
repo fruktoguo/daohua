@@ -19,7 +19,15 @@ public sealed record PlayerLoadoutPresetConfig(
     IReadOnlyDictionary<string, JsonElement[]>? AbilityTriggers = null,
     IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null,
     /// <summary>可选金丹道途覆盖（null 表示跟随当前不切换；非空表示切至该已证道途）。</summary>
-    string? JindanPathId = null);
+    string? JindanPathId = null,
+    // 以下仅由行动入队或队伍就绪时组装，不属于玩家可保存的单套预设。
+    PlayerLoadoutPresetConfig? BossPreset = null,
+    PlayerLoadoutPresetConfig? DuelPreset = null,
+    bool UseCurrent = false)
+{
+    /// <summary>仅行动冻结根持有，普通、妖王与斗法按槽位和物品共用；不属于可保存预设。</summary>
+    public IReadOnlyList<AutoUseSlotState>? CombatClocks { get; init; }
+}
 
 /// <summary>玩家命名保存的单套配装预设，包含唯一标识、展示名与完整装配选择。</summary>
 /// <param name="Id">配装预设唯一 ID。</param>
@@ -147,7 +155,8 @@ public static class PlayerLoadoutPresets
     public static PlayerLoadoutPresetConfig ValidateForSave(IPlayerResourceContext player, PlayerLoadoutPresetConfig config,
         GameDataCatalog data, Func<AssetKey, double> balance)
     {
-        if (config.Equipment is null || config.Equipment.Count > 24 || config.Equipment.Any(e => e is null
+        if (config.UseCurrent || config.BossPreset is not null || config.DuelPreset is not null || config.CombatClocks is not null
+            || config.Equipment is null || config.Equipment.Count > 24 || config.Equipment.Any(e => e is null
                 || string.IsNullOrWhiteSpace(e.ItemId) || string.IsNullOrWhiteSpace(e.Slot) || !double.IsFinite(e.EnhancementLevel)
                 || e.EnhancementLevel < 0 || e.EnhancementLevel > EnhancementRules.MaxLevel || e.EnhancementLevel != Math.Floor(e.EnhancementLevel))
             || config.AbilitySlots is null || config.AbilitySlots.Count > AbilitySlotCount

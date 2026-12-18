@@ -604,6 +604,8 @@ public sealed class PlayerSettingsState
     public bool QueuePaused { get; set; }
     /// <summary>各行动类型绑定的丹药/补给品自动使用槽位配置</summary>
     public List<AutoUseSlotState> AutoUseSlots { get; } = [];
+    /// <summary>仅供嵌套的战斗装配作用域在切换前提交外层时钟，不进入存档。</summary>
+    internal CombatLoadouts.Restore? CombatClockScope { get; set; }
     /// <summary>已实际接手且应用配装的行动实例；另一行动接手后清除。</summary>
     public Guid? AppliedPresetActionId { get; set; }
     /// <summary>改名冷却截止时刻（Unix 秒）；0 表示未冷却。</summary>
@@ -860,6 +862,9 @@ public sealed class QueuedAction : Domain.Simulation.IPlayerActionState
     public double CompletedRepeats { get; internal set; }
     /// <summary>战斗行动当前远征阶段；普通行动保持为空。</summary>
     public CombatExpeditionState? Expedition { get; internal set; }
+    /// <summary>个人战斗与可编辑装配分离，不随下一波重读。</summary>
+    public PlayerLoadoutPresetConfig? FrozenLoadout { get; internal set; }
+    PlayerLoadoutPresetConfig? Domain.Simulation.IPlayerActionState.FrozenLoadout { get => FrozenLoadout; set => FrozenLoadout = value; }
     /// <summary>移动行动当前路径与路段行进状态；普通行动保持为空。</summary>
     public TravelActionState? Travel { get; internal set; }
     /// <summary>行动参与绑定：共享剧本规格与权威散场时刻。</summary>
@@ -887,6 +892,7 @@ public sealed class QueuedAction : Domain.Simulation.IPlayerActionState
         RemainingRepeats = RemainingRepeats,
         CompletedRepeats = CompletedRepeats,
         Expedition = Expedition,
+        FrozenLoadout = FrozenLoadout,
         Travel = Travel,
         Participation = Participation,
         EnhancementCurrentLevel = EnhancementCurrentLevel,

@@ -69,6 +69,10 @@ public sealed class Round33FixesRegressionTests
             [
                 action with
                 {
+                    FrozenLoadout = action.FrozenLoadout! with
+                    {
+                        CombatClocks = [Assert.Single(action.FrozenLoadout.CombatClocks!) with { RemainingDurationSeconds = subSecondExpires }]
+                    },
                     Expedition = expedition with
                     {
                         PlayerState = selfSnap with

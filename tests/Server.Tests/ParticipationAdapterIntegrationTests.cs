@@ -338,6 +338,69 @@ public sealed class ParticipationAdapterIntegrationTests
         }
     }
 
+    /// <summary>只选特殊配装也要固定本人就绪版本，不得卸空普通装配或串给队友。</summary>
+    [Fact]
+    public async Task SpecialReadyPresetsFreezeIndependentlyWithoutChangingNormalLoadout()
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var player = fixture.Players[1];
+        var waiting = fixture.Players[2];
+        var opening = new EndDuringOpeningRuntime(fixture);
+        var social = await fixture.CreateSocialRuntimeAsync(opening);
+        Assert.True(await fixture.Social.TrySetPartyMemberReadyAsync(player, false));
+        Assert.True(await fixture.Social.TrySetPartyMemberReadyAsync(waiting, false));
+        var boss = Guid.NewGuid();
+        var duel = Guid.NewGuid();
+        const string sword = "equipment.xuantie-sword";
+        await fixture.Adapter.MutateOwnedAsync(player, aggregate =>
+        {
+            aggregate.Loadout.Equipment.Add(new(sword, 0));
+            aggregate.Loadout.EquippedItemIds.Add(new(sword));
+            PlayerLoadoutPresetConfig WithSlot(int index) => PlayerLoadoutPresets.Empty with
+            {
+                AutoUseSlots = [new(AutoUseBar.Combat, index, AutoUseSlotState.SlotGroupGeneral, "item.leiji-talisman", 1, true)]
+            };
+            aggregate.Loadout.Presets.Add(new(boss, "妖王", WithSlot(0)));
+            aggregate.Loadout.Presets.Add(new(duel, "斗法", WithSlot(1)));
+            aggregate.MarkDirty(PlayerSectionKind.Loadout);
+        });
+        var request = (await fixture.ReadinessAsync(player, SocialActions.PartyReady)) with
+        {
+            BossPresetId = boss.ToString("D"), DuelPresetId = duel.ToString("D")
+        };
+        Assert.False((await social.ApplyAsync(player, request)).Success);
+        Assert.True(await fixture.Social.TryUpdatePartyProfileAsync(fixture.PartyId,
+            PartyProfileRecord.Default with { ActivityKind = PartyActivityKinds.Combat, PvpEnabled = true }, fixture.StartedAt));
+        Assert.False((await social.ApplyAsync(player, request with { DuelPresetId = Guid.NewGuid().ToString("D") })).Success);
+        Assert.True((await social.ApplyAsync(player, request)).Success);
+        await fixture.Adapter.MutateOwnedAsync(player, aggregate =>
+        {
+            aggregate.Loadout.Presets.Clear();
+            aggregate.MarkDirty(PlayerSectionKind.Loadout);
+        });
+        Assert.True((await social.ApplyAsync(waiting, await fixture.ReadinessAsync(waiting, SocialActions.PartyReady))).Success);
+        var sessionId = Assert.IsType<string>(opening.SessionId);
+        try
+        {
+            var spec = JsonSerializer.Deserialize<ActionParticipationSpec>((await fixture.Store.LoadAsync(sessionId))!.SpecJson, PersistenceJson.Options)!;
+            var member = Assert.Single(spec.Members, m => m.PlayerId == player.ToString("D"));
+            Assert.Contains(member.Equipment!, equipment => equipment.ItemId == sword);
+            Assert.Equal(0, Assert.Single(member.BossLoadout!.ConsumableSlots!).SlotIndex);
+            Assert.Equal(1, Assert.Single(member.DuelLoadout!.ConsumableSlots!).SlotIndex);
+            Assert.All(spec.Members.Where(m => m != member), other =>
+            {
+                Assert.Null(other.BossLoadout);
+                Assert.Null(other.DuelLoadout);
+            });
+            Assert.Null(opening.OpeningReceipts[player].OpeningLoadout);
+        }
+        finally
+        {
+            await fixture.SqlAsync("DELETE FROM social.party_session_inbox WHERE session_id=$1", sessionId);
+            await fixture.SqlAsync("DELETE FROM social.party_sessions WHERE session_id=$1", sessionId);
+        }
+    }
+
     /// <summary>采集后精确装备变体失去持有时，必须从新钱包重算，不能提交旧面板。</summary>
     [Fact]
     public async Task OpeningRetriesWithNewEquipmentBalanceAfterCapture()

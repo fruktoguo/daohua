@@ -2131,7 +2131,7 @@ public sealed record CombatExpeditionState(
                 && Duel is { } duel && duel.IsValid
                 && (Enemies is null || Enemies.Count == 0) && PhaseElapsedSeconds <= 1e-9 && Allies is null,
             // 组队会话的盟友镜像跨相位携带（波间搜索/复活读条期间保留气血灵力与技能冷却镜像）；
-            // 仅斗法相位仍强制无盟友——组队行动不可斗法，两种相位天然互斥。
+            // 斗法阵容由 Duel.SelfUnits / OpponentUnits 独立承载，不重复写入 PVE 盟友镜像。
             CombatExpeditionPhase.InitialSearch or CombatExpeditionPhase.Search or CombatExpeditionPhase.Respawning
                 => Outcome == CombatOutcome.Running && (Enemies is null || Enemies.Count == 0) && Duel is null,
             // Combat 相位允许玩家气血为 0：倒地窗口存在（复活截止点非空）、或队战中有盟友仍存活/待复活；

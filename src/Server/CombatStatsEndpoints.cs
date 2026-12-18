@@ -206,7 +206,7 @@ public static class CombatStatsEndpoints
         if (expedition is null || spec is null || memberIndex < 0 || memberIndex >= spec.Members.Count)
             return null;
 
-        var member = spec.Members[memberIndex];
+        var member = ProtocolSnapshotMapper.DisplayMember(spec.Members[memberIndex], expedition, gameData);
         var isSelf = memberIndex == expedition.SelfIndex;
         ExpeditionAllyState? allyMirror = null;
         if (!isSelf && expedition.Allies is not null)

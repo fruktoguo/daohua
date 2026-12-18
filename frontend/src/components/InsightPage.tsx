@@ -24,6 +24,7 @@ import {
 } from '../game/combatConstants'
 import { displayTraitDefinition } from '../game/traitCatalog'
 import { TraitConfigButton } from './TraitConfigButton'
+import { PartyLoadoutLock, useCombatLoadoutLocked } from './PartyLoadoutLock'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { isExternalLocaleActive } from '../game/entityNames'
 import {
@@ -96,6 +97,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const t = useT()
   const [activeTab, setActiveTab] = useState<InsightTab>('roots')
   const traitCatalog = useTraitCatalogValue(activeTab === 'traits', true)
+  const loadoutLocked = useCombatLoadoutLocked()
   const [rootsSubTab, setRootsSubTab] = useState<RootsSubTab>('sixDimensions')
   const [isBreakthroughModalOpen, setIsBreakthroughModalOpen] = useState(false)
   const [isJindanChooseModalOpen, setIsJindanChooseModalOpen] = useState(false)
@@ -1329,6 +1331,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         {/* ========================================================================= */}
         {activeTab === 'traits' && (
           <div className="insight-panel insight-panel--traits">
+            <PartyLoadoutLock />
             {/* 顶部特质容量横条 */}
             <div className="insight-traits-capacity-card">
               <div className="insight-traits-capacity-info">
@@ -1356,7 +1359,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 {t('insight.traits.equippedListTitle')}
                 <span className="insight-traits-section-count">({equippedTraits.length})</span>
                 <TraitConfigButton choices={unlockedTraits} equippedIds={traitIds ?? []}
-                  capacity={traitCapacity} onSave={saveTraits} />
+                  capacity={traitCapacity} disabled={loadoutLocked} onSave={saveTraits} />
               </h3>
               {equippedTraits.length === 0 ? (
                 <div className="nearby-empty insight-traits-empty">

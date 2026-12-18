@@ -312,6 +312,9 @@ export interface ActionIntentRequest {
   anchorNodeId?: string | null
   /** 发起人所选配装；缺省不切换。 */
   presetId?: string | null
+  /** 讨伐特殊轮次；缺省沿用普通配装。 */
+  bossPresetId?: string | null
+  duelPresetId?: string | null
 }
 
 /** ActionResult 行动入队回执载荷 */
@@ -682,6 +685,8 @@ export interface SocialActionDto {
   douDiZhuTier?: number | null
   /** 本人就绪所选配装，不随其他成员下发。 */
   presetId?: string | null
+  bossPresetId?: string | null
+  duelPresetId?: string | null
   /** 本人就绪或取消就绪所针对的准备代次。 */
   preparationGeneration?: string | null
 }

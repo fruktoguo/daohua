@@ -273,7 +273,13 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 || candidate is null && player.Settings.AppliedPresetActionId is null
                 || TimedActionDurationRules.Calculate(player, action, definition, gameData, assets, deltas,
                     candidateLoadout?.Equipment, candidateAutoUse, candidateTechniqueTraits) > 0))
+        {
             CommitLoadoutHandoff(player, action, candidate, gameData, at, ref events, assets, deltas, execution);
+            if (gameData is not null && action.Participation is null && action.FrozenLoadout is null
+                && definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation)
+                CombatLoadouts.Freeze(player, action, gameData,
+                    key => (assets?.Get(key) ?? 0d) + (deltas?.GetValueOrDefault(key) ?? 0d));
+        }
         player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
         action.Status = ActionQueueStatus.Running;
         return true;

@@ -20,6 +20,48 @@ namespace Server.Tests;
 [Trait("Category", "PostgresIntegration")]
 public sealed class ParticipationPersistenceTests
 {
+    /// <summary>后锁的一队冲突时首队回滚；反序并发撮合仅一份剧本获胜，双方结算序号及模拟时刻不变。</summary>
+    [Fact]
+    public async Task CommitDuelRollsBackPairOnConflictAndOnlyOneMatchWins()
+    {
+        await using var left = await Fixture.CreateAsync(1);
+        await using var right = await Fixture.CreateAsync(1);
+        IParticipationSessionStore store = left.Store;
+        var originals = new[] { (await store.LoadAsync(left.SessionId))!, (await store.LoadAsync(right.SessionId))! }
+            .OrderBy(s => s.SessionId, StringComparer.Ordinal).ToArray();
+        var first = originals.Select(s => s with { StateJson = """{"duelPlaybacks":[{"match":1}]}""" }).ToArray();
+        var second = originals.Reverse().Select(s => s with { StateJson = """{"duelPlaybacks":[{"match":2}]}""" }).ToArray();
+
+        Assert.False(await store.CommitDuelAsync([first[0], first[1] with { Version = first[1].Version + 1 }], default));
+        Assert.Equal(originals[0], await store.LoadAsync(first[0].SessionId));
+        Assert.False(await store.CommitDuelAsync([first[0], first[1] with { LastSimulatedAt = first[1].LastSimulatedAt.AddSeconds(1) }], default));
+        Assert.Equal(originals[0], await store.LoadAsync(first[0].SessionId));
+
+        var results = await Task.WhenAll(store.CommitDuelAsync(first, default).AsTask(), store.CommitDuelAsync(second, default).AsTask());
+        Assert.NotEqual(results[0], results[1]);
+        foreach (var original in originals)
+        {
+            var saved = (await store.LoadAsync(original.SessionId))!;
+            Assert.Equal(original, saved with { StateJson = original.StateJson });
+            Assert.Equal(results[0] ? 1 : 2, JsonNode.Parse(saved.StateJson)!["duelPlaybacks"]![0]!["match"]!.GetValue<int>());
+        }
+    }
+
+    /// <summary>队伍对单人只写一个检查点，散场后不能以相同版本和时刻再次挂载。</summary>
+    [Fact]
+    public async Task CommitDuelAllowsOneTeamButRejectsEndedSession()
+    {
+        await using var fixture = await Fixture.CreateAsync(1);
+        var store = fixture.Store;
+        var session = (await store.LoadAsync(fixture.SessionId))!;
+        const string playback = """{"duelPlaybacks":[{"match":1}]}""";
+        Assert.True(await store.CommitDuelAsync([session with { StateJson = playback }], default));
+        Assert.True(await store.CommitAdvanceAsync(session.SessionId, session.Version, "{}", fixture.StartedAt, [], fixture.StartedAt, "test-end"));
+        var ended = (await store.LoadAsync(session.SessionId))!;
+        Assert.False(await store.CommitDuelAsync([ended with { StateJson = playback }], default));
+        Assert.Equal(ended, await store.LoadAsync(session.SessionId));
+    }
+
     /// <summary>同次推进交付三份结算，任一投递失败全部回滚；重启与解散均保留检查点和待消费证据。</summary>
     [Fact]
     public async Task AdvanceAndAllMemberInboxesCommitTogetherAndSurviveDisband()

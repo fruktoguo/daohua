@@ -429,13 +429,20 @@ test('配装保存只认配对回执；就绪等待回执期间不能发送另�
   assert.deepEqual(outcomes, [false, true, false], '超时已结束等待，迟到回执不能再次关闭草稿')
 
   const self = { playerId: account().playerId, preparationGeneration: createRequestId(), ready: false }
-  const party = { partyId: createRequestId(), members: [self] }
+  const party = { partyId: createRequestId(), members: [self], activityKind: 'combat', pvpEnabled: true }
   await socket.deliver(Wire.SocialState, { party })
   const social = useSocialStore.getState
-  assert.equal(social().readyParty(createRequestId()), true)
+  const presets = { presetId: createRequestId(), bossPresetId: createRequestId(), duelPresetId: createRequestId() }
+  assert.equal(gameClient.sendCommand('action.enqueue', { actionId: 'combat', pvpEnabled: true, ...presets }), true)
+  const enqueue = JSON.parse(new TextDecoder().decode(socket.sent.at(-1).payload))
+  for (const [key, id] of Object.entries(presets)) assert.equal(enqueue.payload[key], id)
+  await socket.deliver(Wire.CommandResult, { requestId: enqueue.requestId, succeeded: true }, enqueue.requestId)
+  assert.equal(social().readyParty(presets), true)
+  const readyPayload = JSON.parse(new TextDecoder().decode(socket.sent.at(-1).payload))
+  for (const [key, id] of Object.entries(presets)) assert.equal(readyPayload[key], id)
   const ready = socket.sent.at(-1).requestId
   assert.equal(social().readyPendingGeneration, self.preparationGeneration)
-  assert.equal(social().readyParty(createRequestId()), false, '不能用另一套覆盖在途就绪选择')
+  assert.equal(social().readyParty({ presetId: createRequestId() }), false, '不能用另一套覆盖在途就绪选择')
   await socket.deliver(Wire.SocialState, {
     requestId: ready,
     party: { ...party, members: [{ ...self, ready: true }], activeSession: { sessionId: '新会话' } },

@@ -7,6 +7,7 @@ using Domain.Common;
 using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
+using Domain.Simulation;
 using Microsoft.Extensions.Logging.Abstractions;
 using Server.Clean;
 using Server.Clean.Social;
@@ -556,6 +557,29 @@ public sealed class ActionParticipationRuntimeTests
         Assert.Equal(new long[] { 1, 2 }, (await fixture.Store.LoadPendingAsync(key.PlayerId)).Select(item => item.Sequence));
     }
 
+    /// <summary>仅特殊场次绑定的物品也须进入离线储备；同一成员跨场次重复绑定不能重复划拨。</summary>
+    [Fact]
+    public async Task SpecialOnlyConsumablesReserveOneBalancePerMember()
+    {
+        using var fixture = new Fixture();
+        var members = fixture.Spec.Members.ToArray();
+        for (var i = 0; i < members.Length; i++)
+        {
+            var special = members[i] with
+            {
+                ConsumableSlots = [new(Fixture.ConsumableId, AutoUseBar.Combat, AutoUseSlotState.SlotGroupGeneral, 0)]
+            };
+            members[i] = members[i] with { BossLoadout = i == 1 ? null : special, DuelLoadout = i == 0 ? null : special };
+            fixture.Store.SeedBalance(fixture.Members[i], Fixture.ConsumableId, "", 4);
+        }
+        await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec with { Members = members, PvpEnabled = true });
+        foreach (var member in fixture.Members)
+        {
+            Assert.Equal(4, Assert.Single(await fixture.Runtime.LoadOfflineReservesAsync(member)).Quantity);
+            Assert.Equal(0, fixture.Store.Balance(member, Fixture.ConsumableId).Quantity);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -871,6 +895,131 @@ public sealed class ActionParticipationRuntimeTests
         public override void Run(ParticipationSessionComponent session) => Fibers.Add(YuoFiber.Current);
     }
 
+    /// <summary>通过真实批推进撮合；队首未装载，只有第二位成员在线，仍须整队按名单投影。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TeamDuelMatchesWholeRosterAndKeepsCheckpointVersion(bool againstSolo)
+    {
+        using var fixture = new Fixture();
+        var solo = Guid.NewGuid();
+        var sections = new Round38ServerFixesTests.MultiPlayerStateRepo(fixture.Catalog);
+        sections.Seed(solo, _ => { });
+        var now = (await sections.LoadAsync(solo))!.Head.LastSimulatedAt;
+        var clock = new TestSimulationClock(now);
+        var sessions = fixture.NewRuntime();
+        await using var adapter = new EcsPlayerRuntimeAdapter(fixture.Ecs, sections,
+            new Round38ServerFixesTests.MutableAssetRepo(solo), new UnexpectedEconomy(), fixture.Catalog,
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock, participationRuntime: sessions,
+            participationSessions: fixture.Store);
+        var node = "node.yunxi-village";
+        var power = 12d;
+        if (againstSolo)
+        {
+            await adapter.AttachConnectionAsync(solo);
+            await adapter.MutateOwnedAsync(solo, player =>
+            {
+                node = player.World.EffectiveWorldNodeId;
+                power = player.DuelPower(fixture.Catalog);
+                player.EnqueuePriority(new ActionIntent(fixture.Spec.ActionId, -1, PvpEnabled: true), now, fixture.Catalog.Actions);
+                player.Duel.EncounterCharges = 1;
+                var action = player.Actions[0];
+                action.Status = ActionQueueStatus.Running;
+                action.Expedition = SimulationEngine.CreateCombatSearchState(player, action,
+                    fixture.Catalog.CombatEncounters[fixture.Spec.EncounterId], CombatExpeditionPhase.Search,
+                    fixture.Catalog, seed: 123L);
+                player.Touch(PlayerSectionKind.ActionQueue);
+                player.Touch(PlayerSectionKind.Duel);
+            });
+        }
+        var specs = new List<ActionParticipationSpec>();
+        for (var i = 0; i < (againstSolo ? 1 : 2); i++)
+        {
+            var spec = fixture.Spec with
+            {
+                SessionId = $"action:{Guid.NewGuid():N}", PvpEnabled = true, NodeId = node,
+                StartedAtUnixSeconds = now.ToUnixTimeSeconds(),
+                Members = fixture.Spec.Members.Select((member, index) =>
+                {
+                    var frozen = member with { PlayerId = Guid.NewGuid().ToString("D"), DuelPower = power / 3 };
+                    return frozen with { DuelLoadout = frozen with
+                    {
+                        ConsumableSlots = [new(Fixture.ConsumableId, "combat", "general", 0,
+                            index == 0 ? now.ToUnixTimeSeconds() + 1000 : 0)],
+                        ConsumableTriggers = new Dictionary<string, JsonElement[]> { [Fixture.ConsumableId] = [] }
+                    } };
+                }).ToArray()
+            };
+            specs.Add(spec);
+            await fixture.Presence.RegisterAsync(Guid.Parse(spec.Members[1].PlayerId), "乙", node);
+            foreach (var member in spec.Members.Take(2))
+                fixture.Store.SeedBalance(Guid.Parse(member.PlayerId), Fixture.ConsumableId, "variant", 1);
+            await fixture.Runtime.CreateAsync(Guid.NewGuid(), spec);
+            if (i == 0) fixture.Store.SeedDuelCharge(spec.SessionId);
+        }
+        await adapter.AdvanceAllAsync(now);
+        Assert.Equal(0, fixture.Store.DuelAttempts);
+        now = now.AddMilliseconds(100);
+        clock.UtcNow = now;
+        if (againstSolo)
+        {
+            fixture.Store.RejectDuel = true;
+            await adapter.AdvanceAllAsync(now);
+            Assert.Equal(1, fixture.Store.DuelAttempts);
+            Assert.Null(fixture.Ecs.ExportSnapshot(solo).State.Duel.ActiveDuelId);
+            Assert.Equal(1, fixture.Ecs.ExportSnapshot(solo).State.Duel.EncounterCharges);
+            fixture.Store.RejectDuel = false;
+        }
+        await adapter.AdvanceAllAsync(now);
+        string? duelId = null;
+        foreach (var spec in specs)
+        {
+            var record = (await fixture.Store.LoadAsync(spec.SessionId))!;
+            Assert.Equal(2, record.Version);
+            var doc = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(record.StateJson, PersistenceJson.Options)!;
+            if (spec == specs[0]) Assert.True(doc.DuelCharges >= 1);
+            Assert.False(doc.DuelSeekReady);
+            Assert.NotNull(doc.DuelPlaybacks);
+            Assert.Equal(3, doc.DuelPlaybacks.Count);
+            var strike = Assert.Single(doc.DuelPlaybacks[0].Events.Where(e => e.AttackerIsInitiator && e.AbilityId == Fixture.ConsumableId));
+            Assert.Equal(1, strike.AttackerUnitIndex);
+            duelId ??= doc.DuelPlaybacks[0].DuelId;
+            for (var i = 0; i < doc.DuelPlaybacks.Count; i++)
+            {
+                var view = doc.DuelPlaybacks[i];
+                Assert.Equal(duelId, view.DuelId);
+                Assert.Equal(i, view.SelfUnitIndex);
+                Assert.Equal(againstSolo ? 1 : 3, view.OpponentUnits!.Count);
+            }
+            ActionParticipationSessionEngine.Restore(doc, fixture.Catalog);
+        }
+        if (againstSolo)
+        {
+            var state = fixture.Ecs.ExportSnapshot(solo).State;
+            Assert.Equal(duelId, state.Duel.ActiveDuelId);
+            Assert.Equal(3, state.Actions[0].Expedition!.Duel!.OpponentUnits!.Count);
+        }
+        else
+        {
+            await sessions.EndAsync(specs[0].SessionId, now, "member-left");
+            await adapter.AdvanceAllAsync(now.AddMilliseconds(1));
+            foreach (var member in specs[1].Members)
+            {
+                var inbox = await fixture.Store.LoadPendingAsync(Guid.Parse(member.PlayerId));
+                var results = inbox.Select(row => JsonSerializer.Deserialize<ActionParticipationMemberSettlement>(
+                    row.PayloadJson, PersistenceJson.Options)!).ToArray();
+                Assert.Equal(1, results.SelectMany(x => x.Stats).Sum(x => x.Delta.DuelWins));
+                Assert.Contains(results, x => x.DuelRecord is { Forfeited: true, Outcome: CombatOutcome.PlayerWon });
+            }
+        }
+    }
+
+    private sealed class UnexpectedEconomy : IEconomyTransactionStore
+    {
+        public ValueTask<EconomyTransactionResult> CommitAsync(EconomyTransactionRequest request,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("挂载不应结算资产。");
+    }
+
     private sealed class Fixture : IDisposable
     {
         public const string ConsumableId = "item.leiji-talisman";
@@ -922,6 +1071,29 @@ public sealed class ActionParticipationRuntimeTests
         public string? InvalidationReason;
         public Func<ValueTask>? BeforeListActive;
         public bool SkipNextActiveSnapshot;
+        public bool RejectDuel;
+        public int DuelAttempts;
+
+        public void SeedDuelCharge(string sessionId)
+        {
+            var record = _sessions[sessionId];
+            var document = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(record.StateJson, PersistenceJson.Options)!;
+            _sessions[sessionId] = record with { StateJson = JsonSerializer.Serialize(document with
+            {
+                DuelCharges = 2, Expedition = document.Expedition! with { PhaseDurationSeconds = 0.1 }
+            }, PersistenceJson.Options) };
+        }
+
+        public ValueTask<bool> CommitDuelAsync(IReadOnlyList<ActionParticipationSessionRecord> sessions, CancellationToken cancellationToken)
+        {
+            lock (_gate)
+            {
+                DuelAttempts++;
+                if (RejectDuel || sessions.Any(row => row.Version != _sessions[row.SessionId].Version)) return ValueTask.FromResult(false);
+                foreach (var row in sessions) _sessions[row.SessionId] = row;
+                return ValueTask.FromResult(true);
+            }
+        }
 
         public int EconomyTransactionCount { get { lock (_gate) return _transactions.Count; } }
 

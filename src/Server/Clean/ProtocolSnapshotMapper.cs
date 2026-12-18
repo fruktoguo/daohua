@@ -486,13 +486,24 @@ public static class ProtocolSnapshotMapper
         => ToAttributesDto(stats, extraThreatBonusPoints, a.CultivationExpBonusPoints,
             a.CombatExpBonusPoints, a.IndependentMultiplierLayers, includeTraits);
 
-    /// <summary>快照和详情共用：组队取开打定格输入，单人仅定格特质，二者均只折叠一次战内状态。</summary>
+    internal static ActionParticipantSnapshot DisplayMember(ActionParticipantSnapshot member,
+        CombatExpeditionState expedition, GameDataCatalog? catalog)
+        => expedition.Phase switch
+        {
+            CombatExpeditionPhase.Duel => member.DuelLoadout ?? member,
+            CombatExpeditionPhase.Combat when member.BossLoadout is not null
+                && catalog?.CombatEncounters.TryGetValue(expedition.EncounterId, out var encounter) == true
+                && EncounterWaveSelector.IsBossRound(encounter, expedition.WaveNumber) => member.BossLoadout,
+            _ => member
+        };
+
+    /// <summary>快照和详情共用本轮战斗装配，不把下次生效的编辑折入当前战斗。</summary>
     internal static CombatantStats ResolveSelfDisplayStats(PlayerAggregateState state, GameDataCatalog catalog,
         PlayerAttributes external, CombatExpeditionState expedition, ActionParticipationSpec? spec)
     {
         var self = expedition.PlayerState;
         var stats = spec is not null && expedition.SelfIndex >= 0 && expedition.SelfIndex < spec.Members.Count
-            ? spec.Members[expedition.SelfIndex].Stats
+            ? DisplayMember(spec.Members[expedition.SelfIndex], expedition, catalog).Stats
             : (self is null ? external : PlayerAttributeResolver.ResolveForCombat(state, catalog, self.Traits))
                 .ToCombatant(state.Progression.CombatExperience);
         return CombatantState.ResolveDisplayStats(stats, self?.Buffs, self?.ThreatBonusPoints ?? 0,
@@ -598,7 +609,7 @@ public static class ProtocolSnapshotMapper
                 && castProperty.TryGetDouble(out var castMilliseconds))
             {
                 var frozenStats = self is not null && action?.Participation?.Spec is { } spec
-                    ? spec.Members[expedition!.SelfIndex].Stats : null;
+                    ? DisplayMember(spec.Members[expedition!.SelfIndex], expedition, catalog).Stats : null;
                 var baseSpeed = (frozenStats?.ActionSpeedPoints ?? a.ActionSpeedPoints)
                     + CombatantState.SumBuffEffect(self?.Buffs, BuffEffectChannel.ActionSpeedPoints);
                 var points = CombatTraitRules.ResolveBattleActionSpeed(baseSpeed, self?.Traits.Ids, self?.Traits.Levels,
@@ -870,7 +881,7 @@ public static class ProtocolSnapshotMapper
         var result = new object[spec.Members.Count];
         for (var i = 0; i < spec.Members.Count; i++)
         {
-            var member = spec.Members[i];
+            var member = DisplayMember(spec.Members[i], expedition, gameData);
             CombatantSnapshot state;
             ExpeditionAllyState? ally;
             string? pendingAbilityId;

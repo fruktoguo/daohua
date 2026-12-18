@@ -34,7 +34,7 @@ import { resolvePlayerActorId } from '../game/avatarStore'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DropdownSelect } from './DropdownSelect'
-import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
+import { ActionLoadoutGroup, useActionLoadoutGroup } from './ActionLoadoutSelect'
 import { Icon } from './Icon'
 import { FloatingPopover, FloatingTooltip, type FloatingPlacement } from './FloatingPopover'
 import { isImeComposingKeyEvent, Modal } from './Modal'
@@ -855,7 +855,9 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmDisband, setConfirmDisband] = useState(false)
   const [confirmQuitSession, setConfirmQuitSession] = useState<{ sessionId: string; preparationGeneration: string } | null>(null)
-  const loadout = useActionLoadout('party')
+  // 「不限」队伍就绪后同样发起野外讨伐。
+  const partyHunt = party?.activityKind === PartyActivityKind.Combat || party?.activityKind === PartyActivityKind.Any
+  const loadout = useActionLoadoutGroup('party', partyHunt, party?.pvpEnabled === true)
   const preparationGeneration = party?.members.find(member => member.playerId === myPlayerId)?.preparationGeneration
   const readyPending = useSocialStore(state => Boolean(preparationGeneration && state.readyPendingGeneration === preparationGeneration))
   const [kickTarget, setKickTarget] = useState<{ playerId: string; name: string } | null>(null)
@@ -916,7 +918,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
     if (party.activeSession && preparationGeneration)
       setConfirmQuitSession({ sessionId: party.activeSession.sessionId, preparationGeneration })
     else if (selfMember?.ready) unreadyParty()
-    else readyParty(loadout.payload.presetId)
+    else readyParty(loadout.payload)
   }
   const sortedMembers = [...party.members].sort(
     (a, b) => Number(b.playerId === party.leaderId) - Number(a.playerId === party.leaderId),
@@ -1083,7 +1085,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
         <div className="party-ready-row">
           <span className="badge">{t('social.ready.count', { ready: readyCount, count: party.members.length })}</span>
           <span className="party-card-desc">{t('social.ready.hint')}</span>
-          {!sessionActive && !selfMember?.ready && <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId}
+          {!sessionActive && !selfMember?.ready && <ActionLoadoutGroup loadout={loadout}
             disabled={readyPending || !preparationGeneration} />}
         </div>
         {isDungeonParty && !hasPayingMember && (

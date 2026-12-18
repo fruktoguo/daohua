@@ -91,6 +91,35 @@ public sealed class ProtocolTests
         Assert.False(list[0].IsNew);
     }
 
+    /// <summary>个人入队和本人就绪均保留三个独立的配装标识及各自的锚点或准备代次。</summary>
+    [Fact]
+    public void ExpeditionPresetsRoundTripThroughActionAndPartyReadyEnvelopes()
+    {
+        var requestId = Guid.NewGuid();
+        var normal = Guid.NewGuid();
+        var boss = Guid.NewGuid();
+        var duel = Guid.NewGuid();
+        var action = new ActionIntentRequest(requestId.ToString(), "combat.test", PvpEnabled: true,
+            PresetId: normal, BossPresetId: boss, DuelPresetId: duel, AnchorNodeId: "node.test");
+        var ready = new SocialActionDto(requestId.ToString(), SocialActions.PartyReady,
+            PresetId: normal.ToString(), BossPresetId: boss.ToString(), DuelPresetId: duel.ToString(), PreparationGeneration: "gen-1");
+
+        Check(WireMessageType.ActionIntent, action);
+        Check(WireMessageType.SocialAction, ready);
+
+        void Check<T>(WireMessageType type, T request)
+        {
+            var envelope = WireEnvelope.Json(type, requestId, 1, request);
+            var decoded = WireEnvelopeCodec.Decode(WireEnvelopeCodec.Encode(envelope));
+            Assert.True(WireEnvelopeCodec.TryDeserializeJson<JsonElement>(decoded, out var json));
+            Assert.Equal(normal, json.GetProperty("presetId").GetGuid());
+            Assert.Equal(boss, json.GetProperty("bossPresetId").GetGuid());
+            Assert.Equal(duel, json.GetProperty("duelPresetId").GetGuid());
+            Assert.True(WireEnvelopeCodec.TryDeserializeJson<T>(decoded, out var parsed));
+            Assert.Equal(request, parsed);
+        }
+    }
+
     /// <summary>
     /// 行动意图 Parameters 字典键必须保持 camelCase（前端契约），
     /// 序列化→反序列化→再序列化后报文逐字节一致。

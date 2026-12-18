@@ -10,7 +10,6 @@ import { describeAbility } from '../game/format'
 import { COMBAT_ABILITY_SLOT_COUNT, useGameStore } from '../game/gameStore'
 import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, autoUseBarLabel, getOccupiedEquipmentCounts, learnedAbilityLevel, parseEnhancementVariant, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { arePresetConfigsEqual, areTriggerListsEqual, captureCurrentLoadoutPresetConfig, configForSave } from '../game/loadoutPresets'
-import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import type { AutoUseBarType, CombatTrigger, EquipmentSlot, InventoryItem, LoadoutPreset, LoadoutPresetAutoUse, LoadoutPresetConfig, QueueEntry } from '../game/types'
 import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
@@ -25,7 +24,7 @@ import { FloatingInfoCard, FloatingPopover } from './FloatingPopover'
 import { ItemGridPicker, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { Modal } from './Modal'
-import { PartyLoadoutLock } from './PartyLoadoutLock'
+import { PartyLoadoutLock, useCombatLoadoutLocked } from './PartyLoadoutLock'
 import { TraitBarItem } from './TraitBarItem'
 import { TraitConfigButton } from './TraitConfigButton'
 
@@ -179,7 +178,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
   const realm = useGameStore(state => state.stats.realmLevel)
   const jindanActivePathId = useGameStore(state => state.stats.jindanActivePathId ?? null)
   const jindanPathGrades = useGameStore(state => state.stats.jindanPathGrades ?? null)
-  const locked = useSocialStore(selectPartyLoadoutLocked)
+  const locked = useCombatLoadoutLocked()
   const { name, saving } = editor
   const draft = editor.config ?? preset.config
   const learnedAbilityLevelsSig = useGameStore(state => {

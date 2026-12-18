@@ -795,6 +795,9 @@ public sealed partial class PlayerAggregate
     /// </summary>
     public DuelCombatant BuildDuelMirror(GameDataCatalog gameData, AssetWallet? wallet = null, double? nowUnixSeconds = null)
     {
+        // 只在真实撮合预约后取本行动冻结配置，竞技场镜像仍由竞技场独立选择。
+        var normal = Duel.ActiveDuelId is not null && _actions.Count > 0 ? _actions[0].FrozenLoadout : null;
+        using var scope = CombatLoadouts.Enter(this, normal?.DuelPreset ?? normal, gameData);
         // 战斗经验随冻结面板进入镜像：撮合后回放期不再二次解析（总纲 §7.7.6）。
         var stats = PlayerAttributeResolver.Resolve(this, gameData).ToCombatant(Progression.CombatExperience);
         // 斗法镜像与玩家/怪物共用同一套通用技能槽：触发条件与装配口径完全一致（按功法 ID 挂接）。

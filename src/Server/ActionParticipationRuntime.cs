@@ -9,7 +9,7 @@ namespace Server;
 /// 组队讨伐唯一权威宿主：按会话串行推进，并把检查点与成员结算交付到同一事务。
 /// 玩家状态只由成员运行时消费收件箱后更新；本宿主不获取玩家写锁或玩家聚合。
 /// </summary>
-public sealed class ActionParticipationRuntime(
+public sealed partial class ActionParticipationRuntime(
     GameDataCatalog gameData,
     IParticipationSessionStore store,
     OnlinePresenceRegistry presence,
@@ -38,6 +38,7 @@ public sealed class ActionParticipationRuntime(
         ActionParticipationSessionDocument Document,
         DateTimeOffset? NextVisibleBoundaryUtc);
     private readonly ConcurrentDictionary<Guid, string> _participants = new();
+    internal readonly ConcurrentQueue<(Guid DuelId, Guid PeerId)> DuelForfeits = new();
     private readonly ConcurrentDictionary<string, CachedSessionSnapshot> _snapshotCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ActionParticipationSessionRecord> _committedRecords = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, long> _lastValidityCheckTargetTicks = new(StringComparer.Ordinal);
@@ -150,6 +151,19 @@ public sealed class ActionParticipationRuntime(
 
     /// <inheritdoc />
     public bool RequiresReconciliation(Guid playerId) => _participants.ContainsKey(playerId);
+
+    /// <summary>弃战通知须在原会话门释放后处理，不能持双方的门互等。</summary>
+    internal async ValueTask<bool> ApplyPeerForfeitAsync(Guid memberId, Guid duelId, CancellationToken token)
+    {
+        if (!_participants.TryGetValue(memberId, out var sessionId)) return false;
+        using var gate = await AcquireGateAsync(sessionId, token);
+        var record = await store.LoadAsync(sessionId, token);
+        if (record is null || record.EndedAt is not null
+            || ReadDocument(record).DuelPlaybacks?.FirstOrDefault()?.DuelId != duelId.ToString("N")) return false;
+        await AdvanceSessionUnderGateAsync(sessionId, record.LastSimulatedAt, null, null, false, token,
+            peerForfeit: duelId.ToString("N"));
+        return true;
+    }
 
     /// <inheritdoc />
     public DateTimeOffset? NextAdvanceBoundaryUtc => Volatile.Read(ref _nextBoundaryTicks) is var ticks && ticks > 0
@@ -454,7 +468,7 @@ public sealed class ActionParticipationRuntime(
     private async ValueTask<DateTimeOffset?> AdvanceSessionUnderGateAsync(string sessionId, DateTimeOffset requestedTarget,
         string? requestedEndReason, bool? desiredOnline, bool replenishOffline, CancellationToken cancellationToken,
         bool respectBoundary = false, ActionParticipationSessionRecord? prefetched = null,
-        bool notifySessionEnded = false)
+        bool notifySessionEnded = false, string? peerForfeit = null)
     {
         ThrowIfFenced(sessionId);
         for (var attempt = 0; attempt < 3; attempt++)
@@ -467,6 +481,16 @@ public sealed class ActionParticipationRuntime(
             {
                 if (_committedRecords.TryGetValue(sessionId, out var newer) && newer.Version > prefetched.Version)
                     previous = newer;
+                // 斗法挂载不推进结算版本。只有本地刚挂载回放且预取仍未看到时，才在门内复查，
+                // 不能一概以同版缓存覆盖数据库中的配表指纹和已退役行动。
+                else if (newer?.Version == prefetched.Version && newer.StateJson != prefetched.StateJson
+                    && GetOrParseSnapshot(newer).Document.DuelPlaybacks is not null
+                    && ReadDocument(prefetched).DuelPlaybacks is null)
+                {
+                    previous = await store.LoadAsync(sessionId, cancellationToken)
+                        ?? throw new InvalidOperationException($"斗法会话检查点丢失 session={sessionId}。");
+                    loadedAuthoritative = true;
+                }
                 else
                     previous = prefetched;
             }
@@ -603,7 +627,9 @@ public sealed class ActionParticipationRuntime(
                     }
                 }
             }
-            if (endReason is null && target <= previous.LastSimulatedAt && !modeChanges && !replenishOffline && compatible)
+            if (peerForfeit is not null && document.DuelPlaybacks?.FirstOrDefault()?.DuelId != peerForfeit)
+                return parsed.NextVisibleBoundaryUtc;
+            if (peerForfeit is null && endReason is null && target <= previous.LastSimulatedAt && !modeChanges && !replenishOffline && compatible)
                 return parsed.NextVisibleBoundaryUtc;
             if (target < previous.LastSimulatedAt)
                 throw new InvalidOperationException($"会话目标早于已提交检查点 session={sessionId} at={target:O} checkpoint={previous.LastSimulatedAt:O}。");
@@ -627,6 +653,21 @@ public sealed class ActionParticipationRuntime(
             }
             else
             {
+                if (document.DuelPlaybacks is { Count: > 0 } views)
+                {
+                    var duel = views[0];
+                    // 跨进程重载可能已经丢失内存通知。只在终局或散场时额外查一次对方检查点。
+                    if (document.OpponentSessionId is { } other && peerForfeit is null
+                        && (endReason is not null || document.DuelElapsedSeconds + (target - previous.LastSimulatedAt).TotalSeconds >= duel.DurationSeconds))
+                    {
+                        var opponent = await store.LoadAsync(other, cancellationToken);
+                        if (opponent?.EndedAt is not null && ReadDocument(opponent).ForfeitedDuelId == duel.DuelId)
+                            peerForfeit = duel.DuelId;
+                    }
+                    if (peerForfeit == duel.DuelId)
+                        document = document with { DuelPlaybacks = views.Select(view => view with
+                            { Resolved = true, Forfeited = true, ViewerOutcome = CombatOutcome.PlayerWon }).ToArray() };
+                }
                 balances = await store.LoadConsumableBalancesForItemsAsync(ConsumableKeys(document.Spec), cancellationToken);
                 var advanced = await ecs.AdvanceParticipationAsync(document, ToWorkingWallet(balances),
                     target, endReason is not null, cancellationToken);
@@ -644,6 +685,11 @@ public sealed class ActionParticipationRuntime(
                     else if (replenishOffline) engine.ReplenishOfflineReserve();
                 }
                 nextDocument = engine.Export();
+                if (nextDocument.DuelPlaybacks is not null)
+                    nextDocument = nextDocument with { OpponentSessionId = document.OpponentSessionId, OpponentPower = document.OpponentPower };
+                else if (endReason is not null && document.DuelPlaybacks is { Count: > 0 } active
+                    && !active[0].Resolved && document.DuelElapsedSeconds + (target - previous.LastSimulatedAt).TotalSeconds + 1e-9 < active[0].DurationSeconds)
+                    nextDocument = nextDocument with { ForfeitedDuelId = active[0].DuelId };
                 nextBoundary = (onlineMode && endReason is null) ? engine.NextVisibleBoundaryUtc : null;
                 deltas = engine.TakeAssetDeltas();
             }
@@ -655,7 +701,10 @@ public sealed class ActionParticipationRuntime(
             {
                 if (!await store.CommitAdvanceAsync(sessionId, previous.Version, stateJson, lastSimulatedAt,
                     Inbox(sessionId, settlements), endedAt, endReason,
-                    EconomyCommit(sessionId, nextDocument.Sequence, lastSimulatedAt, balances, deltas),
+                    EconomyCommit(sessionId, nextDocument.Sequence, lastSimulatedAt, balances, deltas) with
+                    {
+                        DuelLog = TeamDuelLog(document, nextDocument, lastSimulatedAt)
+                    },
                     resetDungeonPreparation: resetDungeonPrep, cancellationToken))
                     continue;
             }
@@ -705,6 +754,8 @@ public sealed class ActionParticipationRuntime(
             }
             BumpInboxGeneration(memberIds);
             NotifyWalletChanges(deltas);
+            if (nextDocument.ForfeitedDuelId is { } forfeited && document.DuelPlaybacks is { Count: > 0 } prior)
+                DuelForfeits.Enqueue((Guid.Parse(forfeited), Guid.Parse(prior[0].OpponentPlayerId)));
             var shouldNotifyEnded = endReason is not null && (requestedEndReason is null || notifySessionEnded);
             if (shouldNotifyEnded && endReason is not null && SessionNaturallyEnded is { } endedHandler)
             {
@@ -932,7 +983,10 @@ public sealed class ActionParticipationRuntime(
         && consumable.UsableInBars.Contains(AutoUseBar.Combat);
 
     private ParticipationAssetKey[] ConsumableKeys(ActionParticipationSpec spec) => spec.Members
-        .SelectMany(member => (member.ConsumableSlots ?? []).Where(slot => IsManagedConsumable(slot.ItemId))
+        .SelectMany(member => (member.ConsumableSlots ?? [])
+            .Concat(member.BossLoadout?.ConsumableSlots ?? [])
+            .Concat(member.DuelLoadout?.ConsumableSlots ?? [])
+            .Where(slot => IsManagedConsumable(slot.ItemId))
             .Select(slot => new ParticipationAssetKey(Guid.Parse(member.PlayerId), slot.ItemId, ""))).Distinct().ToArray();
 
     private static Domain.Economy.AssetBalance[] ToWorkingWallet(IReadOnlyList<AssetBalanceRecord> balances) => balances.Select(row =>

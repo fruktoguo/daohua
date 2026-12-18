@@ -314,6 +314,39 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
     }
 
     /// <inheritdoc />
+    public async ValueTask<bool> CommitDuelAsync(IReadOnlyList<ActionParticipationSessionRecord> sessions,
+        CancellationToken cancellationToken)
+    {
+        if (sessions.Count is < 1 or > 2 || sessions.Count == 2 && sessions[0].SessionId == sessions[1].SessionId)
+            throw new ArgumentException("斗法挂载需要一至两个不同的会话。", nameof(sessions));
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        // 双方固定顺序取行锁；挂载不增加版本，等待行锁后还必须复核回放为空。
+        foreach (var session in sessions.OrderBy(s => s.SessionId, StringComparer.Ordinal))
+        {
+            await using var checkpoint = new NpgsqlCommand("""
+                UPDATE social.party_sessions SET runtime_state = $4::jsonb
+                WHERE session_id = $1 AND state_version = $2 AND last_simulated_at = $3
+                  AND ended_at IS NULL AND runtime_state IS NOT NULL
+                  AND COALESCE(runtime_state -> 'duelPlaybacks', 'null'::jsonb) IN ('null', '[]')
+                  AND jsonb_array_length($4::jsonb -> 'duelPlaybacks') > 0
+                """, connection, transaction);
+            checkpoint.Parameters.AddWithValue(session.SessionId);
+            checkpoint.Parameters.AddWithValue(session.Version);
+            checkpoint.Parameters.AddWithValue(session.LastSimulatedAt);
+            checkpoint.Parameters.AddWithValue(NpgsqlDbType.Jsonb, session.StateJson);
+            if (await checkpoint.ExecuteNonQueryAsync(cancellationToken) != 1)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                return false;
+            }
+        }
+        await CommitAsync(transaction, sessions[0].SessionId, sessions[0].Version, cancellationToken);
+        return true;
+    }
+
+    /// <inheritdoc />
     public ValueTask<bool> CommitAdvanceAsync(string sessionId, long expectedVersion, string stateJson,
         DateTimeOffset lastSimulatedAt, IReadOnlyList<ParticipationInboxItem> inbox,
         DateTimeOffset? endedAt = null, string? endReason = null,
@@ -369,6 +402,8 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
                 await transaction.RollbackAsync(CancellationToken.None);
                 return false;
             }
+            if (economy?.DuelLog is { } duelLog)
+                await PostgresDuelLogRepository.RecordAsync(connection, transaction, duelLog, cancellationToken);
             if (resetDungeonPreparation)
             {
                 await using var reset = new NpgsqlCommand("""

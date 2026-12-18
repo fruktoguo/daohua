@@ -1,14 +1,25 @@
 import { useState } from 'react'
+import { selectSoloCombatId, selectSoloLoadoutLocked, useGameStore } from '../game/gameStore'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 
-/** 同一组队会话内，各配装入口共用解锁状态。 */
+/** 会话推送和行动队列可能分帧到达，组队期间以会话锁为准。 */
+export function useCombatLoadoutLocked(): boolean {
+  const partyLocked = useSocialStore(state => state.party?.activeSession ? selectPartyLoadoutLocked(state) : null)
+  const soloLocked = useGameStore(selectSoloLoadoutLocked)
+  return partyLocked ?? soloLocked
+}
+
+/** 各入口共享解锁状态；旧确认框不能解锁新行动。 */
 export function PartyLoadoutLock(): React.JSX.Element | null {
   const t = useT()
-  const sessionId = useSocialStore(state => state.party?.activeSession?.sessionId ?? null)
-  const locked = useSocialStore(selectPartyLoadoutLocked)
-  const unlock = useSocialStore(state => state.unlockPartyLoadout)
+  const partyId = useSocialStore(state => state.party?.activeSession?.sessionId)
+  const soloId = useGameStore(selectSoloCombatId)
+  const sessionId = partyId ?? soloId
+  const locked = useCombatLoadoutLocked()
+  const unlockParty = useSocialStore(state => state.unlockPartyLoadout)
+  const unlockSolo = useGameStore(state => state.unlockSoloLoadout)
   const [pendingSessionId, setPendingSessionId] = useState<string | null>(null)
 
   if (sessionId === null) return null
@@ -25,7 +36,7 @@ export function PartyLoadoutLock(): React.JSX.Element | null {
         confirmLabel={t('app.partyLoadout.unlock')}
         description={t('app.partyLoadout.confirmDescription')}
         onClose={() => setPendingSessionId(null)}
-        onConfirm={() => unlock(sessionId)}
+        onConfirm={() => partyId ? unlockParty(partyId) : unlockSolo(sessionId)}
         open={locked && pendingSessionId === sessionId}
         title={t('app.partyLoadout.confirmTitle')}
       />

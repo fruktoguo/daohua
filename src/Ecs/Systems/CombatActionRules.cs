@@ -16,6 +16,21 @@ namespace DaoHua.Ecs.Systems;
 /// <summary>战斗准备与结算 System 共用的规则本体；生产和无世界回归均消费同一套阶段实现。</summary>
 internal static class CombatActionRules
 {
+    internal static IDisposable? EnterLoadout(IPlayerResourceContext player, GameDataCatalog catalog,
+        IPlayerActionState? action = null)
+    {
+        action ??= player.Actions.Count > 0 && !player.Settings.QueuePaused ? player.Actions[0] : null;
+        if (action?.FrozenLoadout is not { } normal) return null;
+        var loadout = action.Expedition switch
+        {
+            { Phase: CombatExpeditionPhase.Duel } => normal.DuelPreset ?? normal,
+            { Phase: CombatExpeditionPhase.Combat } wave when normal.BossPreset is not null
+                && EncounterWaveSelector.IsBossRound(ResolveEncounter(catalog, wave.EncounterId), wave.WaveNumber) => normal.BossPreset,
+            _ => normal
+        };
+        return CombatLoadouts.Enter(player, loadout, catalog);
+    }
+
     private const long DropQuantityChannelSalt = unchecked((long)0x9E3779B97F4A7C15UL);
     private const long DungeonMemberSeedSalt = unchecked((long)0x517CC1B727220A95UL);
     private const long DungeonClearLootSalt = unchecked((long)0xA0761D6478BD642FUL);
@@ -254,6 +269,7 @@ internal static class CombatActionRules
 
         if (expedition.Phase == CombatExpeditionPhase.Duel)
         {
+            using var loadout = EnterLoadout(player, gameData, action);
             var beforeDuel = remainingSeconds;
             AdvanceDuelPlayback(player, action, definition, encounter, gameData, assetBalances, from, target,
                 ref remainingSeconds, ref deltas, ref events, execution);
@@ -295,6 +311,7 @@ internal static class CombatActionRules
         var phaseRemaining = Math.Max(0, expedition.PhaseDurationSeconds - expedition.PhaseElapsedSeconds);
         if (expedition.Phase == CombatExpeditionPhase.Respawning)
         {
+            using var loadout = EnterLoadout(player, gameData, action);
             var step = Math.Min(remainingSeconds, phaseRemaining);
             remainingSeconds -= step;
             action.Expedition = expedition with { PhaseElapsedSeconds = expedition.PhaseElapsedSeconds + step };
@@ -337,6 +354,7 @@ internal static class CombatActionRules
             remainingSeconds -= step;
             if (step > 0 && action.Participation?.Spec is null)
             {
+                using var loadout = EnterLoadout(player, gameData, action);
                 DrainCombatSustainedSlots(player, gameData, step,
                     from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds),
                     definition.Id, ref events, wallClockOnly: true);
@@ -1373,6 +1391,10 @@ internal static class CombatActionRules
                     gameData, entryAt, ref events, assetBalances, priorDeltas, execution);
         }
 
+        using var waveLoadout = action.FrozenLoadout is { } normal
+            ? CombatLoadouts.Enter(player, !isDungeon && !isTribulation && EncounterWaveSelector.IsBossRound(encounter, completedSearch.WaveNumber)
+                ? normal.BossPreset ?? normal : normal, gameData)
+            : null;
         var partySize = spec?.Members.Count ?? 1;
         IReadOnlyList<CombatMonsterDefinition> wave = [];
         CombatTribulationTrial? tribulationTrial = null;
@@ -2263,6 +2285,11 @@ internal static class CombatActionRules
     {
         if (gameData is null)
             throw new DomainException(DomainErrorCode.InvalidArgument, "战斗搜寻配表不能为空。");
+        // 终局收益按当波装配结算；下一波寻敌速度不继承妖王或斗法装配。
+        using var normalLoadout = action.FrozenLoadout is { } normal
+            && action.Expedition is { Phase: CombatExpeditionPhase.Combat or CombatExpeditionPhase.Duel }
+            && (normal.BossPreset is not null || normal.DuelPreset is not null)
+            ? CombatLoadouts.Enter(player, normal, gameData) : null;
         return CreateCombatSearchState(player, encounter, phase, gameData,
             action.CompletedRepeats, seed, waveNumber, action.Participation?.Spec, allies) with
         { SoloConversionCarry = soloConversionCarry };

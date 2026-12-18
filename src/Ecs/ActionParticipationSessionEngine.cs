@@ -16,9 +16,12 @@ namespace DaoHua.Ecs;
 /// 队伍会话唯一计算容器：全部成员共享一次战斗推进，结算阶段仅重标已有结果。
 /// 宿主负责会话串行所有权及检查点/inbox 原子提交，本类型不访问真实成员或存储。
 /// </summary>
-public sealed class ActionParticipationSessionEngine
+public sealed partial class ActionParticipationSessionEngine
 {
-    private readonly ActionParticipationSpec _spec;
+    private readonly ActionParticipationSpec _normalSpec;
+    private readonly ActionParticipationSpec? _bossSpec;
+    private ActionParticipationSpec _spec;
+    private bool[]? _activeSlots;
     private readonly GameDataCatalog _catalog;
     private readonly PlayerAggregate[] _members;
     private readonly SettlementCollector[] _collectors;
@@ -67,6 +70,8 @@ public sealed class ActionParticipationSessionEngine
         get
         {
             if (_endsAt is not null) return null;
+            if (Action.Expedition?.Duel is { } playback)
+                return NextDuelBoundary(playback);
             var now = ToUnix(_advancedAt);
             var wakeTicks = TicksUntilUnixBoundary(_advancedAt, now, ConsumableWakeUnix(now));
             var wake = wakeTicks == long.MaxValue
@@ -111,7 +116,9 @@ public sealed class ActionParticipationSessionEngine
         ConsumableScheduleMode scheduleMode)
     {
         if (!spec.IsValid) throw new DomainException(DomainErrorCode.InvalidArgument, "队伍会话规格无效。");
-        _spec = spec;
+        _normalSpec = _spec = spec;
+        if (spec.DungeonId is null && spec.Members.Any(m => m.BossLoadout is not null))
+            _bossSpec = spec with { Members = spec.Members.Select(m => m.BossLoadout ?? m).ToArray() };
         _catalog = catalog;
         _scheduleMode = scheduleMode;
         _advancedAt = FromUnix(spec.StartedAtUnixSeconds);
@@ -138,34 +145,12 @@ public sealed class ActionParticipationSessionEngine
             member.World.NodeBuildingEffects =
                 new Domain.World.BuildingEffectSet(MonsterWeakenRatio: spec.MonsterWeakenRatio);
             member.World.NodeBuildingNodeId = spec.NodeId;
-            member.Resources.MaxHitpoints = frozen.Stats.MaxHitpoints;
-            member.Resources.MaxManapoints = frozen.Stats.MaxManapoints;
+            ConfigureMember(member, frozen);
             member.Resources.Hitpoints = frozen.InitialHitpoints;
             member.Resources.Manapoints = frozen.InitialManapoints;
             member.Resources.RegenCarrySeconds = frozen.RegenCarrySeconds;
             member.Combat.Skills = frozen.CombatSkills ?? PlayerCombatSkillState.Empty;
             member.Combat.Buffs = frozen.CombatBuffs ?? PlayerCombatBuffState.Empty;
-            // 消耗品自定义触发条件随冻结快照进入会话容器：缺此注入时解析器回退配表
-            // 空触发器，玩家按物品设置的阈值条件在组队中整体失效（无限吃药根因）。
-            if (frozen.ConsumableTriggers is { } consumableTriggers)
-                foreach (var pair in consumableTriggers)
-                    member.Loadout.ConsumableTriggers[pair.Key] = pair.Value;
-            member.Loadout.AbilitySlots.Clear();
-            // 内功心法不进施放序列（SkillSlot.FromAbilitySlots 会过滤），冻结技能槽里没有它；
-            // 但六维乘率重分配与修为增减点属于逐成员个人结算，必须按冻结输入把 0 号内功位放回去，
-            // 让会话与单人共用同一条收益分配代码路径（技能构建侧仍会按 discipline 过滤，战斗序列不受影响）。
-            if (frozen.InternalArt is { } internalArt)
-            {
-                member.Loadout.AbilitySlots.Add(new(internalArt.AbilityId, internalArt.Level));
-                member.Loadout.LearnedAbilities.Add(new AbilityId(internalArt.AbilityId));
-            }
-            foreach (var skill in frozen.Skills)
-            {
-                var abilityId = DeterministicCombatEngine.AbilityText(skill.Ability, "id");
-                if (abilityId is null) continue;
-                member.Loadout.AbilitySlots.Add(new(abilityId, skill.Level));
-                member.Loadout.LearnedAbilities.Add(new AbilityId(abilityId));
-            }
             member.StartActionParticipation(spec, _advancedAt, catalog.Actions);
             member.EnsureActionReport(member.Actions[0].Id, spec.ActionId, catalog.Actions.Get(spec.ActionId).Name,
                 _advancedAt);
@@ -173,21 +158,71 @@ public sealed class ActionParticipationSessionEngine
             member.SetParticipationStatsSink(collector);
             _members[i] = member;
             _collectors[i] = collector;
+            if (spec.PvpEnabled && frozen.InitialDuelStaged is { } staged)
+                foreach (var item in staged) member.Duel.StagedItems.Add(item);
         }
+        if (spec.PvpEnabled)
+            Canonical.Duel.CooldownUntilUnixSeconds = spec.Members.Max(m => m.InitialDuelCooldownUntil);
         var initialization = new ActionMutationBatch();
         CombatActionRules.InitializeCombatAction(Canonical, Action, catalog.Actions.Get(spec.ActionId), catalog,
             _advancedAt, initialization);
         foreach (var collector in _collectors) collector.Add(initialization, Canonical.PlayerId, includeAssets: false);
-        // 槽位只承载时钟，数量来自独立钱包或储备；同物品多槽不复制余额。
+        // 同一物品同一槽共用时钟；异物品即便占同一槽也不能把药效和冷却互相覆盖。
         List<SessionConsumableSlot>? ledger = null;
         for (var i = 0; i < spec.Members.Count; i++)
-            if (spec.Members[i].ConsumableSlots is { Count: > 0 } slots)
-                foreach (var slot in slots)
-                    (ledger ??= []).Add(new SessionConsumableSlot(i, slot.ItemId, slot.Group, slot.SlotIndex,
-                        slot.CooldownUntilUnixSeconds, slot.SustainedRemainingSeconds));
+        {
+            var slots = spec.Members[i].ConsumableSlots ?? [];
+            var bossSlots = _bossSpec?.Members[i].ConsumableSlots ?? [];
+            var duelSlots = spec.Members[i].DuelLoadout?.ConsumableSlots ?? [];
+            foreach (var slot in slots.Concat(bossSlots).Concat(duelSlots).DistinctBy(s => (s.Group, s.SlotIndex, s.ItemId)))
+                (ledger ??= []).Add(new SessionConsumableSlot(i, slot.ItemId, slot.Group, slot.SlotIndex,
+                    slot.CooldownUntilUnixSeconds, slot.SustainedRemainingSeconds));
+        }
         _consumables = ledger?.ToArray();
         BuildWakeMasks();
         SynchronizeViews();
+    }
+
+    private void SelectRound(CombatExpeditionState? wave)
+    {
+        if (_bossSpec is null) return;
+        var next = wave is not null && EncounterWaveSelector.IsBossRound(
+            CombatActionRules.ResolveEncounter(_catalog, wave.EncounterId), wave.WaveNumber) ? _bossSpec : _normalSpec;
+        if (ReferenceEquals(next, _spec)) return;
+        _spec = next;
+        for (var i = 0; i < _members.Length; i++)
+        {
+            var member = _members[i];
+            var action = member.Actions[0];
+            action.Participation = action.Participation! with { Spec = next };
+            ConfigureMember(member, next.Members[i]);
+        }
+        BuildWakeMasks();
+    }
+
+    private static void ConfigureMember(PlayerAggregate member, ActionParticipantSnapshot frozen)
+    {
+        member.Resources.MaxHitpoints = frozen.Stats.MaxHitpoints;
+        member.Resources.MaxManapoints = frozen.Stats.MaxManapoints;
+        member.Loadout.ConsumableTriggers.Clear();
+        if (frozen.ConsumableTriggers is { } consumableTriggers)
+            foreach (var pair in consumableTriggers)
+                member.Loadout.ConsumableTriggers[pair.Key] = pair.Value;
+        member.Loadout.LearnedAbilities.Clear();
+        member.Loadout.AbilitySlots.Clear();
+        // 内功不进施放序列，但个人收益分配仍要读取本轮内功位。
+        if (frozen.InternalArt is { } internalArt)
+        {
+            member.Loadout.AbilitySlots.Add(new(internalArt.AbilityId, internalArt.Level));
+            member.Loadout.LearnedAbilities.Add(new AbilityId(internalArt.AbilityId));
+        }
+        foreach (var skill in frozen.Skills)
+        {
+            var abilityId = DeterministicCombatEngine.AbilityText(skill.Ability, "id");
+            if (abilityId is null) continue;
+            member.Loadout.AbilitySlots.Add(new(abilityId, skill.Level));
+            member.Loadout.LearnedAbilities.Add(new AbilityId(abilityId));
+        }
     }
 
     /// <summary>
@@ -200,9 +235,13 @@ public sealed class ActionParticipationSessionEngine
         _hasCastingRemainingConsumableTrigger = false;
         if (_consumables is null) return;
         var masks = new SlotWakeMask[_consumables.Length];
+        _activeSlots = _bossSpec is null && !_normalSpec.Members.Any(m => m.DuelLoadout is not null)
+            ? null : new bool[_consumables.Length];
         for (var s = 0; s < _consumables.Length; s++)
         {
             var row = _consumables[s];
+            if (_activeSlots is not null)
+                _activeSlots[s] = ContainsSlot(_spec.Members[row.MemberIndex], row);
             var mask = SlotWakeMask.None;
             if (_catalog.Items.TryGetValue(new ItemId(row.ItemId), out var item)
                 && item.Consumable is { } consumable)
@@ -419,8 +458,9 @@ public sealed class ActionParticipationSessionEngine
         engine.Canonical.Combat.Buffs = document.Buffs ?? PlayerCombatBuffState.Empty;
         var stats = engine.Canonical.Duel.ReportFor(engine.Action.Id)!.CombatStats;
         foreach (var row in document.CombatStats) stats.Import(row);
-        if (document.EndsAtUnixSeconds is null && document.Expedition.Phase == CombatExpeditionPhase.Combat)
+        if (document.DuelPlaybacks is null && document.EndsAtUnixSeconds is null && document.Expedition.Phase == CombatExpeditionPhase.Combat)
         {
+            engine.SelectRound(document.Expedition);
             engine._battle = CombatActionRules.RestoreCombatBattle(engine.Canonical, engine.Action,
                 CombatActionRules.ResolveEncounter(catalog, document.Expedition.EncounterId), catalog,
                 deferTraitReconciliation);
@@ -428,6 +468,7 @@ public sealed class ActionParticipationSessionEngine
         }
         foreach (var collector in engine._collectors) collector.Reset();
         engine.SynchronizeViews();
+        engine.RestoreDuel(document);
         return engine;
     }
 
@@ -452,6 +493,7 @@ public sealed class ActionParticipationSessionEngine
             }).ToArray()
         };
         var ended = document with { Sequence = checked(document.Sequence + 1), Expedition = expedition,
+            DuelPlaybacks = null, DuelElapsedSeconds = 0,
             EndsAtUnixSeconds = document.AdvancedAtUnixSeconds, OfflineReserves = [] };
         var at = FromUnix(document.AdvancedAtUnixSeconds);
         var settlements = new ActionParticipationMemberSettlement[document.Spec.Members.Count];
@@ -468,6 +510,7 @@ public sealed class ActionParticipationSessionEngine
                 view.Phase == CombatExpeditionPhase.Combat ? 0 : view.PhaseElapsedSeconds,
                 document.CompletedRepeats, [], [], [], ProjectStats(document.CombatStats, i),
                 EndsAtUnixSeconds: document.AdvancedAtUnixSeconds,
+                StagedItems: document.DuelStaged?[i],
                 ConsumableSlots: document.ConsumableLedger?.Where(row => row.MemberIndex == i).ToArray());
         }
         return new(ended, settlements, RefundOfflineReserves(document));
@@ -479,16 +522,24 @@ public sealed class ActionParticipationSessionEngine
             new PlayerId(Guid.Parse(document.Spec.Members[row.MemberIndex].PlayerId)),
             new AssetKey(new ItemId(row.ItemId), row.Variant), row.Quantity, "simulation")).ToArray() ?? [];
 
+    private static bool ContainsSlot(ActionParticipantSnapshot? member, SessionConsumableSlot row)
+        => member?.ConsumableSlots?.Any(slot => slot.Group == row.Group
+            && slot.SlotIndex == row.SlotIndex && slot.ItemId == row.ItemId) == true;
+
     private static void ValidateCheckpoint(ActionParticipationSessionDocument document)
     {
         if (!document.Spec.IsValid || string.IsNullOrWhiteSpace(document.GameDataFingerprint)
+            || !ValidDuelCheckpoint(document)
             || !double.IsFinite(document.AdvancedAtUnixSeconds)
             || document.AdvancedAtUnixSeconds < document.Spec.StartedAtUnixSeconds || document.Sequence < 0
             || document.Expedition is not { IsValid: true, SelfIndex: 0 } || !document.Skills.IsValid
             || (document.Buffs is not null && !document.Buffs.IsValid)
             || (document.ConsumableLedger is { } ledger && (ledger.Any(row =>
-                    !row.IsValid || row.MemberIndex >= document.Spec.Members.Count)
-                || ledger.Select(row => (row.MemberIndex, row.Group, row.SlotIndex)).Distinct().Count() != ledger.Count))
+                    !row.IsValid || row.MemberIndex >= document.Spec.Members.Count
+                    || !ContainsSlot(document.Spec.Members[row.MemberIndex], row)
+                        && !ContainsSlot(document.Spec.Members[row.MemberIndex].BossLoadout, row)
+                        && !ContainsSlot(document.Spec.Members[row.MemberIndex].DuelLoadout, row))
+                || ledger.Select(row => (row.MemberIndex, row.Group, row.SlotIndex, row.ItemId)).Distinct().Count() != ledger.Count))
             || !Enum.IsDefined(document.InventoryMode)
             || !double.IsFinite(document.ModeSinceUnixSeconds)
             || document.ModeSinceUnixSeconds < document.Spec.StartedAtUnixSeconds
@@ -551,9 +602,32 @@ public sealed class ActionParticipationSessionEngine
             tags!.Bind(restored).State.ReconcileAttachedTraitListeners();
         // 回复周期与自动使用周期独立持久化；外部请求拆分不得额外制造消耗品判定。
         var from = _advancedAt;
+        // 未撮合直接沿用本次推进的普通战斗，不重掷遭遇，也不在后续战斗帧重复发起。
+        _duelSeekReady = false;
+        var stagedVersions = _spec.PvpEnabled ? _members.Select(m => m.Duel.StagedItems.Version).ToArray() : null;
         var cappedTarget = target > from.Add(PlayerLifecycleRules.MaxOfflineIdleLimit)
             ? from.Add(PlayerLifecycleRules.MaxOfflineIdleLimit) : target;
         var cursor = from;
+        if (Action.Expedition?.Duel is not null)
+        {
+            var budget = (cappedTarget - from).TotalSeconds;
+            var left = tags is null ? AdvanceDuel(from, cappedTarget, budget)
+                : tags.Prepare(new(from, cappedTarget, budget));
+            cursor = cappedTarget.AddSecondsExact(-left);
+            if (ending && Action.Expedition?.Duel is not null)
+            {
+                foreach (var member in _members)
+                {
+                    var action = member.Actions[0];
+                    var duel = action.Expedition!.Duel!;
+                    action.Expedition = action.Expedition with { Duel = duel with
+                        { Resolved = true, ViewerOutcome = CombatOutcome.EnemyWon, Forfeited = true } };
+                }
+                if (tags is null) AdvanceDuel(cursor, cursor, 0);
+                else tags.Prepare(new(cursor, cursor, 0));
+            }
+            SettleDuelStaged(cursor);
+        }
         while (cursor < cappedTarget)
         {
             var cursorUnix = ToUnix(cursor);
@@ -592,6 +666,7 @@ public sealed class ActionParticipationSessionEngine
             }
             cursor = windowEnd;
             _advancedAt = cursor;
+            SettleDuelStaged(cursor);
             if (_scheduleMode == ConsumableScheduleMode.PeriodicTick)
             {
                 if (ToUnix(cursor) >= _nextConsumableEvaluation - 1e-9)
@@ -623,6 +698,7 @@ public sealed class ActionParticipationSessionEngine
             SynchronizeViews();
         }
         _advancedAt = target;
+        SettleDuelStaged(target);
         if (_inventoryMode == ActionParticipationInventoryMode.Offline) _offlineBatchBoundary = ToUnix(target);
         if (_scheduleMode == ConsumableScheduleMode.PeriodicTick)
             while (_nextConsumableEvaluation <= ToUnix(target)) _nextConsumableEvaluation += 5;
@@ -656,10 +732,12 @@ public sealed class ActionParticipationSessionEngine
                 expedition, action.ProgressSeconds, action.CompletedRepeats, collector.Stats.ToArray(),
                 collector.Assets.Select(pair => new AssetDelta(member.PlayerId, pair.Key, pair.Value, "simulation")).ToArray(),
                 collector.Events.View.ToArray(), ProjectStats(canonicalStats, i), collector.Events.Dropped, _endsAt,
-                collector.StagedItems.Count > 0 ? collector.StagedItems.ToArray() : null,
+                stagedVersions is not null && (_sequence == 1 || member.Duel.StagedItems.Version != stagedVersions[i])
+                    ? member.Duel.StagedItems.ToArray() : null,
                 _consumables?.Where(row => row.MemberIndex == i).ToArray(),
                 _spec.DungeonId is not null ? _memberTiliValues[i] : null,
-                _spec.DungeonId is not null ? _memberTiliUpdatedAt[i] : null);
+                _spec.DungeonId is not null ? _memberTiliUpdatedAt[i] : null,
+                DuelCooldownUntil: collector.DuelCooldownUntil, DuelRecord: collector.DuelRecord);
             collector.Reset();
         }
         return results;
@@ -722,6 +800,7 @@ public sealed class ActionParticipationSessionEngine
     internal double AdvancePreparationCore(DateTimeOffset from, DateTimeOffset target, double remaining,
         ParticipationSessionTags? tags)
     {
+        if (Action.Expedition?.Duel is not null) return AdvanceDuel(from, target, remaining);
         var mutation = new ActionMutationBatch();
         // 搜寻/复活时间必须在入场前折算资源；技能冷却由 AdvanceCombatPreparation 在实际非战步长上同步推进。
         var expedition = Action.Expedition!;
@@ -746,6 +825,9 @@ public sealed class ActionParticipationSessionEngine
         var wasRespawning = expedition.Phase == CombatExpeditionPhase.Respawning;
         var prepEndAt = from.AddSecondsExact((target - from).TotalSeconds - (remaining - preparationSeconds));
         AdvancePreparationResources(preparationSeconds, prepEndAt);
+        if (!wasRespawning && expedition.PhaseElapsedSeconds + preparationSeconds + 1e-9 >= expedition.PhaseDurationSeconds)
+            SelectRound(expedition);
+        var chargesBeforeEntry = Canonical.Duel.EncounterCharges;
         var step = CombatActionRules.AdvanceCombatPreparation(Canonical, Action,
             _catalog.Actions.Get(_spec.ActionId), _catalog, null, from, target, remaining, mutation,
             participation: tags);
@@ -774,6 +856,8 @@ public sealed class ActionParticipationSessionEngine
         _battle = step.Battle;
         if (_battle is { } enteredBattle)
         {
+            _duelSeekReady = _spec.PvpEnabled && _inventoryMode == ActionParticipationInventoryMode.Online
+                && chargesBeforeEntry > 0 && Canonical.Duel.CooldownUntilUnixSeconds <= ToUnix(prepEndAt);
             _battleSustainedDrainedUntil = enteredBattle.ElapsedSeconds;
             Canonical.Resources.Hitpoints = enteredBattle.Player.Hitpoints;
             Canonical.Resources.Manapoints = enteredBattle.Player.Manapoints;
@@ -826,6 +910,7 @@ public sealed class ActionParticipationSessionEngine
         for (var s = 0; s < _consumables.Length; s++)
         {
             var row = _consumables[s];
+            if (_activeSlots?[s] == false) continue;
             // 订阅索引门控：边界增量未翻转本槽订阅事实时整槽跳过（掩码含外部视图兜底位）。
             if (wakeDelta is { } wd && _wakeMasks is { } masks && s < masks.Length
                 && !masks[s].WakesOn(wd, row.MemberIndex)) continue;
@@ -1147,6 +1232,7 @@ public sealed class ActionParticipationSessionEngine
         for (var s = 0; s < _consumables.Length; s++)
         {
             var row = _consumables[s];
+            if (_activeSlots?[s] == false) continue;
             var caster = battle.PlayerAllies[row.MemberIndex];
             if (!caster.IsAlive || caster.IsTimeFrozen || AvailableQuantity(row.MemberIndex, row.ItemId) < 1) continue;
             var itemId = new ItemId(row.ItemId);
@@ -1366,7 +1452,7 @@ public sealed class ActionParticipationSessionEngine
         for (var s = 0; s < _consumables.Length; s++)
         {
             var row = _consumables[s];
-            var remaining = row.SustainedRemainingSeconds;
+            var remaining = _activeSlots?[s] == false ? 0 : row.SustainedRemainingSeconds;
             if (!TryGetSustainedBuffs(row.ItemId, out var baseTeamWide, out var buffs)) continue;
             foreach (var buff in buffs.EnumerateArray())
             {
@@ -1646,6 +1732,7 @@ public sealed class ActionParticipationSessionEngine
             for (var s = 0; s < _consumables.Length; s++)
             {
                 var row = _consumables[s];
+                if (_activeSlots?[s] == false) continue;
                 if (row.SustainedRemainingSeconds <= 1e-7) continue;
                 if (!TryGetSustainedBuffs(row.ItemId, out var baseTeamWide, out var buffs)) continue;
                 foreach (var buff in buffs.EnumerateArray())
@@ -1808,6 +1895,7 @@ public sealed class ActionParticipationSessionEngine
         if (outcome != CombatOutcome.Running)
         {
             _battle = null;
+            SelectRound(null);
             _sustainedDepletedThisWindow = false;
         }
         if (_spec.DungeonId is { } dungeonId && outcome != CombatOutcome.Running)
@@ -1898,7 +1986,7 @@ public sealed class ActionParticipationSessionEngine
     public ActionParticipationSessionDocument Export()
     {
         FlushBattle();
-        return new(_spec, _catalog.Fingerprint, ToUnix(_advancedAt), _sequence, Action.Expedition,
+        return new(_normalSpec, _catalog.Fingerprint, ToUnix(_advancedAt), _sequence, _duelOrigin ?? Action.Expedition,
             Canonical.Combat.Skills, Canonical.Combat.Buffs,
             _members.Select(member => member.Resources.RegenCarrySeconds).ToArray(), Action.CompletedRepeats,
             StatsDocuments(Canonical.Duel.ReportFor(Action.Id)!.CombatStats), _endsAt, _consumables?.ToArray(),
@@ -1909,7 +1997,14 @@ public sealed class ActionParticipationSessionEngine
                 .Select(pair => new SessionConsumableBalance(pair.Key.MemberIndex, pair.Key.Asset.ItemId.Value,
                     pair.Key.Asset.Variant, pair.Value)).ToArray(),
             _spec.DungeonId is not null ? _memberTiliValues.ToArray() : null,
-            _spec.DungeonId is not null ? _memberTiliUpdatedAt.ToArray() : null);
+            _spec.DungeonId is not null ? _memberTiliUpdatedAt.ToArray() : null,
+            Canonical.Duel.EncounterCharges, Canonical.Duel.CooldownUntilUnixSeconds,
+            _duelOrigin is null ? null : _members.Select(m => m.Actions[0].Expedition!.Duel!).ToArray(),
+            _spec.PvpEnabled ? _members.Select(m => m.Duel.StagedItems.ToArray()).ToArray() : null,
+            _duelOrigin is null ? 0 : Action.Expedition!.BattleElapsedSeconds)
+        {
+            DuelSeekReady = _duelSeekReady && _endsAt is null && Action.Expedition?.Phase == CombatExpeditionPhase.Combat
+        };
     }
 
     /// <summary>读取成员展示投影，不推进时钟或产生结算。</summary>
@@ -1918,6 +2013,7 @@ public sealed class ActionParticipationSessionEngine
         var index = _spec.SelfIndexOf(playerId);
         if (index < 0) throw new DomainException(DomainErrorCode.NotFound, "玩家不在会话中。");
         FlushBattle();
+        if (_duelOrigin is not null) return _members[index].Actions[0].Expedition!;
         return ProjectExpedition(Action.Expedition!, index);
     }
 
@@ -1935,6 +2031,7 @@ public sealed class ActionParticipationSessionEngine
         ValidateCheckpoint(document);
         var index = document.Spec.SelfIndexOf(playerId);
         if (index < 0) throw new DomainException(DomainErrorCode.NotFound, "玩家不在会话中。");
+        if (document.DuelPlaybacks is not null) return DuelView(document, index);
         return ProjectExpedition(document.Expedition!, index, document.Spec.Members[0], document.Skills, document.Buffs);
     }
 
@@ -1960,6 +2057,7 @@ public sealed class ActionParticipationSessionEngine
 
     private void SynchronizeViews()
     {
+        if (_duelOrigin is not null) return;
         var canonical = Action.Expedition!;
         for (var i = 0; i < _members.Length; i++)
         {
@@ -2138,7 +2236,8 @@ public sealed class ActionParticipationSessionEngine
     {
         public readonly List<ActionParticipationTimedStats> Stats = [];
         public readonly Dictionary<AssetKey, double> Assets = [];
-        public readonly List<DuelStagedItem> StagedItems = [];
+        public double DuelCooldownUntil;
+        public DuelBattleRecordDocument? DuelRecord;
         public SimulationEngine.SimulationEventTail Events = new();
 
         public void Record(IPlayerResourceContext player, Guid? actionInstanceId, double atUnixSeconds,
@@ -2152,8 +2251,9 @@ public sealed class ActionParticipationSessionEngine
         public void Add(ActionMutationBatch mutation, PlayerId playerId, bool includeAssets = true)
         {
             Events.Fold(mutation.DroppedEventCount);
-            foreach (var entry in mutation.Events) Events.Add(entry);
-            if (mutation.StagedItems is { Count: > 0 } staged) StagedItems.AddRange(staged);
+            // 自动使用的实扣走会话钱包和个人统计，收件箱日志只需完整文案，不重复序列化 ItemId 键字典。
+            foreach (var entry in mutation.Events)
+                Events.Add(entry is { Code: "auto-use.activated", ItemDeltas: not null } ? entry with { ItemDeltas = null } : entry);
             if (!includeAssets) return;
             foreach (var delta in mutation.ToAssetDeltas(playerId, sortByItem: false))
                 Assets[delta.Asset] = Assets.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
@@ -2163,7 +2263,8 @@ public sealed class ActionParticipationSessionEngine
         {
             Stats.Clear();
             Assets.Clear();
-            StagedItems.Clear();
+            DuelCooldownUntil = 0;
+            DuelRecord = null;
             Events = new();
         }
     }

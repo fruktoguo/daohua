@@ -587,6 +587,8 @@ public static partial class SimulationEngine
             var currentAt = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
             if (!TryStartActionCore(player, action, definition, gameData, assetBalances, currentAt, deltas, ref events))
                 continue;
+            using var loadout = gameData is not null && action.Expedition?.Phase == CombatExpeditionPhase.Combat
+                ? Systems.CombatActionRules.EnterLoadout(player, gameData, action) : null;
             durableChanged |= Systems.ActionExecutionRules.ReconcileDurableBuffsAndAttributes(player, gameData, assetBalances, deltas);
             blockedActions?.Clear();
             var isActionStart = action.ProgressSeconds <= SecondQuantizationEpsilon;

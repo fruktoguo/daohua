@@ -233,7 +233,8 @@ public sealed record QueuedActionState(
     TravelActionState? Travel = null,
     ActionParticipationBinding? Participation = null,
     int? EnhancementCurrentLevel = null,
-    IReadOnlyDictionary<string, int>? LockedTechniqueTraits = null);
+    IReadOnlyDictionary<string, int>? LockedTechniqueTraits = null,
+    PlayerLoadoutPresetConfig? FrozenLoadout = null);
 
 /// <summary>玩家聚合的快照导出与恢复分部。</summary>
 public sealed partial class PlayerAggregate
@@ -314,7 +315,7 @@ public sealed partial class PlayerAggregate
         for (var i = 0; i < _actions.Count; i++)
         {
             var action = _actions[i];
-            actions[i] = new QueuedActionState(action.Id, action.Intent, action.EnqueuedAt, action.Status, action.ProgressSeconds, action.RemainingRepeats, action.CompletedRepeats, action.Expedition, action.Travel, action.Participation, action.EnhancementCurrentLevel, Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits));
+            actions[i] = new QueuedActionState(action.Id, action.Intent, action.EnqueuedAt, action.Status, action.ProgressSeconds, action.RemainingRepeats, action.CompletedRepeats, action.Expedition, action.Travel, action.Participation, action.EnhancementCurrentLevel, Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits), action.FrozenLoadout);
         }
         return actions;
     }
@@ -779,6 +780,7 @@ public sealed partial class PlayerAggregate
                 RemainingRepeats = actionState.RemainingRepeats,
                 CompletedRepeats = actionState.CompletedRepeats,
                 Expedition = actionState.Expedition,
+                FrozenLoadout = actionState.FrozenLoadout,
                 Travel = actionState.Travel,
                 Participation = actionState.Participation,
                 EnhancementCurrentLevel = actionState.EnhancementCurrentLevel,
@@ -1244,6 +1246,7 @@ public sealed partial class PlayerAggregate
                         RemainingRepeats = actionState.RemainingRepeats,
                         CompletedRepeats = actionState.CompletedRepeats,
                         Expedition = actionState.Expedition,
+                        FrozenLoadout = actionState.FrozenLoadout,
                         Travel = actionState.Travel,
                         Participation = actionState.Participation,
                         EnhancementCurrentLevel = actionState.EnhancementCurrentLevel,

@@ -77,7 +77,12 @@ public sealed class CombatSustainedItemRuntimeTests
             {
                 AutoUseSlots = [Assert.Single(entered.Settings.AutoUseSlots!) with { RemainingDurationSeconds = expires }]
             },
-            Actions = [action with { Expedition = battle with
+            Actions = [action with {
+                FrozenLoadout = action.FrozenLoadout! with
+                {
+                    CombatClocks = [Assert.Single(action.FrozenLoadout.CombatClocks!) with { RemainingDurationSeconds = expires }]
+                },
+                Expedition = battle with
             {
                 PlayerState = self with
                 {

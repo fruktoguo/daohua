@@ -6,7 +6,7 @@
 
 ## 硬约束（可整体删除）
 
-当前源码目标为库 v96 / 玩家载荷 v66（快照最低读者 v66）。`0096_v95_to_v96.sql` 新增竞技场状态、分局回放和发奖幂等键三张表及最小权限，不改写玩家存档。前一步 `0095_v94_to_v95.sql` 配合[同名离线脚本](#0095-双极转换)合并双极状态，**有存档时不能单独执行 SQL**。
+当前源码目标为库 v97 / 玩家载荷 v67（快照最低读者 v66）。`0097_v96_to_v97.sql` 仅推进玩家分段标签和库版本。跨版本升级时注意：`0095_v94_to_v95.sql` 配合[同名离线脚本](#0095-双极转换)合并双极状态，**有存档时不能单独执行 SQL**。
 
 <details>
 <summary>历史基线与增量记录（截至 v94）</summary>
@@ -149,5 +149,7 @@ DB_PORT=5432 node migrations/0095_v94_to_v95.mjs                  # 本机 psql�
 | `0093_v92_to_v93.sql` | 金丹择道二段式凝丹与渡劫置顶插队优化（TASK-20261215-04）：`progression` 分段新增可缺省解码字段 `jindanSelectedPathId` / `jindanPendingWaves`，无 DDL 变更、不重写载荷与校验和，推进三处玩家存档标签 `64 -> 65`（快照最低读者升至 `65`），schema_version 写入 93 |
 | `0094_v93_to_v94.sql` | 战斗消耗品与持续效果统一时钟分流：将 `social.party_sessions` 运行态与未消费 `social.party_session_inbox` 中 `SessionConsumableSlot` 的 `sustainedExpiresAtUnixSeconds` 幂等折算为 `sustainedRemainingSeconds`，玩家八分段存档标签保持 `65`，无 DDL 变更，schema_version 写入 94 |
 | `0095_v94_to_v95.sql` | 双极改为单层方向状态；[离线转换](#0095-双极转换)玩家及组队检查点，分段标签及读者地板 `65 → 66`，库版本 `95`。 |
+| `0096_v95_to_v96.sql` | 新增竞技场状态、分局回放和发奖幂等键三张表及最小权限，不改写玩家存档。 |
+| `0097_v96_to_v97.sql` | 战斗冻结与讨伐分场配装可缺省；三处玩家标签 `66 → 67`，快照最低读者保持 `66`，不重写载荷与校验和。 |
 
 > 说明：节点公共建筑表 `game.node_buildings` 属于 v3 权威 DDL 的一部分，由 `PostgresSchema.Sql` 的 `CREATE TABLE IF NOT EXISTS` 在启用 schema bootstrap 的进程启动时自动补齐，因此不单独提供迁移脚本。仅在既有 v3 库且**全部**进程都关闭 schema bootstrap 时，才需要人工执行等价 `CREATE TABLE IF NOT EXISTS`（结构见 `src/Server/Clean/PostgresSchema.cs`）。

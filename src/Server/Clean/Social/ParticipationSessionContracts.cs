@@ -49,7 +49,8 @@ public sealed record ParticipationAssetKey(Guid PlayerId, string AssetId, string
 /// <param name="ReadSet">计算本批结算所依赖的余额与版本，包含缺失键的零余额、零版本。</param>
 public sealed record ParticipationSessionEconomyCommit(
     EconomyTransactionRequest? Transaction,
-    IReadOnlyList<AssetBalanceRecord> ReadSet);
+    IReadOnlyList<AssetBalanceRecord> ReadSet,
+    DuelLogEntry? DuelLog = null);
 
 /// <summary>开场采集的本人状态、收件箱和钱包证据；实际换装结果只写入该成员的首批收件箱。</summary>
 public sealed record ParticipationOpeningMember(
@@ -121,6 +122,11 @@ public interface IParticipationSessionStore
         ParticipationSessionEconomyCommit? economy, IReadOnlyList<ParticipationInboxItem> inbox,
         ParticipationSessionOpening opening, CancellationToken cancellationToken)
         => throw new NotSupportedException("会话仓储未支持组队开场证据。");
+
+    /// <summary>原子挂载一队或两队的斗法回放；版本、模拟时刻冲突、已挂载或已散场时整批返回 false。</summary>
+    /// <remarks>调用方持有涉及的会话门，传入原版本、原模拟时刻及新检查点；不推进结算序号。</remarks>
+    ValueTask<bool> CommitDuelAsync(IReadOnlyList<ActionParticipationSessionRecord> sessions, CancellationToken cancellationToken)
+        => throw new NotSupportedException("会话仓储未支持组队斗法回放挂载。");
 
     /// <summary>按版本原子保存检查点、工作钱包实耗与成员结算；版本、余额读集冲突或已散场时返回 false。</summary>
     ValueTask<bool> CommitAdvanceAsync(string sessionId, long expectedVersion, string stateJson,

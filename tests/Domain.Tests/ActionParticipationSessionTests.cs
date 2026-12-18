@@ -645,6 +645,38 @@ public sealed class ActionParticipationSessionTests
     }
 
     [Fact]
+    public void PartyDuelChargeWaitsForNextSearchAndMissDoesNotPauseCombat()
+    {
+        var (catalog, _, original) = CreateParty();
+        var initial = ActionParticipationSessionEngine.Create(original with { PvpEnabled = true }, catalog).Export();
+        // 该种子的首波遭遇掷值为 0.000163，确定获得一次计数。
+        var engine = ActionParticipationSessionEngine.Restore(initial with
+        {
+            Expedition = initial.Expedition! with { Seed = 2417, PhaseDurationSeconds = 0.1 }
+        }, catalog);
+        var at = Baseline.AddMilliseconds(100);
+        engine.AdvanceTo(at);
+        var first = engine.Export();
+        Assert.Equal(1, first.DuelCharges);
+        Assert.False(first.DuelSeekReady);
+        engine = ActionParticipationSessionEngine.Restore(first, catalog);
+        while (at < Baseline.AddMinutes(1) && !engine.Export().DuelSeekReady)
+        {
+            at = at.AddMilliseconds(100);
+            engine.AdvanceTo(at);
+        }
+        var ready = engine.Export();
+        Assert.True(ready.DuelSeekReady);
+        Assert.Equal(CombatExpeditionPhase.Combat, ready.Expedition!.Phase);
+        engine = ActionParticipationSessionEngine.Restore(ready, catalog);
+        engine.AdvanceTo(at.AddMilliseconds(10));
+        var missed = engine.Export();
+        Assert.False(missed.DuelSeekReady);
+        Assert.Equal(ready.DuelCharges, missed.DuelCharges);
+        Assert.True(missed.Expedition!.BattleElapsedSeconds > ready.Expedition.BattleElapsedSeconds);
+    }
+
+    [Fact]
     public void PartyPvpEnablesIntentAndDeliversStagedItemsToMembers()
     {
         var (catalog, members, baseSpec) = CreateParty();
@@ -675,6 +707,80 @@ public sealed class ActionParticipationSessionTests
 
         var totalStagedInMembers = members.Sum(m => m.Duel.StagedItems.Sum(item => item.Quantity));
         Assert.Equal(totalStagedInSettlements, totalStagedInMembers);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PartyDuelRestoresEachViewerAndSettlesOnlyItsOwnShare(bool forfeit)
+    {
+        var (catalog, members, original) = CreateParty();
+        const string supply = "item.leiji-talisman";
+        var spec = original with
+        {
+            PvpEnabled = true,
+            Members = original.Members.Select((member, i) => member with
+            {
+                InitialDuelStaged = [new("item.beast-hide", i + 1, original.StartedAtUnixSeconds)],
+                DuelLoadout = i != 1 ? null : member with
+                {
+                    Stats = member.Stats with { MaxHitpoints = 60000 },
+                    ConsumableSlots = [new(supply, "combat", "general", 0)]
+                }
+            }).ToArray()
+        };
+        var engine = ActionParticipationSessionEngine.Create(spec, catalog);
+        var start = Baseline.AddSeconds(engine.Export().Expedition!.PhaseDurationSeconds + 0.1);
+        var first = engine.AdvanceTo(start);
+        var party = spec.Members.Select((m, i) => new DuelCombatant(members[i].PlayerId,
+            m.DisplayName, 10, (m.DuelLoadout ?? m).Stats, [], m.InitialDuelStaged!, [])).ToArray();
+        DuelCombatant[] enemy = [party[0] with { PlayerId = PlayerId.New(), DisplayName = "对手" }];
+        var script = new DuelScript(CombatOutcome.PlayerWon, 4,
+            [new(1, true, false, 1, true, false, 49999, supply, AttackerUnitIndex: 1)],
+            party.SelectMany(m => m.StagedItems).ToArray(),
+            [new("item.beast-hide", 4, 1), new("item.beast-hide", 4, 2)]);
+        var match = engine.Export() with
+        {
+            DuelPlaybacks = party.Select((_, i) => DuelPlaybackState.ForTeamViewer(script, "party-duel", party, enemy, true, i)).ToArray(),
+            DuelCharges = 0
+        };
+        engine = ActionParticipationSessionEngine.Restore(match, catalog);
+        engine.SetWorkingWallet(Wallet(spec, 1, supply, 2));
+        Assert.Equal(60000, engine.ProjectFor(members[1].PlayerId).PlayerHitpoints);
+        var mid = engine.AdvanceTo(start.AddSeconds(2));
+        var spent = Assert.Single(engine.TakeAssetDeltas());
+        Assert.Equal(members[1].PlayerId, spent.PlayerId);
+        Assert.Equal(-1, spent.QuantityDelta);
+        var saved = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(
+            JsonSerializer.Serialize(engine.Export(), PersistenceJson.Options), PersistenceJson.Options)!;
+        engine = ActionParticipationSessionEngine.Restore(saved, catalog);
+        var final = forfeit ? engine.EndAt(start.AddSeconds(2)) : engine.AdvanceTo(start.AddSeconds(4));
+        Assert.Null(engine.Export().DuelPlaybacks);
+        Assert.Empty(engine.TakeAssetDeltas());
+        for (var i = 0; i < members.Length; i++)
+        {
+            var member = members[i];
+            var projected = ActionParticipationSessionEngine.ProjectFor(saved, member.PlayerId);
+            Assert.Equal(i, projected.Duel!.SelfUnitIndex);
+            Assert.Equal(2, projected.BattleElapsedSeconds);
+            member.ApplyActionParticipationSettlement(first[i], catalog);
+            member.ApplyActionParticipationSettlement(mid[i], catalog);
+            member.ApplyActionParticipationSettlement(final[i], catalog);
+            Assert.False(member.ApplyActionParticipationSettlement(final[i], catalog).Changed);
+            if (forfeit)
+            {
+                Assert.Empty(member.Duel.StagedItems);
+                Assert.Equal(1, member.Progression.DuelLosses);
+                Assert.Equal(start.AddSeconds(2).ToUnixTimeMilliseconds() / 1000d + catalog.Duel.DefeatCooldownSeconds,
+                    member.Duel.CooldownUntilUnixSeconds);
+            }
+            else
+            {
+                Assert.Equal(1, member.Progression.DuelWins);
+                Assert.Equal(i < 2 ? 3 : 2, Assert.Single(final[i].AssetDeltas).QuantityDelta);
+                Assert.NotEmpty(member.Duel.StagedItems);
+            }
+        }
     }
 
     [Fact]

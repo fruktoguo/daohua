@@ -320,6 +320,7 @@ export function ItemUseSlot({
   bar = 'enhancement',
   cooldownOverlay,
   conditionCount = 0,
+  disabled = false,
   hidden = false,
   ignoreQuantity = false,
   item,
@@ -343,6 +344,7 @@ export function ItemUseSlot({
   cooldownOverlay?: ReactNode
   /** 已配置的战斗触发条件数量 */
   conditionCount?: number
+  disabled?: boolean
   /** 沙盒/模拟器模式：忽略库存数量限制与角标展示 */
   ignoreQuantity?: boolean
   /** 当前装配的物品信息 (null 为空槽) */
@@ -359,7 +361,7 @@ export function ItemUseSlot({
   const t = useT()
   if (!item) {
     return (
-      <button aria-label={t('common.selectItem')} className="item-use-slot item-use-slot--empty" onClick={onClick} type="button">
+      <button aria-label={t('common.selectItem')} className="item-use-slot item-use-slot--empty" disabled={disabled} onClick={onClick} type="button">
         <span>{t('market.picker.selectItemShort')}</span>
       </button>
     )
@@ -383,7 +385,7 @@ export function ItemUseSlot({
       fitAnchorSide={Boolean(onCondition)}
       itemId={item.itemId}
       metadata={metadata}
-      tabIndex={-1}
+      tabIndex={disabled ? 0 : -1}
     >
       <span
         className={`item-use-slot-shell${depleted ? ' is-depleted' : ''}${isContinuousActive ? ' is-continuous-active' : ''}`}
@@ -392,6 +394,7 @@ export function ItemUseSlot({
         <button
           aria-label={t('market.picker.currentItem', { name: depleted ? `${item.name}${t('market.picker.insufficientAmount')}` : item.name })}
           className={`item-use-slot${depleted ? ' item-use-slot--depleted' : ''}${isContinuousActive ? ' item-use-slot--continuous-active' : ''}`}
+          disabled={disabled}
           onClick={onClick}
           type="button"
         >

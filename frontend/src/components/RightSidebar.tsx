@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
-import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import { INVENTORY_GROUP_ORDER, calculateEquipmentSellPrice, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveInventoryGroup, resolveProtectionUnitPrice, type InventoryGroupKey } from '../game/ids'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
 import { isExternalLocaleActive, localeParens, resolveAssetName } from '../game/entityNames'
@@ -12,7 +11,7 @@ import { InventoryItemCell } from './InventoryItemCell'
 import { AwakeningSettlementButton } from './AwakeningSettlementButton'
 import { EquipmentPanel } from './EquipmentPanel'
 import { AbilitiesPanel } from './AbilitiesPanel'
-import { PartyLoadoutLock } from './PartyLoadoutLock'
+import { PartyLoadoutLock, useCombatLoadoutLocked } from './PartyLoadoutLock'
 import { LoadoutPresetPanel } from './LoadoutPresetPanel'
 import { StagedLootSection } from './StagedLootSection'
 
@@ -266,7 +265,7 @@ export const RightSidebar = memo(function RightSidebar({ className = '' }: { cla
   const t = useT()
   const rightColumnTab = useUiStore(state => state.rightColumnTab)
   const setRightColumnTab = useUiStore(state => state.setRightColumnTab)
-  const locked = useSocialStore(selectPartyLoadoutLocked)
+  const locked = useCombatLoadoutLocked()
 
   return (
     <section className={`panel right-sidebar-panel ${className}`.trim()}>
@@ -288,7 +287,7 @@ export const RightSidebar = memo(function RightSidebar({ className = '' }: { cla
             )
           })}
         </div>
-        {rightColumnTab !== 'loadout' && <PartyLoadoutLock />}
+        <PartyLoadoutLock />
       </header>
 
       <div className="right-sidebar-body">

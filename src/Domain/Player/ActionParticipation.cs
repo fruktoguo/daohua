@@ -57,10 +57,21 @@ public sealed partial record ActionParticipantSnapshot(
     IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null,
     bool AssistMode = false,
     int InitialTiliValue = 0,
-    double InitialTiliUpdatedAtUnixSeconds = 0)
+    double InitialTiliUpdatedAtUnixSeconds = 0,
+    ActionParticipantSnapshot? BossLoadout = null,
+    ActionParticipantSnapshot? DuelLoadout = null,
+    double DuelPower = 0)
 {
+    private bool ValidVariant(ActionParticipantSnapshot? variant) => variant is null
+        || variant is { BossLoadout: null, DuelLoadout: null } && variant.PlayerId == PlayerId && variant.IsValid;
+
     /// <summary>成员快照持久化不变量校验。</summary>
     public bool IsValid => Guid.TryParse(PlayerId, out var id) && id != Guid.Empty
+        && ValidVariant(BossLoadout) && ValidVariant(DuelLoadout)
+        && double.IsFinite(DuelPower) && DuelPower >= 0
+        && double.IsFinite(InitialDuelCooldownUntil) && InitialDuelCooldownUntil >= 0
+        && (InitialDuelStaged is null || InitialDuelStaged.Count <= DuelStagedItem.MaxStagedItems
+            && InitialDuelStaged.All(item => item is { IsValid: true }))
         && !string.IsNullOrWhiteSpace(DisplayName) && DisplayName.Length <= 64
         && RealmLevel >= 0
         && double.IsFinite(DropBonusPoints)

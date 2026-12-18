@@ -714,17 +714,19 @@ public sealed class DuelSimulationTests
         };
 
         var catalog = CreateCatalog(items: items, rawItems: rawItems);
-        var (initiator, _) = PreparePendingSeeker(catalog, "甲");
+        // 斗法使用行动开场冻结的物品和条件，不能在进入匹配等待后临时配符。
+        var (initiator, _) = PreparePendingSeeker(catalog, "甲", player =>
+        {
+            player.Loadout.ConsumableTriggers[talismanId.Value] = [
+                ParseJson("""{"dependency":"enemies","condition":"alive-count","comparator":"equal","value":1}""")
+            ];
+            player.ConfigureAutoUse("combat", 0, talismanId.Value, 1, true, AutoUseSlotState.SlotGroupGeneral);
+            player.ConfigureAutoUse("combat", 1, formationId.Value, 1, true, AutoUseSlotState.SlotGroupGeneral);
+            player.ConfigureAutoUse("combat", 0, pillId.Value, 1, true, AutoUseSlotState.SlotGroupPotion);
+        });
         var (defender, _) = PreparePendingSeeker(catalog, "乙");
         var matchAt = initiator.LastSimulatedAt;
         var matchUnix = matchAt.ToUnixTimeMilliseconds() / 1000d;
-
-        initiator.Loadout.ConsumableTriggers[talismanId.Value] = [
-            ParseJson("""{"dependency":"enemies","condition":"alive-count","comparator":"equal","value":1}""")
-        ];
-        initiator.ConfigureAutoUse("combat", 0, talismanId.Value, 1, true, AutoUseSlotState.SlotGroupGeneral);
-        initiator.ConfigureAutoUse("combat", 1, formationId.Value, 1, true, AutoUseSlotState.SlotGroupGeneral);
-        initiator.ConfigureAutoUse("combat", 0, pillId.Value, 1, true, AutoUseSlotState.SlotGroupPotion);
 
         var initiatorWallet = new AssetWallet(initiator.PlayerId);
         initiatorWallet.Restore([
@@ -963,9 +965,11 @@ public sealed class DuelSimulationTests
 
     private static double NowUnix() => Baseline.ToUnixTimeMilliseconds() / 1000d;
 
-    private static (PlayerAggregate Player, Guid PlayerId) PreparePendingSeeker(GameDataCatalog catalog, string name)
+    private static (PlayerAggregate Player, Guid PlayerId) PreparePendingSeeker(GameDataCatalog catalog, string name,
+        Action<PlayerAggregate>? configure = null)
     {
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), name, Baseline, "fp");
+        configure?.Invoke(player);
         player.Duel.EncounterCharges = 1;
         player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1, PvpEnabled: true), Baseline, catalog.Actions);
         SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(2), catalog, duel: new DuelAdvanceOptions(true));

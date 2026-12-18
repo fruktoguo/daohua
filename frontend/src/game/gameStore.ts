@@ -102,6 +102,9 @@ interface GameStore {
   loadoutInspectPrice: number
   /** 行动队列状态（当前执行、等待列表、自动消耗槽位） */
   queue: PlayerSnapshot['queue']
+  /** 单人装配解锁只绑定本次行动，不随波次或斗法相位变化。 */
+  unlockedSoloLoadoutId: string | null
+  unlockSoloLoadout: (entryId: string) => void
   /** 背包物品列表 */
   inventory: PlayerSnapshot['inventory']
   /** 角色当前生效的 Buff 列表 */
@@ -684,6 +687,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   publicLoadoutVisible: initial.publicLoadoutVisible,
   loadoutInspectPrice: initial.loadoutInspectPrice,
   queue: initial.queue,
+  unlockedSoloLoadoutId: null,
+  unlockSoloLoadout: entryId => {
+    if (selectSoloCombatId(get()) === entryId) set({ unlockedSoloLoadoutId: entryId })
+  },
   inventory: initial.inventory,
   buffs: initial.buffs,
   stats: initial.stats,
@@ -851,6 +858,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       presenceMode: snapshot.presenceMode,
       isPendingBreakthrough: snapshot.isPendingBreakthrough ?? false,
       queue: normalizeQueue(snapshot.queue),
+      unlockedSoloLoadoutId: isSamePlayer && state.unlockedSoloLoadoutId === selectSoloCombatId(snapshot)
+        ? state.unlockedSoloLoadoutId : null,
       inventory: snapshot.inventory,
       buffs: snapshot.buffs,
       stats: reconcileStats(snapshot.stats, isSamePlayer ? state.stats : initial.stats),
@@ -937,6 +946,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       presenceMode: patch.presenceMode ?? state.presenceMode,
       isPendingBreakthrough: patch.isPendingBreakthrough ?? state.isPendingBreakthrough,
       queue,
+      unlockedSoloLoadoutId: state.unlockedSoloLoadoutId === selectSoloCombatId({ queue })
+        ? state.unlockedSoloLoadoutId : null,
       inventory: patch.inventory ?? state.inventory,
       buffs: patch.buffs ?? state.buffs,
       stats: patch.stats ? reconcileStats(patch.stats, state.stats) : state.stats,
@@ -1021,6 +1032,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     nodeDuelCombatTeamsByBracket: null,
     inventory: initial.inventory,
     queue: initial.queue,
+    unlockedSoloLoadoutId: null,
     buffs: initial.buffs,
     stats: initial.stats,
     combat: initial.combat,
@@ -1106,6 +1118,19 @@ export function useGameStoreWhenVisible<T>(hidden: boolean, selector: (state: Ga
     snapshotRef.current = { initialized: true, value: nextValue }
   }
   return snapshotRef.current.value
+}
+
+/** 只认当前队首，挂起在后面的战斗和组队会话不占用单人装配锁。 */
+export function selectSoloCombatId(state: Pick<GameStore, 'queue'>): string | null {
+  const head = state.queue.entries[0]
+  if (!head || head.participation || (head.status !== 'running' && !head.expedition)) return null
+  return head.expedition || head.type === 'combat' || head.executionKind === 'combat-encounter'
+    || head.executionKind === 'dungeon' || head.executionKind === 'tribulation' ? head.entryId : null
+}
+
+export function selectSoloLoadoutLocked(state: Pick<GameStore, 'queue' | 'unlockedSoloLoadoutId'>): boolean {
+  const id = selectSoloCombatId(state)
+  return id !== null && id !== state.unlockedSoloLoadoutId
 }
 
 /**

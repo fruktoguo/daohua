@@ -22,6 +22,7 @@ const {
       export { resolveEffectiveForumFilters, resolveBugStatusTag } from './GuidePage'
       export { buildTradableInventorySignature, parseTradableInventorySignature } from './market/MarketBrowseGrid'
       export { GuideRichContent } from './GuideRichContent'
+      export { ActionLoadoutGroup, resolveActionLoadoutGroup } from './ActionLoadoutSelect'
       export { LocationReference } from './EntityReference'
       export { ItemReference, extractEquipmentBonusItems } from './ItemDisplay'
       export { formatGuideExcerptPlainText, parseGuideBlocks, parseGuideInlines } from '../game/guideMarkup'
@@ -88,6 +89,21 @@ compileFunction(bundleOut.text, ['require', 'module', 'exports'])(
   bundledMod,
   bundledMod.exports,
 )
+
+test('讨伐默认沿用当前，普通与妖王独立；取消斗法和非讨伐同时隐藏并剔除记忆项', () => {
+  const { ActionLoadoutGroup, resolveActionLoadoutGroup } = bundledMod.exports
+  const selection = id => ({ id, payload: id ? { presetId: id } : {} })
+  const group = (combat, duel) => resolveActionLoadoutGroup(selection('A'), selection('B'), selection('C'), combat, duel)
+  const render = loadout => renderToStaticMarkup(React.createElement(ActionLoadoutGroup, { loadout }))
+  const empty = resolveActionLoadoutGroup(selection(''), selection(''), selection(''), true, true)
+  assert.deepEqual(empty.payload, {})
+  assert.match(render(empty), /普通.*使用当前.*妖王.*不修改.*斗法.*不修改/)
+  assert.deepEqual(group(true, true).payload, { presetId: 'A', bossPresetId: 'B', duelPresetId: 'C' })
+  assert.deepEqual(group(true, false).payload, { presetId: 'A', bossPresetId: 'B' })
+  assert.doesNotMatch(render(group(true, false)), /斗法/)
+  assert.deepEqual(group(false, true).payload, { presetId: 'A' })
+  assert.doesNotMatch(render(group(false, true)), /妖王|斗法/)
+})
 
 const {
   resolveEffectiveForumFilters,

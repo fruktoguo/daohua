@@ -1118,16 +1118,31 @@ public sealed class SocialRuntime
 
                 // 同代已经就绪时不再次查找配装；并发选中同代也只有第一次写入保留配置。
                 bool committed;
-                if (ready && !member.Ready && action.PresetId is { } rawPresetId)
+                if (ready && !member.Ready && (action.PresetId is not null || action.BossPresetId is not null || action.DuelPresetId is not null))
                 {
-                    if (!Guid.TryParse(rawPresetId, out var presetId) || presetId == Guid.Empty)
-                        return new SocialOutcome(SocialFailure.InvalidPartyProfile, "该配装不存在。");
+                    var profile = party!.Profile;
+                    if (action.BossPresetId is not null && profile.ActivityKind is not (PartyActivityKinds.Any or PartyActivityKinds.Combat)
+                        || action.DuelPresetId is not null && !profile.PvpEnabled)
+                        return new SocialOutcome(SocialFailure.InvalidPartyProfile, "队伍目标已变化，请重新选择配装。");
                     using (await PartyOpeningPlayers.AcquirePartyOpeningPlayersAsync([playerId], cancellationToken))
                     {
                         var bundle = await _sections!.LoadAsync(playerId, cancellationToken);
-                        var preset = bundle is null ? null : DecodePartyMember(bundle).Loadout.Presets
-                            ?.FirstOrDefault(candidate => candidate.Id == presetId)?.Config;
-                        if (preset is null) return new SocialOutcome(SocialFailure.InvalidPartyProfile, "该配装不存在。");
+                        var presets = bundle is null ? null : DecodePartyMember(bundle).Loadout.Presets;
+                        bool TryFind(string? rawId, out PlayerLoadoutPresetConfig? config)
+                        {
+                            config = null;
+                            if (rawId is null) return true;
+                            if (!Guid.TryParse(rawId, out var id) || id == Guid.Empty) return false;
+                            config = presets?.FirstOrDefault(candidate => candidate.Id == id)?.Config;
+                            return config is not null;
+                        }
+                        if (!TryFind(action.PresetId, out var normal) || !TryFind(action.BossPresetId, out var boss)
+                            || !TryFind(action.DuelPresetId, out var duel))
+                            return new SocialOutcome(SocialFailure.InvalidPartyProfile, "该配装不存在。");
+                        var preset = (normal ?? PlayerLoadoutPresets.Empty) with
+                        {
+                            UseCurrent = normal is null, BossPreset = boss, DuelPreset = duel
+                        };
                         committed = await _repository.TrySetPartyMemberReadyAsync(playerId, partyId, generation, true, preset, cancellationToken);
                     }
                 }
@@ -2239,15 +2254,15 @@ public sealed class SocialRuntime
                 }
             }
         }
-        var aggregates = new PlayerAggregate[party.Members.Count];
+        var candidates = new PartyOpeningCandidate[party.Members.Count];
         var evidence = new ParticipationOpeningMember[party.Members.Count];
         for (var i = 0; i < party.Members.Count; i++)
         {
             var member = party.Members[i];
-            var captured = await CapturePartyOpeningMemberAsync(member, targetNode, cancellationToken);
+            var captured = await CapturePartyOpeningMemberAsync(member, targetNode, party.Profile, cancellationToken);
             if (captured is not { } candidate) return null;
             if (HasTribulationAction(candidate.Aggregate.Actions)) return null;
-            aggregates[i] = candidate.Aggregate;
+            candidates[i] = candidate;
             evidence[i] = candidate.Evidence;
         }
 
@@ -2255,8 +2270,16 @@ public sealed class SocialRuntime
         var startedAt = _clock.UtcNow;
         var startedAtUnix = startedAt.ToUnixTimeMilliseconds() / 1000d;
         var snapshots = new ActionParticipantSnapshot[party.Members.Count];
-        for (var i = 0; i < aggregates.Length; i++)
-            snapshots[i] = aggregates[i].CaptureActionParticipantSnapshot(_gameData, startedAtUnix);
+        for (var i = 0; i < candidates.Length; i++)
+        {
+            var candidate = candidates[i];
+            snapshots[i] = candidate.Aggregate.CaptureActionParticipantSnapshot(_gameData, startedAtUnix) with
+            {
+                DuelPower = candidate.Aggregate.DuelPower(_gameData),
+                BossLoadout = candidate.Boss?.CaptureActionParticipantSnapshot(_gameData, startedAtUnix),
+                DuelLoadout = candidate.Duel?.CaptureActionParticipantSnapshot(_gameData, startedAtUnix)
+            };
+        }
 
         if (isDungeon)
         {
@@ -2364,6 +2387,9 @@ public sealed class SocialRuntime
     }
 
 
+    private sealed record PartyOpeningCandidate(PlayerAggregate Aggregate, PlayerAggregate? Boss,
+        PlayerAggregate? Duel, ParticipationOpeningMember Evidence);
+
     /// <summary>
     /// 未装载成员的冻结面板采集：直接解码持久化真源（durable 队列叠加已落库段），
     /// 与玩家装载口径一致——注册后尚未首次落盘的成员回落默认聚合；成员不存在返回 null。
@@ -2371,8 +2397,8 @@ public sealed class SocialRuntime
     /// 先按装载对账同口径在临时聚合上重放结算投影，冻结消费后的有效面板——
     /// 「离线成员不能从旧状态开下一场」（总纲 §21.13），如散场复活回血必须生效。
     /// </summary>
-    private async ValueTask<(PlayerAggregate Aggregate, ParticipationOpeningMember Evidence)?>
-        CapturePartyOpeningMemberAsync(PartyMemberRecord member, string targetNode, CancellationToken cancellationToken)
+    private async ValueTask<PartyOpeningCandidate?> CapturePartyOpeningMemberAsync(PartyMemberRecord member,
+        string targetNode, PartyProfileRecord profile, CancellationToken cancellationToken)
     {
         var bundle = await _sections!.LoadAsync(member.PlayerId, cancellationToken);
         if (bundle is null) return null;
@@ -2385,6 +2411,7 @@ public sealed class SocialRuntime
         var aggregate = await ProjectPendingSettlementsAsync(member.PlayerId, state, pending, projected, cancellationToken);
         var balancesRead = new Dictionary<Domain.Economy.AssetKey, AssetBalanceRecord>();
         PlayerLoadoutPresetApplication? loadout = null;
+        PlayerAggregate? boss = null, duel = null;
         if (member.ReadyPreset is { } preset)
         {
             var wallet = (await _assetBalances!.LoadBalancesAsync(member.PlayerId, cancellationToken))
@@ -2395,13 +2422,30 @@ public sealed class SocialRuntime
                 balancesRead.TryAdd(key, row);
                 return row.Quantity + projected.GetValueOrDefault(key);
             }
-            loadout = PlayerLoadoutPresets.Resolve(aggregate, preset, _gameData, Balance);
-            foreach (var equipped in loadout.Config.Equipment)
-                Balance(EnhancementRules.KeyFor(new ItemId(equipped.ItemId), (int)equipped.EnhancementLevel));
-            PlayerLoadoutPresets.Apply(aggregate, loadout, _gameData);
-            PlayerAttributeResolver.Apply(aggregate, _gameData);
+            PlayerLoadoutPresetApplication ApplyCandidate(PlayerAggregate target, PlayerLoadoutPresetConfig config)
+            {
+                var resolved = PlayerLoadoutPresets.Resolve(target, config, _gameData, Balance);
+                foreach (var equipped in resolved.Config.Equipment)
+                    Balance(EnhancementRules.KeyFor(new ItemId(equipped.ItemId), (int)equipped.EnhancementLevel));
+                PlayerLoadoutPresets.Apply(target, resolved, _gameData);
+                PlayerAttributeResolver.Apply(target, _gameData);
+                return resolved;
+            }
+            // 只有普通装配进入个人回执；两套临时装配独立继承普通候选，缺件回退和条件跟随不能串场。
+            if (!preset.UseCurrent)
+                loadout = ApplyCandidate(aggregate, preset with { BossPreset = null, DuelPreset = null });
+            PlayerAggregateState? normal = null;
+            PlayerAggregate? SpecialCandidate(PlayerLoadoutPresetConfig? special)
+            {
+                if (special is null) return null;
+                var candidate = PlayerAggregate.Restore(normal ??= aggregate.ExportState());
+                ApplyCandidate(candidate, special);
+                return candidate;
+            }
+            if (profile.ActivityKind != PartyActivityKinds.Dungeon) boss = SpecialCandidate(preset.BossPreset);
+            if (profile.PvpEnabled) duel = SpecialCandidate(preset.DuelPreset);
         }
-        return (aggregate,
+        return new PartyOpeningCandidate(aggregate, boss, duel,
             new ParticipationOpeningMember(member.PlayerId, member.PreparationGeneration, member.AssistMode, bundle.Head.StateVersion,
                 [.. pending.Select(item => new ParticipationInboxReceipt(item.SessionId, item.PlayerId, item.Sequence))],
                 [.. balancesRead.Values], loadout));

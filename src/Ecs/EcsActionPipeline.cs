@@ -324,6 +324,7 @@ public static class EcsActionSession
         // 防止同一窗口战斗段被重复推进造成随机流错位。
         if (!ReferenceEquals(e.Battle, encounter) || e.PreparedAction is null || e.CombatStepDue) return;
         if (e.FrameTarget < NextBoundaryAt(e)) return;
+        using var loadout = CombatActionRules.EnterLoadout(e.Player, e.Catalog, e.PreparedAction);
         var state = encounter.State;
         if (state.Outcome == CombatOutcome.Running && state.ElapsedSeconds < e.BattleTarget - 1e-12)
         {
@@ -347,6 +348,7 @@ public static class EcsActionSession
     {
         using var stageMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.stage.combat_yield");
         if (!e.CombatStepDue || e.Battle is not { } encounter || e.PreparedAction is not { } action || e.Definition is not { } definition) return;
+        using var loadout = CombatActionRules.EnterLoadout(e.Player, e.Catalog, action);
         var state = encounter.State;
         var result = new CombatAdvanceResult(state.EncounterId, e.BattleFrom, e.BattleTarget,
             state.Outcome, e.BattleEvents, state.Sequence, e.BattleDeaths, e.BattleRespawns,

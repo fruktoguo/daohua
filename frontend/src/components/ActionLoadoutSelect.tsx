@@ -127,21 +127,62 @@ export function useActionLoadout(scopeKey?: string, hidden = false) {
   }
 }
 
+/** 特殊轮次独立记忆；隐藏项不得进入入队或本人就绪请求。 */
+export function useActionLoadoutGroup(scope: string, combat: boolean, pvpEnabled: boolean) {
+  const normal = useActionLoadout(scope)
+  const boss = useActionLoadout(`${scope}:boss`, !combat)
+  const duel = useActionLoadout(`${scope}:duel`, !combat || !pvpEnabled)
+  return resolveActionLoadoutGroup(normal, boss, duel, combat, pvpEnabled)
+}
+
+type ActionLoadout = ReturnType<typeof useActionLoadout>
+
+export function resolveActionLoadoutGroup(normal: ActionLoadout, boss: ActionLoadout, duel: ActionLoadout,
+  combat: boolean, pvpEnabled: boolean) {
+  const bossSelection = combat ? boss : null
+  const duelSelection = combat && pvpEnabled ? duel : null
+  return {
+    normal,
+    boss: bossSelection,
+    duel: duelSelection,
+    payload: {
+      ...normal.payload,
+      ...(bossSelection?.id ? { bossPresetId: bossSelection.id } : {}),
+      ...(duelSelection?.id ? { duelPresetId: duelSelection.id } : {}),
+    },
+  }
+}
+
+export function ActionLoadoutGroup({ loadout, disabled }: {
+  loadout: ReturnType<typeof useActionLoadoutGroup>
+  disabled?: boolean
+}): React.JSX.Element {
+  const { normal, boss, duel } = loadout
+  if (!boss) return <ActionLoadoutSelect id={normal.id} onSelect={normal.setId} disabled={disabled} />
+  return <div className="action-loadout-group">
+    <ActionLoadoutSelect scene="normal" id={normal.id} onSelect={normal.setId} disabled={disabled} />
+    <ActionLoadoutSelect scene="boss" id={boss.id} onSelect={boss.setId} disabled={disabled} />
+    {duel && <ActionLoadoutSelect scene="duel" id={duel.id} onSelect={duel.setId} disabled={disabled} />}
+  </div>
+}
+
 /** 单人行动和组队就绪共用紧凑配装选择，不更改行动本身的确认布局。 */
-export function ActionLoadoutSelect({ id, onSelect, disabled = false, hidden = false }: {
+export function ActionLoadoutSelect({ id, onSelect, disabled = false, hidden = false, scene }: {
   id: string
   onSelect: (value: string) => void
   disabled?: boolean
   hidden?: boolean
+  scene?: 'normal' | 'boss' | 'duel'
 }): React.JSX.Element {
   const t = useT()
   const presets = useGameStoreWhenVisible(hidden, state => state.combat?.presets)
-  const label = t('app.loadout.use')
+  const label = scene ? t(`app.loadout.${scene}`) : t('app.loadout.use')
+  const empty = scene === 'normal' ? t('app.loadout.useCurrent') : scene ? t('app.loadout.inherit') : t('app.loadout.none')
   return (
     <div className="action-loadout-select" data-testid="action-loadout-select">
       <FloatingPopover
         closeDelay={80}
-        content={<FloatingInfoCard description={t('app.loadout.autoUseOverwriteHint')} title={label} />}
+        content={<FloatingInfoCard description={scene && scene !== 'normal' ? t('app.loadout.specialHint') : t('app.loadout.autoUseOverwriteHint')} title={label} />}
         gap={6}
         interactive={false}
         openDelay={80}
@@ -153,7 +194,7 @@ export function ActionLoadoutSelect({ id, onSelect, disabled = false, hidden = f
         <span className="setting-label enhancement-term">{label}</span>
       </FloatingPopover>
       <select aria-label={label} disabled={disabled} onChange={event => onSelect(event.target.value)} value={id}>
-        <option value={noPreset}>{t('app.loadout.none')}</option>
+        <option value={noPreset}>{empty}</option>
         {presets?.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
       </select>
     </div>

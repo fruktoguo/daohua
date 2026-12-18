@@ -41,6 +41,7 @@ internal static partial class ActionExecutionRules
         ConsumableScheduleMode consumableSchedule = ConsumableScheduleMode.EventDriven, EcsActionExecutionComponent? execution = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.resource.prepare");
+        using var loadout = CombatActionRules.EnterLoadout(player, gameData);
         var now = player.LastSimulatedAt;
         var nowUnix = now.ToUnixTimeMilliseconds() / 1000d;
         var nextBuffExpiry = double.PositiveInfinity;
@@ -160,7 +161,7 @@ internal static partial class ActionExecutionRules
             events.Add(new SimulationEvent(now, "duel.orphan.cleared", "斗法对局记录异常，已自动修复。"));
         }
         // 暂存区最早到期时刻并入自然边界：模拟窗口正好切在结算点，与 Buff 到期同一调度口径。
-        if (player.Duel.ActiveDuelId is null && player.Duel.StagedItems.Count > 0)
+        if (player.Duel.ActiveDuelId is null && player.Duel.StagedItems.Count > 0 && !SessionOwnsStagedItems(player))
         {
             var settleAt = player.Duel.StagedItems[0].AcquiredAtUnixSeconds + gameData.Duel.StagedSettleSeconds;
             if (settleAt > nowUnix)
@@ -297,10 +298,14 @@ internal static partial class ActionExecutionRules
         return attributes;
     }
 
+    // 队伍会话负责暂存到期与战败转移，个人只接收其最终投影，散场后才重新取得结算权。
+    private static bool SessionOwnsStagedItems(IPlayerResourceContext player)
+        => player.Actions.Count != 0 && player.Actions[0] is { Participation: not null, Intent.PvpEnabled: true };
+
     /// <summary>结算已到期的斗法战利品暂存区物品并返回本次出账条目。</summary>
     internal static DuelStagedItem[] SettleResourceItems(IPlayerResourceContext player,
         double nowUnixSeconds, double settleSeconds)
-        => ActionReportBook.SettleStagedItems(player, nowUnixSeconds, settleSeconds);
+        => SessionOwnsStagedItems(player) ? [] : ActionReportBook.SettleStagedItems(player, nowUnixSeconds, settleSeconds);
 
     /// <summary>暂存结算前清理孤儿斗法预约标记；返回 true 表示清除了异常残留。</summary>
     internal static bool PruneOrphanDuelReservation(IPlayerResourceContext player)
@@ -353,6 +358,7 @@ internal static partial class ActionExecutionRules
         player.Resources.RegenCarrySeconds += stepSeconds;
         if (player.Resources.RegenCarrySeconds < 5 - 1d / TimeSpan.TicksPerSecond) return false;
         player.Resources.RegenCarrySeconds = 0;
+        using var loadout = CombatActionRules.EnterLoadout(player, gameData);
         var participationSpec = player.Actions.Count > 0 ? player.Actions[0].Participation?.Spec : null;
         var participant = participationSpec is not null
             && player.Actions[0].Expedition is { SelfIndex: var si } && si >= 0 && si < participationSpec.Members.Count

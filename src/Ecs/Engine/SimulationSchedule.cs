@@ -206,7 +206,7 @@ public static class SimulationSchedule
 
         // 战外暂存区物品到期自动结算为墙钟可见事件；孤儿预约冻结也保留调度，
         // 保证推进能抵达结算点触发自愈（SettleStagedItems 内清理），否则空队列玩家永不被唤醒。
-        if (player.Duel.StagedItems.Count > 0)
+        if (player.Duel.StagedItems.Count > 0 && action is not { Participation: not null, Intent.PvpEnabled: true })
         {
             var settleAt = player.Duel.StagedItems[0].AcquiredAtUnixSeconds + gameData.Duel.StagedSettleSeconds;
             if (settleAt <= fromUnix)

@@ -270,7 +270,7 @@ public sealed record DuelPlaybackState(
         && double.IsFinite(OpponentManapoints) && OpponentManapoints >= -1e-9
         && OpponentManapoints <= OpponentStats.MaxManapoints + Math.Max(1e-9, OpponentStats.MaxManapoints * 1e-12)
         && double.IsFinite(EventCursor) && EventCursor >= 0 && EventCursor <= Events.Count
-        && CombatUnitStatDocument.IsValidList(ViewerStats, maxCount: 8)
+        && CombatUnitStatDocument.IsValidList(ViewerStats, maxCount: MaxTeamUnits * 2)
         && (OpponentSkills is null || (OpponentSkills.Count <= 16 && OpponentSkills.All(slot => slot is not null
             && (slot.AbilityId?.Length ?? 0) <= 128
             && double.IsFinite(slot.Level) && slot.Level >= 1)))

@@ -523,6 +523,8 @@ public sealed record PlayerSnapshotDeltaDto(
 /// <param name="Difficulty">讨伐/秘境难度等级：野外 0~5（默认 0，T1~T5 为 1~5），秘境 0~11（普通/困难/噩梦/现世/凡阶~帝阶）</param>
 /// <param name="Priority">优先插队开关：为 true 时将行动直接插到队首（Index 0），原队首行动挂起，后续队列完整保留</param>
 /// <param name="PresetId">发起人所选配装预设 ID，可选；缺省不切换</param>
+/// <param name="BossPresetId">讨伐妖王轮次预设 ID；缺省沿用普通装配</param>
+/// <param name="DuelPresetId">开启斗法的讨伐匹配成功时使用的预设 ID；缺省沿用普通装配</param>
 /// <param name="AnchorNodeId">入队锚点（行动开始地点），可选；缺省按入队时所在地推导，异地历练预约入队时显式指定目标大世界节点</param>
 public sealed record ActionIntentRequest(
     string RequestId,
@@ -536,6 +538,8 @@ public sealed record ActionIntentRequest(
     int Difficulty = 0,
     bool Priority = false,
     Guid? PresetId = null,
+    Guid? BossPresetId = null,
+    Guid? DuelPresetId = null,
     string? AnchorNodeId = null);
 
 /// <summary>行动排队意图应答 DTO</summary>
@@ -1136,6 +1140,8 @@ public sealed record PartyProfileDto(
 /// <param name="AssistMode">秘境助战模式开关；仅 <c>party.assist</c> 使用</param>
 /// <param name="DouDiZhuTier">斗地主匹配阶位（1~8）；仅 <c>doudizhu.match.join</c> 使用</param>
 /// <param name="PresetId">本人选择的配装预设 ID；仅 <c>party.ready</c> 使用</param>
+/// <param name="BossPresetId">本人在讨伐就绪时选择的妖王轮次预设 ID；缺省沿用普通装配</param>
+/// <param name="DuelPresetId">本人在开启斗法的讨伐就绪时选择的斗法预设 ID；缺省沿用普通装配</param>
 /// <param name="PreparationGeneration">本人收到的准备代次；仅 <c>party.ready</c>/<c>party.unready</c> 使用</param>
 public sealed record SocialActionDto(
     string RequestId,
@@ -1153,6 +1159,8 @@ public sealed record SocialActionDto(
     bool? AssistMode = null,
     int? DouDiZhuTier = null,
     string? PresetId = null,
+    string? BossPresetId = null,
+    string? DuelPresetId = null,
     string? PreparationGeneration = null);
 
 /// <summary>好友条目。</summary>

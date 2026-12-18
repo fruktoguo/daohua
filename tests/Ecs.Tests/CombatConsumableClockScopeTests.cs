@@ -263,7 +263,102 @@ public sealed class CombatConsumableClockScopeTests
             Assert.Single(fromRestored[0].ConsumableSlots!, s => s.ItemId == "item.mizong-formation-disk").SustainedRemainingSeconds, 9);
     }
 
-    private static GameDataCatalog BuildSoloWaveCatalog(double searchSeconds, double enemyHp)
+    [Fact]
+    public async Task SoloSearchReloadKeepsFrozenConsumableWithoutOverwritingEditedSlot()
+    {
+        var catalog = BuildSoloWaveCatalog(10, 1_000_000);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "冻结重载", Baseline, catalog.Fingerprint);
+        player.World.NodeId = "node.clock-test";
+        player.Progression.RealmLevel = 10;
+        PlayerAttributeResolver.Apply(player, catalog);
+        const string disk = "item.juling-formation-disk";
+        player.ConfigureAutoUse(AutoUseBar.Combat, 0, disk, 1, true, AutoUseSlotState.SlotGroupGeneral);
+        var key = new AssetKey(new ItemId(disk));
+        AssetBalance[] wallet = [new(player.PlayerId, key, 1, 0)];
+        PlayerAggregateState search;
+        using (var first = new EcsGameRuntime(catalog, Baseline))
+        {
+            var id = first.CreatePlayer(player, wallet);
+            first.EnqueueActionIntent(id, new ActionIntent(new ActionId("combat.clock-test"), -1,
+                LoadoutPreset: new([], [], [], [], UseCurrent: true)), Guid.NewGuid());
+            await first.RunPlayerOnceAsync(id, Baseline.AddSeconds(1));
+            search = first.ExportSnapshot(id).State;
+        }
+        var frozen = Assert.Single(search.Actions).FrozenLoadout!;
+        Assert.Equal(disk, Assert.Single(frozen.AutoUseSlots).ItemId);
+        using var resumed = new EcsGameRuntime(catalog, search.LastSimulatedAt);
+        var restored = resumed.CreatePlayer(search with { Settings = search.Settings with { AutoUseSlots = [] } }, wallet);
+        await resumed.RunPlayerOnceAsync(restored, Baseline.AddSeconds(10));
+        var entered = resumed.ExportSnapshot(restored).State;
+        var duration = catalog.Items[key.ItemId].Consumable!.DurationSeconds;
+        Assert.Equal(duration, Assert.Single(entered.Actions[0].FrozenLoadout!.CombatClocks!).RemainingDurationSeconds);
+        Assert.Equal(0d, resumed.GetAssetBalances(restored).GetValueOrDefault(key));
+        using var battle = new EcsGameRuntime(catalog, entered.LastSimulatedAt);
+        var loaded = battle.CreatePlayer(entered, wallet);
+        await battle.RunPlayerOnceAsync(loaded, Baseline.AddSeconds(11));
+        var state = battle.ExportSnapshot(loaded).State;
+        Assert.DoesNotContain(state.Settings.AutoUseSlots!, slot => slot.ItemId is not null || slot.Enabled);
+        Assert.Equal(1d, battle.GetAssetBalances(loaded).GetValueOrDefault(key));
+        Assert.Equal(duration - 1, Assert.Single(state.Actions[0].FrozenLoadout!.CombatClocks!).RemainingDurationSeconds, 6);
+        Assert.Contains(Assert.Single(state.Actions).Expedition!.PlayerState!.Buffs!, b => b.BuffId == "formation.juling");
+    }
+
+    [Fact]
+    public void NestedCombatLoadoutsKeepDistinctClocksAndEditedBinding()
+    {
+        var catalog = BuildSoloWaveCatalog(10, 10);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "嵌套切换", Baseline, catalog.Fingerprint);
+        player.Progression.RealmLevel = 20;
+        var normal = new AutoUseSlotState(AutoUseBar.Combat, 0, "item.juling-formation-disk", 1, true, 20);
+        var boss = normal with { ItemId = "item.mizong-formation-disk", RemainingDurationSeconds = 12 };
+        player.Settings.AutoUseSlots.Add(boss);
+        var preset = PlayerLoadoutPresets.Capture(player, catalog);
+        player.Settings.AutoUseSlots[0] = normal;
+        player.Enqueue(new ActionIntent(new ActionId("combat.clock-test"), -1,
+            LoadoutPreset: new([], [], [], [], BossPreset: preset, UseCurrent: true)), Baseline, catalog.Actions);
+        var action = player.Actions[0];
+        CombatLoadouts.Freeze(player, action, catalog, _ => 1);
+        player.Settings.AutoUseSlots[0] = boss;
+        using (CombatLoadouts.Enter(player, action.FrozenLoadout, catalog))
+        {
+            player.Settings.AutoUseSlots[0] = normal with { RemainingDurationSeconds = 17 };
+            using (CombatLoadouts.Enter(player, action.FrozenLoadout!.BossPreset, catalog))
+            {
+                Assert.Equal(boss.ItemId, player.Settings.AutoUseSlots[0].ItemId);
+                player.Settings.AutoUseSlots[0] = boss with { RemainingDurationSeconds = 9 };
+            }
+            Assert.Equal(17, player.Settings.AutoUseSlots[0].RemainingDurationSeconds);
+        }
+        Assert.Equal(boss with { RemainingDurationSeconds = 9 }, player.Settings.AutoUseSlots[0]);
+        using (CombatLoadouts.Enter(player, action.FrozenLoadout, catalog))
+            Assert.Equal(17, player.Settings.AutoUseSlots[0].RemainingDurationSeconds);
+    }
+
+    [Fact]
+    public void PartyBossRoundAndReloadUseMemberVariantOnlyDuringBattle()
+    {
+        var catalog = BuildSoloWaveCatalog(10, 10, bossInterval: 2);
+        var stats = CombatantStats.Create(5000, 1000, 500, 1) with { MaxManapoints = 1000 };
+        var member = new ActionParticipantSnapshot(PlayerId.New().Value.ToString("D"), "队长", 20, 0, 0, 1000, 100, stats, []);
+        var boss = member with { Stats = stats with { AttackIntervalSeconds = 3 } };
+        var spec = new ActionParticipationSpec("session.round", "encounter.clock-test", "node.test", 42, 0,
+            Baseline.ToUnixTimeSeconds(), [member with { BossLoadout = boss }]) { ActionId = new ActionId("combat.clock-test") };
+        var engine = ActionParticipationSessionEngine.Create(spec, catalog, []);
+        var first = engine.AdvanceTo(Baseline.AddSeconds(10))[0].Expedition!;
+        Assert.Equal(1, first.PlayerNextAttackAtSeconds, 6);
+        var search = engine.AdvanceTo(Baseline.AddSeconds(13))[0].Expedition!;
+        var entry = Baseline.AddSeconds(13 + search.PhaseDurationSeconds - search.PhaseElapsedSeconds);
+        var second = engine.AdvanceTo(entry)[0].Expedition!;
+        Assert.Equal(2, second.WaveNumber);
+        Assert.Equal(3, second.PlayerNextAttackAtSeconds, 6);
+        var resumed = ActionParticipationSessionEngine.Restore(engine.Export(), catalog);
+        var after = resumed.AdvanceTo(entry.AddSeconds(4))[0].Expedition!;
+        Assert.Equal(CombatExpeditionPhase.Search, after.Phase);
+        var next = entry.AddSeconds(4 + after.PhaseDurationSeconds - after.PhaseElapsedSeconds);
+        Assert.Equal(1, resumed.AdvanceTo(next)[0].Expedition!.PlayerNextAttackAtSeconds, 6);
+    }
+
+    private static GameDataCatalog BuildSoloWaveCatalog(double searchSeconds, double enemyHp, int bossInterval = 0)
     {
         var baseCatalog = GameDataCatalog.LoadEmbedded();
         var actionId = new ActionId("combat.clock-test");
@@ -284,7 +379,7 @@ public sealed class CombatConsumableClockScopeTests
         {
             ["encounter.clock-test"] = new("encounter.clock-test", "时钟测试遭遇", 1, 1, 1,
                 searchSeconds, searchSeconds, 10,
-                [new CombatSpawnDefinition("monster.clock-dummy", 1, 1)], [], [], 0)
+                [new CombatSpawnDefinition("monster.clock-dummy", 1, 1)], [], bossInterval > 0 ? ["monster.clock-dummy"] : [], bossInterval)
         };
         return new GameDataCatalog(
             contentVersion: baseCatalog.ContentVersion,

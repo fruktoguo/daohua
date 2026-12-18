@@ -977,10 +977,10 @@ export const appZh = {
       abilitySubtitle: 'Lv. 1 · {mana} 灵力 · {cast}s 施法',
     },
     partyLoadout: {
-      confirmDescription: '解锁后可修改功法和装备。改动不影响当前战斗，需重新开始组队战斗才会生效。',
-      confirmTitle: '解锁组队配装？',
-      locked: '组队配装已锁定',
-      nextSession: '配装改动将在重新开始组队战斗后生效',
+      confirmDescription: '可为下次调整装备、功法、特质、用品与触发条件。本次行动的后续波次和斗法不受影响。',
+      confirmTitle: '解锁战斗配装？',
+      locked: '战斗配装已锁定',
+      nextSession: '已解锁，改动下次生效',
       unlock: '解锁',
     },
     // 右侧栏 Tab 切换
@@ -992,6 +992,12 @@ export const appZh = {
       tabAria: '右侧功能切换',
     },
     loadout: {
+      normal: '普通',
+      boss: '妖王',
+      duel: '斗法',
+      useCurrent: '使用当前',
+      inherit: '不修改',
+      specialHint: '仅在对应战斗中临时切换，结束后恢复普通配装。不修改则沿用普通配装。',
       applyConfirmDescription: '将用此配装覆盖当前穿戴的装备、功法、特质与自动消耗品配置；配装中留空的槽位会被卸下，切换持续丹药会清零原余时。未在配装内单独修改的释放条件将保持当前设置不变。',
       applyConfirmTitle: '使用配装「{name}」',
       applyThis: '使用此配装',

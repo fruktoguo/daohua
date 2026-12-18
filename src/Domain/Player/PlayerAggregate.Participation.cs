@@ -35,6 +35,10 @@ public sealed partial class PlayerAggregate
             || settlement.RegenCarrySeconds >= 5
             || !double.IsFinite(settlement.CompletedRepeats) || settlement.CompletedRepeats < 0
             || settlement.Expedition is not { IsValid: true }
+            || !double.IsFinite(settlement.DuelCooldownUntil) || settlement.DuelCooldownUntil < 0
+            || settlement.DuelRecord is { IsValid: false }
+            || settlement.StagedItems is { } staged && (staged.Count > DuelStagedItem.MaxStagedItems
+                || staged.Any(item => item is not { IsValid: true }))
             || settlement.CombatStats is null
             || !CombatUnitStatDocument.IsValidList(settlement.CombatStats, maxCount: 64))
             throw new DomainException(DomainErrorCode.InvalidArgument, "会话成员结算无效。");
@@ -114,6 +118,8 @@ public sealed partial class PlayerAggregate
             for (double i = 0; i < delta.EliteKills; i++) Progression.EliteKills += 1;
             for (double i = 0; i < delta.BossKills; i++) Progression.BossKills += 1;
             Progression.TotalDefeats += delta.Deaths;
+            Progression.DuelWins += delta.DuelWins;
+            Progression.DuelLosses += delta.DuelLosses;
             RecordStats(action.Id, entry.AtUnixSeconds, delta);
         }
         Resources.Hitpoints = settlement.Hitpoints;
@@ -190,13 +196,26 @@ public sealed partial class PlayerAggregate
         book.Clear();
         foreach (var row in settlement.CombatStats) book.Import(row);
         ActionReportBook.FlushCombatStats(this, action.Id);
-        if (settlement.StagedItems is { Count: > 0 } stagedItems)
+        if (settlement.StagedItems is { } stagedItems)
         {
-            foreach (var item in stagedItems)
-            {
-                ActionReportBook.StageCombatItem(this, new ItemId(item.ItemId), item.Quantity,
-                    item.AcquiredAtUnixSeconds, catalog.Duel.StagedBucketSeconds);
-            }
+            // 组队斗法时会话已登记掉落、到期和战损；个人仅镜像余额，禁止重记获得统计。
+            Duel.StagedItems.Clear();
+            foreach (var item in stagedItems) Duel.StagedItems.Add(item);
+            MarkDirty(PlayerSectionKind.Duel);
+        }
+        if (settlement.DuelCooldownUntil > Duel.CooldownUntilUnixSeconds)
+        {
+            Duel.CooldownUntilUnixSeconds = settlement.DuelCooldownUntil;
+            MarkDirty(PlayerSectionKind.Duel);
+        }
+        if (settlement.DuelRecord is { } record)
+        {
+            var report = Duel.ReportFor(action.Id)!;
+            report.DuelRecords.Insert(0, record);
+            if (report.DuelRecords.Count > DuelBattleRecordLimits.MaxRecordsPerAction)
+                report.DuelRecords.RemoveAt(report.DuelRecords.Count - 1);
+            report.MarkExportDirty();
+            MarkDirty(PlayerSectionKind.Duel);
         }
         MarkDirty(PlayerSectionKind.Progression);
         MarkDirty(PlayerSectionKind.Loadout);
@@ -363,7 +382,11 @@ public sealed partial class PlayerAggregate
             RespawnTargetPlayerId: Settings.RespawnTargetPlayerId?.ToString("D"),
             ConsumableTriggers: CloneConsumableTriggersForSlots(Loadout.ConsumableTriggers, consumableSlots),
             InitialTiliValue: resolvedTiliValue,
-            InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt);
+            InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt)
+        {
+            InitialDuelCooldownUntil = Duel.CooldownUntilUnixSeconds,
+            InitialDuelStaged = Duel.StagedItems.Count == 0 ? null : Duel.StagedItems.ToArray()
+        };
     }
 
     /// <summary>深拷贝触发条件映射，隔离源字典与各 <see cref="JsonElement"/> 底层文档生命周期；空表返回 null。</summary>
@@ -522,6 +545,12 @@ public sealed partial class PlayerAggregate
 /// <summary>行动参与成员冻结快照的离线/持久化构筑入口，保证离线重建与在线采集输出完全同构。</summary>
 public sealed partial record ActionParticipantSnapshot
 {
+    /// <summary>入队前个人失败冷却，防止散场重组绕过冷却。</summary>
+    public double InitialDuelCooldownUntil { get; init; }
+
+    /// <summary>开启斗法的会话接管已有押存，结算时同步回个人。</summary>
+    public IReadOnlyList<DuelStagedItem>? InitialDuelStaged { get; init; }
+
     /// <summary>
     /// 从持久化快照重建成员冻结面板（离线/未加载成员路径；与聚合采集同构输出）：
     /// 按参考时刻剔除已过期的战外临时 Buff、推进非战斗静置期间的技能冷却并钳制初始血蓝。
@@ -602,6 +631,10 @@ public sealed partial record ActionParticipantSnapshot
             RespawnTargetPlayerId: state.Settings.RespawnTargetPlayerId?.ToString("D"),
             ConsumableTriggers: PlayerAggregate.CloneConsumableTriggersForSlots(loadout.ConsumableTriggers, consumableSlots),
             InitialTiliValue: resolvedTiliValue,
-            InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt);
+            InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt)
+        {
+            InitialDuelCooldownUntil = state.Duel.CooldownUntilUnixSeconds,
+            InitialDuelStaged = state.Duel.StagedItems.Count == 0 ? null : state.Duel.StagedItems.ToArray()
+        };
     }
 }

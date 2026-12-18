@@ -33,7 +33,9 @@ public sealed record ActionParticipationMemberSettlement(
     IReadOnlyList<SessionConsumableSlot>? ConsumableSlots = null,
     int? TiliValue = null,
     double? TiliUpdatedAtUnixSeconds = null,
-    PlayerLoadoutPresetApplication? OpeningLoadout = null);
+    PlayerLoadoutPresetApplication? OpeningLoadout = null,
+    double DuelCooldownUntil = 0,
+    DuelBattleRecordDocument? DuelRecord = null);
 
 /// <summary>
 /// 队伍会话的恢复检查点：冻结输入与唯一远征态共同恢复战斗，成员不持有可执行副本。
@@ -59,7 +61,20 @@ public sealed record ActionParticipationSessionDocument(
     double OfflineBatchBoundaryUnixSeconds = 0,
     IReadOnlyList<SessionConsumableBalance>? OfflineReserves = null,
     IReadOnlyList<int>? MemberTiliValues = null,
-    IReadOnlyList<double>? MemberTiliUpdatedAtUnixSeconds = null);
+    IReadOnlyList<double>? MemberTiliUpdatedAtUnixSeconds = null,
+    double DuelCharges = 0,
+    double DuelCooldownUntil = 0,
+    IReadOnlyList<DuelPlaybackState>? DuelPlaybacks = null,
+    IReadOnlyList<DuelStagedItem[]>? DuelStaged = null,
+    double DuelElapsedSeconds = 0)
+{
+    /// <summary>跨会话恢复时用对方已提交的散场证据确认弃战，不凭在线状态猜测胜负。</summary>
+    public string? OpponentSessionId { get; init; }
+    public double OpponentPower { get; init; }
+    public string? ForfeitedDuelId { get; init; }
+    /// <summary>仅本次推进越过搜寻边界且入场前已有遭遇计数时可发起撮合。</summary>
+    public bool DuelSeekReady { get; init; }
+}
 
 /// <summary>会话库存来源；在线只用工作钱包，离线只用检查点储备。</summary>
 public enum ActionParticipationInventoryMode

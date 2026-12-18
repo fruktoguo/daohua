@@ -158,6 +158,7 @@ internal static partial class ActionExecutionRules
                 && action.Expedition is { } expedition
                 && !CombatActionRules.ExpeditionServedHere(e.Player, definition, expedition, e.Catalog);
             if (!ActionAdmissionSystem.Dispatch(e, action, definition)) continue;
+            using var loadout = CombatActionRules.EnterLoadout(e.Player, e.Catalog, action);
             ReconcileDurableBuffsAndAttributes(e.Player, e.Catalog, e.WorkingWallet, e.Core.Deltas, e);
             if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation)
             {

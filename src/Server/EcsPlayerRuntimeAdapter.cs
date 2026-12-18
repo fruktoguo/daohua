@@ -848,11 +848,27 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     return await RejectEnqueueAsync("WRONG_LOCATION", "当前位置不允许执行该行动。").ConfigureAwait(false);
                             }
                         }
+                        ActionIntent FreezeIntent(PlayerLoadoutState loadout)
+                        {
+                            var normal = PlayerLoadoutPresets.Find(loadout, request.PresetId);
+                            if (actionDefinition?.ExecutionKind != ActionExecutionKind.CombatEncounter)
+                                return intent with { LoadoutPreset = normal };
+
+                            var boss = PlayerLoadoutPresets.Find(loadout, request.BossPresetId);
+                            var duel = effectivePvpEnabled ? PlayerLoadoutPresets.Find(loadout, request.DuelPresetId) : null;
+                            if (boss is null && duel is null)
+                                return intent with { LoadoutPreset = normal };
+
+                            // 仅固定特殊场次时，普通装配仍以实际开场为准。
+                            var preset = normal ?? PlayerLoadoutPresets.Empty with { UseCurrent = true };
+                            return intent with { LoadoutPreset = preset with { BossPreset = boss, DuelPreset = duel } };
+                        }
+
                         if (request.Priority)
                         {
                             touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                             {
-                                var frozenIntent = intent with { LoadoutPreset = PlayerLoadoutPresets.Find(aggregate.Loadout, request.PresetId) };
+                                var frozenIntent = FreezeIntent(aggregate.Loadout);
                                 if (aggregate.Actions.Count > 0)
                                     forfeit = tryForfeit(now);
                                 aggregate.EnqueuePriority(frozenIntent, now, gameData.Actions);
@@ -861,8 +877,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         else
                         {
                             touched = ecs.MutatePlayer(playerId, aggregate =>
-                                aggregate.Enqueue(intent with { LoadoutPreset = PlayerLoadoutPresets.Find(aggregate.Loadout, request.PresetId) },
-                                    now, gameData.Actions));
+                                aggregate.Enqueue(FreezeIntent(aggregate.Loadout), now, gameData.Actions));
                         }
                         break;
                     }
@@ -3511,12 +3526,18 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     {
         // 会话先独占推进并 durable 投递，随后成员在自己的 gate 内原子消费。
         var failures = new List<Exception>();
+        var notifications = new List<RuntimeNotification>();
+        if (participationRuntime is ActionParticipationRuntime teams)
+            while (teams.DuelForfeits.TryDequeue(out var notice))
+            {
+                try { await RouteDuelForfeitAsync(notice, notifications, cancellationToken); }
+                catch { teams.DuelForfeits.Enqueue(notice); throw; }
+            }
         if (participationRuntime is not null)
             try { await participationRuntime.AdvanceOnlineAsync(target, cancellationToken).ConfigureAwait(false); }
             catch (Exception exception) when (exception is not OperationCanceledException)
             { failures.Add(exception); }
         var allIds = _loaded.Keys.Concat(_fencedCommits.Keys.Where(_leaseRenewedAt.ContainsKey)).Distinct().OrderBy(id => id).ToArray();
-        var notifications = new List<RuntimeNotification>();
         Dictionary<Guid, PlayerRuntimeSnapshot>? before = null;
         Dictionary<Guid, PlayerDirtyCheckpoint>? dirtyBefore = null;
         Dictionary<Guid, Dictionary<AssetKey, AssetBalanceRecord>>? walletsBeforeBatch = null;
@@ -3893,7 +3914,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         var band = gameData.Duel.PowerBandRatio;
         // 候选池先行快照：门禁内 MutatePlayer 的原子判据仍是最终裁决，池只承担初选与随机。
         // 严格同节点约束：排除移动中（EdgeId 非空）或节点未知的候选人。
-        var candidates = new List<(Guid PlayerId, double Power, string NodeId, int Bracket)>();
+        var candidates = new List<DuelCandidate>();
         var seekers = new List<Guid>();
         var forcedAlignments = new List<Guid>();
         var failedInDuel = new HashSet<Guid>();
@@ -3916,19 +3937,21 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         {
             if (before[id].LastSimulatedAt > target) continue;
             var canMatch = CanMatchDuelInBatchAt(id, before[id].State, target);
-            (Guid PlayerId, double Power, string NodeId, int Bracket)? info = null;
+            DuelCandidate? info = null;
             var isPending = false;
             try
             {
                 ecs.MutatePlayer(id, aggregate =>
                 {
                     isPending = aggregate.IsDuelPending;
-                    if (canMatch && aggregate.CanJoinDuel(nowUnix)
+                    if (canMatch && aggregate.CanJoinDuel(nowUnix) && aggregate.Actions[0].Participation is null
+                        && participationRuntime?.RequiresReconciliation(id) != true
                         && aggregate.World.EdgeId is null
                         && !string.IsNullOrEmpty(aggregate.World.NodeId))
                     {
                         var difficulty = aggregate.Actions.Count > 0 ? aggregate.Actions[0].Intent.Difficulty : 0;
-                        info = (id, aggregate.DuelPower(gameData), aggregate.World.EffectiveWorldNodeId, CombatDifficultyRules.GetBracket(difficulty));
+                        info = new(id, aggregate.DuelPower(gameData), aggregate.World.EffectiveWorldNodeId,
+                            CombatDifficultyRules.GetBracket(difficulty), isPending);
                     }
                 });
             }
@@ -3940,7 +3963,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             if (isPending) seekers.Add(id);
             if (info is { } entry) candidates.Add(entry);
         }
-        if (seekers.Count == 0)
+        var teams = participationRuntime as ActionParticipationRuntime;
+        if (teams is not null)
+            foreach (var document in teams.DuelCandidates(target))
+            {
+                var spec = document.Spec;
+                // 队首 ID 仅路由分片邮箱，不要求本人在线，实际出战名单始终为全员。
+                candidates.Add(new(Guid.Parse(spec.Members[0].PlayerId), spec.Members.Sum(member => member.DuelPower), spec.NodeId,
+                    CombatDifficultyRules.GetBracket(spec.Difficulty), document.DuelSeekReady && document.DuelCharges > 0
+                        && document.AdvancedAtUnixSeconds == nowUnix, spec.SessionId));
+            }
+        if (seekers.Count == 0 && !candidates.Any(candidate => candidate.Seeking))
             return failedInDuel.Count == 0 ? ids : ids.Where(id => !failedInDuel.Contains(id)).ToArray();
         async ValueTask<bool> EnsureAdvancedToTargetAsync(Guid playerId)
         {
@@ -3967,31 +4000,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             return wallet;
         }
 
-        foreach (var seekerId in seekers)
+        foreach (var seeker in candidates.Where(candidate => candidate.Seeking).ToArray())
         {
             if (candidates.Count == 0) break;
-            if (failedInDuel.Contains(seekerId)) continue;
+            var seekerId = seeker.PlayerId;
+            if (!candidates.Contains(seeker) || failedInDuel.Contains(seekerId)) continue;
             Guid? pickedId = null;
             try
             {
-                double seekerPower = 0;
-                string? seekerNodeId = null;
-                var seekerBracket = 0;
-                var pending = false;
-                ecs.MutatePlayer(seekerId, aggregate =>
-                {
-                    if (aggregate.IsDuelPending
-                        && aggregate.World.EdgeId is null
-                        && !string.IsNullOrEmpty(aggregate.World.NodeId))
-                    {
-                        pending = true;
-                        seekerPower = aggregate.DuelPower(gameData);
-                        seekerNodeId = aggregate.World.EffectiveWorldNodeId;
-                        var difficulty = aggregate.Actions.Count > 0 ? aggregate.Actions[0].Intent.Difficulty : 0;
-                        seekerBracket = CombatDifficultyRules.GetBracket(difficulty);
-                    }
-                });
-                if (!pending || seekerNodeId is null || !CanMatchDuelInBatchAt(seekerId, before[seekerId].State, target)) continue;
+                var seekerPower = seeker.Power;
+                var seekerNodeId = seeker.NodeId;
+                var seekerBracket = seeker.Bracket;
                 var pool = candidates
                     .Where(candidate => candidate.PlayerId != seekerId
                         && !failedInDuel.Contains(candidate.PlayerId)
@@ -4002,17 +4021,37 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 while (pool.Count > 0)
                 {
                     pickedId = null;
-                    if (!await EnsureAdvancedToTargetAsync(seekerId).ConfigureAwait(false)) break;
+                    if (seeker.SessionId is null && !await EnsureAdvancedToTargetAsync(seekerId).ConfigureAwait(false)) break;
                     var index = Random.Shared.Next(pool.Count);
                     var picked = pool[index];
                     pool.RemoveAt(index);
                     pickedId = picked.PlayerId;
-                    if (!await EnsureAdvancedToTargetAsync(picked.PlayerId).ConfigureAwait(false))
+                    if (picked.SessionId is null && !await EnsureAdvancedToTargetAsync(picked.PlayerId).ConfigureAwait(false))
                     {
                         candidates.RemoveAll(candidate => candidate.PlayerId == picked.PlayerId);
                         continue;
                     }
                     var duelId = Guid.NewGuid();
+                    if (seeker.SessionId is not null || picked.SessionId is not null)
+                    {
+                        var solo = seeker.SessionId is null ? seeker : picked.SessionId is null ? picked : null;
+                        try
+                        {
+                            if (!await MatchTeamDuelOwnedAsync(teams!, seeker, picked, solo, duelId, target,
+                                solo is null ? null : LatestWalletOf(solo.PlayerId), before, notifications, cancellationToken)) continue;
+                            candidates.Remove(seeker);
+                            candidates.Remove(picked);
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            // 队员没有个人预约，不能把会话失败当作队首玩家的推进失败回滚。
+                            if (solo is not null) await IsolateDuelFailureAsync(solo.PlayerId, exception, true);
+                            else playerFailures.Add(exception);
+                            candidates.Remove(seeker);
+                            candidates.Remove(picked);
+                        }
+                        break;
+                    }
                     var initiatorWallet = LatestWalletOf(seekerId);
                     var defenderWallet = LatestWalletOf(picked.PlayerId);
                     DuelCombatant? initiatorMirror = null;
@@ -5662,6 +5701,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private async ValueTask RouteDuelForfeitAsync((Guid DuelId, Guid PeerId) forfeit,
         List<RuntimeNotification> notifications, CancellationToken cancellationToken)
     {
+        if (participationRuntime is ActionParticipationRuntime teams
+            && await teams.ApplyPeerForfeitAsync(forfeit.PeerId, forfeit.DuelId, cancellationToken)) return;
         if (forfeit.PeerId == Guid.Empty || !_loaded.ContainsKey(forfeit.PeerId)) return;
         try
         {

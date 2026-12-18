@@ -17,6 +17,8 @@ public interface IPlayerActionState
     double CompletedRepeats { get; set; }
     /// <summary>战斗行动当前远征状态（相位/波次/战斗时钟）；普通行动为 null。</summary>
     CombatExpeditionState? Expedition { get; set; }
+    /// <summary>本次单人战斗开场的装配，跨波次及重载沿用。</summary>
+    PlayerLoadoutPresetConfig? FrozenLoadout { get; set; }
     /// <summary>移动行动当前路径与路段行进状态；普通行动为 null。</summary>
     TravelActionState? Travel { get; set; }
     /// <summary>强化行动当前强化的物品变体等级（单件锁定追踪，防止多件同名装备被轮番强化）；非强化行动为 null。</summary>

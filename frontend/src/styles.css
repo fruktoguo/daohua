@@ -8508,6 +8508,15 @@ input[type="checkbox"] {
 }
 
 .action-loadout-select > select { flex: 0 1 12rem; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.action-loadout-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 6px 10px;
+  width: 100%;
+  min-width: 0;
+}
+.action-loadout-group .action-loadout-select { flex-wrap: nowrap; }
+.action-loadout-group .action-loadout-select > select { flex: 1 1 0; }
 .loadout-preset-page { display: grid; justify-items: start; gap: 9px; min-width: 0; padding: 8px; }
 .loadout-preset-page > :is(.loadout-preset-toolbar, .loadout-preset-list, .insight-pill-group) { width: 100%; min-width: 0; }
 .loadout-preset-page .abilities-learned-grid { grid-auto-rows: auto; margin-top: 0; padding-top: 0; }

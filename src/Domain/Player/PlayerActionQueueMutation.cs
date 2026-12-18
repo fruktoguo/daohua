@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
+using Domain.Persistence;
 using Domain.Simulation;
 
 namespace Domain.Player;
@@ -226,6 +228,16 @@ public static class PlayerActionQueueRules
                     var isTribulation = actionDef?.ExecutionKind == ActionExecutionKind.Tribulation;
                     if (!isTribulation && personalActionCount - work.ArchiveIds.Count >= PlayerAggregate.MaxActionQueueLength)
                         throw new DomainException(DomainErrorCode.Conflict, $"个人行动队列最多只能包含 {PlayerAggregate.MaxActionQueueLength} 项。");
+                    // 三套满额预设 × 256 会超过 4 MiB 分段上限；沿用原先单套队列的总预算，余量留给战斗状态。
+                    if (intent.LoadoutPreset is { } incoming && actions.Count >= PlayerAggregate.MaxActionQueueLength / 3)
+                    {
+                        var bytes = JsonSerializer.SerializeToUtf8Bytes(incoming, PersistenceJson.Options).Length;
+                        foreach (var queued in actions)
+                            if (queued.Intent.LoadoutPreset is { } preset && !work.ArchiveIds.Contains(queued.Id))
+                                bytes += JsonSerializer.SerializeToUtf8Bytes(preset, PersistenceJson.Options).Length;
+                        if (bytes > PlayerAggregate.MaxActionQueueLength * PlayerLoadoutPresets.MaxConfigBytes)
+                            throw new DomainException(DomainErrorCode.Conflict, "队列配装过多，请减少行动或简化释放条件。");
+                    }
                 }
                 var instanceId = mutation.InstanceId == Guid.Empty ? Guid.NewGuid() : mutation.InstanceId;
                 // 赶路插队默认只跑一轮（RepeatCount=1）；通用行动优先插队保留指定轮次；行动参与例外——无限驻留队首

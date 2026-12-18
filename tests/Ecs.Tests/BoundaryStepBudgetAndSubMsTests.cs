@@ -216,6 +216,10 @@ public sealed class BoundaryStepBudgetAndSubMsTests
             [
                 startAction with
                 {
+                    FrozenLoadout = startAction.FrozenLoadout! with
+                    {
+                        CombatClocks = [Assert.Single(startAction.FrozenLoadout.CombatClocks!) with { RemainingDurationSeconds = initialRemaining }]
+                    },
                     Expedition = startExpedition with
                     {
                         PlayerState = startPlayerState with

@@ -9,7 +9,7 @@ import { AwakenResultModal } from './components/AwakenResultModal'
 import { HelpPromptModal } from './components/HelpPromptModal'
 import { DeviceEvictedModal } from './components/DeviceEvictedModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
-import { PartyLoadoutLock } from './components/PartyLoadoutLock'
+import { PartyLoadoutLock, useCombatLoadoutLocked } from './components/PartyLoadoutLock'
 import { AbilityGridPicker } from './components/AbilityGridPicker'
 import { StatsPanel } from './components/StatsPanel'
 import { CombatHeaderRateBar } from './components/ReportBriefSection'
@@ -40,7 +40,7 @@ import { WorldMapPanel } from './components/WorldMapPanel'
 import { LoginPage } from './components/LoginPage'
 import { ConnectingPage, ConnectionErrorPage } from './components/ConnectingPage'
 import { RightSidebar } from './components/RightSidebar'
-import { ActionLoadoutSelect, resolveActionLoadoutScope, useActionLoadout } from './components/ActionLoadoutSelect'
+import { ActionLoadoutGroup, resolveActionLoadoutScope, useActionLoadoutGroup } from './components/ActionLoadoutSelect'
 import { TaijiToggle } from './components/TaijiToggle'
 import { TopbarActionsMenu } from './components/TopbarActionsMenu'
 import { TopbarCommunityLinks } from './components/TopbarCommunityLinks'
@@ -73,7 +73,7 @@ import {
 } from './game/checkinStore'
 import { useMailStore } from './game/mailStore'
 import { useMarketStore } from './game/marketStore'
-import { selectPartyLoadoutLocked, useSocialStore } from './game/socialStore'
+import { useSocialStore } from './game/socialStore'
 import { useForumStore } from './game/forumStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
@@ -1927,6 +1927,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
 const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   bar,
   className = '',
+  locked = false,
   hidden = false,
   hideLabel = false,
   label,
@@ -1936,6 +1937,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   /** 物品栏域：历练/各制造技艺/战斗，决定本组槽位来源与物品准入 */
   bar: AutoUseBarType
   className?: string
+  locked?: boolean
   /** 所属父页面是否处于隐藏态 */
   hidden?: boolean
   hideLabel?: boolean
@@ -2005,12 +2007,12 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   const [picker, setPicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
   const [editingTriggerItemId, setEditingTriggerItemId] = useState<string | null>(null)
   useEffect(() => {
-    if (hidden) {
+    if (hidden || locked) {
       setPicker(null)
       setEditingTriggerItemId(null)
     }
-  }, [hidden])
-  const pickerOpen = picker !== null
+  }, [hidden, locked])
+  const pickerOpen = !locked && picker !== null
   const pickerInventory = useGameStoreWhenVisible(
     hidden || !pickerOpen,
     state => (pickerOpen ? state.inventory : EMPTY_PICKER_INVENTORY),
@@ -2129,6 +2131,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
                 activeEntry={activeEntry}
                 bar={bar}
                 conditionCount={isCombat ? conditionCount : undefined}
+                disabled={locked}
                 cooldownOverlay={cooldownMs > 0 && selectedItem?.definition ? (
                   <AbilityCooldownOverlay
                     remainingMilliseconds={cooldownMs}
@@ -2138,7 +2141,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
                 hidden={hidden}
                 item={selectedItem}
                 queuePaused={queuePaused}
-                onCondition={isCombat && selectedItem ? () => setEditingTriggerItemId(selectedItem.itemId) : undefined}
+                onCondition={!locked && isCombat && selectedItem ? () => setEditingTriggerItemId(selectedItem.itemId) : undefined}
                 remainingDurationSeconds={slot.remainingDurationSeconds}
                 totalDurationSeconds={selectedDefinition?.durationSeconds}
                 onClick={event => {
@@ -2165,14 +2168,14 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
               updateSlot(picker.index, itemId)
             }}
             items={pickerItems}
-            open={picker !== null}
+            open={pickerOpen}
             title={picker === null ? t('common.selectItem') : t('common.selectItemSlot', { n: picker.index + 1 })}
             triggerCount={isCombat && pickerSlot?.itemId ? pickerItemTriggers.length : undefined}
             value={pickerSlot?.itemId ?? null}
           />
         )
       })()}
-      {isCombat && editingTriggerItemId !== null && (
+      {!locked && isCombat && editingTriggerItemId !== null && (
         <CombatTriggerEditor
           defaultTriggers={findItemInCatalog(itemCatalog, editingTriggerItemId)?.triggers ?? []}
           initialTriggers={consumableTriggers?.[editingTriggerItemId] ?? findItemInCatalog(itemCatalog, editingTriggerItemId)?.triggers ?? []}
@@ -2475,9 +2478,9 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
   const nodeDuelCombatTeamsByBracket = useGameStore(state => (startsImmediately ? state.nodeDuelCombatTeamsByBracket : null))
   const stoneScale = resolveCultivationSpiritStoneScale(action.level)
   const [repeats, setRepeats] = useState(isManufacture ? 1 : -1)
-  const loadout = useActionLoadout(resolveActionLoadoutScope(action))
   const [spiritStoneTier, setSpiritStoneTier] = useState<number>(0)
   const [pvpEnabled, setPvpEnabled] = useState(false)
+  const loadout = useActionLoadoutGroup(resolveActionLoadoutScope(action), startsImmediately, pvpEnabled)
   const [difficulty, setDifficulty] = useState(0)
   const currentBracket = getDifficultyBracket(difficulty)
   const displayedDuelTeams = nodeDuelCombatTeamsByBracket
@@ -2946,7 +2949,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
         </dl>
       )}
 
-      <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
+      <ActionLoadoutGroup loadout={loadout} />
       {startsImmediately && <CombatEcologyPanel action={action} difficulty={difficulty} nodeId={targetNodeId} />}
 
       {startsImmediately && (
@@ -3277,7 +3280,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
     hidden,
     state => state.combatResources?.talismanCooldownMilliseconds,
   ) ?? EMPTY_ABILITY_COOLDOWNS
-  const locked = useSocialStore(selectPartyLoadoutLocked)
+  const locked = useCombatLoadoutLocked()
   useEffect(() => {
     if (!locked && !hidden) return
     setPickerTarget(null)
@@ -3412,8 +3415,8 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       {!hidden && <PartyLoadoutLock />}
       <div className="combat-slot-tray">
         <div className="combat-slot-row combat-slot-row--consumables">
-          <AutoUseSlotGroup bar="combat" className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.consumablesGroup')} labelHint={t('app.combatPanel.consumablesGroupHint')} slotGroup="potion" />
-          <AutoUseSlotGroup bar="combat" className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.generalGroup')} labelHint={t('app.combatPanel.generalGroupHint')} slotGroup="general" />
+          <AutoUseSlotGroup bar="combat" locked={locked} className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.consumablesGroup')} labelHint={t('app.combatPanel.consumablesGroupHint')} slotGroup="potion" />
+          <AutoUseSlotGroup bar="combat" locked={locked} className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.generalGroup')} labelHint={t('app.combatPanel.generalGroupHint')} slotGroup="general" />
         </div>
 
         <section className="slot-group combat-slot-section combat-slot-section--abilities" aria-label={t('app.combatPanel.abilitiesAria')}>

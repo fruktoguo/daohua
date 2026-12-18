@@ -295,6 +295,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                     RemainingRepeats = action.RemainingRepeats,
                     CompletedRepeats = action.CompletedRepeats,
                     Expedition = action.Expedition,
+                    FrozenLoadout = action.FrozenLoadout,
                     Travel = action.Travel,
                     Participation = action.Participation,
                     EnhancementCurrentLevel = action.EnhancementCurrentLevel,
@@ -995,7 +996,9 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         IReadOnlyList<DuelCombatant> initiatorSide, IReadOnlyList<DuelCombatant> defenderSide, long seed)
         => RunOwnedMailboxAsync(() =>
         {
-            _ = GetPlayer(initiatorId);
+            // 整队会话由检查点持有，成员可能未在本分片装载；推演只读取已预约的镜像。
+            if (initiatorSide.Count == 0 || initiatorSide[0].PlayerId.Value != initiatorId)
+                throw new InvalidOperationException("斗法发起人与镜像不一致。");
             return DuelScriptEngine.ResolveOwned(_fiber, initiatorSide, defenderSide, seed, GameData.Duel, GameData);
         }, CancellationToken.None);
 
@@ -1488,6 +1491,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 RemainingRepeats = action.RemainingRepeats,
                 CompletedRepeats = action.CompletedRepeats,
                 Expedition = action.Expedition,
+                FrozenLoadout = action.FrozenLoadout,
                 Travel = action.Travel,
                 Participation = action.Participation,
                 EnhancementCurrentLevel = action.EnhancementCurrentLevel,
@@ -1521,7 +1525,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             var clonedIntent = a.Intent.Parameters is { Count: > 0 } intentParams
                 ? a.Intent with { Parameters = new Dictionary<string, double>(intentParams, StringComparer.Ordinal) }
                 : a.Intent;
-            actions[i] = new QueuedActionState(a.Id, clonedIntent, a.EnqueuedAt, a.Status, a.ProgressSeconds, a.RemainingRepeats, a.CompletedRepeats, a.Expedition, a.Travel, a.Participation, a.EnhancementCurrentLevel, CombatTraitRules.CloneLockedTechniqueTraits(a.LockedTechniqueTraits));
+            actions[i] = new QueuedActionState(a.Id, clonedIntent, a.EnqueuedAt, a.Status, a.ProgressSeconds, a.RemainingRepeats, a.CompletedRepeats, a.Expedition, a.Travel, a.Participation, a.EnhancementCurrentLevel, CombatTraitRules.CloneLockedTechniqueTraits(a.LockedTechniqueTraits), a.FrozenLoadout);
         }
         var state = new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(Guid.Parse(identity.AccountId)), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
             new PlayerProgressionState(progression.RealmLevel, progression.Experience, progression.CompletedActions, progression.Progression.SimulationCarrySeconds, progression.Progression.NormalKills, progression.Progression.EliteKills, progression.Progression.BossKills, progression.Progression.TotalDefeats, progression.Progression.CultivationSeconds, progression.AgeSeconds, progression.Progression.Foundation, progression.Progression.CombatExperience, progression.Progression.LifetimeExperience, progression.Progression.TraitIds.Count > 0 ? progression.Progression.TraitIds.ToArray() : null, progression.Progression.DefeatedMonsterIds.Count > 0 ? progression.Progression.DefeatedMonsterIds.ToArray() : null, progression.Progression.UnlockedTraits.Count > 0 ? progression.Progression.UnlockedTraits.Values.ToArray() : null, progression.Progression.HeavenGate.RolledValues, progression.Progression.HeavenGate.ConfirmedValues, progression.Progression.HeavenGate.Entered, progression.Progression.HeavenGate.RerollCount, progression.Progression.StagedEnhancements.Count > 0 ? progression.Progression.StagedEnhancements.Values.Select(r => r.Clone()).ToArray() : null, progression.Progression.DuelWins, progression.Progression.DuelLosses, progression.Progression.Genji.Points, progression.Progression.Genji.Unlocked, progression.Progression.TiliValue, progression.Progression.TiliUpdatedAtUnixSeconds),

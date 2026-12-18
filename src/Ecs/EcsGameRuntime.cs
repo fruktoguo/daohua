@@ -83,7 +83,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>把已选双方的冻结镜像投到发起方分片；回放数据返回前已释放临时 ECS 实体。</summary>
     internal ValueTask<DuelScript> ResolveSelectedDuelAsync(Guid initiatorId,
         IReadOnlyList<DuelCombatant> initiatorSide, IReadOnlyList<DuelCombatant> defenderSide, long seed)
-        => GetShard(initiatorId).ResolveSelectedDuelAsync(initiatorId, initiatorSide, defenderSide, seed);
+        => _shards[ShardIndex(initiatorId)].ResolveSelectedDuelAsync(initiatorId, initiatorSide, defenderSide, seed);
 
     /// <summary>在隔离 Fiber 推演竞技场小局，不要求玩家在线。时间均为战斗秒，发起方为 a。</summary>
     public DuelScript ResolveArena(DuelCombatant a, DuelCombatant b, long seed)

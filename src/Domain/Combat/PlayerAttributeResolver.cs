@@ -247,10 +247,27 @@ public static class PlayerAttributeResolver
             player.Progression.Jindan.ActivePathId,
             player.Progression.Jindan.ActiveGrade);
 
-    /// <summary>从聚合快照解析战斗中基础面板：沿用本场入战定格特质，其余输入读取当前快照。</summary>
+    /// <summary>只读快照没有执行作用域，需按本轮定格的装备、内功和道途计算；成长与增益仍取实时值。</summary>
     public static PlayerAttributes ResolveForCombat(PlayerAggregateState state,
         GameDataCatalog catalog, CombatTraitState traits)
-        => Resolve(state.Progression.RealmLevel, state.EquippedItemIds ?? [], state.Loadout, state.Buffs, state.Combat, catalog,
+    {
+        if (state.Actions.Count > 0 && state.Actions[0] is { FrozenLoadout: { } normal, Expedition: { } wave })
+        {
+            var frozen = normal.BossPreset is not null && catalog.CombatEncounters.TryGetValue(wave.EncounterId, out var encounter)
+                && EncounterWaveSelector.IsBossRound(encounter, wave.WaveNumber) ? normal.BossPreset : normal;
+            state = state with
+            {
+                EquippedItemIds = frozen.Equipment.Select(slot => new ItemId(slot.ItemId)).ToArray(),
+                Loadout = state.Loadout with
+                {
+                    Equipment = frozen.Equipment.Select(slot => new PlayerEquipmentSlot(slot.ItemId, slot.EnhancementLevel)).ToArray(),
+                    AbilitySlots = frozen.AbilitySlots.Select(id => new PlayerAbilitySlot(id, id is null ? 1 :
+                        AbilityExpCurve.LevelFor(state.Loadout.AbilityExperiences?.GetValueOrDefault(id) ?? 0))).ToArray()
+                },
+                Progression = state.Progression with { JindanActivePathId = frozen.JindanPathId }
+            };
+        }
+        return Resolve(state.Progression.RealmLevel, state.EquippedItemIds ?? [], state.Loadout, state.Buffs, state.Combat, catalog,
             string.Equals(state.World.NodeBuildingNodeId, state.World.NodeId, StringComparison.Ordinal)
                 ? state.World.NodeBuildingEffects
                 : null, traits.Ids, traits.Levels,
@@ -258,6 +275,7 @@ public static class PlayerAttributeResolver
             state.Progression.GenjiPoints,
             state.Progression.JindanActivePathId,
             JindanRules.ResolveActiveGrade(state.Progression.JindanActivePathId, state.Progression.JindanPathGrades));
+    }
 
     /// <summary>同一组直接分段的属性输入修订号，允许状态所有者复用已解析面板。</summary>
     public static long InputRevision(PlayerProgression progression, PlayerWorldState world,

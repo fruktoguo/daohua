@@ -568,6 +568,8 @@ export class GameClient {
       assistMode?: boolean | null
       douDiZhuTier?: number | null
       presetId?: string | null
+      bossPresetId?: string | null
+      duelPresetId?: string | null
       preparationGeneration?: string | null
     },
     onResult?: (ok: boolean) => void,
@@ -591,6 +593,8 @@ export class GameClient {
       ...(extras?.assistMode !== undefined ? { assistMode: extras.assistMode } : {}),
       ...(extras?.douDiZhuTier !== undefined && extras.douDiZhuTier !== null ? { douDiZhuTier: extras.douDiZhuTier } : {}),
       ...(extras?.presetId ? { presetId: extras.presetId } : {}),
+      ...(extras?.bossPresetId ? { bossPresetId: extras.bossPresetId } : {}),
+      ...(extras?.duelPresetId ? { duelPresetId: extras.duelPresetId } : {}),
       ...(extras?.preparationGeneration ? { preparationGeneration: extras.preparationGeneration } : {}),
     }
     if (!this.trySend(socket, WireMessageType.SocialAction, requestId, payload)) return false
