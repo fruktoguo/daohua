@@ -761,8 +761,10 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         if (AttackConversionRules.Read(ability) is { } conversion)
         {
             var expiration = encounter.ElapsedSeconds + AttackConversionRules.DurationSeconds;
-            var direction = new CombatBuffState(conversion.BuffId, expiration, 1, conversion.Name, SourceUnitId: caster.Id);
-            var granted = CombatBuffTags.GrantAbility(encounter, caster, caster, direction, 1, keepMax: false);
+            // 每级固定增加 3 / 1 层，只取功法成长，不乘技能或治疗增幅。
+            var stacks = CombatBuffState.NormalizeStacks(conversion.BaseStacks * levelGrowth);
+            var direction = new CombatBuffState(conversion.BuffId, expiration, stacks, conversion.Name, SourceUnitId: caster.Id);
+            var granted = CombatBuffTags.GrantAbility(encounter, caster, caster, direction, stacks, keepMax: false);
             if (granted > 0)
                 encounter.ActionRecorder?.RecordBuff(caster, caster, direction.BuffId, granted, atSeconds: encounter.ElapsedSeconds, fallbackDefId: id);
         }

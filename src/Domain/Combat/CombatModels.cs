@@ -507,7 +507,7 @@ public sealed class CombatantState
     private double[]? _buffTotals;
     private bool _buffRegenPending;
     private bool _buffTick1sPending;
-    private string? _conversionId;
+    private CombatBuffState? _conversion;
     private CombatantStats? _effectiveStatsCache;
 
     /// <summary>Buff 列表（含层数）变更后的统一失效入口：聚合数组、折叠面板缓存一并作废，并立即唤醒同单位已缓存的 Buff 条件槽位，避免同相位内紧接决策命中过期判定。</summary>
@@ -574,19 +574,19 @@ public sealed class CombatantState
         IReadOnlyList<CombatBuffState> buffs,
         out bool regenPending,
         out bool tick1sPending,
-        out string? conversionId)
+        out CombatBuffState? conversion)
     {
         var totals = new double[BuffEffectRegistry.ChannelCount];
         regenPending = false;
         tick1sPending = false;
-        conversionId = null;
+        conversion = null;
         for (var i = 0; i < buffs.Count; i++)
         {
             var buff = buffs[i];
             if (buff.Stacks > 0 && buff.BuffId == CombatTraitRules.ShengjiZhanfangBuffId)
                 tick1sPending = true;
             if (buff.Stacks > 0 && AttackConversionRules.IsConversionBuff(buff.BuffId))
-                conversionId = buff.BuffId;
+                conversion = buff;
             var effects = buff.Effects;
             if (effects is null) continue;
             for (var j = 0; j < effects.Count; j++)
@@ -614,7 +614,7 @@ public sealed class CombatantState
     private double[] EnsureBuffTotals()
     {
         if (_buffTotals is not null) return _buffTotals;
-        var totals = AccumulateBuffTotals(Buffs, out var regenPending, out var tick1sPending, out _conversionId);
+        var totals = AccumulateBuffTotals(Buffs, out var regenPending, out var tick1sPending, out _conversion);
         _buffRegenPending = regenPending;
         _buffTick1sPending = tick1sPending;
         return _buffTotals = totals;
@@ -682,7 +682,7 @@ public sealed class CombatantState
             var mountain = CombatTraitRules.ContainsTrait(Stats.Traits, CombatTraitRules.ShenhuaWuyueTraitId);
             if (Buffs.Count == 0 && PhaseActionSpeedBonusPoints == 0 && !armor && !mountain) return Stats;
             var totals = EnsureBuffTotals();
-            return _effectiveStatsCache = FoldStats(Stats, totals, _conversionId, armor, mountain, PhaseActionSpeedBonusPoints);
+            return _effectiveStatsCache = FoldStats(Stats, totals, _conversion, armor, mountain, PhaseActionSpeedBonusPoints);
         }
     }
 
@@ -709,11 +709,11 @@ public sealed class CombatantState
         if (!hasBuffs && !armor && !mountain && threatBonusPoints == 0 && bonusAbsorptionPoints == 0)
             return baseStats;
 
-        string? conversionId = null;
+        CombatBuffState? conversion = null;
         var totals = hasBuffs
-            ? AccumulateBuffTotals(buffs!, out _, out _, out conversionId)
+            ? AccumulateBuffTotals(buffs!, out _, out _, out conversion)
             : new double[BuffEffectRegistry.ChannelCount];
-        var effective = FoldStats(baseStats, totals, conversionId, armor, mountain, 0);
+        var effective = FoldStats(baseStats, totals, conversion, armor, mountain, 0);
         // 以下通道在战斗中于各结算点单独读取，只有展示面板需要提前合并。
         return effective with
         {
@@ -737,7 +737,7 @@ public sealed class CombatantState
             => suppressed ? 0 : Math.Max(0, (Regular + extra) * SharedRatio * PostSoftRatio(PostRatio));
     }
 
-    private static CombatantStats FoldStats(CombatantStats baseStats, double[] totals, string? conversionId,
+    private static CombatantStats FoldStats(CombatantStats baseStats, double[] totals, CombatBuffState? conversion,
         bool armor, bool mountain, double phaseSpeed)
     {
         var resistanceTotal = totals[(int)BuffEffectChannel.ResistancePoints];
@@ -752,11 +752,13 @@ public sealed class CombatantState
         var magic = new StatInput(baseStats.MagicResistance, totals[(int)BuffEffectChannel.MagicResistancePostRatio], resistance);
         var armorScale = armor ? CombatTraitRules.TraitLevelScale(
             baseStats.TraitLevels?.GetValueOrDefault(CombatTraitRules.ShiyingZhuangjiaTraitId) ?? 1) : 0;
-        var yin = conversionId == AttackConversionRules.YinId;
-        var yang = conversionId == AttackConversionRules.YangId;
+        var yin = conversion?.BuffId == AttackConversionRules.YinId;
+        var yang = conversion?.BuffId == AttackConversionRules.YangId;
+        // 每层 0.5%，与模拟器同序计算，合并全部层数后只取整一次。
+        var stacks = conversion?.Stacks ?? 0;
         var extraPhysical = totals[(int)BuffEffectChannel.ConvertedAttackPower]
-            + (yang ? Math.Floor(spell.Source * 0.15 + 1e-9) : 0);
-        var extraSpell = yin ? Math.Floor(physical.Source * 0.30 + 1e-9) : 0;
+            + (yang ? Math.Floor(spell.Source * stacks / 200 + 1e-9) : 0);
+        var extraSpell = yin ? Math.Floor(physical.Source * stacks / 200 + 1e-9) : 0;
         // 上限已减半，扣除量恰等于剩余上限；只读双攻来源，不再折算双极转换等额外值。
         var extraArmor = magic.Source * armorScale;
         if (mountain)

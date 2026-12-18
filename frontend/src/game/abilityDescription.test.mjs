@@ -61,6 +61,12 @@ test.after(() => {
   } catch {}
 })
 
+test('describeAbility：双极图鉴与升级预览按功法等级显示层数和总转化率', () => {
+  const yin = { abilityId: 'ability.shuangji-yin', attackConversion: 'yin', targetType: 'self', category: 'spell' }
+  assert.match(describeAbility(yin, 1).description, /150 层.*75%/)
+  assert.match(describeAbility(yin, 2).description, /153 层.*76\.5%/)
+})
+
 test('describeAbility：甘露主描述只保留施加关系与层数构成，百分比随等级缩放', () => {
   const ganluCamel = {
     abilityId: 'ability.ganlu',

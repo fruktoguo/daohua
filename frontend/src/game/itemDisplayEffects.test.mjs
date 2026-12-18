@@ -339,6 +339,11 @@ test('resolveItemAsideCards: 仅迷踪阵盘生成增益副气泡，天雷与血
   assert.equal(mizongCards[0].id, 'aside-buff-迷踪阵')
 })
 
+test('双极实战详情按当前层数显示转化率，不用一级预览值', () => {
+  const items = extractBuffBonusItems({ buffId: 'buff.shuangji-yang', stacks: 57 })
+  assert.deepEqual(items.map(({ label, value }) => [label, value]), [['术法攻击', '0'], ['物理攻击', '+术法攻击 × 28.5%']])
+})
+
 test('extractBuffBonusItems: 阵法 Buff 范围简化为队伍与自身', () => {
   const tianleiItems = extractBuffBonusItems({ buffId: 'formation.tianlei', name: '天雷阵' })
   assert.ok(tianleiItems.length >= 4, '天雷阵应解析出至少 4 项条目')

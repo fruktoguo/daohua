@@ -44,21 +44,21 @@ public sealed class CombatDisplayStatsTests
     {
         var panel = CombatantStats.Create(1000, 100, 80, 2) with { SpellAttack = 1000 };
         var unit = new CombatantState("player", panel);
-        unit.SetBuff(new(AttackConversionRules.YangId, 60));
-        Assert.Equal(250, unit.EffectiveStats.AttackPower);
+        unit.SetBuff(new(AttackConversionRules.YangId, 60, 50));
+        Assert.Equal(350, unit.EffectiveStats.AttackPower);
         unit.SetBuff(new("buff.test", 20, Effects: [new(BuffEffectChannel.SpellAttackPostRatio, 0.5),
             new(BuffEffectChannel.AttackPowerPostRatio, -1), new(BuffEffectChannel.ConvertedAttackPower, 100)]));
-        Assert.Equal((100 + 225 + 100) * 0.5, unit.EffectiveStats.AttackPower);
+        Assert.Equal((100 + 375 + 100) * 0.5, unit.EffectiveStats.AttackPower);
         Assert.Equal(0, unit.EffectiveStats.SpellAttack);
         Assert.Equal(unit.EffectiveStats, CombatantState.ResolveDisplayStats(unit.Stats, unit.Buffs));
         unit.RemoveBuffsWhere(b => b.BuffId == AttackConversionRules.YangId);
-        unit.SetBuff(new(AttackConversionRules.YinId, 60));
+        unit.SetBuff(new(AttackConversionRules.YinId, 60, 150));
         // 只从 100 × 0.5 派生，不能把额外物攻 100 再折成术攻。
-        Assert.Equal((1000 + 15) * 1.5, unit.EffectiveStats.SpellAttack);
+        Assert.Equal((1000 + 37) * 1.5, unit.EffectiveStats.SpellAttack);
         unit.RefreshStats(panel with { AttackPower = 200 });
-        Assert.Equal((1000 + 30) * 1.5, unit.EffectiveStats.SpellAttack);
+        Assert.Equal((1000 + 75) * 1.5, unit.EffectiveStats.SpellAttack);
         unit.RemoveBuffsWhere(b => b.BuffId == "buff.test");
-        Assert.Equal(1060, unit.EffectiveStats.SpellAttack);
+        Assert.Equal(1150, unit.EffectiveStats.SpellAttack);
     }
 
     [Theory]

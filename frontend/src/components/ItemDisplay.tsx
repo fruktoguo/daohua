@@ -1,5 +1,4 @@
 import { memo, type ReactNode, useCallback } from 'react'
-import { attackConversionPresentation } from '../game/combatAbilityRules'
 import { calculateRealmInfo, ENHANCE_MAX_LEVEL, getTraitLevelScale } from '../game/combatConstants'
 import {
   meetsEquipmentRequirement,
@@ -1678,12 +1677,12 @@ export function extractBuffBonusItems(buff: {
 
   if (buff.buffId === 'buff.shuangji-yin' || buff.buffId === 'buff.shuangji-yang') {
     const yin = buff.buffId === 'buff.shuangji-yin'
-    const conversion = attackConversionPresentation(yin ? 'yin' : 'yang')!
-    const from = t(`game.abilityDesc.attackStat.${conversion.from}`)
+    const from = t(yin ? 'game.abilityDesc.attackStat.physical' : 'game.abilityDesc.attackStat.spell')
+    const to = t(yin ? 'game.abilityDesc.attackStat.spell' : 'game.abilityDesc.attackStat.physical')
     items.push(
       { glyph: yin ? 'phys-atk' : 'spell-atk', label: from, tone: yin ? 'crimson' : 'indigo', value: '0' },
-      { glyph: yin ? 'spell-atk' : 'phys-atk', label: t(`game.abilityDesc.attackStat.${conversion.to}`),
-        tone: yin ? 'indigo' : 'crimson', value: `+${from} × ${conversion.percent}%` },
+      { glyph: yin ? 'spell-atk' : 'phys-atk', label: to,
+        tone: yin ? 'indigo' : 'crimson', value: `+${from} × ${stacks / 2}%` },
     )
   }
 

@@ -283,7 +283,7 @@ public sealed class CombatBuildTraitsTests
                 PlayerState = active.PlayerState! with
                 {
                     NextAttackAtSeconds = 0.1,
-                    Buffs = [new(gain, 2)]
+                    Buffs = [new(gain, 2, 51)]
                 },
                 Enemies = [foe with { State = foe.State with { Hitpoints = 0.01, PendingSkillIndex = -1, NextAttackAtSeconds = 100 } }]
             }
@@ -315,6 +315,7 @@ public sealed class CombatBuildTraitsTests
             Assert.Equal(CombatExpeditionPhase.Combat, next.Phase);
             Assert.Null(next.SoloConversionCarry);
             var activeDirection = Assert.Single(next.PlayerState!.Buffs!, b => b.BuffId == gain);
+            Assert.Equal(51, activeDirection.Stacks);
             Assert.Equal(1.9, activeDirection.ExpiresAtSeconds, 8);
         }
 
@@ -450,7 +451,7 @@ public sealed class CombatBuildTraitsTests
         var result = DeterministicCombatEngine.AdvanceTo(battle, 2);
         Assert.Equal(0, Assert.Single(result.Events, e => e.AbilityId == "ability.test-physical").Damage);
         Assert.Equal(0, Assert.Single(result.Events, e => e.AbilityId == "ability.test-spell").Damage);
-        unit.SetBuff(new(AttackConversionRules.YangId, 60));
+        unit.SetBuff(new(AttackConversionRules.YangId, 60, 50));
         Assert.Equal(armor, unit.EffectiveStats.Defense, 9);
         Assert.Equal(0, unit.EffectiveStats.AttackPower);
         Assert.Equal(0, unit.EffectiveStats.SpellAttack);
@@ -458,21 +459,24 @@ public sealed class CombatBuildTraitsTests
     }
 
     [Theory]
-    [InlineData("yin", "yang", 330)]
-    [InlineData("yang", "yin", 300)]
-    public void ConversionDerivesLiveAndLocksBothDirectionsThroughCheckpoint(string direction, string opposite, double extra)
+    [InlineData("yin", 153, 842)]
+    [InlineData("yang", 51, 510)]
+    public void ConversionDerivesLiveAndLocksBothDirectionsThroughCheckpoint(string direction, double stacks, double extra)
     {
-        var id = $"ability.shuangji-{direction}";
-        var otherId = $"ability.shuangji-{opposite}";
-        var gainId = $"buff.shuangji-{direction}";
         var yin = direction == "yin";
+        var id = $"ability.shuangji-{direction}";
+        var otherId = yin ? "ability.shuangji-yang" : "ability.shuangji-yin";
+        var gainId = $"buff.shuangji-{direction}";
         var physical = Strike("ability.test-physical", "physical");
         var spell = Strike("ability.test-spell", "spell");
-        var template = new CombatantTemplate(Panel, [new(Catalog.Abilities[id]), new(Catalog.Abilities[otherId]), new(physical), new(spell)]);
+        var template = new CombatantTemplate(Panel with { Effects = new(HealingBonusPoints: 100) },
+            [new(Catalog.Abilities[id], 2), new(Catalog.Abilities[otherId]), new(physical), new(spell)]);
         var battle = DeterministicCombatEngine.Start("shuangji", 1, template, [Foe]);
+        // 仅双极施放时存在技能增幅，不应改变层数。
+        battle.Player.SetBuff(new("buff.test-boost", 1.5, Effects: [new(BuffEffectChannel.SkillBonusPoints, 100)]));
         battle.Player.SetBuff(new("buff.test-legacy", 120, Effects: [new(BuffEffectChannel.AttackPower, 100)]));
         var result = DeterministicCombatEngine.AdvanceTo(battle, 3);
-        Assert.Equal(1, battle.Player.BuffStacks(gainId));
+        Assert.Equal(stacks, battle.Player.BuffStacks(gainId));
         Assert.DoesNotContain(result.Events, e => e.AbilityId == otherId);
         var ad = yin ? 0 : 1101 + extra;
         var ap = yin ? 2003 + extra : 0;
@@ -487,7 +491,7 @@ public sealed class CombatBuildTraitsTests
         Assert.Equal(ad, restored.Player.EffectiveStats.AttackPower, 9);
         Assert.Equal(ap, restored.Player.EffectiveStats.SpellAttack, 9);
         DeterministicCombatEngine.AdvanceTo(restored, 60.999);
-        Assert.Equal(1, restored.Player.BuffStacks(gainId));
+        Assert.Equal(stacks, restored.Player.BuffStacks(gainId));
         DeterministicCombatEngine.AdvanceTo(restored, 61);
         Assert.Equal(0, restored.Player.BuffStacks(gainId));
         Assert.Equal(1101, restored.Player.EffectiveStats.AttackPower);

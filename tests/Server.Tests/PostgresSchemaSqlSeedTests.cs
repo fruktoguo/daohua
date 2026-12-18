@@ -1,4 +1,5 @@
 using System.IO;
+using Domain.Persistence;
 using Server.Clean;
 using Xunit;
 
@@ -25,7 +26,9 @@ public sealed class PostgresSchemaSqlSeedTests
         var migrationsReadme = File.ReadAllText(Path.Combine(repoRoot, "migrations", "README.md"));
         var deploymentDoc = File.ReadAllText(Path.Combine(repoRoot, "docs", "ops", "deployment.md"));
 
-        Assert.Contains($"当前源码目标为库 v{PostgresSchema.Version} /", migrationsReadme, StringComparison.Ordinal);
+        var baseline = $"库 v{PostgresSchema.Version} / 玩家载荷 v{SectionCodec.CurrentSchemaVersion}（快照最低读者 v{SectionCodec.MinReadableSchemaVersion}）";
+        Assert.Contains($"当前源码目标为{baseline}", migrationsReadme, StringComparison.Ordinal);
+        Assert.Contains(baseline, deploymentDoc, StringComparison.Ordinal);
         Assert.Contains($"_to_v{PostgresSchema.Version}.sql", migrationsReadme, StringComparison.Ordinal);
         Assert.Contains($"数据库 v{PostgresSchema.Version}", deploymentDoc, StringComparison.Ordinal);
     }

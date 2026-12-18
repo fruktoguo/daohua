@@ -3,7 +3,7 @@ using Domain.Common;
 
 namespace Domain.Combat;
 
-/// <summary>双极转换只保存方向和有效期，实际攻基随面板实时派生。</summary>
+/// <summary>双极转换以整数层记录施放时的转化率，实际攻基随面板实时派生。</summary>
 public static class AttackConversionRules
 {
     internal const string YinId = "buff.shuangji-yin";
@@ -13,8 +13,8 @@ public static class AttackConversionRules
     /// <summary>从配表读取阴阳方向；其余数值与状态由本规则唯一决定。</summary>
     internal static AttackConversionSpec? Read(JsonElement ability) => JsonRead.Text(ability, "attackConversion") switch
     {
-        "yin" => new(YinId, "双极·阴"),
-        "yang" => new(YangId, "双极·阳"),
+        "yin" => new(YinId, "双极·阴", 150),
+        "yang" => new(YangId, "双极·阳", 50),
         _ => null
     };
 
@@ -78,4 +78,4 @@ public static class AttackConversionRules
     }
 }
 
-internal readonly record struct AttackConversionSpec(string BuffId, string Name);
+internal readonly record struct AttackConversionSpec(string BuffId, string Name, double BaseStacks);

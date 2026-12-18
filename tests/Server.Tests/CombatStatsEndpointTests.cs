@@ -156,7 +156,7 @@ public sealed class CombatStatsEndpointTests
         var expedition = new CombatExpeditionState(catalog.CombatEncounters.Keys.First(), CombatExpeditionPhase.Combat,
             0, 0, 7, 1, 80, 30, 2, 0, 0, CombatOutcome.Running, 1)
         {
-            PlayerState = new CombatantSnapshot(80, 30, 2, 0, 0, Buffs: [new("buff.shuangji-yin", 60)])
+            PlayerState = new CombatantSnapshot(80, 30, 2, 0, 0, Buffs: [new("buff.shuangji-yin", 60, 153)])
         };
         var action = new QueuedActionState(Guid.NewGuid(), new(new ActionId("combat.test"), 1),
             DateTimeOffset.UnixEpoch, ActionQueueStatus.Running, 1, 1, 0, Expedition: expedition);
@@ -166,7 +166,7 @@ public sealed class CombatStatsEndpointTests
         attrs = ReadAttributes(delta.ChangedSections);
         Assert.Equal(external.MagicResistance, attrs.GetProperty("magicResistance").GetDouble());
         Assert.Equal(0, attrs.GetProperty("physicalAttack").GetDouble());
-        Assert.Equal(external.SpellAttack + Math.Floor(external.PhysicalAttack * 0.3), attrs.GetProperty("spellAttack").GetDouble(), 10);
+        Assert.Equal(external.SpellAttack + Math.Floor(external.PhysicalAttack * 0.765), attrs.GetProperty("spellAttack").GetDouble(), 10);
         Assert.Equal(external.MagicResistance, external.ToCombatant(state.Progression.CombatExperience).MagicResistance);
 
         static JsonElement ReadAttributes(IEnumerable<PlayerSectionDto> sections)

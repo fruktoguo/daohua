@@ -3248,7 +3248,7 @@ game.abilityAside.stateMark,状态,State
 game.abilityAside.xuyiSubtitle,受击叠层 · 跨波清除,Stacks on hit · Cleared between waves
 game.abilityAside.yixingMorphMark,变招,Morph
 game.abilityDesc.armorDamage,护甲增伤 {n},Armor DMG Bonus {n}
-game.abilityDesc.attackConversion,将实时{from}的 [[{pct}%]] 向下取整后加给{to}，{from}归零。持续 [[{duration} 秒]]，期间不能再次转换,"For [[{duration} seconds]], add [[{pct}%]] of current {from} (rounded down) to {to} and set {from} to zero. Updates in real time. You cannot convert again while active."
+game.abilityDesc.attackConversion,获得 [[{stacks} 层]]，每层转化 0.5%。将实时{from}的 [[{pct}%]] 向下取整后加给{to}，{from}归零。层数只随功法等级提高。持续 [[{duration} 秒]]，期间不能再次转换,"Gain [[{stacks} stacks]] based only on skill level (0.5% each). For [[{duration} seconds]], add [[{pct}%]] of current {from} (rounded down) to {to} and set {from} to zero. Updates in real time. You cannot convert again while active."
 game.abilityDesc.attackStat.physical,物理攻击,Physical ATK
 game.abilityDesc.attackStat.spell,术法攻击,Spell ATK
 game.abilityDesc.blind,致盲 {chance}，持续 {duration} 秒,Blind {chance} for {duration}s

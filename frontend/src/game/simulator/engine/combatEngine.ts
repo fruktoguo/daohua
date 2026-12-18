@@ -2,6 +2,7 @@
 // 严格对应 DaoHua.Ecs.Combat.DeterministicCombatEngine / CombatActSystem / CombatPhaseSystems / CombatEventAdvanceSystem / CombatTriggerMath
 
 import { deterministicRollNext } from './deterministicRoll.ts'
+import { attackConversionStacks } from '../../attackConversion.ts'
 import { abilityAttackConversion, abilityBuffSpecs, abilityChannel, usesSupportBranch } from './buffSpecs.ts'
 import {
   CombatEncounterState,
@@ -2551,10 +2552,11 @@ function applyAttackConversion(
   encounter: CombatEncounterState,
   caster: CombatantState,
   conversion: NonNullable<ReturnType<typeof abilityAttackConversion>>,
+  level: number,
 ): void {
   const carry = {
     ...conversion,
-    stacks: 1,
+    stacks: attackConversionStacks(conversion.buffId === BuffIds.ShuangjiYin, level),
     effects: null,
     expiresAtSeconds: encounter.elapsedSeconds + 60,
     resetOnWave: false,
@@ -2703,7 +2705,7 @@ function castSkill(
     hasDamage || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffSpecs.length > 0
   if (usesSupportBranch(targetType, hasOffensivePayload)) {
     const conversion = abilityAttackConversion(ability)
-    if (conversion) applyAttackConversion(encounter, caster, conversion)
+    if (conversion) applyAttackConversion(encounter, caster, conversion, slot.level)
     const shieldMaxHpRatio = abilityNumber(ability, 'shieldMaxHpRatio')
     if (shieldMaxHpRatio > 0) {
       const shieldGain = caster.stats.maxHitpoints * shieldMaxHpRatio * levelGrowth * skillBonusMult

@@ -374,7 +374,7 @@ test('适应装甲仅转换受击侧：双抗增益各一次，群攻和持续�
   close(report.damageDealtByElement.fire, (physical + magical) * 2)
 })
 
-test('双极仅携带一层方向状态，攻基实时重算，额外物攻不回流', () => {
+test('双极按功法等级授层，攻基实时重算，额外物攻不回流', () => {
   const yin = catalog.abilities.get('ability.shuangji-yin')
   const yang = catalog.abilities.get('ability.shuangji-yang')
   const strike = (id, category) => ({
@@ -382,10 +382,18 @@ test('双极仅携带一层方向状态，攻基实时重算，额外物攻不�
   })
   const physical = strike('ability.test-physical', 'physical')
   const spell = strike('ability.test-spell', 'spell')
-  for (const [ability, other, lock] of [
-    [yin, yang, BuffIds.ShuangjiYin],
-    [yang, yin, BuffIds.ShuangjiYang],
+  for (const [ability, other, lock, stacks] of [
+    [yin, yang, BuffIds.ShuangjiYin, 150],
+    [yang, yin, BuffIds.ShuangjiYang, 50],
   ]) {
+    const boosted = fixture({ skillBonusPoints: 50, effects: { ...stats.effects, healingBonusPoints: 100 } }, [slot(ability, 2)])
+    const upgraded = CombatEncounterState.create('shuangji-level', 1n, boosted, [fixture()])
+    decideInitialActions(upgraded)
+    advanceCombatTo(upgraded, 1)
+    assert.equal(upgraded.player.buffStacks(lock), ability === yin ? 153 : 51)
+    assert.equal(upgraded.player.effectiveStats.attackPower, ability === yin ? 0 : 1511)
+    assert.equal(upgraded.player.effectiveStats.spellAttack, ability === yang ? 0 : 2768)
+
     const player = fixture({}, [slot(ability), slot(other), slot(physical), slot(spell)])
     const battle = CombatEncounterState.create('shuangji', 1n, player, [fixture()])
     decideInitialActions(battle)
@@ -393,24 +401,24 @@ test('双极仅携带一层方向状态，攻基实时重算，额外物攻不�
     unit.setBuff(buff('buff.test-physical', BuffEffectChannel.AttackPower, 100))
     unit.setBuff(buff('buff.test-extra', BuffEffectChannel.ConvertedAttackPower, 200))
     advanceCombatTo(battle, 1)
-    assert.equal(unit.effectiveStats.attackPower, ability === yin ? 0 : 1601)
-    assert.equal(unit.effectiveStats.spellAttack, ability === yang ? 0 : 2333)
+    assert.equal(unit.effectiveStats.attackPower, ability === yin ? 0 : 1801)
+    assert.equal(unit.effectiveStats.spellAttack, ability === yang ? 0 : 2828)
     unit.setBuff(buff('buff.test-physical-post', BuffEffectChannel.AttackPowerPostRatio, 1))
     unit.setBuff(buff('buff.test-spell-post', BuffEffectChannel.SpellAttackPostRatio, -1))
     const result = advanceCombatTo(battle, 3)
-    assert.equal(unit.buffStacks(lock), 1)
+    assert.equal(unit.buffStacks(lock), stacks)
     assert.equal(isDebuff(unit.buffs.find(b => b.buffId === lock)), false)
     assert.ok(!result.events.some(e => e.abilityId === other.id))
-    const gainPhysical = ability === yang ? (1101 + 200 + 150) * 2 : 0
-    const effectiveSpell = ability === yin ? (2003 + 660) / 2 : 0
+    const gainPhysical = ability === yang ? (1101 + 200 + 250) * 2 : 0
+    const effectiveSpell = ability === yin ? (2003 + 1651) / 2 : 0
     close(result.events.find(e => e.abilityId === physical.id).damage, mitigated(gainPhysical))
     close(result.events.find(e => e.abilityId === spell.id).damage, mitigated(effectiveSpell))
     const carry = combatBuffsFromCombatant(unit, battle.elapsedSeconds)
-    assert.deepEqual(carry.map(e => [e.buffId, e.remainingSeconds, e.stacks, e.effects]), [[lock, 58, 1, null]])
+    assert.deepEqual(carry.map(e => [e.buffId, e.remainingSeconds, e.stacks, e.effects]), [[lock, 58, stacks, null]])
     const next = CombatEncounterState.create('shuangji-next', 1n, player, [fixture()])
     applyCombatBuffsToCombatant(carry, next.player, next.elapsedSeconds)
-    assert.equal(next.player.effectiveStats.attackPower, ability === yin ? 0 : 1301)
-    assert.equal(next.player.effectiveStats.spellAttack, ability === yang ? 0 : 2303)
+    assert.equal(next.player.effectiveStats.attackPower, ability === yin ? 0 : 1501)
+    assert.equal(next.player.effectiveStats.spellAttack, ability === yang ? 0 : 2753)
     decideInitialActions(next)
     assert.equal(next.player.pendingSkillIndex, 2)
     advanceCombatTo(next, 58)
@@ -421,7 +429,7 @@ test('双极仅携带一层方向状态，攻基实时重算，额外物攻不�
   const empty = CombatEncounterState.create('shuangji-zero', 1n, fixture({ attackPower: 0 }, [slot(yin), slot(yang)]), [fixture()])
   decideInitialActions(empty)
   advanceCombatTo(empty, 1)
-  assert.equal(empty.player.buffStacks(BuffIds.ShuangjiYin), 1)
+  assert.equal(empty.player.buffStacks(BuffIds.ShuangjiYin), 150)
   assert.equal(empty.player.pendingSkillIndex, -1)
 })
 

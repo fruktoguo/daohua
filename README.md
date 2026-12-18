@@ -76,7 +76,7 @@ Storage__EnableSchemaBootstrap=true \
 dotnet run --project src/Server/Server.csproj
 ```
 
-默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v97**，八分段载荷标签为 **v67**，客户端最低读者为 **v66**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
+默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v98**，八分段载荷标签为 **v68**，客户端最低读者为 **v66**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
 
 启动正式前端：
 
@@ -220,6 +220,7 @@ docker compose -f compose.yaml down
 本版本是内部开发阶段的唯一新基线。不会新增旧数据迁移器、双读双写、旧 DTO、legacy flag、旧字段回填、旧 API 别名或旧协议 fallback。需要改变 schema、快照或部署拓扑时，直接同步代码、测试、文档和全新本地数据库。
 
 已有 v94 存档必须停写、备份并按 [0095 离线迁移步骤](migrations/README.md#0095-双极转换) 合并双极旧增益和压制；v95 执行 [0096 竞技场迁移](migrations/0096_v95_to_v96.sql)，不改玩家分段；v96 执行 [0097 战斗冻结与讨伐分场配装迁移](migrations/0097_v96_to_v97.sql)，仅推进三处玩家分段标签及库版本，不改写载荷。
+v97 存档按 [0098 离线迁移步骤](migrations/README.md#0098-双极层数) 将双极单层状态转为阴 150 层、阳 50 层，保留剩余时间与方向锁，不能只推进标签。
 
 同道 → [竞技场](docs/design/总纲/27-竞技场与通用观战.md)：登录后 `GET /api/v1/arena` 查报名和赛事，`POST /api/v1/arena/entry` 提交报名，`GET /api/v1/arena/watch` 按 `cup` 和 `match` 看已发生的事件（回放保留 30 天）。`GET /api/v1/arena/titles` 查询冠军，`GET /api/v1/arena/access` 查询目标的公开状态和称号。名片 `POST /api/v1/arena/simulate` 只允许目标主动公开配装；原预演导入队友档案也须队友主动公开。正式参赛会公开实际战斗画面，不开放完整参赛配装。
 

@@ -298,7 +298,7 @@ export class CombatantState {
   respawnWaitingUntilSeconds = Number.POSITIVE_INFINITY
 
   private _buffTotals: Float64Array | null = null
-  private _conversionId: string | null = null
+  private _conversion: CombatBuffState | null = null
   private _buffRegenPending = false
   private _buffTick1sPending = false
   private _effectiveStatsCache: CombatantStats | null = null
@@ -467,13 +467,13 @@ export class CombatantState {
   private ensureBuffTotals(): Float64Array {
     if (this._buffTotals !== null) return this._buffTotals
     const totals = new Float64Array(CHANNEL_COUNT)
-    this._conversionId = null
+    this._conversion = null
     let regenPending = false
     let tick1sPending = false
     for (let i = 0; i < this._buffs.length; i++) {
       const buff = this._buffs[i]
       if (buff.stacks > 0 && buff.buffId === BuffIds.Shengjizhanfang) tick1sPending = true
-      if (buff.stacks > 0 && isAttackConversionBuff(buff.buffId)) this._conversionId = buff.buffId
+      if (buff.stacks > 0 && isAttackConversionBuff(buff.buffId)) this._conversion = buff
       const effects = buff.effects
       if (!effects) continue
       for (let j = 0; j < effects.length; j++) {
@@ -528,8 +528,9 @@ export class CombatantState {
     const resistance =
       resistanceTotal === 0 ? 1 : percentMultiplier(resistanceTotal, PercentCurveMode.Linear)
     // 来源只读常规值及其自身修正。额外值仅并入目标，再吃目标修正，不回流。
-    const yin = this._conversionId === BuffIds.ShuangjiYin
-    const yang = this._conversionId === BuffIds.ShuangjiYang
+    const yin = this._conversion?.buffId === BuffIds.ShuangjiYin
+    const yang = this._conversion?.buffId === BuffIds.ShuangjiYang
+    const stacks = this._conversion?.stacks ?? 0
     const physical = this.stats.attackPower + totals[BuffEffectChannel.AttackPower]
     const spell = this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower]
     const physicalRatio = postSoftRatio(totals[BuffEffectChannel.AttackPowerPostRatio])
@@ -541,8 +542,8 @@ export class CombatantState {
         traitLevelScale(this.stats.traitLevels, TraitIds.Shenhuawuyue)
       : 0
     const extraPhysical = totals[BuffEffectChannel.ConvertedAttackPower] +
-      (yang ? normalizeBuffStacks(spell * spellRatio * 0.15) : 0)
-    const extraSpell = yin ? normalizeBuffStacks(physical * physicalRatio * 0.30) : 0
+      (yang ? normalizeBuffStacks(spell * spellRatio * stacks / 200) : 0)
+    const extraSpell = yin ? normalizeBuffStacks(physical * physicalRatio * stacks / 200) : 0
     const magic = Math.max(0, this.stats.magicResistance * resistance *
       postSoftRatio(totals[BuffEffectChannel.MagicResistancePostRatio]))
     const next: CombatantStats = {

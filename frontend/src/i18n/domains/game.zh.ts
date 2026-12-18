@@ -838,7 +838,7 @@ export const gameZh = {
       qingtianRage: '擎天满层开启 · 普攻每层附加双抗之和 10% 的物理威力 · 上限 10',
     },
     abilityDesc: {
-      attackConversion: '将实时{from}的 [[{pct}%]] 向下取整后加给{to}，{from}归零。持续 [[{duration} 秒]]，期间不能再次转换',
+      attackConversion: '获得 [[{stacks} 层]]，每层转化 0.5%。将实时{from}的 [[{pct}%]] 向下取整后加给{to}，{from}归零。层数只随功法等级提高。持续 [[{duration} 秒]]，期间不能再次转换',
       level: '等级 {n}',
       manaCost: '灵力消耗 {n}',
       hpCostMaxHp: '气血消耗 {n} 最大生命',

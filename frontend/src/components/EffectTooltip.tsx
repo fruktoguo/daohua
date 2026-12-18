@@ -295,7 +295,7 @@ export function createAbilityBuffAsideCards(
     : ability.channelingAttackedBuff
       ? [ability.channelingAttackedBuff]
       : []
-  const conversion = attackConversionPresentation(ability.attackConversion)
+  const conversion = attackConversionPresentation(ability.attackConversion, level)
   const mergedSpecs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs, ...(conversion ? [conversion.buff] : [])]
   const seenBuffIds = new Set<string>()
   const buffSpecs = mergedSpecs.filter((spec, index) => {
@@ -307,7 +307,9 @@ export function createAbilityBuffAsideCards(
   const t = getT()
   const devourPerStack = Boolean(ability.devourBuffId)
   const cards: FloatingAsideCard[] = buffSpecs.map((spec, index) => {
-    const items = extractSingleBuffSpecBonusItems(spec, level, devourPerStack)
+    const items = conversion && spec === conversion.buff
+      ? extractBuffBonusItems(conversion.buff)
+      : extractSingleBuffSpecBonusItems(spec, level, devourPerStack)
     const buffName = spec.buffId
       ? resolveLocalizedEntityName(t, 'buff', spec.buffId, spec.name)
       : (spec.name || (buffSpecs.length === 1
