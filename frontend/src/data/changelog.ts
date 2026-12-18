@@ -34,6 +34,42 @@ export const CHANGELOG_DISMISSED_STORAGE_KEY = 'daohua.changelog.dismissedNotice
  */
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    date: '2026-12-18',
+    versionLabel: 'v0.3.33',
+    title: '半步筑基可炼筑基丹，新增天品特质「适应装甲」',
+    summary: '突破前就能备好筑基丹。双极转换会随战斗中的攻击变化，寻怪时回复效果继续生效，纯战斗增益暂停计时。',
+    sections: [
+      {
+        category: 'feature',
+        items: [
+          '新增天品特质{{trait:trait.shiyingzhuangjia|适应装甲}}：受到的术法伤害全部按物理伤害结算，五行不变。术法抗性转为护甲，术法减伤和固定术法减免也转为对应的物理减伤与减免。1 级转化率为 100%，每升一级提高 5 个百分点。',
+        ],
+      },
+      {
+        category: 'balance',
+        items: [
+          '{{item:item.zhuji-pill|筑基丹}}的炼制门槛从筑基一层降至半步筑基（30 级），每炉仍消耗 1200 万{{item:item.ganwu|感悟}}。',
+          '{{ability:ability.shuangji-yin|双极转换·阴}}将当前物理攻击的 30% 转为额外术法攻击，{{ability:ability.shuangji-yang|双极转换·阳}}将当前术法攻击的 15% 转为额外物理攻击。原攻击归零，转入量随战斗中的增益和减益实时变化。',
+          '双极转换只保留 1 层，持续 60 秒，期间不能再次施放任一方向。若曾设置需要 2 层或更多层才出手，请调整释放条件。',
+          '单人和组队寻怪时，持续回复类消耗品继续回复并扣减剩余时间，纯战斗类消耗品保留剩余时间，开战后再继续计时。',
+        ],
+      },
+      {
+        category: 'optimize',
+        items: [
+          '寻怪时可查看持续消耗品的剩余时间。战斗属性详情会合并来源和比例相同的加成，基础属性面板不再重复列出。',
+          '特质说明突出显示关键数值，适应装甲的说明中可直接查看相关属性与伤害类型。',
+        ],
+      },
+      {
+        category: 'fix',
+        items: [
+          '修正战斗模拟器在单人和组队寻怪期间的持续回复量与消耗品剩余时间，使推演结果与实战一致。',
+        ],
+      },
+    ],
+  },
+  {
     date: '2026-12-16',
     versionLabel: 'v0.3.32',
     title: '个人洞府与灵田开放、青玉莲灯看板娘上线与金丹渡劫升级',
