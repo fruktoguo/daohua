@@ -1,4 +1,6 @@
 .trait-config-button { margin-left: auto; white-space: nowrap; }
+.trait-config-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.trait-config-actions button { min-height: 32px; padding: 4px 16px; }
 .modal-shell.trait-config {
   display: flex;
   flex-direction: column;

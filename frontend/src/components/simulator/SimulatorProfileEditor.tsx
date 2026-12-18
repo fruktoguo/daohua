@@ -273,28 +273,22 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   [])
 
   // 无限制沙盒：特质自由装卸，不受道韵容量与解锁限制；卸下「符法·天命」时自动卸除术法槽内的符箓
-  const toggleTrait = useCallback((id: string) => {
-    const ids = member.traitIds ?? []
-    if (ids.includes(id)) {
-      const partial: Partial<SimulatorProfileDto> = { traitIds: ids.filter(x => x !== id) }
-      if (id === 'trait.fufatianming') {
-        if (member.abilitySlots) {
-          partial.abilitySlots = member.abilitySlots.map((s, idx) =>
-            idx > 0 && s.abilityId?.startsWith('item.') ? { abilityId: null, level: 1 } : s,
-          )
-        }
-        if (member.combatAutoUseSlots?.some(s => s.group === 'ability')) {
-          partial.combatAutoUseSlots = member.combatAutoUseSlots.filter(s => s.group !== 'ability')
-        }
+  function saveTraits(traitIds: string[]) {
+    const partial: Partial<SimulatorProfileDto> = { traitIds }
+    if (member.traitIds?.includes('trait.fufatianming') && !traitIds.includes('trait.fufatianming')) {
+      if (member.abilitySlots) {
+        partial.abilitySlots = member.abilitySlots.map((s, idx) =>
+          idx > 0 && s.abilityId?.startsWith('item.') ? { abilityId: null, level: 1 } : s,
+        )
       }
-      patch(partial)
-      return
+      if (member.combatAutoUseSlots?.some(s => s.group === 'ability')) {
+        partial.combatAutoUseSlots = member.combatAutoUseSlots.filter(s => s.group !== 'ability')
+      }
     }
-    const partial: Partial<SimulatorProfileDto> = { traitIds: [...ids, id] }
-    if (!unlockedMap.has(id))
-      partial.unlockedTraits = [...(member.unlockedTraits ?? []), { id, level: 1, exp: 0 }]
+    const added = traitIds.filter(id => !unlockedMap.has(id)).map(id => ({ id, level: 1, exp: 0 }))
+    if (added.length) partial.unlockedTraits = [...(member.unlockedTraits ?? []), ...added]
     patch(partial)
-  }, [member.abilitySlots, member.traitIds, member.unlockedTraits, patch, unlockedMap])
+  }
 
   const updateTraitLevel = useCallback((id: string, level: number) => {
     const existing = member.unlockedTraits ?? []
@@ -646,7 +640,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                 {t('combat.simulator.equippedTraits')}{localeParens(`${traitCost}/${traitCapacity}`)}
               </h5>
               <TraitConfigButton sandbox disabled={disabled} equippedIds={member.traitIds ?? []}
-                spent={traitCost} capacity={traitCapacity} onToggle={toggleTrait}
+                capacity={traitCapacity} onSave={saveTraits}
                 choices={allTraitDefs.map(def => ({ def, level: unlockedMap.get(def.id)?.level ?? 1 }))} />
             </div>
             {equippedTraits.length === 0 ? (
@@ -673,10 +667,6 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                               if (v >= 1 && v <= MAX_TRAIT_LEVEL) updateTraitLevel(def.id, v)
                             }} />
                         </label>
-                        <button type="button" className="sim-equip-remove-btn" disabled={disabled}
-                          onClick={() => toggleTrait(def.id)} aria-label={t('combat.simulator.remove')}>
-                          ×
-                        </button>
                       </div>
                     </div>
                   )

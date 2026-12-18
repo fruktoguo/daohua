@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react'
+import { useEffect, useMemo, useRef, useState, memo } from 'react'
 import { RealmBadge } from './RealmBadge'
 import { PillStatLabel, PillBonusLabel, type PillTone } from './PillLabel'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
@@ -19,14 +19,13 @@ import {
   hitpointRegenLadderMultiplier,
   calculateTechniqueProgress,
   calculateTraitCapacity,
-  findMutuallyExclusiveTrait,
   serverExpToNextCap,
   type TraitMeta,
 } from '../game/combatConstants'
 import { displayTraitDefinition } from '../game/traitCatalog'
 import { TraitConfigButton } from './TraitConfigButton'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
-import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive } from '../game/entityNames'
 import {
   GENJI_REALM_LEVEL,
   GENJI_REQUIRED_ATTR_LEVEL,
@@ -517,49 +516,11 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       })
   }, [unlockedTraitsRaw, traitCatalog])
 
-  const toggleTraitCtxRef = useRef({
-    equippedTraitCost,
-    t,
-    traitCapacity,
-    traitCatalog,
-  })
-  toggleTraitCtxRef.current = {
-    equippedTraitCost,
-    t,
-    traitCapacity,
-    traitCatalog,
+  function saveTraits(ids: string[]) {
+    return new Promise<boolean>(resolve => {
+      if (!gameClient.sendCommand('trait.set', { traitIds: ids }, 0, resolve)) resolve(false)
+    })
   }
-
-  const handleToggleTrait = useCallback((id: string, cost: number) => {
-    const {
-      equippedTraitCost: latestCost,
-      t: latestT,
-      traitCapacity: latestCap,
-      traitCatalog: latestCatalog,
-    } = toggleTraitCtxRef.current
-    const currentIds = useGameStore.getState().stats.traitIds ?? []
-    if (currentIds.includes(id)) {
-      const nextIds = currentIds.filter(item => item !== id)
-      gameClient.sendCommand('trait.set', { traitIds: nextIds })
-    } else {
-      const conflictId = findMutuallyExclusiveTrait(currentIds, id)
-      if (conflictId) {
-        const currentName = resolveLocalizedEntityName(latestT, 'trait', id, displayTraitDefinition(latestCatalog, id)?.name)
-        const conflictName = resolveLocalizedEntityName(latestT, 'trait', conflictId, displayTraitDefinition(latestCatalog, conflictId)?.name)
-        useGameStore.getState().setNotice(latestT('insight.traits.mutuallyExclusiveTip', {
-          name: currentName,
-          conflict: conflictName,
-        }))
-        return
-      }
-      if (latestCost + cost > latestCap) {
-        useGameStore.getState().setNotice(latestT('insight.traits.overCapacityTip'))
-        return
-      }
-      const nextIds = [...currentIds, id]
-      gameClient.sendCommand('trait.set', { traitIds: nextIds })
-    }
-  }, [])
 
   // 七项生活技艺：等级/经验进度复用修为曲线前 30 级线性削减的技艺曲线（0 级起步），每级提供对应技艺行动 5% 速度加成
   const techniques = useMemo(() => {
@@ -1394,8 +1355,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
               <h3 className="insight-traits-section-title">
                 {t('insight.traits.equippedListTitle')}
                 <span className="insight-traits-section-count">({equippedTraits.length})</span>
-                <TraitConfigButton choices={unlockedTraits} equippedIds={traitIds ?? []} spent={equippedTraitCost}
-                  capacity={traitCapacity} onToggle={handleToggleTrait} />
+                <TraitConfigButton choices={unlockedTraits} equippedIds={traitIds ?? []}
+                  capacity={traitCapacity} onSave={saveTraits} />
               </h3>
               {equippedTraits.length === 0 ? (
                 <div className="nearby-empty insight-traits-empty">
@@ -1405,14 +1366,12 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 <div className="insight-traits-bar-list">
                   {equippedTraits.map(item => (
                     <TraitBarItem
-                      actionLabel={t('insight.traits.unequipBtn')}
                       def={item.def}
                       exp={item.exp}
                       isEquipped
                       key={item.id}
                       level={item.level}
                       mode="insight"
-                      onToggleTrait={handleToggleTrait}
                     />
                   ))}
                 </div>

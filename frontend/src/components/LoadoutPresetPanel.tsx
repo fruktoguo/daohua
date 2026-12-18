@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { resolveAbilityDefaultTriggers } from '../game/combatAbilityRules'
-import { calculateTraitCapacity, findMutuallyExclusiveTrait } from '../game/combatConstants'
+import { calculateTraitCapacity } from '../game/combatConstants'
 import { formatJindanTitle, JINDAN_PATH_METAS, resolveJindanExtraTraitCapacity } from '../game/jindanCalculations'
 import { meetsEquipmentRequirement } from '../game/equipmentRequirement'
 import { displayTraitDefinition } from '../game/traitCatalog'
@@ -531,14 +531,12 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
       <div className="insight-pill-group">
         <div className="loadout-preset-toolbar"><h4 className="insight-pill-group-title">{t('insight.combat.loadoutTraits')}</h4>
           <span>{spent}/{capacity}</span>
-          <TraitConfigButton disabled={busy} equippedIds={draft.traitIds} spent={spent} capacity={capacity}
+          <TraitConfigButton disabled={busy} equippedIds={draft.traitIds} capacity={capacity}
               choices={(unlockedTraits ?? []).flatMap(trait => {
                 const def = displayTraitDefinition(traitCatalog, trait.id)
                 if (!def) return []
                 return [{ def, level: trait.level, exp: trait.exp }]
-              })} onToggle={id => {
-                if (!draft.traitIds.includes(id) && findMutuallyExclusiveTrait(draft.traitIds, id) !== null) return
-                const traitIds = draft.traitIds.includes(id) ? draft.traitIds.filter(old => old !== id) : [...draft.traitIds, id]
+              })} onSave={traitIds => {
                 setDraft(configForSave({
                   ...draft,
                   traitIds,

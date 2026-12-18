@@ -13,14 +13,13 @@ type Choice = { def: TraitMeta; level: number; exp?: number }
 interface Props {
   choices: readonly Choice[]
   equippedIds: readonly string[]
-  spent: number
   capacity: number
   sandbox?: boolean
   disabled?: boolean
-  onToggle: (id: string, cost: number) => void
+  onSave: (ids: string[]) => void | Promise<boolean>
 }
 
-/** 选择始终由调用处持有，关闭弹窗只清空搜索和筛选。 */
+/** 每次打开从当前装配创建草稿，关闭时丢弃未提交的选择。 */
 export function TraitConfigButton(props: Props) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -32,7 +31,7 @@ export function TraitConfigButton(props: Props) {
   </>
 }
 
-function TraitConfigModal({ choices, equippedIds, spent, capacity, disabled, sandbox, onToggle, onClose }: Props & { onClose: () => void }) {
+function TraitConfigModal({ choices, equippedIds, capacity, disabled, sandbox, onSave, onClose }: Props & { onClose: () => void }) {
   const t = useT()
   const titleId = useId()
   const catalog = useTraitCatalogValue(true, true)
@@ -40,6 +39,8 @@ function TraitConfigModal({ choices, equippedIds, spent, capacity, disabled, san
   const [main, setMain] = useState('all')
   const [secondary, setSecondary] = useState('all')
   const [showSummary, setShowSummary] = useState(false)
+  const [draft, setDraft] = useState(() => [...equippedIds])
+  const [saving, setSaving] = useState(false)
   const { mainTag, secondaryTag } = normalizeTraitTagFilter(catalog, main, secondary)
   const keyword = query.trim().toLowerCase()
   const name = (def: TraitMeta) => resolveLocalizedEntityName(t, 'trait', def.id, def.name)
@@ -49,16 +50,31 @@ function TraitConfigModal({ choices, equippedIds, spent, capacity, disabled, san
     return !keyword || name(def).toLowerCase().includes(keyword)
       || (formatTraitDescription(def.id, level) || def.description).toLowerCase().includes(keyword)
   })
-  const equipped = choices.filter(({ def }) => equippedIds.includes(def.id))
+  const equipped = choices.filter(({ def }) => draft.includes(def.id))
+  const spent = equipped.reduce((sum, { def }) => sum + def.cost, 0)
+  const changed = draft.length !== equippedIds.length || draft.some(id => !equippedIds.includes(id))
+  const canSave = changed && !disabled && !saving && (sandbox || spent <= capacity)
+  async function save() {
+    if (!canSave) return
+    setSaving(true)
+    try {
+      if (await onSave(draft) !== false) onClose()
+    } finally {
+      setSaving(false)
+    }
+  }
+  function onToggle(id: string) {
+    setDraft(ids => ids.includes(id) ? ids.filter(old => old !== id) : [...ids, id])
+  }
   const summary = summarizeTraitEffects(equipped)
   const row = (choice: Choice) => {
     const { id, cost } = choice.def
-    const active = equippedIds.includes(id)
-    const blocked = !active && ((!sandbox && spent + cost > capacity) || findMutuallyExclusiveTrait(equippedIds, id) !== null)
-    return <TraitBarItem key={id} {...choice} mode="insight" isEquipped={active} disabled={disabled || blocked}
+    const active = draft.includes(id)
+    const blocked = !active && ((!sandbox && spent + cost > capacity) || findMutuallyExclusiveTrait(draft, id) !== null)
+    return <TraitBarItem key={id} {...choice} mode="insight" isEquipped={active} disabled={disabled || saving || blocked}
       actionLabel={active ? t('insight.traits.unequipBtn') : t('insight.traits.equipBtn')} onToggleTrait={onToggle} />
   }
-  return <Modal open size="large" className="trait-config" labelledBy={titleId} onClose={onClose}>
+  return <Modal open size="large" className="trait-config" labelledBy={titleId} onClose={onClose} dismissible={!saving}>
     <header>
       <h2 id={titleId}>{t('insight.traits.modifyBtn')}</h2>
       <strong className={spent > capacity ? 'tone-danger' : 'tone-gold'}>{spent} / {capacity} {t('insight.traits.pointUnit')}</strong>
@@ -109,5 +125,9 @@ function TraitConfigModal({ choices, equippedIds, spent, capacity, disabled, san
         </div>
       </section>
     </div>
+    <footer className="trait-config-actions">
+      <button className="ghost-button" type="button" disabled={saving} onClick={onClose}>{t('common.cancel')}</button>
+      <button type="button" disabled={!canSave} onClick={save}>{t('insight.traits.saveBtn')}</button>
+    </footer>
   </Modal>
 }
