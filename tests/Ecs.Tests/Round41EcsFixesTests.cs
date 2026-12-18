@@ -51,15 +51,13 @@ public sealed class Round41EcsFixesTests
                 {
                     Buffs =
                     [
-                        new CombatBuffState("buff.shuangji-yin", exp.BattleElapsedSeconds + 50d, 80d, "双极·阴"),
-                        new CombatBuffState("buff.shuangji-yin-suppression", exp.BattleElapsedSeconds + 50d, 1d, "双极·物攻压制")
+                        new CombatBuffState("buff.shuangji-yin", exp.BattleElapsedSeconds + 50d, 1d, "双极·阴")
                     ]
                 }
             };
             agg.Combat.Buffs = new PlayerCombatBuffState(
             [
-                new CombatBuffCarry("buff.shuangji-yin", 45d, 80d, "双极·阴"),
-                new CombatBuffCarry("buff.shuangji-yin-suppression", 45d, 1d, "双极·物攻压制")
+                new CombatBuffCarry("buff.shuangji-yin", 45d, 1d, "双极·阴")
             ]);
         }, destroyEncounters: true);
 
@@ -73,8 +71,7 @@ public sealed class Round41EcsFixesTests
         {
             agg.Combat.Buffs = new PlayerCombatBuffState(
             [
-                new CombatBuffCarry("buff.shuangji-yin", 45d, 80d, "双极·阴"),
-                new CombatBuffCarry("buff.shuangji-yin-suppression", 45d, 1d, "双极·物攻压制")
+                new CombatBuffCarry("buff.shuangji-yin", 45d, 1d, "双极·阴")
             ]);
         }, destroyEncounters: false);
 

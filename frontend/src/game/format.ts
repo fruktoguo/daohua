@@ -417,7 +417,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       pct: conversion.percent,
       from: t(`game.abilityDesc.attackStat.${conversion.from}`),
       to: t(`game.abilityDesc.attackStat.${conversion.to}`),
-      duration: conversion.buffs[0].durationSeconds ?? 60,
+      duration: conversion.buff.durationSeconds,
     }))
   } else if (healing) {
     clauses.push(t('game.abilityDesc.effectHeal', { target, expr: healExpr }))

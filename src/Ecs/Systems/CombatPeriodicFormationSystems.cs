@@ -208,7 +208,8 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
                 {
                     var foe = opponents[i];
                     if (!CombatDamageSettlement.IsTargetAlive(encounter, foe)) continue;
-                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, isTalismanOrFormation: true, encounter: encounter));
+                    var damage = DeterministicCombatEngine.ResolveStrikeDamage(
+                        strikeStats, foe, out var incomingKind, isTalismanOrFormation: true, encounter: encounter);
                     if (damage <= 0) continue;
                     var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                     var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
@@ -216,12 +217,12 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
                     CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
                     if (wave is not null) wave.AddThreatDelta(caster, dealtDamage);
                     else caster.Threat += dealtDamage;
-                    encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Spell, dealtDamage, Math.Max(0, rawDamage - dealtDamage), "item.fentian-formation-disk");
+                    encounter.StatsBook?.RecordHit(caster, foe, incomingKind, dealtDamage, Math.Max(0, rawDamage - dealtDamage), "item.fentian-formation-disk");
                     recorder?.RecordDamage(caster, foe, DuelRecordEffectKind.FormationStrike,
-                        CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, dealtDamage,
+                        incomingKind, strikeElement, DuelRecordHitMark.Hit, dealtDamage,
                         "item.fentian-formation-disk", targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, foe));
                     (context.Events ??= []).Add(new CombatEvent(at, caster.Id, foe.Id,
-                        dealtDamage, true, CombatDamageKind.Spell, foe.Hitpoints)
+                        dealtDamage, true, incomingKind, foe.Hitpoints)
                     {
                         AbilityId = "item.fentian-formation-disk",
                         AttackerManapointsAfter = caster.Manapoints,

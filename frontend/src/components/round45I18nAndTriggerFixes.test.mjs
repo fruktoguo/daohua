@@ -283,6 +283,12 @@ test('CombatAttributePanel 基础属性只展示最终数值，不显示独立�
     const html = renderToStaticMarkup(React.createElement(CombatAttributePanel, { attributes: sampleAttrs }))
     assert.match(html, /Spell ATK.*420/)
     assert.doesNotMatch(html, /Independent Multipliers|Spirit Root|Golden Core|独立乘区|灵根|金丹/)
+    const converted = renderToStaticMarkup(React.createElement(CombatAttributePanel, {
+      attributes: { ...sampleAttrs, physicalAttack: 0, armor: 329, magicResistance: 0, traits: ['trait.shiyingzhuangjia'] },
+      buffs: [{ buffId: 'buff.shuangji-yin', stacks: 1, effects: [], expiresAtUnixSeconds: 60 }],
+    }))
+    assert.match(converted, /Physical ATK.*>0<.*Spell ATK.*>420<.*Armor.*>329<.*Magic RES.*>0</)
+    assert.match(converted, /Polar Conversion: Yin/)
   } finally {
     await setTestLocale('zh-CN')
   }

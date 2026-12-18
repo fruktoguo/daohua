@@ -46,6 +46,7 @@ import { useGameStore } from '../game/gameStore'
 import { gameClient } from '../network/gameClient'
 import { useT } from '../i18n'
 import { CombatAttributePanel } from './CombatAttributePanel'
+import { playerDisplayBuffs } from '../game/buffChannels'
 import { BreakthroughConfirmModal } from './BreakthroughConfirmModal'
 import { HeavenGateModal } from './HeavenGateModal'
 import { LINGGEN_AXIS_CAP, LINGGEN_ELEMENT_KEYS } from '../game/linggenBoard'
@@ -213,7 +214,13 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const combatEquipment = useGameStore(state => activeTab === 'combat' ? state.combat?.equipment : undefined)
   const combatAbilityExperiences = useGameStore(state => activeTab === 'combat' ? state.combat?.abilityExperiences : undefined)
   const attributes = useGameStore(state => activeTab === 'combat' ? state.combatAttributes : null)
-  const buffs = useGameStore(state => activeTab === 'combat' ? state.buffs : EMPTY_BUFFS)
+  const persistentBuffs = useGameStore(state => activeTab === 'combat' ? state.buffs : EMPTY_BUFFS)
+  const expedition = useGameStore(state => activeTab === 'combat' ? state.queue.entries[0]?.expedition : undefined)
+  const queueTime = useGameStore(state => expedition?.playerBuffs?.length ? state.queueServerTimeUnixMilliseconds : 0)
+  const freeze = expedition?.phase !== 'combat' && expedition?.phase !== 'duel'
+  const buffs = useMemo(() => playerDisplayBuffs(persistentBuffs, expedition?.playerBuffs,
+    expedition?.battleElapsedSeconds ?? 0, queueTime, freeze),
+  [persistentBuffs, expedition?.playerBuffs, expedition?.battleElapsedSeconds, queueTime, freeze])
   // 逆命丹持有量：逆天改命时可选消耗，把底蕴成本从 25% 降到 5%。
   const reverseFatePillCount = useGameStore(state =>
     isHeavenGateModalOpen

@@ -701,7 +701,9 @@ public sealed class SocialRuntime
         }
 
         var playerAttributes = PlayerAttributeResolver.Resolve(state, _gameData);
-        var attributes = ProtocolSnapshotMapper.ToAttributesDto(playerAttributes, includeTraits: canViewLoadout);
+        var attributes = ProtocolSnapshotMapper.ToPlayerAttributesDto(playerAttributes,
+            CombatantState.ResolveDisplayStats(playerAttributes.ToCombatant(state.Progression.CombatExperience), null),
+            includeTraits: canViewLoadout);
         var techniqueLevels = TechniqueCatalog.All.ToDictionary(
             tech => tech,
             tech => (int)TechniqueCatalog.LevelFor(

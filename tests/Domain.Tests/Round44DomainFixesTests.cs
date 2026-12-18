@@ -38,7 +38,7 @@ public sealed class Round44DomainFixesTests
         var shuangjiCarry = new CombatBuffCarry(
             "buff.shuangji-yin",
             45,
-            120,
+            1,
             "双极·阴");
         var normalSkillCarry = new CombatBuffCarry(
             "buff.test-iron-skin",
@@ -89,7 +89,7 @@ public sealed class Round44DomainFixesTests
             head.Expedition = BuildMidWaveExpedition(encounterId, nodeA,
             [
                 new CombatBuffState(CombatTraitRules.ShengjiZhanfangBuffId, CombatTraitRules.BattleLifetimeSeconds, 600, "生机绽放"),
-                new CombatBuffState("buff.shuangji-yin", 45, 120, "双极·阴"),
+                new CombatBuffState("buff.shuangji-yin", 45, 1, "双极·阴"),
                 new CombatBuffState("buff.test-iron-skin", 15, 1, "护体灵光"),
             ]);
             player.Combat.Buffs = new PlayerCombatBuffState([shengjiCarry, shuangjiCarry, normalSkillCarry]);

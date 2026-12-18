@@ -52,7 +52,7 @@ internal static class CombatEquipmentReactions
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
         var strikeElement = CombatTraitRules.ResolveDamageElement(attacker.Stats.Traits, CombatElement.Wood);
         var strikeStats = CombatDamageSettlement.StrikeStats(attacker, power, CombatDamageKind.Spell, strikeElement);
-        var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, encounter: encounter));
+        var damage = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, out var incomingKind, encounter: encounter);
         var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
         var settled = CombatDamageSettlement.Apply(encounter, attacker, context.Target, damage);
         CombatTraitReactions.ApplyRanhun(attacker, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
@@ -62,14 +62,14 @@ internal static class CombatEquipmentReactions
             if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
             else attacker.Threat += settled.Damage;
         }
-        encounter.StatsBook?.RecordHit(attacker, context.Target, CombatDamageKind.Spell,
+        encounter.StatsBook?.RecordHit(attacker, context.Target, incomingKind,
             settled.Damage, Math.Max(0, power - settled.Damage), CombatEquipmentRules.ChanghuPendantId);
         encounter.ActionRecorder?.RecordDamage(attacker, context.Target, DuelRecordEffectKind.Damage,
-            CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
+            incomingKind, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
             CombatEquipmentRules.ChanghuPendantId,
             targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
         context.Emit(new CombatEvent(context.AtSeconds, attacker.Id, context.Target.Id,
-            settled.Damage, true, CombatDamageKind.Spell, context.Target.Hitpoints)
+            settled.Damage, true, incomingKind, context.Target.Hitpoints)
         {
             AbilityId = CombatEquipmentRules.ChanghuPendantId,
             AttackerManapointsAfter = attacker.Manapoints,

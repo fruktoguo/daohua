@@ -17,6 +17,7 @@ import {
   TraitIds,
   UNSEEN_BUFF_DURATION_SECONDS,
   containsTrait,
+  isAttackConversionBuff,
   isQingtianBuff,
   mergeBuffExpiry,
   percentMultiplier,
@@ -116,8 +117,7 @@ export function isDebuff(buff: CombatBuffState | null | undefined): boolean {
     baseId === BuffIds.KurongJieqi ||
     baseId === BuffIds.ShilingLeiyu ||
     baseId === BuffIds.ChangshengReturn ||
-    baseId === BuffIds.ShuangjiYinSuppression ||
-    baseId === BuffIds.ShuangjiYangSuppression ||
+    isAttackConversionBuff(baseId) ||
     baseId === BuffIds.Xueji ||
     baseId === BuffIds.Haste
   ) {
@@ -298,6 +298,7 @@ export class CombatantState {
   respawnWaitingUntilSeconds = Number.POSITIVE_INFINITY
 
   private _buffTotals: Float64Array | null = null
+  private _conversionId: string | null = null
   private _buffRegenPending = false
   private _buffTick1sPending = false
   private _effectiveStatsCache: CombatantStats | null = null
@@ -466,11 +467,13 @@ export class CombatantState {
   private ensureBuffTotals(): Float64Array {
     if (this._buffTotals !== null) return this._buffTotals
     const totals = new Float64Array(CHANNEL_COUNT)
+    this._conversionId = null
     let regenPending = false
     let tick1sPending = false
     for (let i = 0; i < this._buffs.length; i++) {
       const buff = this._buffs[i]
       if (buff.stacks > 0 && buff.buffId === BuffIds.Shengjizhanfang) tick1sPending = true
+      if (buff.stacks > 0 && isAttackConversionBuff(buff.buffId)) this._conversionId = buff.buffId
       const effects = buff.effects
       if (!effects) continue
       for (let j = 0; j < effects.length; j++) {
@@ -508,21 +511,35 @@ export class CombatantState {
     return this._buffTick1sPending
   }
 
+  /** 只改受击侧的抗性、减免和战报分类，不改变攻方的威力与增伤。 */
+  incomingDamageKind(kind: CombatDamageKind): CombatDamageKind {
+    return kind === CombatDamageKind.Spell && containsTrait(this.traits, TraitIds.Shiyingzhuangjia)
+      ? CombatDamageKind.Physical : kind
+  }
+
   get effectiveStats(): CombatantStats {
-    if (this._buffs.length === 0) return this.stats
     if (this._effectiveStatsCache !== null) return this._effectiveStatsCache
+    const armor = containsTrait(this.traits, TraitIds.Shiyingzhuangjia)
+    if (this._buffs.length === 0 && !armor) return this.stats
     const totals = this.ensureBuffTotals()
     const resistanceTotal = totals[BuffEffectChannel.ResistancePoints]
     const resistance =
       resistanceTotal === 0 ? 1 : percentMultiplier(resistanceTotal, PercentCurveMode.Linear)
+    // 来源只读常规值及其自身修正。额外值仅并入目标，再吃目标修正，不回流。
+    const yin = this._conversionId === BuffIds.ShuangjiYin
+    const yang = this._conversionId === BuffIds.ShuangjiYang
+    const physical = this.stats.attackPower + totals[BuffEffectChannel.AttackPower]
+    const spell = this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower]
+    const physicalRatio = postSoftRatio(totals[BuffEffectChannel.AttackPowerPostRatio])
+    const spellRatio = postSoftRatio(totals[BuffEffectChannel.SpellAttackPostRatio])
+    const extraPhysical = totals[BuffEffectChannel.ConvertedAttackPower] +
+      (yang ? normalizeBuffStacks(spell * spellRatio * 0.15) : 0)
+    const extraSpell = yin ? normalizeBuffStacks(physical * physicalRatio * 0.30) : 0
+    const magic = Math.max(0, this.stats.magicResistance * resistance *
+      postSoftRatio(totals[BuffEffectChannel.MagicResistancePostRatio]))
     const next: CombatantStats = {
       ...this.stats,
-      attackPower: Math.max(
-        0,
-        (this.stats.attackPower + totals[BuffEffectChannel.AttackPower] +
-          totals[BuffEffectChannel.ConvertedAttackPower]) *
-          postSoftRatio(totals[BuffEffectChannel.AttackPowerPostRatio]),
-      ),
+      attackPower: yin ? 0 : Math.max(0, (physical + extraPhysical) * physicalRatio),
       accuracy: Math.max(0, this.stats.accuracy + totals[BuffEffectChannel.Accuracy]),
       critical: Math.max(
         0,
@@ -536,11 +553,7 @@ export class CombatantState {
         this.stats.basicAttackBonusPoints + totals[BuffEffectChannel.BasicAttackBonusPoints],
       skillBonusPoints:
         this.stats.skillBonusPoints + totals[BuffEffectChannel.SkillBonusPoints],
-      spellAttack: Math.max(
-        0,
-        (this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower]) *
-          postSoftRatio(totals[BuffEffectChannel.SpellAttackPostRatio]),
-      ),
+      spellAttack: yang ? 0 : Math.max(0, (spell + extraSpell) * spellRatio),
       breakPower: Math.max(0, this.stats.breakPower + totals[BuffEffectChannel.BreakPower]),
       effects: {
         ...this.stats.effects,
@@ -553,14 +566,13 @@ export class CombatantState {
       },
       defense: Math.max(
         0,
-        this.stats.defense * resistance * postSoftRatio(totals[BuffEffectChannel.DefensePostRatio]),
+        (this.stats.defense + (armor ? magic : 0)) * resistance * postSoftRatio(totals[BuffEffectChannel.DefensePostRatio]),
       ),
-      magicResistance: Math.max(
-        0,
-        this.stats.magicResistance *
-          resistance *
-          postSoftRatio(totals[BuffEffectChannel.MagicResistancePostRatio]),
-      ),
+      magicResistance: armor ? 0 : magic,
+      physicalDamageReductionPoints: this.stats.physicalDamageReductionPoints + (armor ? this.stats.spellDamageReductionPoints : 0),
+      spellDamageReductionPoints: armor ? 0 : this.stats.spellDamageReductionPoints,
+      fixedPhysicalDamageReduction: this.stats.fixedPhysicalDamageReduction + (armor ? this.stats.fixedSpellDamageReduction : 0),
+      fixedSpellDamageReduction: armor ? 0 : this.stats.fixedSpellDamageReduction,
       evasion: Math.max(
         0,
         (this.stats.evasion + totals[BuffEffectChannel.Evasion]) *

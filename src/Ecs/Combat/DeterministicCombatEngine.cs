@@ -238,25 +238,25 @@ public static class DeterministicCombatEngine
         return 1.0 / denom;
     }
 
-    /// <summary>纯命中与伤害解算：只填写本次命中结果，不变更单位资源、动作游标或事件队列。</summary>
-    internal static void ResolveHit(CombatHitContext context)
+    /// <summary>填写本次命中结果并返回战报使用的承伤类别；攻击面板保留原类别，供增伤与同次群攻复用。</summary>
+    internal static CombatDamageKind ResolveHit(CombatHitContext context)
     {
         var encounter = context.Encounter;
         var target = context.Target;
         var side = context.Side;
         var abilityId = context.AbilityId;
         var attack = context.AttackStats;
-        var defense = target.Stats;
+        var incomingKind = CombatTraitRules.IncomingDamageKind(target, attack.DamageKind);
         // 战内 Buff 折叠：攻方攻击力/命中/暴击与守方双抗按层数实时生效，判定与结算同读一份面板。
         var attackEffective = context.Attacker.EffectiveStats;
-        var defenseEffective = target.EffectiveStats;
+        var defense = target.EffectiveStats;
         var contestRoll = Roll(encounter.Seed, side, context.Count, 0);
-        var broken = attackEffective.BreakPower > defenseEffective.ParryResolve
-            && contestRoll < attackEffective.BreakPower / (attackEffective.BreakPower + defenseEffective.ParryResolve + 100);
-        var parried = defenseEffective.ParryResolve > attackEffective.BreakPower
-            && contestRoll < defenseEffective.ParryResolve / (defenseEffective.ParryResolve + attackEffective.BreakPower + 100);
+        var broken = attackEffective.BreakPower > defense.ParryResolve
+            && contestRoll < attackEffective.BreakPower / (attackEffective.BreakPower + defense.ParryResolve + 100);
+        var parried = defense.ParryResolve > attackEffective.BreakPower
+            && contestRoll < defense.ParryResolve / (defense.ParryResolve + attackEffective.BreakPower + 100);
         var accuracy = attackEffective.Accuracy * (broken ? 2 : 1) * (context.DoubleAccuracy ? 2 : 1);
-        var evasion = defenseEffective.Evasion * (parried ? 2 : 1);
+        var evasion = defense.Evasion * (parried ? 2 : 1);
         // 战斗经验对抗修正（总纲 §7.7.6）：作用于两侧等效输入，不占随机通道，不改暴击/破招判定与伤害链。
         (accuracy, evasion) = ApplyCombatExperienceContest(accuracy, evasion, attack.CombatExperience, defense.CombatExperience);
         var hit = context.CannotEvade || Roll(encounter.Seed, side, context.Count, 1) >= CalculateEvadeChance(evasion, accuracy);
@@ -269,12 +269,12 @@ public static class DeterministicCombatEngine
             context.Parried = parried;
             context.RawDamage = 0;
             context.Damage = 0;
-            return;
+            return incomingKind;
         }
         var criticalPoints = attackEffective.Critical * (broken ? 2 : 1);
         var critical = hit && Roll(encounter.Seed, side, context.Count, 2)
-            < criticalPoints / (criticalPoints + defenseEffective.CriticalResistance + 100);
-        var resistance = attack.DamageKind == CombatDamageKind.Physical ? defenseEffective.Defense : defenseEffective.MagicResistance;
+            < criticalPoints / (criticalPoints + defense.CriticalResistance + 100);
+        var resistance = incomingKind == CombatDamageKind.Physical ? defense.Defense : defense.MagicResistance;
         resistance *= parried ? 2 : 1;
         // 不朽道途天劫磨炼：劫云攻击无视玩家 50% 有效护甲与法抗。
         var trial = encounter.TribulationTrial;
@@ -292,7 +292,7 @@ public static class DeterministicCombatEngine
                 : attack.AttackPower + context.Attacker.BuffTotal(BuffEffectChannel.AttackPower);
         context.RawDamage = rawDamage;
         // 第一层：大类抗性重击阻尼平方减伤，先除后乘避免平方中间值溢出。
-        var damage = hit ? ApplyCategoryResistance(rawDamage, resistance, defenseEffective.ResistanceScale) : 0;
+        var damage = hit ? ApplyCategoryResistance(rawDamage, resistance, defense.ResistanceScale) : 0;
         // 第二层：攻方分类增伤（Linear 点数逐项乘算）：大类增伤 × 五行增伤 × 总增伤。
         damage *= PercentValue.Multiplier(
             attack.DamageKind == CombatDamageKind.Physical ? attack.PhysicalDamageBonusPoints : attack.SpellDamageBonusPoints,
@@ -312,7 +312,7 @@ public static class DeterministicCombatEngine
             attack.TotalDamageBonusPoints + context.Attacker.BuffTotal(BuffEffectChannel.DamageBonusPoints), PercentCurveMode.Linear);
         // 第三层：守方分类减伤（NonLinear 点数逐项收敛）：大类减伤 × 对应五行减伤。
         damage *= PercentValue.Multiplier(
-            attack.DamageKind == CombatDamageKind.Physical ? defense.PhysicalDamageReductionPoints : defense.SpellDamageReductionPoints,
+            incomingKind == CombatDamageKind.Physical ? defense.PhysicalDamageReductionPoints : defense.SpellDamageReductionPoints,
             PercentCurveMode.NonLinear);
         if (attack.Element != CombatElement.None)
             damage *= PercentValue.Multiplier(attack.Element switch
@@ -370,7 +370,7 @@ public static class DeterministicCombatEngine
             var fixedBonus = attack.FixedDamageBonus
                 + (attack.DamageKind == CombatDamageKind.Physical ? attack.FixedPhysicalDamageBonus : attack.FixedSpellDamageBonus);
             var fixedReduction = defense.FixedDamageReduction
-                + (attack.DamageKind == CombatDamageKind.Physical ? defense.FixedPhysicalDamageReduction : defense.FixedSpellDamageReduction);
+                + (incomingKind == CombatDamageKind.Physical ? defense.FixedPhysicalDamageReduction : defense.FixedSpellDamageReduction);
             damage = Math.Max(0, damage + fixedBonus - fixedReduction);
         }
         context.Hit = hit;
@@ -379,6 +379,7 @@ public static class DeterministicCombatEngine
         context.Parried = parried;
         context.Damage = damage;
         context.Damage = Math.Max(0, context.Damage);
+        return incomingKind;
     }
 
     /// <summary>
@@ -542,9 +543,17 @@ public static class DeterministicCombatEngine
     internal static double ResolveStrikeDamage(
         CombatantStats attack, CombatantState target, bool critical = false, bool isTalismanOrFormation = false,
         CombatEncounterState? encounter = null, CombatantState? attacker = null)
+        => ResolveStrikeDamage(attack, target, out _, critical, isTalismanOrFormation, encounter, attacker);
+
+    /// <summary>按目标结算衍生打击，战报与减伤共用同一承伤类别，增伤仍按攻击原类别。</summary>
+    internal static double ResolveStrikeDamage(
+        CombatantStats attack, CombatantState target, out CombatDamageKind incomingKind,
+        bool critical = false, bool isTalismanOrFormation = false,
+        CombatEncounterState? encounter = null, CombatantState? attacker = null)
     {
         var defense = target.EffectiveStats;
-        var resistance = attack.DamageKind == CombatDamageKind.Physical ? defense.Defense : defense.MagicResistance;
+        incomingKind = CombatTraitRules.IncomingDamageKind(target, attack.DamageKind);
+        var resistance = incomingKind == CombatDamageKind.Physical ? defense.Defense : defense.MagicResistance;
         if (encounter?.TribulationTrial is { EnemyDefensePenetrationRatio: > 0 } penTrial
             && attacker?.Side == CombatSide.SideB && target.Side == CombatSide.SideA)
         {
@@ -570,7 +579,7 @@ public static class DeterministicCombatEngine
         damage *= PercentValue.Multiplier(attack.TotalDamageBonusPoints, PercentCurveMode.Linear);
         // 第三层：守方分类减伤（NonLinear）：大类 × 对应五行。
         damage *= PercentValue.Multiplier(
-            attack.DamageKind == CombatDamageKind.Physical ? defense.PhysicalDamageReductionPoints : defense.SpellDamageReductionPoints,
+            incomingKind == CombatDamageKind.Physical ? defense.PhysicalDamageReductionPoints : defense.SpellDamageReductionPoints,
             PercentCurveMode.NonLinear);
         if (attack.Element != CombatElement.None)
             damage *= PercentValue.Multiplier(attack.Element switch
@@ -628,7 +637,7 @@ public static class DeterministicCombatEngine
         var fixedBonus = attack.FixedDamageBonus
             + (attack.DamageKind == CombatDamageKind.Physical ? attack.FixedPhysicalDamageBonus : attack.FixedSpellDamageBonus);
         var fixedReduction = defense.FixedDamageReduction
-            + (attack.DamageKind == CombatDamageKind.Physical ? defense.FixedPhysicalDamageReduction : defense.FixedSpellDamageReduction);
+            + (incomingKind == CombatDamageKind.Physical ? defense.FixedPhysicalDamageReduction : defense.FixedSpellDamageReduction);
         return Math.Max(0, damage + fixedBonus - fixedReduction);
     }
 

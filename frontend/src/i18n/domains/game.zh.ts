@@ -816,6 +816,7 @@ export const gameZh = {
       upToEnemies: '至多 {n} 名敌人',
     },
     trait: {
+      'trait.shiyingzhuangjia': { name: '适应装甲', flavor: '万法归甲，百术如刃' },
       'trait.shengjizhanfang': { name: '生机绽放', flavor: '枯荣一脉，春生亦可夺生' },
       'trait.wobudaole': { name: '我不导了', flavor: '咒未出口，雷已到眼前' },
       'trait.bietingzhiyindao': { name: '别停止引导', flavor: '一息绵长，百转相续' },
@@ -824,6 +825,7 @@ export const gameZh = {
       'trait.qingtianzhinu': { name: '擎天之怒', flavor: '万刃不移，掣天反击' },
     },
     traitMechanics: {
+      shiyingzhuangjia: '法抗全部转为护甲，术法减伤和固定术法减免全部转为对应物理减免。受到的术法伤害转为物理伤害，五行不变',
       shengjizhanfang: '保留原有治疗。造成的全部直接治疗（主动直疗功法、战斗瞬回丹药、血气化盾波末治疗，含满血溢出）按 {pct}% 积为「生机绽放」层数（同场跨波保留，阵亡或结束行动清空）；开战后每秒消耗全部层数，对全体敌人造成等额术法威力伤害（不暴击、不吃技能增幅，可被火神转火）。持续治疗与汲取不计入',
       wobudaole: '有基础冷却的功法行动速度提升 {pct}%，冷却速度降低 100 点。与「别停止引导」互斥',
       bietingzhiyindao: '战斗行动速度降低 {pct}%，主动功法冷却速度提升 {pct}%。与「我不导了」互斥',
@@ -834,7 +836,7 @@ export const gameZh = {
       qingtianRage: '擎天满层开启 · 普攻每层附加双抗之和 10% 的物理威力 · 上限 10',
     },
     abilityDesc: {
-      attackConversion: '将当前{from}的 [[{pct}%]] 转为{to}并压低{from}，持续 [[{duration} 秒]]；期间不能再次转换',
+      attackConversion: '将实时{from}的 [[{pct}%]] 向下取整后加给{to}，{from}归零。持续 [[{duration} 秒]]，期间不能再次转换',
       level: '等级 {n}',
       manaCost: '灵力消耗 {n}',
       hpCostMaxHp: '气血消耗 {n} 最大生命',

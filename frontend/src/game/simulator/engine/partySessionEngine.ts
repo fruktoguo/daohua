@@ -1288,7 +1288,7 @@ export class ActionParticipationSessionEngine {
               book.recordHitKey(
                 attackerKey,
                 `monster:${foe.definitionId}`,
-                strike.damageKind as Parameters<typeof book.recordHitKey>[2],
+                foe.incomingDamageKind(strike.damageKind as Parameters<typeof book.recordHitKey>[2]),
                 dmg,
                 Math.max(0, rawPower - dmg),
                 strikeElement,

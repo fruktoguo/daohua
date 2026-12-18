@@ -122,73 +122,17 @@ public static class CombatStatsEndpoints
         long serverTimeUnixMilliseconds)
     {
         var outOfCombat = PlayerAttributeResolver.Resolve(state, gameData);
-        var baseDto = ProtocolSnapshotMapper.ToAttributesDto(outOfCombat);
+        var baseStats = outOfCombat.ToCombatant(state.Progression.CombatExperience);
+        var baseDto = ProtocolSnapshotMapper.ToPlayerAttributesDto(outOfCombat, baseStats);
 
         if (inCombatPhase && expedition is not null)
         {
-            // 组队讨伐中本机实际参战面板为开打定格的共享剧本输入；单人战斗为本场定格特质的实时入战面板。
-            if (spec is not null && expedition.SelfIndex >= 0 && expedition.SelfIndex < spec.Members.Count)
-            {
-                var member = spec.Members[expedition.SelfIndex];
-                var liveState = expedition.PlayerState;
-                var effectiveStats = CombatantState.ResolveDisplayStats(
-                    member.Stats,
-                    liveState?.Buffs,
-                    liveState?.ThreatBonusPoints ?? 0,
-                    liveState?.BonusAbsorptionPoints ?? 0);
-                var effectiveThreat = CombatantState.ComputeEffectiveThreat(
-                    expedition.PlayerThreat,
-                    member.Stats.ThreatBonusPoints,
-                    liveState?.ThreatBonusPoints ?? 0,
-                    liveState?.Buffs);
-                return new
-                {
-                    side = "self",
-                    index = expedition.SelfIndex,
-                    inCombat = true,
-                    phase,
-                    battleElapsedSeconds,
-                    serverTimeUnixMilliseconds,
-                    unit = new
-                    {
-                        name = state.DisplayName,
-                        playerId = state.PlayerId.Value,
-                        enemyId = (string?)null,
-                        hitpoints = expedition.PlayerHitpoints,
-                        maxHitpoints = member.Stats.MaxHitpoints,
-                        manapoints = expedition.PlayerManapoints,
-                        maxManapoints = member.Stats.MaxManapoints,
-                        shield = liveState?.Shield ?? 0d,
-                        effectiveThreat
-                    },
-                    baseAttributes = baseDto,
-                    effectiveAttributes = ProtocolSnapshotMapper.ToAttributesDto(
-                        effectiveStats,
-                        cultivationExpBonusPoints: outOfCombat.CultivationExpBonusPoints,
-                        combatExpBonusPoints: outOfCombat.CombatExpBonusPoints),
-                    buffs = ProtocolSnapshotMapper.ToCombatBuffsDto(liveState?.Buffs)
-                };
-            }
-
             var liveSelf = expedition.PlayerState;
-            var combatBase = liveSelf is not null
-                ? PlayerAttributeResolver.ResolveForCombat(state, gameData, liveSelf.Traits)
-                : outOfCombat;
-            var combatBaseStats = combatBase.ToCombatant(state.Progression.CombatExperience);
-            var soloEffective = CombatantState.ResolveDisplayStats(
-                combatBaseStats,
-                liveSelf?.Buffs,
-                liveSelf?.ThreatBonusPoints ?? 0,
-                liveSelf?.BonusAbsorptionPoints ?? 0);
-            var soloEffectiveThreat = CombatantState.ComputeEffectiveThreat(
-                expedition.PlayerThreat,
-                combatBase.ThreatBonusPoints,
-                liveSelf?.ThreatBonusPoints ?? 0,
-                liveSelf?.Buffs);
+            var effective = ProtocolSnapshotMapper.ResolveSelfDisplayStats(state, gameData, outOfCombat, expedition, spec);
             return new
             {
                 side = "self",
-                index = 0,
+                index = spec is null ? 0 : expedition.SelfIndex,
                 inCombat = true,
                 phase,
                 battleElapsedSeconds,
@@ -199,26 +143,25 @@ public static class CombatStatsEndpoints
                     playerId = state.PlayerId.Value,
                     enemyId = (string?)null,
                     hitpoints = expedition.PlayerHitpoints,
-                    maxHitpoints = combatBase.MaxHitpoints,
+                    maxHitpoints = effective.MaxHitpoints,
                     manapoints = expedition.PlayerManapoints,
-                    maxManapoints = combatBase.MaxManapoints,
+                    maxManapoints = effective.MaxManapoints,
                     shield = liveSelf?.Shield ?? 0d,
-                    effectiveThreat = soloEffectiveThreat
+                    // 展示终值已含嘲讽与 Buff 威胁修正，不再重复叠加。
+                    effectiveThreat = CombatantState.ComputeEffectiveThreat(expedition.PlayerThreat, effective.ThreatBonusPoints, 0, null)
                 },
                 baseAttributes = baseDto,
-                effectiveAttributes = ProtocolSnapshotMapper.ToAttributesDto(
-                    soloEffective,
-                    cultivationExpBonusPoints: combatBase.CultivationExpBonusPoints,
-                    combatExpBonusPoints: combatBase.CombatExpBonusPoints),
+                effectiveAttributes = ProtocolSnapshotMapper.ToPlayerAttributesDto(outOfCombat, effective),
                 buffs = ProtocolSnapshotMapper.ToCombatBuffsDto(liveSelf?.Buffs)
             };
         }
 
         // 非战斗交锋相位：返回外部固定面板（与 ToCombatSection 脱战投影口径完全一致）。
         var carriedThreat = state.Combat.Buffs.SumThreatPoints();
-        var nonCombatEffective = carriedThreat == 0
+        var display = CombatantState.ResolveDisplayStats(baseStats, null);
+        var nonCombatEffective = carriedThreat == 0 && ReferenceEquals(display, baseStats)
             ? baseDto
-            : ProtocolSnapshotMapper.ToAttributesDto(outOfCombat, carriedThreat);
+            : ProtocolSnapshotMapper.ToPlayerAttributesDto(outOfCombat, display, carriedThreat);
         return new
         {
             side = "self",
@@ -371,7 +314,7 @@ public static class CombatStatsEndpoints
             },
             baseAttributes = baseDto,
             effectiveAttributes = ProtocolSnapshotMapper.ToAttributesDto(
-                member.Stats,
+                CombatantState.ResolveDisplayStats(member.Stats, null),
                 carriedThreat,
                 cultivationExpBonusPoints,
                 combatExpBonusPoints),

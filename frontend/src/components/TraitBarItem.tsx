@@ -80,7 +80,7 @@ export const TraitInfoCard = memo(function TraitInfoCard({
   const tone = TRAIT_QUALITY_TONE_MAP[quality] ?? 'muted'
   const qualityName = t(`insight.traits.qualityQ${quality}`)
   const desc = TRAIT_DEFINITIONS[def.id] ? formatTraitDescription(def.id, level) : def.description
-  const showGrowth = level > 1 && def.id !== 'trait.qingtianzhinu'
+  const showGrowth = level > 1 && def.id !== 'trait.qingtianzhinu' && def.id !== 'trait.shiyingzhuangjia'
   const displayName = resolveLocalizedEntityName(t, 'trait', def.id, def.name)
   const colon = isExternalLocaleActive() ? ': ' : '：'
 

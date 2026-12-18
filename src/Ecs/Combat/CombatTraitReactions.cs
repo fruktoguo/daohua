@@ -260,18 +260,18 @@ internal static class CombatTraitReactions
                 ?? throw new DomainException(DomainErrorCode.InvariantViolation, "持续伤害缺少战斗来源。");
             var wasAlive = target.IsAlive;
             var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
-            var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, encounter: encounter, attacker: source);
+            var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, out var incomingKind, encounter: encounter, attacker: source);
             var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false);
             // 友方燃烧（如雷劫友伤施加）跳伤不计威胁（总纲 §7.8.1）。
             if (source.Side != target.Side) source.Threat += settled.Damage;
-            encounter.StatsBook?.RecordHit(source, target, CombatDamageKind.Spell, settled.Damage, Math.Max(0, power - settled.Damage), CombatTraitRules.RanhunTraitId);
+            encounter.StatsBook?.RecordHit(source, target, incomingKind, settled.Damage, Math.Max(0, power - settled.Damage), CombatTraitRules.RanhunTraitId);
             if (encounter.ActionRecorder is { } recorder)
             {
                 recorder.BeginAction(at, source, DuelRecordActionKind.Trait, CombatTraitRules.RanhunTraitId);
                 try
                 {
                     recorder.RecordDamage(source, target, DuelRecordEffectKind.Damage,
-                        CombatDamageKind.Spell, CombatElement.Fire, DuelRecordHitMark.Hit,
+                        incomingKind, CombatElement.Fire, DuelRecordHitMark.Hit,
                         settled.Damage, CombatTraitRules.RanhunTraitId, targetDowned: wasAlive && !target.IsAlive);
                 }
                 finally
@@ -279,7 +279,7 @@ internal static class CombatTraitReactions
                     recorder.EndAction();
                 }
             }
-            (events ??= []).Add(new CombatEvent(at, source.Id, target.Id, settled.Damage, true, CombatDamageKind.Spell, target.Hitpoints)
+            (events ??= []).Add(new CombatEvent(at, source.Id, target.Id, settled.Damage, true, incomingKind, target.Hitpoints)
             {
                 AbilityId = CombatTraitRules.RanhunTraitId,
                 AttackerManapointsAfter = source.Manapoints,
@@ -318,11 +318,11 @@ internal static class CombatTraitReactions
         var source = encounter.FindUnit(yehuo.SourceUnitId) ?? (encounter.Enemies.Count > 0 ? encounter.Enemies[0] : target);
         var wasAlive = target.IsAlive;
         var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
-        var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, encounter: encounter, attacker: source);
+        var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, out var incomingKind, encounter: encounter, attacker: source);
         var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false);
         if (source.Side != target.Side) source.Threat += settled.Damage;
-        encounter.StatsBook?.RecordHit(source, target, CombatDamageKind.Spell, settled.Damage, Math.Max(0, power - settled.Damage), yehuo.BuffId);
-        (events ??= []).Add(new CombatEvent(at, source.Id, target.Id, settled.Damage, true, CombatDamageKind.Spell, target.Hitpoints)
+        encounter.StatsBook?.RecordHit(source, target, incomingKind, settled.Damage, Math.Max(0, power - settled.Damage), yehuo.BuffId);
+        (events ??= []).Add(new CombatEvent(at, source.Id, target.Id, settled.Damage, true, incomingKind, target.Hitpoints)
         {
             AbilityId = yehuo.BuffId,
             AttackerManapointsAfter = source.Manapoints,
@@ -413,20 +413,20 @@ internal static class CombatTraitReactions
             {
                 var foe = opponents[i];
                 if (!CombatDamageSettlement.IsTargetAlive(encounter, foe)) continue;
-                var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, encounter: encounter, attacker: caster));
+                var damage = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, out var incomingKind, encounter: encounter, attacker: caster);
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                 var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
                 ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
-                encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Spell,
+                encounter.StatsBook?.RecordHit(caster, foe, incomingKind,
                     settled.Damage, Math.Max(0, stacks - settled.Damage), CombatTraitRules.ShengjiZhanfangTraitId);
                 recorder?.RecordDamage(caster, foe, DuelRecordEffectKind.TraitBurst,
-                    CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
+                    incomingKind, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
                     CombatTraitRules.ShengjiZhanfangTraitId,
                     targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, foe));
                 (events ??= []).Add(new CombatEvent(at, caster.Id, foe.Id,
-                    settled.Damage, true, CombatDamageKind.Spell, foe.Hitpoints)
+                    settled.Damage, true, incomingKind, foe.Hitpoints)
                 {
                     AbilityId = CombatTraitRules.ShengjiZhanfangTraitId,
                     AttackerManapointsAfter = caster.Manapoints,

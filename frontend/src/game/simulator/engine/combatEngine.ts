@@ -119,7 +119,7 @@ function isTargetAlive(encounter: CombatEncounterState | null, target: Combatant
 
 function hasActiveAttackConversion(unit: CombatantState): boolean {
   return unit.buffs.length > 0 &&
-    (unit.buffStacks(BuffIds.ShuangjiYinSuppression) > 0 || unit.buffStacks(BuffIds.ShuangjiYangSuppression) > 0)
+    (unit.buffStacks(BuffIds.ShuangjiYin) > 0 || unit.buffStacks(BuffIds.ShuangjiYang) > 0)
 }
 
 function abilityText(obj: Record<string, unknown>, key: string): string | null {
@@ -367,24 +367,24 @@ export function resolveHit(context: CombatHitContext): void {
   const side = context.side
   const abilityId = context.abilityId
   const attack = context.attackStats
-  const defense = target.stats
+  const defense = target.effectiveStats
+  const physicalHit = target.incomingDamageKind(attack.damageKind) === CombatDamageKind.Physical
   const attackEffective = context.attacker.effectiveStats
-  const defenseEffective = target.effectiveStats
 
   const contestRoll = roll(encounter.seed, side, context.count, 0n)
   const broken =
-    attackEffective.breakPower > defenseEffective.parryResolve &&
+    attackEffective.breakPower > defense.parryResolve &&
     contestRoll <
       attackEffective.breakPower /
-        (attackEffective.breakPower + defenseEffective.parryResolve + 100)
+        (attackEffective.breakPower + defense.parryResolve + 100)
   const parried =
-    defenseEffective.parryResolve > attackEffective.breakPower &&
+    defense.parryResolve > attackEffective.breakPower &&
     contestRoll <
-      defenseEffective.parryResolve /
-        (defenseEffective.parryResolve + attackEffective.breakPower + 100)
+      defense.parryResolve /
+        (defense.parryResolve + attackEffective.breakPower + 100)
 
   let accuracy = attackEffective.accuracy * (broken ? 2 : 1) * (context.doubleAccuracy ? 2 : 1)
-  let evasion = defenseEffective.evasion * (parried ? 2 : 1)
+  let evasion = defense.evasion * (parried ? 2 : 1)
   ;[accuracy, evasion] = applyCombatExperienceContest(
     accuracy,
     evasion,
@@ -407,11 +407,8 @@ export function resolveHit(context: CombatHitContext): void {
   const critical =
     hit &&
     roll(encounter.seed, side, context.count, 2n) <
-      criticalPoints / (criticalPoints + defenseEffective.criticalResistance + 100)
-  let resistance =
-    attack.damageKind === CombatDamageKind.Physical
-      ? defenseEffective.defense
-      : defenseEffective.magicResistance
+      criticalPoints / (criticalPoints + defense.criticalResistance + 100)
+  let resistance = physicalHit ? defense.defense : defense.magicResistance
   resistance *= parried ? 2 : 1
 
   const rawDamage =
@@ -424,7 +421,7 @@ export function resolveHit(context: CombatHitContext): void {
   context.rawDamage = rawDamage
 
   let damage = hit
-    ? applyCategoryResistance(rawDamage, resistance, defenseEffective.resistanceScale)
+    ? applyCategoryResistance(rawDamage, resistance, defense.resistanceScale)
     : 0
   damage *= percentMultiplier(
     attack.damageKind === CombatDamageKind.Physical
@@ -443,9 +440,7 @@ export function resolveHit(context: CombatHitContext): void {
     PercentCurveMode.Linear,
   )
   damage *= percentMultiplier(
-    attack.damageKind === CombatDamageKind.Physical
-      ? defense.physicalDamageReductionPoints
-      : defense.spellDamageReductionPoints,
+    physicalHit ? defense.physicalDamageReductionPoints : defense.spellDamageReductionPoints,
     PercentCurveMode.NonLinear,
   )
   if (attack.element !== CombatElement.None) {
@@ -490,9 +485,7 @@ export function resolveHit(context: CombatHitContext): void {
         : attack.fixedSpellDamageBonus)
     const fixedReduction =
       defense.fixedDamageReduction +
-      (attack.damageKind === CombatDamageKind.Physical
-        ? defense.fixedPhysicalDamageReduction
-        : defense.fixedSpellDamageReduction)
+      (physicalHit ? defense.fixedPhysicalDamageReduction : defense.fixedSpellDamageReduction)
     damage = Math.max(0, damage + fixedBonus - fixedReduction)
   }
   context.hit = hit
@@ -675,8 +668,8 @@ export function resolveStrikeDamage(
   isTalismanOrFormation = false,
 ): number {
   const defense = target.effectiveStats
-  const resistance =
-    attack.damageKind === CombatDamageKind.Physical ? defense.defense : defense.magicResistance
+  const physicalHit = target.incomingDamageKind(attack.damageKind) === CombatDamageKind.Physical
+  const resistance = physicalHit ? defense.defense : defense.magicResistance
   const rawDamage = attack.attackPower
   let damage = applyCategoryResistance(rawDamage, resistance, defense.resistanceScale)
   damage *= percentMultiplier(
@@ -693,9 +686,7 @@ export function resolveStrikeDamage(
   }
   damage *= percentMultiplier(attack.totalDamageBonusPoints, PercentCurveMode.Linear)
   damage *= percentMultiplier(
-    attack.damageKind === CombatDamageKind.Physical
-      ? defense.physicalDamageReductionPoints
-      : defense.spellDamageReductionPoints,
+    physicalHit ? defense.physicalDamageReductionPoints : defense.spellDamageReductionPoints,
     PercentCurveMode.NonLinear,
   )
   if (attack.element !== CombatElement.None) {
@@ -734,9 +725,7 @@ export function resolveStrikeDamage(
       : attack.fixedSpellDamageBonus)
   const fixedReduction =
     defense.fixedDamageReduction +
-    (attack.damageKind === CombatDamageKind.Physical
-      ? defense.fixedPhysicalDamageReduction
-      : defense.fixedSpellDamageReduction)
+    (physicalHit ? defense.fixedPhysicalDamageReduction : defense.fixedSpellDamageReduction)
   return Math.max(0, damage + fixedBonus - fixedReduction)
 }
 
@@ -917,10 +906,11 @@ function executePlannedXuejiBurst(
   )
   applyRanhun(caster, target, burst.element, settled.actual, atSeconds, encounter)
   caster.threat += settled.damage
+  const damageKind = target.incomingDamageKind(CombatDamageKind.Spell)
   encounter.statsBook?.recordHitUnit(
     caster,
     target,
-    CombatDamageKind.Spell,
+    damageKind,
     settled.damage,
     Math.max(0, burst.unmitigated - settled.damage),
     burst.element,
@@ -932,7 +922,7 @@ function executePlannedXuejiBurst(
     targetId: target.id,
     damage: settled.damage,
     hit: true,
-    damageKind: CombatDamageKind.Spell,
+    damageKind,
     targetHitpointsAfter: target.hitpoints,
     critical: false,
     break: false,
@@ -1352,10 +1342,11 @@ function tickRanhun(
     const settled = applyCombatDamage(encounter, source, target, damage, true, false, null, false)
     // 友方燃烧（如雷劫友伤施加）跳伤不计威胁（总纲 §7.8.1）。
     if (source.side !== target.side) source.threat += settled.damage
+    const damageKind = target.incomingDamageKind(attack.damageKind)
     encounter.statsBook?.recordHitUnit(
       source,
       target,
-      CombatDamageKind.Spell,
+      damageKind,
       settled.damage,
       Math.max(0, power - settled.damage),
       CombatElement.Fire,
@@ -1367,7 +1358,7 @@ function tickRanhun(
       targetId: target.id,
       damage: settled.damage,
       hit: true,
-      damageKind: CombatDamageKind.Spell,
+      damageKind,
       targetHitpointsAfter: target.hitpoints,
       critical: false,
       break: false,
@@ -1442,10 +1433,11 @@ function tickYehuo(
   const damage = resolveStrikeDamage(attack, target)
   const settled = applyCombatDamage(encounter, source, target, damage, true, false, null, false)
   if (source.side !== target.side) source.threat += settled.damage
+  const damageKind = target.incomingDamageKind(attack.damageKind)
   encounter.statsBook?.recordHitUnit(
     source,
     target,
-    CombatDamageKind.Spell,
+    damageKind,
     settled.damage,
     Math.max(0, power - settled.damage),
     CombatElement.Fire,
@@ -1457,7 +1449,7 @@ function tickYehuo(
     targetId: target.id,
     damage: settled.damage,
     hit: true,
-    damageKind: CombatDamageKind.Spell,
+    damageKind,
     targetHitpointsAfter: target.hitpoints,
     critical: false,
     break: false,
@@ -1651,10 +1643,11 @@ function triggerFormationReactiveStrike(
           applyRanhun(ally, context.target, strikeElement, actualDamage, context.atSeconds, encounter)
           if (wave) wave.addThreatDelta(ally, settled.damage)
           else ally.threat += settled.damage
+          const damageKind = context.target.incomingDamageKind(CombatDamageKind.Spell)
           encounter.statsBook?.recordHitUnit(
             ally,
             context.target,
-            CombatDamageKind.Spell,
+            damageKind,
             settled.damage,
             Math.max(0, unmitigatedTianlei - settled.damage),
             strikeElement,
@@ -1666,7 +1659,7 @@ function triggerFormationReactiveStrike(
             targetId: context.target.id,
             damage: settled.damage,
             hit: true,
-            damageKind: CombatDamageKind.Spell,
+            damageKind,
             targetHitpointsAfter: context.target.hitpoints,
             critical: false,
             break: false,
@@ -1987,10 +1980,11 @@ function executePeriodicFormationsForUnit(
         applyRanhun(caster, foe, strikeElement, settled.actual, at, encounter)
         if (wave) wave.addThreatDelta(caster, dealtDamage)
         else caster.threat += dealtDamage
+        const damageKind = foe.incomingDamageKind(CombatDamageKind.Spell)
         encounter.statsBook?.recordHitUnit(
           caster,
           foe,
-          CombatDamageKind.Spell,
+          damageKind,
           dealtDamage,
           Math.max(0, rawDamage - dealtDamage),
           strikeElement,
@@ -2002,7 +1996,7 @@ function executePeriodicFormationsForUnit(
           targetId: foe.id,
           damage: dealtDamage,
           hit: true,
-          damageKind: CombatDamageKind.Spell,
+          damageKind,
           targetHitpointsAfter: foe.hitpoints,
           critical: false,
           break: false,
@@ -2102,10 +2096,11 @@ function emitEquipmentOnHit(
     if (wave) wave.addThreatDelta(attacker, settled.damage)
     else attacker.threat += settled.damage
   }
+  const damageKind = context.target.incomingDamageKind(strikeStats.damageKind)
   encounter.statsBook?.recordHitUnit(
     attacker,
     context.target,
-    CombatDamageKind.Spell,
+    damageKind,
     settled.damage,
     Math.max(0, power - settled.damage),
     strikeElement,
@@ -2117,7 +2112,7 @@ function emitEquipmentOnHit(
     targetId: context.target.id,
     damage: settled.damage,
     hit: true,
-    damageKind: CombatDamageKind.Spell,
+    damageKind,
     targetHitpointsAfter: context.target.hitpoints,
     critical: false,
     break: false,
@@ -2404,10 +2399,11 @@ function resolveAttack(
   context.damage = settled.damage
   context.actualDamage = settled.actual
   let dealtDirectDamage = context.hit && context.damage > 0
+  const damageKind = target.incomingDamageKind(attackStats.damageKind)
   encounter.statsBook?.recordHitUnit(
     attacker,
     target,
-    context.attackStats.damageKind,
+    damageKind,
     context.damage,
     context.hit ? Math.max(0, context.rawDamage - context.damage) : 0,
     context.attackStats.element,
@@ -2426,7 +2422,7 @@ function resolveAttack(
     targetId: target.id,
     damage: context.damage,
     hit: context.hit,
-    damageKind: context.attackStats.damageKind,
+    damageKind,
     targetHitpointsAfter: target.hitpoints,
     critical: context.critical,
     break: context.broken,
@@ -2551,10 +2547,10 @@ function applyAttackConversion(
   caster: CombatantState,
   conversion: NonNullable<ReturnType<typeof abilityAttackConversion>>,
 ): void {
-  const effective = caster.effectiveStats
-  const stacks = normalizeBuffStacks(Math.max(0, conversion.fromPhysical ? effective.attackPower : effective.spellAttack)
-    * conversion.ratio)
   const carry = {
+    ...conversion,
+    stacks: 1,
+    effects: null,
     expiresAtSeconds: encounter.elapsedSeconds + 60,
     resetOnWave: false,
     missingHitpointsPerStack: 0,
@@ -2563,20 +2559,7 @@ function applyAttackConversion(
   }
   const apply = () => {
     if (!caster.isAlive) return
-    if (stacks > 0) caster.setBuff({
-      ...carry,
-      buffId: conversion.gainId,
-      name: conversion.gainName,
-      stacks,
-      effects: [{ channel: conversion.gainChannel, value: 1 }],
-    })
-    caster.setBuff({
-      ...carry,
-      buffId: conversion.suppressionId,
-      name: conversion.suppressionName,
-      stacks: 1,
-      effects: [{ channel: conversion.suppressionChannel, value: -999.99 }],
-    })
+    caster.setBuff(carry)
     caster.syncDerivedStacks()
   }
   const wave = getActiveWave(encounter)
@@ -3726,10 +3709,11 @@ function executeSingleShengjiZhanfang(
     applyRanhun(caster, foe, strikeElement, settled.actual, at, encounter)
     if (wave) wave.addThreatDelta(caster, settled.damage)
     else caster.threat += settled.damage
+    const damageKind = foe.incomingDamageKind(strikeStats.damageKind)
     encounter.statsBook?.recordHitUnit(
       caster,
       foe,
-      CombatDamageKind.Spell,
+      damageKind,
       settled.damage,
       Math.max(0, stacks - settled.damage),
       strikeElement,
@@ -3741,7 +3725,7 @@ function executeSingleShengjiZhanfang(
       targetId: foe.id,
       damage: settled.damage,
       hit: true,
-      damageKind: CombatDamageKind.Spell,
+      damageKind,
       targetHitpointsAfter: foe.hitpoints,
       critical: false,
       break: false,

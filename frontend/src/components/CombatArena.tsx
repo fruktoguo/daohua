@@ -32,7 +32,7 @@ import {
   resolveActionFoundationCost,
 } from '../game/actionCalculations'
 import type { ResourceYieldKind } from '../game/actionCalculations'
-import type { ActionDefinition, Buff, CharacterVisual, CombatAbilityDefinition, CombatAbilitySlot, CombatActionState, CombatAttributes, CombatBuffEntry, CombatRecentEvent, EquippedItem, ExpeditionAlly, ExpeditionDuel, ExpeditionEnemy, ExpeditionProgress, MonsterDropDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
+import type { ActionDefinition, Buff, CharacterVisual, CombatAbilityDefinition, CombatAbilitySlot, CombatActionState, CombatAttributes, CombatRecentEvent, EquippedItem, ExpeditionAlly, ExpeditionDuel, ExpeditionEnemy, ExpeditionProgress, MonsterDropDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
 import { gameClient } from '../network/gameClient'
 import { fetchLiveCombatStats, type CombatStatsSide } from '../network/apiClient'
 import { getSessionGeneration } from '../network/sessionState'
@@ -885,7 +885,7 @@ function ArenaBuffTooltipCard({
   )
 }
 
-import { isHarmfulBuffEffect } from '../game/buffChannels'
+import { combatBuffToBuff, isHarmfulBuffEffect, playerDisplayBuffs as mergePlayerBuffs } from '../game/buffChannels'
 
 /**
  * 战场 Buff 方块组件 (ArenaBuffSquare)
@@ -2408,45 +2408,6 @@ interface AllyDisplayState {
 }
 
 /**
- * 战内 Buff → 展示 Buff 形状：战斗中到期时刻换算到服务端时钟域；波间只展示冻结的剩余秒数。
- * 永驻哨兵（>1e15 剩余）按常驻展示。
- */
-const WAVE_PERMANENT_THRESHOLD_SECONDS = 900_000
-
-function hasOutOfCombatRecoveryEffect(effects: CombatBuffEntry['effects']): boolean {
-  if (!effects || effects.length === 0) return false
-  for (const effect of effects) {
-    if (effect.value !== 0
-      && (effect.channel === 'hpRegen'
-        || effect.channel === 'mpRegen'
-        || effect.channel === 'hpRegenPostRatio'
-        || effect.channel === 'mpRegenPostRatio')) {
-      return true
-    }
-  }
-  return false
-}
-
-function combatBuffToBuff(entry: CombatBuffEntry, battleElapsedSeconds: number, serverNowUnixMilliseconds: number, freeze = false): ArenaBuff {
-  const remaining = Math.max(0, entry.expiresAtSeconds - battleElapsedSeconds)
-  const isPermanent =
-    !Number.isFinite(entry.expiresAtSeconds) ||
-    entry.expiresAtSeconds >= WAVE_PERMANENT_THRESHOLD_SECONDS ||
-    remaining >= WAVE_PERMANENT_THRESHOLD_SECONDS
-  // 回复类 Buff（含 hpRegen/mpRegen 等 5s 回复通道）在寻怪期照常生效并倒计时，纯战斗类 Buff 寻怪期冻结定格。
-  const shouldFreeze = freeze && !hasOutOfCombatRecoveryEffect(entry.effects)
-  return {
-    buffId: entry.buffId,
-    name: entry.name,
-    stacks: entry.stacks,
-    expiresAtUnixSeconds: isPermanent ? 1e15 : serverNowUnixMilliseconds / 1000 + remaining,
-    frozenRemainingSeconds: !isPermanent && shouldFreeze ? remaining : undefined,
-    effects: entry.effects,
-    statRatios: entry.statRatios ?? null,
-  }
-}
-
-/**
  * 由战斗时钟合成出手行动条：服务端下发的是下一次出手的战斗时刻（秒），
  * 用排定的时长和剩余时间反推已耗时，供 SmoothActionFill/ActionCountdownBadge 平滑推进。
  * completesAtUnixMilliseconds 必须落在服务端时钟域：ArenaActor 的出手动画调度
@@ -2961,16 +2922,9 @@ export const CombatArena = memo(function CombatArena({
   const playerThreat = expedition?.playerThreat ?? null
   // 玩家展示 Buff：以远征战内/携带列表为准，战外持久 Buff 按 buffId 去重后补充。
   const freezeCombatBuffs = expedition?.phase !== 'combat' && expedition?.phase !== 'duel'
-  const playerDisplayBuffs = useMemo<Buff[]>(() => {
-    const combatBuffs = expedition?.playerBuffs
-    if (!combatBuffs || combatBuffs.length === 0) return buffs
-    const battleElapsed = expedition?.battleElapsedSeconds ?? 0
-    const combatIds = new Set(combatBuffs.map(entry => entry.buffId))
-    return [
-      ...combatBuffs.map(entry => combatBuffToBuff(entry, battleElapsed, queueServerTimeMs, freezeCombatBuffs)),
-      ...buffs.filter(buff => !combatIds.has(buff.buffId)),
-    ]
-  }, [buffs, expedition?.playerBuffs, expedition?.battleElapsedSeconds, queueServerTimeMs, freezeCombatBuffs])
+  const playerDisplayBuffs = useMemo(() => mergePlayerBuffs(buffs, expedition?.playerBuffs,
+    expedition?.battleElapsedSeconds ?? 0, queueServerTimeMs, freezeCombatBuffs),
+  [buffs, expedition?.playerBuffs, expedition?.battleElapsedSeconds, queueServerTimeMs, freezeCombatBuffs])
   const phase = expedition?.phase ?? (isTravel ? 'travel' : isLifeAction ? 'life-action' : 'idle')
   const isDuelPhase = phase === 'duel'
 

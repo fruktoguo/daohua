@@ -47,6 +47,8 @@ public static class CombatTraitRules
     public const string YixingBuffId = "buff.yixing", JianyuxinTraitId = "trait.jianyuxin";
     /// <summary>火神特质标识。</summary>
     public const string HuoshenTraitId = "trait.huoshen";
+    /// <summary>适应装甲：法抗与术法减免并入物理防御，仅在受击侧改变伤害大类。</summary>
+    public const string ShiyingZhuangjiaTraitId = "trait.shiyingzhuangjia";
     /// <summary>阵法大师特质标识。</summary>
     public const string ZhenfadashiTraitId = "trait.zhenfadashi";
     /// <summary>符法·疾特质标识。</summary>
@@ -296,6 +298,11 @@ public static class CombatTraitRules
     /// <summary>解析携带「火神」特质后的实际伤害五行属性（仅覆写/附加元素，不改变伤害大类）。</summary>
     public static CombatElement ResolveDamageElement(IReadOnlyList<string>? traits, CombatElement baseElement)
         => ContainsTrait(traits, HuoshenTraitId) ? CombatElement.Fire : baseElement;
+
+    /// <summary>按目标裁定承伤和战报大类，不回写群攻共享的攻击面板。</summary>
+    public static CombatDamageKind IncomingDamageKind(CombatantState target, CombatDamageKind kind)
+        => kind == CombatDamageKind.Spell && ContainsTrait(target.Stats.Traits, ShiyingZhuangjiaTraitId)
+            ? CombatDamageKind.Physical : kind;
 
     /// <summary>解析符箓冷却加速点数（符法·疾：基础 400 点即冷却减少 80%，每级 +5% 线性成长）。</summary>
     public static double TalismanCooldownSpeedPoints(IReadOnlyList<string>? traits, IReadOnlyDictionary<string, int>? traitLevels = null)
@@ -754,6 +761,8 @@ public static class CombatTraitRules
         Add(new(JianyuxinTraitId, "剑与心", 5, 12, [Survival], ["yixing", "threat", "skill", "physical-attack", "spell-attack"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.05, ["spellAttack"] = 0.05 },
             Description: "剑随意动，心御其锋。拥有「移形」时，伤害型技能的主要目标无视威胁随机选取。物理攻击与术法攻击各提升 5%"));
+        Add(new(ShiyingZhuangjiaTraitId, "适应装甲", 5, 12, [Survival], ["armor", "resistance", "damage-reduction", "receiving-hit"],
+            Description: "法抗全部转为护甲，术法减伤和固定术法减免全部转为对应物理减免。受到的术法伤害转为物理伤害，五行不变。"));
         Add(new(HuoshenTraitId, "火神", 5, 12, [Mishu], ["fire", "element-conversion", "damage-bonus"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["fireDamageBonusPoints"] = 10 },
             Description: "火焰尊主，万法归炎。自身造成的所有伤害转为火属性（保留物理、术法与真实伤害类别）。火属性增伤提升 10%"));

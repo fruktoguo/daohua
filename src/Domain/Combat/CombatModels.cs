@@ -507,6 +507,7 @@ public sealed class CombatantState
     private double[]? _buffTotals;
     private bool _buffRegenPending;
     private bool _buffTick1sPending;
+    private string? _conversionId;
     private CombatantStats? _effectiveStatsCache;
 
     /// <summary>Buff 列表（含层数）变更后的统一失效入口：聚合数组、折叠面板缓存一并作废，并立即唤醒同单位已缓存的 Buff 条件槽位，避免同相位内紧接决策命中过期判定。</summary>
@@ -572,16 +573,20 @@ public sealed class CombatantState
     private static double[] AccumulateBuffTotals(
         IReadOnlyList<CombatBuffState> buffs,
         out bool regenPending,
-        out bool tick1sPending)
+        out bool tick1sPending,
+        out string? conversionId)
     {
         var totals = new double[BuffEffectRegistry.ChannelCount];
         regenPending = false;
         tick1sPending = false;
+        conversionId = null;
         for (var i = 0; i < buffs.Count; i++)
         {
             var buff = buffs[i];
             if (buff.Stacks > 0 && buff.BuffId == CombatTraitRules.ShengjiZhanfangBuffId)
                 tick1sPending = true;
+            if (buff.Stacks > 0 && AttackConversionRules.IsConversionBuff(buff.BuffId))
+                conversionId = buff.BuffId;
             var effects = buff.Effects;
             if (effects is null) continue;
             for (var j = 0; j < effects.Count; j++)
@@ -609,7 +614,7 @@ public sealed class CombatantState
     private double[] EnsureBuffTotals()
     {
         if (_buffTotals is not null) return _buffTotals;
-        var totals = AccumulateBuffTotals(Buffs, out var regenPending, out var tick1sPending);
+        var totals = AccumulateBuffTotals(Buffs, out var regenPending, out var tick1sPending, out _conversionId);
         _buffRegenPending = regenPending;
         _buffTick1sPending = tick1sPending;
         return _buffTotals = totals;
@@ -666,39 +671,17 @@ public sealed class CombatantState
     /// <summary>
     /// 折叠战内 Buff 后的实际参战面板：攻击力/命中/暴击按层数加成，双抗按 <see cref="BuffEffectChannel.ResistancePoints"/>
     /// 合计缩放（Linear，-400 点 ≡ ×0.2），普通属性后段比率统一走正乘负除软着陆。伤害、命中与暴击判定一律读本面板。
-    /// 无 Buff 时零成本直读静态面板；有 Buff 时走脏标记缓存（Buff/层数/面板变更点统一失效）。
+    /// 无 Buff、阶段加速及常驻派生时直读静态面板；其余走脏标记缓存。
     /// </summary>
     public CombatantStats EffectiveStats
     {
         get
         {
-            if (Buffs.Count == 0 && PhaseActionSpeedBonusPoints == 0) return Stats;
             if (_effectiveStatsCache is not null) return _effectiveStatsCache;
+            var armor = CombatTraitRules.ContainsTrait(Stats.Traits, CombatTraitRules.ShiyingZhuangjiaTraitId);
+            if (Buffs.Count == 0 && PhaseActionSpeedBonusPoints == 0 && !armor) return Stats;
             var totals = EnsureBuffTotals();
-            var resistanceTotal = totals[(int)BuffEffectChannel.ResistancePoints];
-            var resistance = resistanceTotal == 0 ? 1
-                : PercentValue.Multiplier(resistanceTotal, PercentCurveMode.Linear);
-            return _effectiveStatsCache = Stats with
-            {
-                AttackPower = Math.Max(0, (Stats.AttackPower + totals[(int)BuffEffectChannel.AttackPower] + totals[(int)BuffEffectChannel.ConvertedAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.AttackPowerPostRatio])),
-                SpellAttack = Math.Max(0, (Stats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio])),
-                Accuracy = Math.Max(0, Stats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
-                Critical = Math.Max(0, (Stats.Critical + totals[(int)BuffEffectChannel.Critical]) * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
-                ActionSpeedPoints = Stats.ActionSpeedPoints + PhaseActionSpeedBonusPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
-                CriticalDamagePoints = Stats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
-                BasicAttackBonusPoints = Stats.BasicAttackBonusPoints + totals[(int)BuffEffectChannel.BasicAttackBonusPoints],
-                SkillBonusPoints = Stats.SkillBonusPoints + totals[(int)BuffEffectChannel.SkillBonusPoints],
-                BreakPower = Math.Max(0, Stats.BreakPower + totals[(int)BuffEffectChannel.BreakPower]),
-                Effects = Stats.Effects with
-                {
-                    HealingBonusPoints = Stats.Effects.HealingBonusPoints + totals[(int)BuffEffectChannel.HealingBonusPoints],
-                    DamageReflectPoints = Math.Max(0, Stats.Effects.DamageReflectPoints + totals[(int)BuffEffectChannel.DamageReflectPoints])
-                },
-                Defense = Math.Max(0, Stats.Defense * resistance * PostSoftRatio(totals[(int)BuffEffectChannel.DefensePostRatio])),
-                MagicResistance = Math.Max(0, Stats.MagicResistance * resistance * PostSoftRatio(totals[(int)BuffEffectChannel.MagicResistancePostRatio])),
-                Evasion = Math.Max(0, (Stats.Evasion + totals[(int)BuffEffectChannel.Evasion]) * PostSoftRatio(totals[(int)BuffEffectChannel.EvasionPostRatio])),
-                ParryResolve = Math.Max(0, Stats.ParryResolve * PostSoftRatio(totals[(int)BuffEffectChannel.ParryPostRatio]))
-            };
+            return _effectiveStatsCache = FoldStats(Stats, totals, _conversionId, armor, PhaseActionSpeedBonusPoints);
         }
     }
 
@@ -720,46 +703,79 @@ public sealed class CombatantState
     {
         ArgumentNullException.ThrowIfNull(baseStats);
         var hasBuffs = buffs is { Count: > 0 };
-        if (!hasBuffs && threatBonusPoints == 0 && bonusAbsorptionPoints == 0)
+        var armor = CombatTraitRules.ContainsTrait(baseStats.Traits, CombatTraitRules.ShiyingZhuangjiaTraitId);
+        if (!hasBuffs && !armor && threatBonusPoints == 0 && bonusAbsorptionPoints == 0)
             return baseStats;
 
+        string? conversionId = null;
         var totals = hasBuffs
-            ? AccumulateBuffTotals(buffs!, out _, out _)
+            ? AccumulateBuffTotals(buffs!, out _, out _, out conversionId)
             : new double[BuffEffectRegistry.ChannelCount];
-        var resistanceTotal = totals[(int)BuffEffectChannel.ResistancePoints];
-        var resistance = resistanceTotal == 0
-            ? 1.0
-            : PercentValue.Multiplier(resistanceTotal, PercentCurveMode.Linear);
-        return baseStats with
+        var effective = FoldStats(baseStats, totals, conversionId, armor, 0);
+        // 以下通道在战斗中于各结算点单独读取，只有展示面板需要提前合并。
+        return effective with
         {
-            AttackPower = Math.Max(0, (baseStats.AttackPower + totals[(int)BuffEffectChannel.AttackPower] + totals[(int)BuffEffectChannel.ConvertedAttackPower])
-                * PostSoftRatio(totals[(int)BuffEffectChannel.AttackPowerPostRatio])),
-            SpellAttack = Math.Max(0, (baseStats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio])),
-            Accuracy = Math.Max(0, baseStats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
-            Critical = Math.Max(0, (baseStats.Critical + totals[(int)BuffEffectChannel.Critical])
-                * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
             AttackSpeedPoints = baseStats.AttackSpeedPoints + totals[(int)BuffEffectChannel.AttackSpeedPoints],
-            ActionSpeedPoints = baseStats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
-            CriticalDamagePoints = baseStats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
-            BasicAttackBonusPoints = baseStats.BasicAttackBonusPoints + totals[(int)BuffEffectChannel.BasicAttackBonusPoints],
-            SkillBonusPoints = baseStats.SkillBonusPoints + totals[(int)BuffEffectChannel.SkillBonusPoints],
-            BreakPower = Math.Max(0, baseStats.BreakPower + totals[(int)BuffEffectChannel.BreakPower]),
             TotalDamageBonusPoints = baseStats.TotalDamageBonusPoints + totals[(int)BuffEffectChannel.DamageBonusPoints],
             DamageAbsorptionPoints = baseStats.DamageAbsorptionPoints + bonusAbsorptionPoints + totals[(int)BuffEffectChannel.DamageAbsorptionPoints],
             ThreatBonusPoints = baseStats.ThreatBonusPoints + threatBonusPoints + totals[(int)BuffEffectChannel.ThreatPoints],
             HpRegen = (baseStats.HpRegen + totals[(int)BuffEffectChannel.HpRegen])
                 * (1 + totals[(int)BuffEffectChannel.HpRegenPostRatio]),
             MpRegen = (baseStats.MpRegen + totals[(int)BuffEffectChannel.MpRegen])
-                * (1 + totals[(int)BuffEffectChannel.MpRegenPostRatio]),
+                * (1 + totals[(int)BuffEffectChannel.MpRegenPostRatio])
+        };
+    }
+
+    /// <summary>不可变的单层派生输入。来源已吃自身战斗倍率，始终不含额外值和归零裁决。</summary>
+    private readonly record struct StatInput(double Regular, double PostRatio, double SharedRatio = 1)
+    {
+        public double Source => Resolve(0);
+
+        public double Resolve(double extra, bool suppressed = false)
+            => suppressed ? 0 : Math.Max(0, (Regular + extra) * SharedRatio * PostSoftRatio(PostRatio));
+    }
+
+    private static CombatantStats FoldStats(CombatantStats baseStats, double[] totals, string? conversionId,
+        bool armor, double phaseSpeed)
+    {
+        var resistanceTotal = totals[(int)BuffEffectChannel.ResistancePoints];
+        var resistance = resistanceTotal == 0
+            ? 1.0
+            : PercentValue.Multiplier(resistanceTotal, PercentCurveMode.Linear);
+        var physical = new StatInput(baseStats.AttackPower + totals[(int)BuffEffectChannel.AttackPower],
+            totals[(int)BuffEffectChannel.AttackPowerPostRatio]);
+        var spell = new StatInput(baseStats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower],
+            totals[(int)BuffEffectChannel.SpellAttackPostRatio]);
+        var defense = new StatInput(baseStats.Defense, totals[(int)BuffEffectChannel.DefensePostRatio], resistance);
+        var magic = new StatInput(baseStats.MagicResistance, totals[(int)BuffEffectChannel.MagicResistancePostRatio], resistance);
+        var yin = conversionId == AttackConversionRules.YinId;
+        var yang = conversionId == AttackConversionRules.YangId;
+        var extraPhysical = totals[(int)BuffEffectChannel.ConvertedAttackPower]
+            + (yang ? Math.Floor(spell.Source * 0.15 + 1e-9) : 0);
+        var extraSpell = yin ? Math.Floor(physical.Source * 0.30 + 1e-9) : 0;
+        return baseStats with
+        {
+            AttackPower = physical.Resolve(extraPhysical, yin),
+            SpellAttack = spell.Resolve(extraSpell, yang),
+            Defense = defense.Resolve(armor ? magic.Source : 0),
+            MagicResistance = magic.Resolve(0, armor),
+            PhysicalDamageReductionPoints = baseStats.PhysicalDamageReductionPoints + (armor ? baseStats.SpellDamageReductionPoints : 0),
+            SpellDamageReductionPoints = armor ? 0 : baseStats.SpellDamageReductionPoints,
+            FixedPhysicalDamageReduction = baseStats.FixedPhysicalDamageReduction + (armor ? baseStats.FixedSpellDamageReduction : 0),
+            FixedSpellDamageReduction = armor ? 0 : baseStats.FixedSpellDamageReduction,
+            Accuracy = Math.Max(0, baseStats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
+            Critical = Math.Max(0, (baseStats.Critical + totals[(int)BuffEffectChannel.Critical])
+                * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
+            ActionSpeedPoints = baseStats.ActionSpeedPoints + phaseSpeed + totals[(int)BuffEffectChannel.ActionSpeedPoints],
+            CriticalDamagePoints = baseStats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
+            BasicAttackBonusPoints = baseStats.BasicAttackBonusPoints + totals[(int)BuffEffectChannel.BasicAttackBonusPoints],
+            SkillBonusPoints = baseStats.SkillBonusPoints + totals[(int)BuffEffectChannel.SkillBonusPoints],
+            BreakPower = Math.Max(0, baseStats.BreakPower + totals[(int)BuffEffectChannel.BreakPower]),
             Effects = baseStats.Effects with
             {
                 HealingBonusPoints = baseStats.Effects.HealingBonusPoints + totals[(int)BuffEffectChannel.HealingBonusPoints],
                 DamageReflectPoints = Math.Max(0, baseStats.Effects.DamageReflectPoints + totals[(int)BuffEffectChannel.DamageReflectPoints])
             },
-            Defense = Math.Max(0, baseStats.Defense * resistance
-                * PostSoftRatio(totals[(int)BuffEffectChannel.DefensePostRatio])),
-            MagicResistance = Math.Max(0, baseStats.MagicResistance * resistance
-                * PostSoftRatio(totals[(int)BuffEffectChannel.MagicResistancePostRatio])),
             Evasion = Math.Max(0, (baseStats.Evasion + totals[(int)BuffEffectChannel.Evasion])
                 * PostSoftRatio(totals[(int)BuffEffectChannel.EvasionPostRatio])),
             ParryResolve = Math.Max(0, baseStats.ParryResolve

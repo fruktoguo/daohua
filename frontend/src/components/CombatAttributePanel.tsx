@@ -154,16 +154,18 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
     const bonusPrefix = b >= 0 ? '+' : ''
     return `${bonusPrefix}${formatNumber(b)} / ${formatNumber(r)}`
   }
+  // 归零也是转换结果。只控制行是否可见，数值直接读最终面板。
+  const armorConversion = attributes.traits?.includes('trait.shiyingzhuangjia') ?? false
   const fixedBoostReducePill = (key: string, bonus: number, reduction: number, tone: PillTone) =>
     pill(key, fixedBoostReduceText(bonus, reduction), tone,
-      !atDefault(bonus) || !atDefault(reduction))
+      !atDefault(bonus) || !atDefault(reduction) || (key === 'fixedSpellBoostReduce' && armorConversion))
 
   // 默认值隐藏判定：点数类修饰与基础数值默认 0；增减伤对两侧皆默认才隐藏。
   const atDefault = (points: number) => Math.abs(points) < DEFAULT_EPSILON
   const pill = (key: string, value: string | number, tone: PillTone, visible = true): AttrPill =>
     ({ key, value, tone, atDefault: !visible })
-  const rawPill = (key: string, raw: number, tone: PillTone) =>
-    pill(key, Math.floor(raw), tone, !atDefault(raw))
+  const rawPill = (key: string, raw: number, tone: PillTone, showZero = false) =>
+    pill(key, Math.floor(raw), tone, showZero || !atDefault(raw))
   const pointsPill = (key: string, points: number, tone: PillTone) =>
     pill(key, pointsText(points), tone, !atDefault(points))
   const linearPill = (key: string, points: number, tone: PillTone, decimals = 0) =>
@@ -172,7 +174,7 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
     pill(key, nonLinearText(points), tone, !atDefault(points))
   const boostReducePill = (key: string, bonus: number, reduction: number, tone: PillTone) =>
     pill(key, boostReduceText(bonus, reduction), tone,
-      !atDefault(bonus) || !atDefault(reduction))
+      !atDefault(bonus) || !atDefault(reduction) || (key === 'spellBoostReduce' && armorConversion))
 
   // 基础组：气血/灵力/回复 → 攻防 → 博弈对抗点数
   const baseRows: AttrPill[][] = [
@@ -180,10 +182,10 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
       rawPill('mp', attributes.maxManapoints, 'cyan'),
       rawPill('hpRegen', attributes.hpRegenPerFiveSeconds, 'emerald'),
       rawPill('mpRegen', attributes.mpRegenPerFiveSeconds, 'cyan')],
-    [rawPill('physAtk', attributes.physicalAttack, 'crimson'),
-      rawPill('spellAtk', attributes.spellAttack, 'indigo'),
+    [rawPill('physAtk', attributes.physicalAttack, 'crimson', buffs.some(b => b.buffId === 'buff.shuangji-yin')),
+      rawPill('spellAtk', attributes.spellAttack, 'indigo', buffs.some(b => b.buffId === 'buff.shuangji-yang')),
       rawPill('armor', attributes.armor, 'bronze'),
-      rawPill('magicRes', attributes.magicResistance, 'violet')],
+      rawPill('magicRes', attributes.magicResistance, 'violet', armorConversion)],
     [pointsPill('accuracy', attributes.accuracy, 'sky'),
       pointsPill('evasion', attributes.evasion, 'teal'),
       pointsPill('crit', attributes.critical, 'gold'),

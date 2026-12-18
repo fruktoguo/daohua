@@ -18,6 +18,7 @@ internal static class CombatFormationReactions
         CombatantState Target,
         double Damage,
         double Unmitigated,
+        CombatDamageKind IncomingKind,
         CombatElement Element);
 
     /// <summary>
@@ -180,9 +181,9 @@ internal static class CombatFormationReactions
             TotalDamageBonusPoints = damageBonusPoints
         };
         var unmitigated = rawDamage * PercentValue.Multiplier(damageBonusPoints, PercentCurveMode.Linear);
-        var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(
-            strikeStats, target, isTalismanOrFormation: true, encounter: encounter));
-        return new PlannedXuejiBurst(caster, target, damage, unmitigated, strikeElement);
+        var damage = DeterministicCombatEngine.ResolveStrikeDamage(
+            strikeStats, target, out var incomingKind, isTalismanOrFormation: true, encounter: encounter);
+        return new PlannedXuejiBurst(caster, target, damage, unmitigated, incomingKind, strikeElement);
     }
 
     /// <summary>将一次已快照的血祭爆发落账，禁止为任何单位的「血祭」再次充能。</summary>
@@ -211,14 +212,14 @@ internal static class CombatFormationReactions
                 accumulateXueji: false);
             CombatTraitReactions.ApplyRanhun(caster, target, burst.Element, settled.Actual, atSeconds, encounter);
             caster.Threat += settled.Damage;
-            encounter.StatsBook?.RecordHit(caster, target, CombatDamageKind.Spell,
+            encounter.StatsBook?.RecordHit(caster, target, burst.IncomingKind,
                 settled.Damage, Math.Max(0, burst.Unmitigated - settled.Damage), CombatFormationRules.XuejiFormationItemId);
             encounter.ActionRecorder?.RecordDamage(caster, target, DuelRecordEffectKind.FormationStrike,
-                CombatDamageKind.Spell, burst.Element, DuelRecordHitMark.Hit, settled.Damage,
+                burst.IncomingKind, burst.Element, DuelRecordHitMark.Hit, settled.Damage,
                 CombatFormationRules.XuejiFormationItemId,
                 targetDowned: wasTargetAlive && !target.IsAlive);
             var ev = new CombatEvent(atSeconds, caster.Id, target.Id,
-                settled.Damage, true, CombatDamageKind.Spell, target.Hitpoints)
+                settled.Damage, true, burst.IncomingKind, target.Hitpoints)
             {
                 AbilityId = CombatFormationRules.XuejiFormationItemId,
                 AttackerManapointsAfter = caster.Manapoints,

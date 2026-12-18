@@ -46,8 +46,7 @@ public sealed class Round41DomainFixesTests
             0d,
             Buffs:
             [
-                new CombatBuffState("buff.shuangji-yin", 40d, 120d, "双极·阴"),
-                new CombatBuffState("buff.shuangji-yin-suppression", 40d, 1d, "双极·物攻压制"),
+                new CombatBuffState("buff.shuangji-yin", 40d, 1d, "双极·阴"),
                 new CombatBuffState("buff.keep-wave", 25d, 2d, "战意")
             ]);
         var enemySnap = new CombatantSnapshot(100d, 0d, 2.0d, 0d, 0d);
@@ -71,8 +70,7 @@ public sealed class Round41DomainFixesTests
         };
         player.Combat.Buffs = new PlayerCombatBuffState(
         [
-            new CombatBuffCarry("buff.shuangji-yin", 35d, 120d, "双极·阴"),
-            new CombatBuffCarry("buff.shuangji-yin-suppression", 35d, 1d, "双极·物攻压制"),
+            new CombatBuffCarry("buff.shuangji-yin", 35d, 1d, "双极·阴"),
             new CombatBuffCarry("buff.normal-carry", 20d, 3d, "护体")
         ]);
         player.ConsumeDirtySections();

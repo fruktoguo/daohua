@@ -876,7 +876,7 @@ internal static partial class ActionExecutionRules
                                 strikeAttacker, liveTargetForFormula);
                             if (isCrit) anyCrit = true;
                             var isTalisman = string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal);
-                            var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit, isTalisman, liveBattle);
+                            var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, liveTargetForFormula, out var incomingKind, isCrit, isTalisman, liveBattle);
                             dmg = ApplyStrikeDamage(player, player.Actions[0], eIdx, dmg, liveBattle, evalCaster, evalFoe, strikeElement);
                             totalDamage += dmg;
                             if (evalFoe.DefinitionId is { } strikeMonsterId
@@ -889,7 +889,7 @@ internal static partial class ActionExecutionRules
                                         ? cloudName
                                         : catalog.CombatMonsters.TryGetValue(strikeMonsterId, out var strikeMonster)
                                             ? strikeMonster.Name : strikeMonsterId);
-                                strikeBook.RecordHit("player", $"monster:{strikeMonsterId}", strike.DamageKind,
+                                strikeBook.RecordHit("player", $"monster:{strikeMonsterId}", incomingKind,
                                     dmg, Math.Max(0, rawPower - dmg), item.Id.Value);
                                 ActionReportBook.FlushCombatStats(player, player.Actions[0].Id);
                             }

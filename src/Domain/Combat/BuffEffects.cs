@@ -122,7 +122,7 @@ public enum BuffEffectChannel : byte
     SkillBonusPoints = 30,
     /// <summary>每层术法攻击固定值加成（PerStack 型，折叠进 EffectiveStats 术攻，如狱火每层 +1 术攻）。</summary>
     SpellAttackPower = 31,
-    /// <summary>双极的物攻固定值，不混入遗留的通用技能威力加成。</summary>
+    /// <summary>额外物攻固定值，不参与二次派生或通用技能威力加成。</summary>
     ConvertedAttackPower = 32,
     /// <summary>术攻后段乘区比率，负向走软除。</summary>
     SpellAttackPostRatio = 33,

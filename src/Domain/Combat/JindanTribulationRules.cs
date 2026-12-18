@@ -106,7 +106,7 @@ public static class CombatDebuffRules
             return false;
         var baseId = BaseBuffId(buff.BuffId);
         if (baseId is JieyunDecayBuffId or KurongJieqiBuffId or ShilingLeiyuBuffId or ChangshengReturnBuffId
-            or AttackConversionRules.YinSuppressionId or AttackConversionRules.YangSuppressionId
+            or AttackConversionRules.YinId or AttackConversionRules.YangId
             or CombatFormationRules.XuejiStackBuffId
             or "buff.yusuzebuda")
             return false;

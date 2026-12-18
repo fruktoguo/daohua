@@ -1,4 +1,5 @@
 import type { GameDataCatalog } from './catalog.ts';
+import { CombatantState } from './combatModels.ts';
 import { compareOrdinal, roundAwayFromZero, TICKS_PER_MILLISECOND } from './math.ts';
 import {
   abilityLevelForExp,
@@ -34,6 +35,7 @@ import {
   resolveWaterSearchSpeedPoints,
   resolveWoodHealingBonusPoints,
   resolveWoodMaxHitpointsRatio,
+  TraitIds,
   type CombatantStats,
   type CombatEffectProfile,
   type LinggenValues,
@@ -1094,12 +1096,23 @@ export function resolveProfiles(
       request.environment.capturedAtUnixSeconds,
     );
     const attributes = resolvePlayerAttributesFromState(state, catalog);
-    const combatantStats = playerAttributesToCombatantStats(attributes, state.combatExperience);
+    // 配置页只展示开战前的终值；实战仍从原始面板入场，不能把派生值写回。
+    const raw = playerAttributesToCombatantStats(attributes, state.combatExperience);
+    const combatantStats = raw.traits?.includes(TraitIds.Shiyingzhuangjia)
+      ? new CombatantState(state.playerId, raw).effectiveStats : raw;
     return {
       memberIndex: index,
       playerId: state.playerId,
       displayName: state.displayName,
-      attributes,
+      attributes: {
+        ...attributes,
+        armor: combatantStats.defense,
+        magicResistance: combatantStats.magicResistance,
+        physicalDamageReductionPoints: combatantStats.physicalDamageReductionPoints,
+        spellDamageReductionPoints: combatantStats.spellDamageReductionPoints,
+        fixedPhysicalDamageReduction: combatantStats.fixedPhysicalDamageReduction,
+        fixedSpellDamageReduction: combatantStats.fixedSpellDamageReduction,
+      },
       combatantStats,
     };
   });

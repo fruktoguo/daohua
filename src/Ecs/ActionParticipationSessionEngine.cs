@@ -984,7 +984,7 @@ public sealed class ActionParticipationSessionEngine
                         var isCrit = DeterministicCombatEngine.RollTalismanCrit(_battle.Seed, allySide, rollBase + eIdx, caster, foe);
                         if (isCrit) anyCrit = true;
                         var isTalisman = string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal);
-                        var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, isCrit, isTalisman);
+                        var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, out var incomingKind, isCrit, isTalisman);
                         var settled = CombatItemTags.LandTalisman(_battle, caster, foe, dmg);
                         dmg = settled.Damage;
                         totalDamage += dmg;
@@ -997,7 +997,7 @@ public sealed class ActionParticipationSessionEngine
                             book.Register(attackerKey, _spec.Members[memberIndex].DisplayName);
                             book.Register($"monster:{monsterId}",
                                 _catalog.CombatMonsters.TryGetValue(monsterId, out var monster) ? monster.Name : monsterId);
-                            book.RecordHit(attackerKey, $"monster:{monsterId}", s.DamageKind,
+                            book.RecordHit(attackerKey, $"monster:{monsterId}", incomingKind,
                                 dmg, Math.Max(0, rawPower - dmg), item.Id.Value);
                         }
                     }

@@ -1304,3 +1304,20 @@
   - 将未消费 `social.party_session_inbox.payload -> 'consumableSlots'` 中含 `sustainedExpiresAtUnixSeconds` 的条目按 `to` 时刻折算为 `sustainedRemainingSeconds` 并移除旧键；
   - 写入 `platform.schema_version = 94`。
 - 【离线脚本 / 人工步骤】：无。
+
+## v94 -> v95
+
+- **变更日期**：2026-12-18 13:54:14，关联 [TASK-20261218-01](../tasks/TASK-20261218-01-实时派生与适应装甲.md)。
+- **版本**：`PostgresSchema.Version` 94 → 95，`SectionCodec.CurrentSchemaVersion` 和 `MinReadableSchemaVersion` 65 → 66，无 DDL 或权限变化。
+
+### 1. 变了什么
+
+双极转换由增益、源攻压制两条状态改为一条 `buff.shuangji-yin` 或 `buff.shuangji-yang`，仅一层、不存效果。双极与适应装甲的派生值只在战斗和展示时计算，不写回普通面板或组队定格输入。旧客户端对双极层数和效果的解释已不适用。
+
+### 2. 是否需要处理存量数据
+
+需要。检查 `game.player_state_sections` 和 `platform.section_flush_queue` 的 `combat`、`action_queue`、`loadout`（包括死信）；同步处理 `social.party_sessions` 的 `spec`、`runtime_state` 及 `social.party_session_inbox` 未消费载荷。保留压制的 `expiresAtSeconds` 或 `remainingSeconds`，即使没有增益也恢复方向；只有增益时沿用其时长。方向冲突或载荷校验失败则中止。功法、消耗品及配装预设引用旧压制的 `buff-stacks` 条件改指相应方向；原增益层数阈值保留，但双极现在只有 0/1 层，依赖高层数的条件需玩家重新设置。
+
+### 3. 如果要处理，怎么处理
+
+停写、备份并等待租约释放，按 [0095 离线迁移步骤](../../migrations/README.md#0095-双极转换) 执行 `node migrations/0095_v94_to_v95.mjs`。配套 SQL 与 JSON/Brotli 载荷改写共用同一事务，仅对命中行更新长度和 SHA-256；提交头只取已落盘分段校验和。三处玩家标签升为 66，登记库版本 95，保留原状态版本；可在 v95 幂等重试。

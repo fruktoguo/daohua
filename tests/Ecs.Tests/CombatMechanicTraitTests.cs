@@ -28,7 +28,7 @@ public sealed class CombatMechanicTraitTests
             ("trait.chujian", 3, 8), ("trait.yusuzebuda", 4, 10), ("trait.woyaodashige", 4, 12),
             ("trait.dantiaowang", 5, 16), ("trait.xuyi", 6, 25), ("trait.ranhun", 5, 16),
             ("trait.bukandaowo", 3, 8), ("trait.liweifanfou", 3, 8), ("trait.jianyuxin", 5, 12),
-            ("trait.huoshen", 5, 12)
+            ("trait.huoshen", 5, 12), ("trait.shiyingzhuangjia", 5, 12)
         })
         {
             var definition = CombatTraitRules.AllTraits[id];

@@ -1119,10 +1119,7 @@ function deriveTriggerBuffIds(
     const channelSpec = abilityChannel(ability);
     if (channelSpec) add(channelSpec.buffId);
     const conversion = abilityAttackConversion(ability);
-    if (conversion) {
-      add(conversion.gainId);
-      add(conversion.suppressionId);
-    }
+    if (conversion) add(conversion.buffId);
     if (hasDirectHealing(ability)) continue;
     const onHit = abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs');
     const hasOffensivePayload = onHit.length > 0

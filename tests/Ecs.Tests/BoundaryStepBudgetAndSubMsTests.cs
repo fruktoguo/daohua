@@ -604,7 +604,7 @@ public sealed class BoundaryStepBudgetAndSubMsTests
         first.Expedition = new CombatExpeditionState(
             huntActions[0].CombatEncounterId!, CombatExpeditionPhase.Search, 0, 5, 42L, 0, 100, 100, 50, 50, 0, CombatOutcome.Running)
         {
-            SoloConversionCarry = new([new("buff.shuangji-yin", 20), new("buff.shuangji-yin-suppression", 20)])
+            SoloConversionCarry = new([new("buff.shuangji-yin", 20)])
         };
         multi.Combat.Buffs = new([new("buff.test-carry", 15, Stacks: 2)]);
         var versionBefore = multi.StateVersion;
@@ -628,7 +628,7 @@ public sealed class BoundaryStepBudgetAndSubMsTests
         only.Expedition = new CombatExpeditionState(
             huntActions[0].CombatEncounterId!, CombatExpeditionPhase.Search, 0, 5, 42L, 0, 100, 100, 50, 50, 0, CombatOutcome.Running)
         {
-            SoloConversionCarry = new([new("buff.shuangji-yin", 20), new("buff.shuangji-yin-suppression", 20)])
+            SoloConversionCarry = new([new("buff.shuangji-yin", 20)])
         };
         single.Combat.Buffs = new([new("buff.test-carry", 15, Stacks: 2)]);
         var singleVersionBefore = single.StateVersion;

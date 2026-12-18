@@ -347,7 +347,7 @@ test('GA-FIX-20261214-06..12: source contracts, narrow Zustand selectors, wave-p
   // GA-FIX-20261214-10: positive-value debuff channels & 900_000s wave-permanent sentinel
   assert.match(buffChannelsSrc, /export const POSITIVE_VALUE_DEBUFF_CHANNELS/)
   assert.match(buffChannelsSrc, /export function isHarmfulBuffEffect\(/)
-  assert.match(arenaSrc, /WAVE_PERMANENT_THRESHOLD_SECONDS = 900_000/)
+  assert.match(buffChannelsSrc, /WAVE_PERMANENT_THRESHOLD_SECONDS = 900_000/)
   assert.match(arenaSrc, /isHarmfulBuffEffect\(effect\)/)
   assert.match(effectTooltipSrc, /\(effect\.value < 0 && effect\.channel !== 'threatPoints'\) \|\| isHarmfulBuffEffect\(effect\)/)
   assert.equal((itemDisplaySrc.match(/\(effect\.value < 0 && effect\.channel !== 'threatPoints'\) \|\| isHarmfulBuffEffect\(effect\)/g) ?? []).length, 2)

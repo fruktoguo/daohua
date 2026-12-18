@@ -1649,6 +1649,11 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
     flavor: '机枢垂恩，巧夺天工',
     mechanics: scale => `装备强化灵石消耗翻倍（锁定）；有保护强化失败时有 10% 概率（锁定）消耗 3 倍保护材料保留等级不掉级（余量不足则回退普通保护）；强化成功时有 ${fmtTraitNumber(1 * scale)}% 概率改为直接提升 2 级（受 +20 上限截断）`,
   },
+  'trait.shiyingzhuangjia': {
+    id: 'trait.shiyingzhuangjia', name: '适应装甲', quality: 5, cost: 12,
+    flavor: '万法归甲，百术如刃', localizedDescription: true,
+    mechanics: () => getT()('game.traitMechanics.shiyingzhuangjia'),
+  },
   'trait.shengjizhanfang': {
     id: 'trait.shengjizhanfang', name: '生机绽放', quality: 6, cost: 20,
     flavor: '枯荣一脉，春生亦可夺生', localizedDescription: true,

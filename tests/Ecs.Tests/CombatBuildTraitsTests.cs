@@ -259,7 +259,7 @@ public sealed class CombatBuildTraitsTests
     [Fact]
     public async Task ConversionCarryFreezesDuringSearchAndOnlyReturnsToTheOwningAction()
     {
-        const string gain = "buff.shuangji-yang", suppression = "buff.shuangji-yang-suppression";
+        const string gain = "buff.shuangji-yang";
         const string dungeonId = "dungeon.qingyun-secret-gorge";
         var from = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
         var entry = from.AddSeconds(DungeonDefinition.InitialSearchSeconds);
@@ -283,11 +283,7 @@ public sealed class CombatBuildTraitsTests
                 PlayerState = active.PlayerState! with
                 {
                     NextAttackAtSeconds = 0.1,
-                    Buffs =
-                    [
-                        new(gain, 2, 300, Effects: [new(BuffEffectChannel.ConvertedAttackPower, 1)]),
-                        new(suppression, 2, Effects: [new(BuffEffectChannel.SpellAttackPostRatio, -999.99)])
-                    ]
+                    Buffs = [new(gain, 2)]
                 },
                 Enemies = [foe with { State = foe.State with { Hitpoints = 0.01, PendingSkillIndex = -1, NextAttackAtSeconds = 100 } }]
             }
@@ -303,7 +299,7 @@ public sealed class CombatBuildTraitsTests
         Assert.Equal(CombatExpeditionPhase.Search, search.Phase);
         Assert.Empty(state.Combat.Buffs.Buffs);
         var carry = Assert.IsType<PlayerCombatBuffState>(search.SoloConversionCarry);
-        Assert.Equal(2, carry.Buffs.Count);
+        Assert.Equal(gain, Assert.Single(carry.Buffs).BuffId);
         Assert.All(carry.Buffs, b => Assert.Equal(1.9, b.RemainingSeconds, 8));
 
         var saved = SectionCodec.Encode(state.PlayerId.Value, "action_queue", 1, outOfBattle, state.LastSimulatedAt);
@@ -318,9 +314,8 @@ public sealed class CombatBuildTraitsTests
             var next = Assert.Single(runtime.ExportSnapshot(owner).State.Actions).Expedition!;
             Assert.Equal(CombatExpeditionPhase.Combat, next.Phase);
             Assert.Null(next.SoloConversionCarry);
-            var activePair = next.PlayerState!.Buffs!.Where(b => b.BuffId is gain or suppression).ToArray();
-            Assert.Equal(2, activePair.Length);
-            Assert.All(activePair, buff => Assert.Equal(1.9, buff.ExpiresAtSeconds, 8));
+            var activeDirection = Assert.Single(next.PlayerState!.Buffs!, b => b.BuffId == gain);
+            Assert.Equal(1.9, activeDirection.ExpiresAtSeconds, 8);
         }
 
         var reordered = PlayerAggregate.Restore(state with { Actions = [loaded] });
@@ -333,9 +328,9 @@ public sealed class CombatBuildTraitsTests
             var queue = runtime.ExportSnapshot(owner).State.Actions;
             Assert.Equal(other.Id, queue[0].Id);
             Assert.Equal(CombatExpeditionPhase.Combat, queue[0].Expedition!.Phase);
-            Assert.DoesNotContain(queue[0].Expedition!.PlayerState!.Buffs ?? [], buff => buff.BuffId is gain or suppression);
+            Assert.DoesNotContain(queue[0].Expedition!.PlayerState!.Buffs ?? [], buff => buff.BuffId == gain);
             Assert.Equal(ownerAction, queue[1].Id);
-            Assert.Equal(2, queue[1].Expedition!.SoloConversionCarry!.Buffs.Count);
+            Assert.Equal(gain, Assert.Single(queue[1].Expedition!.SoloConversionCarry!.Buffs).BuffId);
         }
     }
 
@@ -439,12 +434,11 @@ public sealed class CombatBuildTraitsTests
     [Theory]
     [InlineData("yin", "yang", 330)]
     [InlineData("yang", "yin", 300)]
-    public void ConversionSamplesAtCompletionAndLocksBothDirectionsThroughCheckpoint(string direction, string opposite, double stacks)
+    public void ConversionDerivesLiveAndLocksBothDirectionsThroughCheckpoint(string direction, string opposite, double extra)
     {
         var id = $"ability.shuangji-{direction}";
         var otherId = $"ability.shuangji-{opposite}";
         var gainId = $"buff.shuangji-{direction}";
-        var suppressionId = $"{gainId}-suppression";
         var yin = direction == "yin";
         var physical = Strike("ability.test-physical", "physical");
         var spell = Strike("ability.test-spell", "spell");
@@ -452,11 +446,10 @@ public sealed class CombatBuildTraitsTests
         var battle = DeterministicCombatEngine.Start("shuangji", 1, template, [Foe]);
         battle.Player.SetBuff(new("buff.test-legacy", 120, Effects: [new(BuffEffectChannel.AttackPower, 100)]));
         var result = DeterministicCombatEngine.AdvanceTo(battle, 3);
-        Assert.Equal(stacks, battle.Player.BuffStacks(gainId));
-        Assert.Equal(1, battle.Player.BuffStacks(suppressionId));
+        Assert.Equal(1, battle.Player.BuffStacks(gainId));
         Assert.DoesNotContain(result.Events, e => e.AbilityId == otherId);
-        var ad = yin ? 1101 / 1000.99 : 1101 + stacks;
-        var ap = yin ? 2003 + stacks : 2003 / 1000.99;
+        var ad = yin ? 0 : 1101 + extra;
+        var ap = yin ? 2003 + extra : 0;
         Assert.Equal(Mitigated(ad), Assert.Single(result.Events, e => e.AbilityId == "ability.test-physical").Damage, 8);
         Assert.Equal(Mitigated(ap), Assert.Single(result.Events, e => e.AbilityId == "ability.test-spell").Damage, 8);
 
@@ -468,11 +461,11 @@ public sealed class CombatBuildTraitsTests
         Assert.Equal(ad, restored.Player.EffectiveStats.AttackPower, 9);
         Assert.Equal(ap, restored.Player.EffectiveStats.SpellAttack, 9);
         DeterministicCombatEngine.AdvanceTo(restored, 60.999);
-        Assert.Equal(stacks, restored.Player.BuffStacks(gainId));
-        Assert.Equal(1, restored.Player.BuffStacks(suppressionId));
+        Assert.Equal(1, restored.Player.BuffStacks(gainId));
         DeterministicCombatEngine.AdvanceTo(restored, 61);
         Assert.Equal(0, restored.Player.BuffStacks(gainId));
-        Assert.Equal(0, restored.Player.BuffStacks(suppressionId));
+        Assert.Equal(1101, restored.Player.EffectiveStats.AttackPower);
+        Assert.Equal(2003, restored.Player.EffectiveStats.SpellAttack);
     }
 
     [Theory]
@@ -612,10 +605,7 @@ public sealed class CombatBuildTraitsTests
             PlayerState = new CombatantSnapshot(player.Resources.Hitpoints, player.Resources.Manapoints, 1.0, 1, 0,
                 Buffs:
                 [
-                    new CombatBuffState("buff.shuangji-yin", 45.0, 120, "双极·阴", ResetOnWave: false,
-                        Effects: [new(BuffEffectChannel.SpellAttackPower, 1)]),
-                    new CombatBuffState(AttackConversionRules.YinSuppressionId, 45.0, 1, "双极·物攻压制", ResetOnWave: false,
-                        Effects: [new(BuffEffectChannel.AttackPowerPostRatio, AttackConversionRules.SuppressionRatio)])
+                    new CombatBuffState(AttackConversionRules.YinId, 45.0, 1, "双极·阴")
                 ])
         };
 
@@ -630,13 +620,13 @@ public sealed class CombatBuildTraitsTests
 
         Assert.Equal(CombatExpeditionPhase.Duel, head.Expedition.Phase);
         Assert.NotNull(head.Expedition.SoloConversionCarry);
-        Assert.Equal(2, head.Expedition.SoloConversionCarry!.Buffs.Count);
+        Assert.Single(head.Expedition.SoloConversionCarry!.Buffs);
         Assert.All(head.Expedition.SoloConversionCarry.Buffs, b => Assert.Equal(30.0, b.RemainingSeconds, 6));
 
         player.DetachDuel(duelId);
         Assert.Equal(CombatExpeditionPhase.Search, head.Expedition.Phase);
         Assert.NotNull(head.Expedition.SoloConversionCarry);
-        Assert.Equal(2, head.Expedition.SoloConversionCarry!.Buffs.Count);
+        Assert.Single(head.Expedition.SoloConversionCarry!.Buffs);
 
         var changed = player.SetActionAnchor(head.Id, "node.cloud-peak");
         Assert.True(changed);

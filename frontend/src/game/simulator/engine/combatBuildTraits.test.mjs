@@ -6,7 +6,7 @@ import { restoreToState } from './attributeResolver.ts'
 import { buildGameDataCatalog, resolveDungeonClearRewards } from './catalog.ts'
 import { completeCombatAdvanceCore, createCombatSearchState, prepareCombatEntry, restoreCombatBattle } from './combatActionRules.ts'
 import { advanceCombatTo, applyCombatDamage, decideInitialActions, decideNextAction } from './combatEngine.ts'
-import { CombatEncounterState } from './combatModels.ts'
+import { CombatEncounterState, CombatUnitStatsBook, isDebuff } from './combatModels.ts'
 import { addSecondsExactTicks, ticksFromUnixSeconds } from './math.ts'
 import { buildActionParticipantSnapshot, createActionParticipationSpec } from './partySessionEngine.ts'
 import {
@@ -283,7 +283,48 @@ test('预演的行动条按每一跳排定的时长计，速度状态到期只�
   close(pendingActionDurationOf(unit), 1.5)
 })
 
-test('双极取完成面板、成对携带和同刻过期，且阳的独立物攻不串到术法', () => {
+test('适应装甲仅转换受击侧：双抗增益各一次，群攻和持续伤害逐目标分账，五行不变', () => {
+  const spell = { id: 'ability.test-spell', category: 'spell', targetType: 'allEnemies', damageRatio: 1,
+    castMilliseconds: 1000, cooldownMilliseconds: 60000 }
+  const caster = fixture({ spellAttack: 1000, spellDamageBonusPoints: 50, physicalDamageBonusPoints: 500,
+    fixedSpellDamageBonus: 7, fixedPhysicalDamageBonus: 777, traits: [TraitIds.Huoshen] }, [slot(spell)])
+  const defenses = { defense: 100, magicResistance: 20, physicalDamageReductionPoints: 25,
+    spellDamageReductionPoints: 75, fixedPhysicalDamageReduction: 10, fixedSpellDamageReduction: 5 }
+  const battle = CombatEncounterState.create('armor', 1n, caster, [
+    fixture({ ...defenses, traits: [TraitIds.Shiyingzhuangjia] }), fixture(defenses),
+  ])
+  battle.statsBook = new CombatUnitStatsBook()
+  const [armored, plain] = battle.enemies
+  assert.equal(armored.effectiveStats.defense, 120)
+  assert.equal(armored.incomingDamageKind(CombatDamageKind.True), CombatDamageKind.True)
+  armored.setBuff(buff('buff.test-resistance', BuffEffectChannel.ResistancePoints, 50))
+  armored.setBuff(buff('buff.test-resist', BuffEffectChannel.MagicResistancePostRatio, 1))
+  armored.setBuff(buff('buff.test-armor', BuffEffectChannel.DefensePostRatio, -1))
+  const a = armored.effectiveStats
+  assert.deepEqual([a.defense, a.magicResistance, a.physicalDamageReductionPoints, a.spellDamageReductionPoints,
+    a.fixedPhysicalDamageReduction, a.fixedSpellDamageReduction], [120, 0, 100, 0, 15, 0])
+  for (const enemy of battle.enemies) {
+    enemy.setBuff(buff('buff.test-burn', BuffEffectChannel.FireSpellDamagePerSecond, 1000, battle.player.id))
+  }
+  decideInitialActions(battle)
+  const hits = advanceCombatTo(battle, 1).events.filter(e => e.abilityId === spell.id || e.abilityId === TraitIds.Ranhun)
+  const physical = mitigated(1000, 120) * 1.5 / 2 + 7 - 15
+  const magical = mitigated(1000, 20) * 1.5 / 1.75 + 7 - 5
+  for (const [unit, kind, damage] of [[armored, CombatDamageKind.Physical, physical], [plain, CombatDamageKind.Spell, magical]]) {
+    const received = hits.filter(e => e.targetId === unit.id)
+    assert.equal(received.length, 2)
+    for (const hit of received) {
+      assert.equal(hit.damageKind, kind)
+      close(hit.damage, damage)
+    }
+  }
+  const report = battle.statsBook.entries.find(e => e.unitKey === 'player')
+  close(report.damageDealtPhysical, physical * 2)
+  close(report.damageDealtSpell, magical * 2)
+  close(report.damageDealtByElement.fire, (physical + magical) * 2)
+})
+
+test('双极仅携带一层方向状态，攻基实时重算，额外物攻不回流', () => {
   const yin = catalog.abilities.get('ability.shuangji-yin')
   const yang = catalog.abilities.get('ability.shuangji-yang')
   const strike = (id, category) => ({
@@ -291,38 +332,46 @@ test('双极取完成面板、成对携带和同刻过期，且阳的独立物�
   })
   const physical = strike('ability.test-physical', 'physical')
   const spell = strike('ability.test-spell', 'spell')
-  for (const [ability, other, gain, lock, expected] of [
-    [yin, yang, BuffIds.ShuangjiYin, BuffIds.ShuangjiYinSuppression, 330],
-    [yang, yin, BuffIds.ShuangjiYang, BuffIds.ShuangjiYangSuppression, 300],
+  for (const [ability, other, lock] of [
+    [yin, yang, BuffIds.ShuangjiYin],
+    [yang, yin, BuffIds.ShuangjiYang],
   ]) {
     const player = fixture({}, [slot(ability), slot(other), slot(physical), slot(spell)])
     const battle = CombatEncounterState.create('shuangji', 1n, player, [fixture()])
     decideInitialActions(battle)
     const unit = battle.player
-    unit.setBuff(buff('buff.test-legacy', BuffEffectChannel.AttackPower, 100))
+    unit.setBuff(buff('buff.test-physical', BuffEffectChannel.AttackPower, 100))
+    unit.setBuff(buff('buff.test-extra', BuffEffectChannel.ConvertedAttackPower, 200))
+    advanceCombatTo(battle, 1)
+    assert.equal(unit.effectiveStats.attackPower, ability === yin ? 0 : 1601)
+    assert.equal(unit.effectiveStats.spellAttack, ability === yang ? 0 : 2333)
+    unit.setBuff(buff('buff.test-physical-post', BuffEffectChannel.AttackPowerPostRatio, 1))
+    unit.setBuff(buff('buff.test-spell-post', BuffEffectChannel.SpellAttackPostRatio, -1))
     const result = advanceCombatTo(battle, 3)
-    assert.equal(unit.buffStacks(gain), expected)
     assert.equal(unit.buffStacks(lock), 1)
+    assert.equal(isDebuff(unit.buffs.find(b => b.buffId === lock)), false)
     assert.ok(!result.events.some(e => e.abilityId === other.id))
-    const gainPhysical = ability === yang ? 1101 + expected : 1101 / 1000.99
-    const effectiveSpell = ability === yin ? 2003 + expected : 2003 / 1000.99
+    const gainPhysical = ability === yang ? (1101 + 200 + 150) * 2 : 0
+    const effectiveSpell = ability === yin ? (2003 + 660) / 2 : 0
     close(result.events.find(e => e.abilityId === physical.id).damage, mitigated(gainPhysical))
     close(result.events.find(e => e.abilityId === spell.id).damage, mitigated(effectiveSpell))
     const carry = combatBuffsFromCombatant(unit, battle.elapsedSeconds)
-    assert.deepEqual(carry.map(e => e.remainingSeconds), [58, 58])
+    assert.deepEqual(carry.map(e => [e.buffId, e.remainingSeconds, e.stacks, e.effects]), [[lock, 58, 1, null]])
     const next = CombatEncounterState.create('shuangji-next', 1n, player, [fixture()])
     applyCombatBuffsToCombatant(carry, next.player, next.elapsedSeconds)
+    assert.equal(next.player.effectiveStats.attackPower, ability === yin ? 0 : 1301)
+    assert.equal(next.player.effectiveStats.spellAttack, ability === yang ? 0 : 2303)
     decideInitialActions(next)
     assert.equal(next.player.pendingSkillIndex, 2)
     advanceCombatTo(next, 58)
     assert.equal(next.player.buffStacks(lock), 0)
-    assert.equal(next.player.buffStacks(gain), 0)
+    assert.equal(next.player.effectiveStats.attackPower, 1001)
+    assert.equal(next.player.effectiveStats.spellAttack, 2003)
   }
   const empty = CombatEncounterState.create('shuangji-zero', 1n, fixture({ attackPower: 0 }, [slot(yin), slot(yang)]), [fixture()])
   decideInitialActions(empty)
   advanceCombatTo(empty, 1)
-  assert.equal(empty.player.buffStacks(BuffIds.ShuangjiYin), 0)
-  assert.equal(empty.player.buffStacks(BuffIds.ShuangjiYinSuppression), 1)
+  assert.equal(empty.player.buffStacks(BuffIds.ShuangjiYin), 1)
   assert.equal(empty.player.pendingSkillIndex, -1)
 })
 
@@ -341,10 +390,8 @@ test('双极锁剩余秒数只由原行动携带，寻敌不走战斗时钟', ()
   }
   player.actions.push(action)
   const battle = enter(action)
-  const gain = BuffIds.ShuangjiYang, lock = BuffIds.ShuangjiYangSuppression
-  battle.player.setBuff({ ...buff(gain, BuffEffectChannel.ConvertedAttackPower, 100),
-    expiresAtSeconds: 1, resetOnWave: false })
-  battle.player.setBuff({ ...buff(lock, BuffEffectChannel.SpellAttackPostRatio, -999.99),
+  const lock = BuffIds.ShuangjiYang
+  battle.player.setBuff({ ...buff(lock), effects: null,
     expiresAtSeconds: 1, resetOnWave: false })
   for (const enemy of battle.enemies) enemy.hitpoints = 0
   const won = { fromSeconds: 0, outcome: 1, events: [], playerDeathTimestamps: [] }
@@ -352,7 +399,7 @@ test('双极锁剩余秒数只由原行动携带，寻敌不走战斗时钟', ()
     { remainingSeconds: 1, completedActions: 0, completedRepeats: 0 }, new Map(), new SimEventTail())
   assert.deepEqual(player.state.combatBuffCarry, [])
   advanceIdleSkillResources(player, 5)
-  assert.deepEqual(action.expedition.soloConversionCarry.map(b => b.remainingSeconds), [1, 1])
+  assert.deepEqual(action.expedition.soloConversionCarry.map(b => b.remainingSeconds), [1])
   const other = enter({ ...action, id: 'b', expedition: null })
   assert.equal(other.player.buffStacks(lock), 0)
   const same = enter(action)
@@ -523,7 +570,6 @@ test('第 27 轮回归：擎天附伤直伤散剑意与锁 1 血零伤禁幽灵�
   advanceCombatTo(waveBattle, waveBattle.sideA[0].nextAttackAtSeconds)
   assert.equal(waveBattle.sideA[0].isAlive, false)
   assert.equal(waveBattle.sideA[0].buffStacks(BuffIds.ShuangjiYin), 0)
-  assert.equal(waveBattle.sideA[0].buffStacks(BuffIds.ShuangjiYinSuppression), 0)
 
   // 3) 战斗相位 completeResourceRegeneration 按增量叠加而非用旧顶层血蓝硬覆盖 expedition
   const nodeId = 'node.yunxi-village'
@@ -684,8 +730,7 @@ test('GA-FIX-20261209-17: 多行动循环轮转清空跨战 combatBuffCarry 与 
   carryBattle.player.setBuff({ ...buff('buff.test-cross-carry', BuffEffectChannel.AttackPower, 50), expiresAtSeconds: 120, resetOnWave: false })
   state.combatBuffCarry = combatBuffsFromCombatant(carryBattle.player, 0)
   const convBattle = CombatEncounterState.create('conv-seed', 1n, fixture(), [fixture()])
-  convBattle.player.setBuff({ ...buff(BuffIds.ShuangjiYang, BuffEffectChannel.ConvertedAttackPower, 100), expiresAtSeconds: 120, resetOnWave: false })
-  convBattle.player.setBuff({ ...buff(BuffIds.ShuangjiYangSuppression, BuffEffectChannel.SpellAttackPostRatio, -999.99), expiresAtSeconds: 120, resetOnWave: false })
+  convBattle.player.setBuff({ ...buff(BuffIds.ShuangjiYang), effects: null, expiresAtSeconds: 120, resetOnWave: false })
   const conversionCarry = combatBuffsFromCombatant(convBattle.player, 0)
   const player = createSimPlayerRuntime(state)
   const first = {

@@ -1,4 +1,4 @@
-import { BuffEffectChannel, BuffIds, TraitIds, containsTrait } from './rules.ts'
+import { BuffIds, TraitIds, containsTrait } from './rules.ts'
 import type { AbilityBuffJson, AbilityJson } from './types.ts'
 
 export function hasDirectHealing(ability: AbilityJson): boolean {
@@ -13,26 +13,8 @@ export function convertsDirectHealing(ability: AbilityJson, traits: readonly str
 
 /** 对应服务端 AttackConversionRules：数值由机制固定，配表只选方向。 */
 const ATTACK_CONVERSIONS = {
-  yin: {
-    fromPhysical: true,
-    ratio: 0.30,
-    gainId: BuffIds.ShuangjiYin,
-    gainName: '双极·阴',
-    gainChannel: BuffEffectChannel.SpellAttackPower,
-    suppressionId: BuffIds.ShuangjiYinSuppression,
-    suppressionName: '双极·物攻压制',
-    suppressionChannel: BuffEffectChannel.AttackPowerPostRatio,
-  },
-  yang: {
-    fromPhysical: false,
-    ratio: 0.15,
-    gainId: BuffIds.ShuangjiYang,
-    gainName: '双极·阳',
-    gainChannel: BuffEffectChannel.ConvertedAttackPower,
-    suppressionId: BuffIds.ShuangjiYangSuppression,
-    suppressionName: '双极·术攻压制',
-    suppressionChannel: BuffEffectChannel.SpellAttackPostRatio,
-  },
+  yin: { buffId: BuffIds.ShuangjiYin, name: '双极·阴' },
+  yang: { buffId: BuffIds.ShuangjiYang, name: '双极·阳' },
 } as const
 
 export function abilityAttackConversion(ability: AbilityJson) {

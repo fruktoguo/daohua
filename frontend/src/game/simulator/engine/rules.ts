@@ -691,6 +691,7 @@ export const TraitIds = {
   Xueqihuadun: 'trait.xueqihuadun',
   Shanshenbu: 'trait.shanshenbu',
   Shengjizhanfang: 'trait.shengjizhanfang',
+  Shiyingzhuangjia: 'trait.shiyingzhuangjia',
   Wobudaole: 'trait.wobudaole',
   Bietingzhiyindao: 'trait.bietingzhiyindao',
   Daoguanzhiwang: 'trait.daoguanzhiwang',
@@ -788,9 +789,7 @@ export const BuffIds = {
   CantianJueyi: 'buff.cantian-jueyi',
   Tianshu: 'buff.tianshu',
   ShuangjiYin: 'buff.shuangji-yin',
-  ShuangjiYinSuppression: 'buff.shuangji-yin-suppression',
   ShuangjiYang: 'buff.shuangji-yang',
-  ShuangjiYangSuppression: 'buff.shuangji-yang-suppression',
   Qingtian: 'buff.qingtian',
   QingtianRage: 'buff.qingtian-zhinu',
   Yehuo: 'buff.yehuo',
@@ -813,8 +812,7 @@ export const XUEJI_FORMATION_ITEM_ID = 'item.xueji-formation-disk'
 export const XUEJI_STACK_BUFF_NAME = '血祭'
 
 export function isAttackConversionBuff(buffId: string): boolean {
-  return buffId === BuffIds.ShuangjiYin || buffId === BuffIds.ShuangjiYinSuppression ||
-    buffId === BuffIds.ShuangjiYang || buffId === BuffIds.ShuangjiYangSuppression
+  return buffId === BuffIds.ShuangjiYin || buffId === BuffIds.ShuangjiYang
 }
 
 export function isQingtianBuff(buffId: string): boolean {
@@ -950,6 +948,7 @@ const TRAIT_LIST: TraitDefinition[] = [
   { id: TraitIds.Xueqihuadun, name: '血气化盾', quality: 6, cost: 20 },
   { id: TraitIds.Shanshenbu, name: '闪身步', quality: 5, cost: 15 },
   { id: TraitIds.Shengjizhanfang, name: '生机绽放', quality: 6, cost: 20 },
+  { id: TraitIds.Shiyingzhuangjia, name: '适应装甲', quality: 5, cost: 12 },
   { id: TraitIds.Wobudaole, name: '我不导了', quality: 5, cost: 15 },
   { id: TraitIds.Bietingzhiyindao, name: '别停止引导', quality: 5, cost: 15 },
   { id: TraitIds.Daoguanzhiwang, name: '导管之王', quality: 5, cost: 15 },

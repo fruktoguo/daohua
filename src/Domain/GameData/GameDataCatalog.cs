@@ -765,10 +765,7 @@ public sealed class GameDataCatalog
             // 引导技能起手即挂引导状态（层数 = 剩余跳数），与治疗/进攻分支无关。
             if (CombatBuffSpec.ReadChannel(ability) is { } channel) Add(channel.BuffId, channel.Name);
             if (AttackConversionRules.Read(ability) is { } conversion)
-            {
-                Add(conversion.GainId, conversion.GainName);
-                Add(conversion.SuppressionId, conversion.SuppressionName);
-            }
+                Add(conversion.BuffId, conversion.Name);
             // 吟唱受击在施放前结算；确定走治疗分支的技能完成时则不会再授予各组 Buff。
             if (JsonRead.Text(ability, "effectType") == "heal"
                 || JsonRead.Number(ability, "flatHealing") > 0

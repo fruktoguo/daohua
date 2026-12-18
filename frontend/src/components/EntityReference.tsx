@@ -770,7 +770,7 @@ export function resolveBuffCard(
       : ability.channelingAttackedBuff ? [ability.channelingAttackedBuff] : []
     const seenBuffIds = new Set<string>()
     const conversion = attackConversionPresentation(ability.attackConversion)
-    const specs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs, ...(conversion?.buffs ?? [])].filter((spec, index) => {
+    const specs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs, ...(conversion ? [conversion.buff] : [])].filter((spec, index) => {
       const key = spec.buffId || `__idx_${index}`
       if (seenBuffIds.has(key)) return false
       seenBuffIds.add(key)

@@ -174,7 +174,8 @@ public static class CombatTriggerMath
             var damageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints);
             strikeStats = strikeStats with { TotalDamageBonusPoints = damageBonusPoints };
             var unmitigatedTianlei = rawDamage * PercentValue.Multiplier(damageBonusPoints, PercentCurveMode.Linear);
-            var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true, encounter: encounter));
+            var damage = DeterministicCombatEngine.ResolveStrikeDamage(
+                strikeStats, context.Target, out var incomingKind, isTalismanOrFormation: true, encounter: encounter);
             if (damage > 0)
             {
                 var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
@@ -182,13 +183,13 @@ public static class CombatTriggerMath
                 CombatTraitReactions.ApplyRanhun(ally, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
                 if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
                 else ally.Threat += settled.Damage;
-                encounter.StatsBook?.RecordHit(ally, context.Target, CombatDamageKind.Spell,
+                encounter.StatsBook?.RecordHit(ally, context.Target, incomingKind,
                     settled.Damage, Math.Max(0, unmitigatedTianlei - settled.Damage), "item.tianlei-formation-disk");
                 encounter.ActionRecorder?.RecordDamage(ally, context.Target, DuelRecordEffectKind.FormationStrike,
-                    CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
+                    incomingKind, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
                     "item.tianlei-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
                 context.Emit(new CombatEvent(context.AtSeconds, ally.Id, context.Target.Id,
-                    settled.Damage, true, CombatDamageKind.Spell, context.Target.Hitpoints)
+                    settled.Damage, true, incomingKind, context.Target.Hitpoints)
                 {
                     AbilityId = "item.tianlei-formation-disk",
                     AttackerManapointsAfter = ally.Manapoints,

@@ -758,24 +758,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         ref var events = ref work.Events;
         if (AttackConversionRules.Read(ability) is { } conversion)
         {
-            var effective = caster.EffectiveStats;
-            var sourceAttack = conversion.FromPhysical ? effective.AttackPower : effective.SpellAttack;
-            var stacks = CombatBuffState.NormalizeStacks(Math.Max(0, sourceAttack) * conversion.Ratio);
             var expiration = encounter.ElapsedSeconds + AttackConversionRules.DurationSeconds;
-            // 两个状态同取施放完成时的面板、同到期；零层也保留对应压制与方向锁。
-            if (stacks > 0)
-                GrantConversionBuff(conversion.GainId, conversion.GainName, stacks, conversion.GainChannel, 1);
-            GrantConversionBuff(conversion.SuppressionId, conversion.SuppressionName, 1, conversion.SuppressionChannel,
-                AttackConversionRules.SuppressionRatio);
-
-            void GrantConversionBuff(string buffId, string name, double layers, BuffEffectChannel channel, double value)
-            {
-                var buff = new CombatBuffState(buffId, expiration, layers, name,
-                    Effects: [new(channel, value)], SourceUnitId: caster.Id);
-                var granted = CombatBuffTags.GrantAbility(encounter, caster, caster, buff, layers, keepMax: false);
-                if (granted > 0)
-                    encounter.ActionRecorder?.RecordBuff(caster, caster, buffId, granted, atSeconds: encounter.ElapsedSeconds, fallbackDefId: id);
-            }
+            var direction = new CombatBuffState(conversion.BuffId, expiration, 1, conversion.Name, SourceUnitId: caster.Id);
+            var granted = CombatBuffTags.GrantAbility(encounter, caster, caster, direction, 1, keepMax: false);
+            if (granted > 0)
+                encounter.ActionRecorder?.RecordBuff(caster, caster, direction.BuffId, granted, atSeconds: encounter.ElapsedSeconds, fallbackDefId: id);
         }
         // 支援技：以自身/友方为目标的零伤害技能（含护盾赋予如「罡气护体」及战内 Buff）。
         var shieldMaxHpRatio = AbilityNumber(ability, "shieldMaxHpRatio");
@@ -1090,7 +1077,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             AtSeconds = at
         };
         var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
-        ResolveHit(context);
+        var incomingKind = ResolveHit(context);
         var rage = abilityId is null && attacker.Buffs.Count > 0
             ? attacker.BuffStacks(CombatTraitRules.QingtianRageBuffId) : 0;
         var ragePower = context.Hit && rage > 0 ? CombatQingtianRules.RageDamage(attacker, target, rage) : default;
@@ -1100,7 +1087,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         context.ActualDamage = settled.Actual;
         dealtDirectDamage = context.Hit && context.Damage > 0;
         // 行动级战斗统计：攻方按伤害类别计输出、守方计实收与减免（减免 = 原始威力 − 实收，未命中不落账）。
-        encounter.StatsBook?.RecordHit(attacker, target, context.AttackStats.DamageKind,
+        encounter.StatsBook?.RecordHit(attacker, target, incomingKind,
             context.Damage, context.Hit ? Math.Max(0, context.RawDamage - context.Damage) : 0,
             abilityId ?? CombatStatSources.BasicAttack);
         if (encounter.ActionRecorder is { } recorder)
@@ -1110,7 +1097,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             if (context.Broken) flags |= DuelRecordHitMark.Break;
             if (context.Parried) flags |= DuelRecordHitMark.Parry;
             recorder.RecordDamage(attacker, target, DuelRecordEffectKind.Damage,
-                context.AttackStats.DamageKind, context.AttackStats.Element, flags,
+                incomingKind, context.AttackStats.Element, flags,
                 context.Damage, abilityId, targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, target));
         }
         attacker.AttackCount += 1;
@@ -1124,7 +1111,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         // 主事件先行占位，Aftermath（吸血/吸蓝/反伤）结算完成后回填双方灵力真值；
         // 衍生事件追加在主事件之后，保持战斗日志时序不变。
         var mainEventIndex = events.Count;
-        events.Add(new CombatEvent(at, attacker.Id, target.Id, context.Damage, context.Hit, context.AttackStats.DamageKind, target.Hitpoints)
+        events.Add(new CombatEvent(at, attacker.Id, target.Id, context.Damage, context.Hit, incomingKind, target.Hitpoints)
         {
             Critical = context.Critical, Break = context.Broken, Parried = context.Parried,
             AbilityId = abilityId, AbilityNameOverride = abilityNameOverride,

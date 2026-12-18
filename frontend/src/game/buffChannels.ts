@@ -1,5 +1,40 @@
 import { getT } from '../i18n'
 import { formatNumber } from './format'
+import type { Buff, CombatBuffEntry } from './types'
+
+const WAVE_PERMANENT_THRESHOLD_SECONDS = 900_000
+
+/** 战内与内视共用队列采样锚点；离战时只有回复类状态继续倒计时。 */
+export function combatBuffToBuff(entry: CombatBuffEntry, battleElapsedSeconds: number, serverNowUnixMilliseconds: number, freeze = false): Buff {
+  const remaining = Math.max(0, entry.expiresAtSeconds - battleElapsedSeconds)
+  const isPermanent =
+    !Number.isFinite(entry.expiresAtSeconds) ||
+    entry.expiresAtSeconds >= WAVE_PERMANENT_THRESHOLD_SECONDS ||
+    remaining >= WAVE_PERMANENT_THRESHOLD_SECONDS
+  const shouldFreeze = freeze && !entry.effects.some(effect => effect.value !== 0 && (
+    effect.channel === 'hpRegen' || effect.channel === 'mpRegen' ||
+    effect.channel === 'hpRegenPostRatio' || effect.channel === 'mpRegenPostRatio'))
+  return {
+    buffId: entry.buffId,
+    name: entry.name,
+    stacks: entry.stacks,
+    expiresAtUnixSeconds: isPermanent ? 1e15 : serverNowUnixMilliseconds / 1000 + remaining,
+    frozenRemainingSeconds: !isPermanent && shouldFreeze ? remaining : undefined,
+    effects: entry.effects,
+    statRatios: entry.statRatios ?? null,
+  }
+}
+
+/** 战内同名状态优先；仅合并展示项，不再把效果加到已结算的面板上。 */
+export function playerDisplayBuffs(buffs: Buff[], combatBuffs: CombatBuffEntry[] | null | undefined,
+  elapsed: number, queueServerTimeMs: number, freeze: boolean): Buff[] {
+  if (!combatBuffs?.length) return buffs
+  const combatIds = new Set(combatBuffs.map(entry => entry.buffId))
+  return [
+    ...combatBuffs.map(entry => combatBuffToBuff(entry, elapsed, queueServerTimeMs, freeze)),
+    ...buffs.filter(buff => !combatIds.has(buff.buffId)),
+  ]
+}
 
 /**
  * Buff 数值效果通道名（wire `channel` 字符串，与配表键同名；总纲 §7.9.5.3）。

@@ -13,6 +13,52 @@ namespace Domain.Tests;
 public sealed class CombatDisplayStatsTests
 {
     [Fact]
+    public void Derivation_TracksSourceAndTargetWithoutFeedingExtraValuesBack()
+    {
+        var panel = CombatantStats.Create(1000, 100, 80, 2) with { SpellAttack = 1000 };
+        var unit = new CombatantState("player", panel);
+        unit.SetBuff(new(AttackConversionRules.YangId, 60));
+        Assert.Equal(250, unit.EffectiveStats.AttackPower);
+        unit.SetBuff(new("buff.test", 20, Effects: [new(BuffEffectChannel.SpellAttackPostRatio, 0.5),
+            new(BuffEffectChannel.AttackPowerPostRatio, -1), new(BuffEffectChannel.ConvertedAttackPower, 100)]));
+        Assert.Equal((100 + 225 + 100) * 0.5, unit.EffectiveStats.AttackPower);
+        Assert.Equal(0, unit.EffectiveStats.SpellAttack);
+        Assert.Equal(unit.EffectiveStats, CombatantState.ResolveDisplayStats(unit.Stats, unit.Buffs));
+        unit.RemoveBuffsWhere(b => b.BuffId == AttackConversionRules.YangId);
+        unit.SetBuff(new(AttackConversionRules.YinId, 60));
+        // 只从 100 × 0.5 派生，不能把额外物攻 100 再折成术攻。
+        Assert.Equal((1000 + 15) * 1.5, unit.EffectiveStats.SpellAttack);
+        unit.RefreshStats(panel with { AttackPower = 200 });
+        Assert.Equal((1000 + 30) * 1.5, unit.EffectiveStats.SpellAttack);
+        unit.RemoveBuffsWhere(b => b.BuffId == "buff.test");
+        Assert.Equal(1060, unit.EffectiveStats.SpellAttack);
+    }
+
+    [Fact]
+    public void AdaptiveArmor_UsesBothBattleModifiersAndPreservesRawPanel()
+    {
+        var panel = CombatantStats.Create(1000, 100, 80, 2) with
+        {
+            Traits = [CombatTraitRules.ShiyingZhuangjiaTraitId], MagicResistance = 120,
+            PhysicalDamageReductionPoints = 10, SpellDamageReductionPoints = 20,
+            FixedPhysicalDamageReduction = 5, FixedSpellDamageReduction = 7
+        };
+        var unit = new CombatantState("player", panel);
+        Assert.Equal(200, unit.EffectiveStats.Defense);
+        Assert.Equal(0, unit.EffectiveStats.MagicResistance);
+        Assert.Equal(30, unit.EffectiveStats.PhysicalDamageReductionPoints);
+        Assert.Equal(0, unit.EffectiveStats.SpellDamageReductionPoints);
+        Assert.Equal(12, unit.EffectiveStats.FixedPhysicalDamageReduction);
+        Assert.Equal(0, unit.EffectiveStats.FixedSpellDamageReduction);
+        Assert.Equal(unit.EffectiveStats, CombatantState.ResolveDisplayStats(unit.Stats, null));
+        unit.SetBuff(new("buff.test", 20, Effects: [new(BuffEffectChannel.MagicResistancePostRatio, 0.5),
+            new(BuffEffectChannel.DefensePostRatio, -1)]));
+        Assert.Equal((80 + 180) * 0.5, unit.EffectiveStats.Defense);
+        Assert.Equal(unit.EffectiveStats, CombatantState.ResolveDisplayStats(unit.Stats, unit.Buffs));
+        Assert.Equal(120, unit.Stats.MagicResistance);
+    }
+
+    [Fact]
     public void ResolveDisplayStats_NoBuffsNoBonuses_ReturnsSameInstance()
     {
         var baseStats = CombatantStats.Create(1000, 100, 80, 2.0, 50, 40) with

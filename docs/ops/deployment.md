@@ -1,6 +1,8 @@
 # daohua 生产构建与部署
 
-本文描述当前源码的部署契约，不代表生产已升级。全新库由权威 `PostgresSchema.Sql` 直建 **数据库 v94**；当前源码基线为 **库 v94 / 玩家载荷 v65（快照最低读者 v65）**。服务端、计算节点与前端应同步更新，旧客户端先刷新到新版。运行时不执行迁移；删除迁移目录不影响空库初始化。近期迁移链摘要：
+本文描述当前源码的部署契约，不代表生产已升级。全新库由权威 `PostgresSchema.Sql` 直建 **数据库 v95**；当前源码基线为 **库 v95 / 玩家载荷 v66（快照最低读者 v66）**。服务端、计算节点与前端应同步更新，旧客户端先刷新到新版。运行时不执行迁移；删除迁移目录不影响空库初始化。近期迁移链摘要：
+
+- `0095_v94_to_v95.sql`：双极合并为单层方向状态。已有存档须停写备份，按 [0095 离线步骤](../../migrations/README.md#0095-双极转换) 运行配套 `.mjs`，不能只推进标签。玩家分段与读者地板升至 v66，无 DDL 变更。
 
 - `0094_v93_to_v94.sql`：战斗消耗品与持续效果统一时钟分流——将 `social.party_sessions` 运行态与未消费 `social.party_session_inbox` 中的 `SessionConsumableSlot.sustainedExpiresAtUnixSeconds` 幂等折算为剩余秒数 `sustainedRemainingSeconds`，玩家八分段存档标签保持 v65，无 DDL 变更。
 - `0093_v92_to_v93.sql`：金丹择道二段式凝丹与渡劫置顶插队优化（`TASK-20261215-04`）——`progression` 分段新增可缺省解码字段 `jindanSelectedPathId` 与 `jindanPendingWaves`，推进三处玩家八分段标签至 v65 且快照最低读者同步升至 v65（无 DDL 变更，不重写既有存档载荷或校验和）。

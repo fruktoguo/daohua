@@ -148,7 +148,7 @@ public static partial class DuelScriptEngine
                     var rawPowers = new double[strikeCount];
                     var ranhunStacksByStrike = new double[strikeCount];
                     var effectiveCasters = new CombatantStats[strikeCount];
-                    var allTargetDamages = new (bool Hit, double Damage, bool Critical)[strikeCount][];
+                    var allTargetDamages = new (bool Hit, double Damage, bool Critical, CombatDamageKind IncomingKind)[strikeCount][];
 
                     // 阶段 2a：在任何敌方 LandTalisman 落伤前，统一扣除全部候选施放者的波初百分比气血/灵力代价并同步损血派生层数（如「罡锋」）。
                     for (var s = 0; s < strikeCount; s++)
@@ -165,7 +165,7 @@ public static partial class DuelScriptEngine
                     {
                         if (!activeStrikes[s]) continue;
                         var strike = plannedStrikes[s];
-                        var targetDamages = new (bool Hit, double Damage, bool Critical)[strike.Targets.Count];
+                        var targetDamages = new (bool Hit, double Damage, bool Critical, CombatDamageKind IncomingKind)[strike.Targets.Count];
                         var effectiveCaster = strike.Caster.EffectiveStats;
                         effectiveCasters[s] = effectiveCaster;
                         var strikeSpec = strike.Slot.Consumable.Strike!;
@@ -193,13 +193,13 @@ public static partial class DuelScriptEngine
                                     encounter.Seed, sideTag, rollBase + t, strike.Caster, strike.Targets[t]);
                                 if (!isHit)
                                 {
-                                    targetDamages[t] = (false, 0, false);
+                                    targetDamages[t] = (false, 0, false, CombatTraitRules.IncomingDamageKind(strike.Targets[t], strike.DamageKind));
                                     continue;
                                 }
                                 var isCrit = DeterministicCombatEngine.RollTalismanCrit(
                                     encounter.Seed, sideTag, rollBase + t, strike.Caster, strike.Targets[t]);
-                                var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, strike.Targets[t], isCrit, isTalisman);
-                                targetDamages[t] = (true, dmg, isCrit);
+                                var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, strike.Targets[t], out var incomingKind, isCrit, isTalisman);
+                                targetDamages[t] = (true, dmg, isCrit, incomingKind);
                             }
                         }
                         rawPowers[s] = rawPower;
@@ -248,16 +248,16 @@ public static partial class DuelScriptEngine
                                         damage = settled.Damage;
                                         var hitFlags = DuelRecordHitMark.Hit | (isCrit ? DuelRecordHitMark.Crit : DuelRecordHitMark.None);
                                         encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
-                                            strike.DamageKind, strike.Element, hitFlags,
+                                            precomputed.IncomingKind, strike.Element, hitFlags,
                                             damage, itemId, targetDowned: !foe.IsAlive);
                                         CombatTraitReactions.ApplyRanhun(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
-                                        statsBook.RecordHit(strike.Caster, foe, strike.DamageKind,
+                                        statsBook.RecordHit(strike.Caster, foe, precomputed.IncomingKind,
                                             damage, Math.Max(0, rawPower - damage), itemId);
                                     }
                                     else
                                     {
                                         encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
-                                            strike.DamageKind, strike.Element, DuelRecordHitMark.Dodge,
+                                            precomputed.IncomingKind, strike.Element, DuelRecordHitMark.Dodge,
                                             0, itemId, targetDowned: false);
                                     }
                                 }
@@ -304,7 +304,7 @@ public static partial class DuelScriptEngine
                                 if (strike.HasDirectDamage)
                                 {
                                     encounter.ActionRecorder?.RecordDamage(strike.Caster, fallbackFoe, DuelRecordEffectKind.Damage,
-                                        strike.DamageKind, strike.Element, DuelRecordHitMark.Dodge,
+                                        targetDamages[0].IncomingKind, strike.Element, DuelRecordHitMark.Dodge,
                                         0, itemId, targetDowned: false);
                                 }
                                 if (hpSpent <= 0)

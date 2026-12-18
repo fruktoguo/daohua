@@ -10,21 +10,16 @@ export function resolveAbilityDefaultTriggers(ability: CombatAbilityDefinition |
   return ability?.defaultTriggers ?? []
 }
 
-/** 由双极方向投影两个同到期状态，供功法和富文本状态悬浮共同使用。 */
+/** 双极只保留方向状态，额外攻基不作为每层数值展示。 */
 export function attackConversionPresentation(direction: CombatAbilityDefinition['attackConversion']): {
-  from: 'physical' | 'spell'; to: 'physical' | 'spell'; percent: number; buffs: AbilityBuffSpec[]
+  from: 'physical' | 'spell'; to: 'physical' | 'spell'; percent: number; buff: AbilityBuffSpec & { durationSeconds: number }
 } | null {
   if (!direction) return null
   const yin = direction === 'yin'
   const t = getT()
-  const gain = yin
-    ? { buffId: 'buff.shuangji-yin', name: t('combat.trigger.buff.buff.shuangji-yin'), spellAttackPower: 1 }
-    : { buffId: 'buff.shuangji-yang', name: t('combat.trigger.buff.buff.shuangji-yang'), convertedAttackPower: 1 }
-  const suppression = yin
-    ? { buffId: 'buff.shuangji-yin-suppression', name: t('combat.trigger.buff.buff.shuangji-yin-suppression'), attackPowerPostRatio: -999.99 }
-    : { buffId: 'buff.shuangji-yang-suppression', name: t('combat.trigger.buff.buff.shuangji-yang-suppression'), spellAttackPostRatio: -999.99 }
+  const buffId = yin ? 'buff.shuangji-yin' : 'buff.shuangji-yang'
   return {
     from: yin ? 'physical' : 'spell', to: yin ? 'spell' : 'physical', percent: yin ? 30 : 15,
-    buffs: [gain, suppression].map(buff => ({ ...buff, durationSeconds: 60, noLevelGrowth: true })),
+    buff: { buffId, name: t(`combat.trigger.buff.${buffId}`), durationSeconds: 60 },
   }
 }

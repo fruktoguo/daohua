@@ -10,7 +10,7 @@ namespace Domain.Tests;
 /// <summary>
 /// 第 45 轮领域层回归单测：
 /// 1. <see cref="SkillTriggerEvaluator.NextCastingRemainingWakeSeconds"/> 跳过 <see cref="CombatantState.IsTimeFrozen"/> 目标，避免微步唤醒死循环；
-/// 2. <see cref="CombatDebuffRules.IsDebuff"/> 排除双极内部压制项与 <c>buff.yusuzebuda</c>，并支持剥离 <c>:casterId</c> 后缀；
+/// 2. <see cref="CombatDebuffRules.IsDebuff"/> 排除双极方向状态与 <c>buff.yusuzebuda</c>，并支持剥离 <c>:casterId</c> 后缀；
 /// 3. <see cref="GameDataCatalog.TriggerBuffIds"/> 包含 6 项运行态天劫状态且 <see cref="PlayerLoadoutPresets.ValidateForSave"/> 归一化 <c>JindanPathId.Trim()</c>。
 /// </summary>
 public sealed class Round45DomainFixesTests
@@ -69,20 +69,20 @@ public sealed class Round45DomainFixesTests
     }
 
     /// <summary>
-    /// 验证 <see cref="CombatDebuffRules.IsDebuff"/> 严格排除双极内部压制项与 <c>buff.yusuzebuda</c>，并支持剥离 <c>:casterId</c> 独立槽后缀。
+    /// 验证 <see cref="CombatDebuffRules.IsDebuff"/> 排除双极方向状态与 <c>buff.yusuzebuda</c>，并支持剥离 <c>:casterId</c> 独立槽后缀。
     /// </summary>
     [Fact]
-    public void CombatDebuffRules_ExcludesSuppressionAndYusuzebuda_AndStripsCasterIdSuffix()
+    public void CombatDebuffRules_ExcludesConversionAndYusuzebuda_AndStripsCasterIdSuffix()
     {
         var negativeEffects = new[] { new BuffEffect(BuffEffectChannel.ActionSpeedPoints, -20.0) };
 
-        var yinSupp = new CombatBuffState(AttackConversionRules.YinSuppressionId, ExpiresAtSeconds: 15.0, Stacks: 1, Name: "阴压制", Effects: negativeEffects);
-        var yangSuppWithCaster = new CombatBuffState($"{AttackConversionRules.YangSuppressionId}:player-1", ExpiresAtSeconds: 15.0, Stacks: 1, Name: "阳压制", Effects: negativeEffects);
+        var yin = new CombatBuffState(AttackConversionRules.YinId, 15.0, Effects: negativeEffects);
+        var yangWithCaster = new CombatBuffState($"{AttackConversionRules.YangId}:player-1", 15.0, Effects: negativeEffects);
         var yusuzebuda = new CombatBuffState("buff.yusuzebuda", ExpiresAtSeconds: 12.0, Stacks: 1, Name: "欲速则不达", Effects: negativeEffects);
         var yusuzebudaWithCaster = new CombatBuffState("buff.yusuzebuda:player-1", ExpiresAtSeconds: 12.0, Stacks: 1, Name: "欲速则不达", Effects: negativeEffects);
 
-        Assert.False(CombatDebuffRules.IsDebuff(yinSupp));
-        Assert.False(CombatDebuffRules.IsDebuff(yangSuppWithCaster));
+        Assert.False(CombatDebuffRules.IsDebuff(yin));
+        Assert.False(CombatDebuffRules.IsDebuff(yangWithCaster));
         Assert.False(CombatDebuffRules.IsDebuff(yusuzebuda));
         Assert.False(CombatDebuffRules.IsDebuff(yusuzebudaWithCaster));
 

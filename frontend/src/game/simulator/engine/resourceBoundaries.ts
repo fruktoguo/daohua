@@ -1633,7 +1633,7 @@ export function activateInstantConsumables(
               book.recordHitKey(
                 'player',
                 `monster:${strikeDefId}`,
-                strike.damageKind as CombatantStats['damageKind'],
+                liveTargetForFormula.incomingDamageKind(strikeStats.damageKind),
                 dmg,
                 Math.max(0, rawPower - dmg),
                 strikeElement,

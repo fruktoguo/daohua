@@ -513,9 +513,7 @@ test('第 25 轮全仓审查回归：WS/命令错误码双语化、斗法记录�
     'qingtian',
     'qingtian-zhinu',
     'shuangji-yin',
-    'shuangji-yin-suppression',
     'shuangji-yang',
-    'shuangji-yang-suppression',
   ]) {
     const label = getT()(`combat.trigger.buff.${shortKey}`)
     assert.ok(label && !label.startsWith('combat.trigger.buff.'), `短键 ${shortKey} 必须具备有效翻译`)

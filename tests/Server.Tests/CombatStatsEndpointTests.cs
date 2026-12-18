@@ -126,6 +126,55 @@ public sealed class CombatStatsEndpointTests
     }
 
     [Fact]
+    public async Task AdaptiveArmor_ProjectsOutsideBattleAndQueueOnlyConversionDoesNotChangeBaseStats()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        await using var host = await StartAsync(catalog);
+        As(host.Client, Self);
+        var original = MakeSnapshot(catalog, Self, "剑修").State;
+        var state = original with
+        {
+            // 初始境界法抗为零，使用有法抗的境界才能区分是否完成派生。
+            Progression = original.Progression with { RealmLevel = 60, TraitIds = [CombatTraitRules.ShiyingZhuangjiaTraitId] }
+        };
+        var external = PlayerAttributeResolver.Resolve(state, catalog);
+        Assert.True(external.MagicResistance > 0);
+        var snapshot = MakeSnapshot(catalog, Self, "剑修", state);
+        host.Runtime.Loaded[Self] = snapshot;
+        using var response = await host.Client.GetAsync($"/api/v1/players/{Self}/combat-stats");
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = doc.RootElement;
+        Assert.Equal(external.MagicResistance, root.GetProperty("baseAttributes").GetProperty("magicResistance").GetDouble());
+        Assert.Equal(0, root.GetProperty("effectiveAttributes").GetProperty("magicResistance").GetDouble());
+        var initial = ProtocolSnapshotMapper.BuildDelta(snapshot, catalog.Fingerprint, catalog, null,
+            null, null, out var checksums, out var assets);
+        var attrs = ReadAttributes(initial.ChangedSections);
+        Assert.Equal(external.Armor + external.MagicResistance, attrs.GetProperty("armor").GetDouble(), 10);
+        Assert.Equal(0, attrs.GetProperty("magicResistance").GetDouble());
+
+        // 当前装配有适应装甲，开战时未装配；仅行动队列变化也必须刷新内视，且只读入场特质。
+        var expedition = new CombatExpeditionState(catalog.CombatEncounters.Keys.First(), CombatExpeditionPhase.Combat,
+            0, 0, 7, 1, 80, 30, 2, 0, 0, CombatOutcome.Running, 1)
+        {
+            PlayerState = new CombatantSnapshot(80, 30, 2, 0, 0, Buffs: [new("buff.shuangji-yin", 60)])
+        };
+        var action = new QueuedActionState(Guid.NewGuid(), new(new ActionId("combat.test"), 1),
+            DateTimeOffset.UnixEpoch, ActionQueueStatus.Running, 1, 1, 0, Expedition: expedition);
+        var live = snapshot with { State = state with { Actions = [action] }, StateVersion = 2, WireAttributesChanged = false };
+        var delta = ProtocolSnapshotMapper.BuildDelta(live, catalog.Fingerprint, catalog,
+            new HashSet<PlayerSectionKind> { PlayerSectionKind.ActionQueue }, checksums, assets, out _, out _);
+        attrs = ReadAttributes(delta.ChangedSections);
+        Assert.Equal(external.MagicResistance, attrs.GetProperty("magicResistance").GetDouble());
+        Assert.Equal(0, attrs.GetProperty("physicalAttack").GetDouble());
+        Assert.Equal(external.SpellAttack + Math.Floor(external.PhysicalAttack * 0.3), attrs.GetProperty("spellAttack").GetDouble(), 10);
+        Assert.Equal(external.MagicResistance, external.ToCombatant(state.Progression.CombatExperience).MagicResistance);
+
+        static JsonElement ReadAttributes(IEnumerable<PlayerSectionDto> sections)
+            => JsonSerializer.SerializeToElement(Assert.Single(sections, s => s.Section == "combat").Data,
+                ProtocolJson.Options).GetProperty("attributes");
+    }
+
+    [Fact]
     public async Task SoloCombat_SelfAndEnemy_ReturnFoldedLiveAttributes()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
@@ -308,6 +357,11 @@ public sealed class CombatStatsEndpointTests
 
         var allyResp = await host.Client.GetAsync($"/api/v1/players/{Self}/combat-stats?side=ally&index=1");
         Assert.Equal(HttpStatusCode.OK, allyResp.StatusCode);
+        var queue = JsonSerializer.SerializeToElement(ProtocolSnapshotMapper.ToActionQueueSection([action], catalog,
+            new UnitInspectDto("ally", 1)), ProtocolJson.Options);
+        var inspected = queue[0].GetProperty("expedition").GetProperty("allies")[1].GetProperty("attributes");
+        Assert.Equal(120, inspected.GetProperty("armor").GetDouble(), 10);
+        Assert.Equal(96, inspected.GetProperty("magicResistance").GetDouble(), 10);
         using (var doc = JsonDocument.Parse(await allyResp.Content.ReadAsStringAsync()))
         {
             var root = doc.RootElement;
@@ -349,15 +403,15 @@ public sealed class CombatStatsEndpointTests
             Id = Guid.NewGuid(),
             Participation = null,
             Status = ActionQueueStatus.Pending,
-            Expedition = search with { SoloConversionCarry = new([new(yin, 40), new($"{yin}-suppression", 40)]) }
+            Expedition = search with { SoloConversionCarry = new([new(yin, 40)]) }
         };
         var state = baseState with
         {
             Actions = [party, solo],
-            Combat = baseState.Combat with { Buffs = new([new(ordinary, 10), new(yang, 30), new($"{yang}-suppression", 30)]) }
+            Combat = baseState.Combat with { Buffs = new([new(ordinary, 10), new(yang, 30)]) }
         };
-        Assert.Equal(new[] { ordinary, yang, $"{yang}-suppression" }, QueueBuffIds(state, 0));
-        Assert.Equal(new[] { ordinary, yin, $"{yin}-suppression" }, QueueBuffIds(state, 1));
+        Assert.Equal(new[] { ordinary, yang }, QueueBuffIds(state, 0));
+        Assert.Equal(new[] { ordinary, yin }, QueueBuffIds(state, 1));
 
         var duel = solo with
         {
@@ -384,7 +438,7 @@ public sealed class CombatStatsEndpointTests
                 new ActionParticipantSnapshot(Ally.ToString("D"), "道友", 1, 0, 0, 500, 0, stats, [])
             ])
         { ActionId = actionId };
-        var allyCarry = new PlayerCombatBuffState([new(ordinary, 15), new(yang, 25), new($"{yang}-suppression", 25)]);
+        var allyCarry = new PlayerCombatBuffState([new(ordinary, 15), new(yang, 25)]);
         var partyDuelPending = new QueuedActionState(Guid.NewGuid(), new(actionId, 1), DateTimeOffset.UnixEpoch,
             ActionQueueStatus.Running, 1, 1, 0,
             Expedition: search with

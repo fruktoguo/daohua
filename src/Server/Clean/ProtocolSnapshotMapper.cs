@@ -193,8 +193,9 @@ public static class ProtocolSnapshotMapper
             // nodeBuildings 工期/材料进度按墙钟实时推算，存在在建条目时世界段内容每拍可变。
             PlayerSectionKind.World => state.World.NodeBuildings is { Count: > 0 },
             // combat 属性面板跨段派生：锁内解析实例引用变化即面板输入有变（null=未知按已变），
-            // 消耗品冷却随模拟时钟倒计时同样逐拍改变分段内容。
-            PlayerSectionKind.Combat => wireAttributesChanged != false || HasCombatConsumableCooldownSlot(state),
+            // 战内定格特质、Buff 及退场随队列变动，不在常规属性缓存内；冷却也随模拟时钟倒计时。
+            PlayerSectionKind.Combat => wireAttributesChanged != false || touchedSections.Contains(PlayerSectionKind.ActionQueue)
+                || HasCombatConsumableCooldownSlot(state),
             _ => false
         };
     }
@@ -478,60 +479,25 @@ public static class ProtocolSnapshotMapper
     }
 
     /// <summary>
-    /// 统一战斗属性投影：玩家、妖兽与斗法镜像共用同一字段集与语义。
-    /// 全部百分比属性按点数下发（100 点 = 100%，总纲第七篇 §7.7.5），前端只按对应曲线渲染不得二次换算。
+    /// 玩家面板：属性值取指定基础或展示面板，额外传递内视拆解和修为增幅。
     /// </summary>
-    /// <param name="extraThreatBonusPoints">折入的威胁增幅点数（战内 Buff 合计），与有效威胁判定同乘区。</param>
-    /// <param name="includeTraits">是否在面板中暴露已领悟特质与等级（角色名片隐私受限时传 false）。</param>
-    public static object ToAttributesDto(PlayerAttributes a, double extraThreatBonusPoints = 0, bool includeTraits = true) => new
+    internal static object ToPlayerAttributesDto(PlayerAttributes a, CombatantStats stats,
+        double extraThreatBonusPoints = 0, bool includeTraits = true)
+        => ToAttributesDto(stats, extraThreatBonusPoints, a.CultivationExpBonusPoints,
+            a.CombatExpBonusPoints, a.IndependentMultiplierLayers, includeTraits);
+
+    /// <summary>快照和详情共用：组队取开打定格输入，单人仅定格特质，二者均只折叠一次战内状态。</summary>
+    internal static CombatantStats ResolveSelfDisplayStats(PlayerAggregateState state, GameDataCatalog catalog,
+        PlayerAttributes external, CombatExpeditionState expedition, ActionParticipationSpec? spec)
     {
-        a.MaxHitpoints, a.MaxManapoints,
-        physicalAttack = a.PhysicalAttack, a.SpellAttack,
-        a.Armor, a.MagicResistance,
-        a.Accuracy, a.Evasion,
-        critical = a.Critical, criticalResistance = a.CriticalAvoidance,
-        criticalDamagePoints = a.CriticalDamagePoints,
-        breakPower = a.BreakPower, parryResolve = a.Parry,
-        hpRegenPerFiveSeconds = a.HpRegen, mpRegenPerFiveSeconds = a.MpRegen,
-        attackIntervalMilliseconds = a.AttackIntervalSeconds * 1000
-            * PercentValue.Multiplier(a.AttackSpeedPoints, PercentCurveMode.NonLinear)
-            * PercentValue.Multiplier(a.ActionSpeedPoints, PercentCurveMode.NonLinear),
-        a.PhysicalDamageBonusPoints, a.SpellDamageBonusPoints,
-        a.MetalDamageBonusPoints, a.WoodDamageBonusPoints, a.WaterDamageBonusPoints,
-        a.FireDamageBonusPoints, a.EarthDamageBonusPoints,
-        a.TotalDamageBonusPoints, a.BasicAttackBonusPoints, a.SkillBonusPoints,
-        a.TalismanDamageBonusPoints, a.FormationDamageBonusPoints,
-        a.PhysicalDamageReductionPoints, a.SpellDamageReductionPoints,
-        a.MetalDamageReductionPoints, a.WoodDamageReductionPoints, a.WaterDamageReductionPoints,
-        a.FireDamageReductionPoints, a.EarthDamageReductionPoints,
-        a.DamageAbsorptionPoints,
-        a.FixedDamageBonus, a.FixedDamageReduction,
-        a.FixedPhysicalDamageBonus, a.FixedPhysicalDamageReduction,
-        a.FixedSpellDamageBonus, a.FixedSpellDamageReduction,
-        a.AttackSpeedPoints, a.ActionSpeedPoints, a.CooldownReductionPoints,
-        cultivationExpBonusPoints = a.CultivationExpBonusPoints,
-        combatExpBonusPoints = a.CombatExpBonusPoints,
-        threatBonusPoints = a.ThreatBonusPoints + extraThreatBonusPoints,
-        hpDrainPoints = a.Effects.HpDrainPoints, mpDrainPoints = a.Effects.MpDrainPoints,
-        damageReflectPoints = a.Effects.DamageReflectPoints, healingBonusPoints = a.Effects.HealingBonusPoints,
-        // 已装配特质与等级随面板下发：详情弹窗/信息卡「装配」Tab 的只读展示数据源（总纲 §7.12）。
-        traits = includeTraits ? a.Traits : null,
-        traitLevels = includeTraits ? a.TraitLevels : null,
-        // 通用独立乘区层（如灵根 linggen、金丹 jindan）：供内视属性拆解面板逐层展示。
-        independentMultiplierLayers = a.IndependentMultiplierLayers is { Count: > 0 } layers
-            ? layers.Select(l => new
-            {
-                sourceId = l.Id,
-                displayName = l.Id switch
-                {
-                    "linggen" => "灵根",
-                    JindanRules.IndependentMultiplierLayerId => "金丹",
-                    _ => l.Id
-                },
-                ratios = l.Ratios
-            }).ToArray()
-            : null
-    };
+        var self = expedition.PlayerState;
+        var stats = spec is not null && expedition.SelfIndex >= 0 && expedition.SelfIndex < spec.Members.Count
+            ? spec.Members[expedition.SelfIndex].Stats
+            : (self is null ? external : PlayerAttributeResolver.ResolveForCombat(state, catalog, self.Traits))
+                .ToCombatant(state.Progression.CombatExperience);
+        return CombatantState.ResolveDisplayStats(stats, self?.Buffs, self?.ThreatBonusPoints ?? 0,
+            self?.BonusAbsorptionPoints ?? 0);
+    }
 
     /// <summary>战斗单位属性（怪物/斗法镜像/战内折叠实时面板）到统一属性投影的重载；
     /// <paramref name="extraThreatBonusPoints"/> 折入战内 Buff 威胁点，使详情增幅与有效威胁同口径；
@@ -540,7 +506,9 @@ public static class ProtocolSnapshotMapper
         CombatantStats s,
         double extraThreatBonusPoints = 0,
         double cultivationExpBonusPoints = 0,
-        double combatExpBonusPoints = 0) => new
+        double combatExpBonusPoints = 0,
+        IReadOnlyList<IndependentStatMultiplierLayer>? layers = null,
+        bool includeTraits = true) => new
     {
         s.MaxHitpoints, s.MaxManapoints,
         physicalAttack = s.AttackPower, s.SpellAttack,
@@ -571,13 +539,29 @@ public static class ProtocolSnapshotMapper
         threatBonusPoints = s.ThreatBonusPoints + extraThreatBonusPoints,
         hpDrainPoints = s.Effects.HpDrainPoints, mpDrainPoints = s.Effects.MpDrainPoints,
         damageReflectPoints = s.Effects.DamageReflectPoints, healingBonusPoints = s.Effects.HealingBonusPoints,
-        // 已装配特质与等级随面板下发：盟友/斗法镜像/敌怪装配展示与玩家面板同一口径。
-        traits = s.Traits, traitLevels = s.TraitLevels
+        // 角色名片保留隐私限制；内视还需独立乘区层供属性拆解。
+        traits = includeTraits ? s.Traits : null,
+        traitLevels = includeTraits ? s.TraitLevels : null,
+        independentMultiplierLayers = layers is { Count: > 0 }
+            ? layers.Select(l => new
+            {
+                sourceId = l.Id,
+                displayName = l.Id switch
+                {
+                    "linggen" => "灵根",
+                    JindanRules.IndependentMultiplierLayerId => "金丹",
+                    _ => l.Id
+                },
+                ratios = l.Ratios
+            }).ToArray()
+            : null
     };
 
     private static object ToCombatSection(PlayerAggregateState state, GameDataCatalog catalog)
     {
         var a = PlayerAttributeResolver.Resolve(state, catalog);
+        var action = state.Actions.FirstOrDefault();
+        var expedition = action?.Expedition;
         var nowUnix = state.LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d;
         // 消耗品冷却按战斗域 6 槽定长下发：前 3 位药品栏（potion），后 3 位通用栏（general）；
         // 剩余毫秒以快照模拟时刻为基准，供前端冷却遮罩倒计时。
@@ -606,8 +590,6 @@ public static class ProtocolSnapshotMapper
         double? castTotalMilliseconds = null;
         if (state.Combat.Skills.CastingAbilityId is { } castingId)
         {
-            var action = state.Actions.FirstOrDefault();
-            var expedition = action?.Expedition;
             var self = expedition?.Phase == CombatExpeditionPhase.Combat ? expedition.PlayerState : null;
             if (self is { PendingActionDurationSeconds: > 0 })
                 castTotalMilliseconds = self.PendingActionDurationSeconds * 1000d;
@@ -625,6 +607,10 @@ public static class ProtocolSnapshotMapper
                     * PercentValue.Multiplier(points, PercentCurveMode.NonLinear);
             }
         }
+        var inCombat = expedition is { Phase: CombatExpeditionPhase.Combat };
+        var display = inCombat
+            ? ResolveSelfDisplayStats(state, catalog, a, expedition!, action?.Participation?.Spec)
+            : CombatantState.ResolveDisplayStats(a.ToCombatant(state.Progression.CombatExperience), null);
         return new
         {
             resources = new
@@ -646,12 +632,7 @@ public static class ProtocolSnapshotMapper
             },
             consumableCooldownMilliseconds = consumableCooldowns,
             talismanCooldownMilliseconds = talismanCooldowns,
-            // 威胁增幅折入战内 Buff 点数：战斗相位取波中实时快照，脱战取跨波携带态（与有效威胁同乘区）。
-            attributes = ToAttributesDto(a,
-                state.Actions.Count > 0 && state.Actions[0].Expedition is
-                    { Phase: CombatExpeditionPhase.Combat, PlayerState.Buffs: { } liveBuffs }
-                    ? CombatantState.SumBuffEffect(liveBuffs, BuffEffectChannel.ThreatPoints)
-                    : state.Combat.Buffs.SumThreatPoints())
+            attributes = ToPlayerAttributesDto(a, display, inCombat ? 0 : state.Combat.Buffs.SumThreatPoints())
         };
     }
 
@@ -914,13 +895,13 @@ public static class ProtocolSnapshotMapper
                     ? ally.PendingActionDurationSeconds
                     : (expedition.Phase == CombatExpeditionPhase.Combat ? PendingDurationOf(member, state) : 0);
             }
-            // 观察目标命中该成员位才投影属性与装配：冻结面板、功法槽与已穿戴装备均为开打定格的
-            // 共享剧本输入，与敌怪同一交付口径（一次性携带，前端按 ally:{playerId} 缓存复用）。
+            // 仅被观察的成员下发详情。定格面板是输入，战内 Buff 与单位修正取本拍快照。
             var inspected = inspectedAllyIndex == i;
-            var attributes = inspected ? ToAttributesDto(member.Stats,
-                expedition.Phase == CombatExpeditionPhase.Combat
-                    ? CombatantState.SumBuffEffect(state.Buffs, BuffEffectChannel.ThreatPoints)
-                    : (i == expedition.SelfIndex ? playerCarriedBuffs : ally?.CombatBuffs)?.SumThreatPoints() ?? 0) : null;
+            var attributes = !inspected ? null : expedition.Phase == CombatExpeditionPhase.Combat
+                ? ToAttributesDto(CombatantState.ResolveDisplayStats(member.Stats, state.Buffs,
+                    state.ThreatBonusPoints, state.BonusAbsorptionPoints))
+                : ToAttributesDto(CombatantState.ResolveDisplayStats(member.Stats, null),
+                    (i == expedition.SelfIndex ? playerCarriedBuffs : ally?.CombatBuffs)?.SumThreatPoints() ?? 0);
             var skills = inspected
                 ? member.Skills.Select(slot => new PlayerAbilitySlot(
                     slot.Ability.TryGetProperty("id", out var idElement) ? idElement.GetString() : null,
@@ -1061,7 +1042,8 @@ public static class ProtocolSnapshotMapper
             && visualElement.ValueKind == JsonValueKind.Object)
             visual = visualElement.Clone();
         var attributes = stats is not null && includeAttributes
-            ? ToAttributesDto(stats, CombatantState.SumBuffEffect(enemy.State.Buffs, BuffEffectChannel.ThreatPoints))
+            ? ToAttributesDto(CombatantState.ResolveDisplayStats(stats, enemy.State.Buffs,
+                enemy.State.ThreatBonusPoints, enemy.State.BonusAbsorptionPoints))
             : null;
         if (attributes is not null) onAttributesProjected?.Invoke();
         return new
@@ -1214,7 +1196,8 @@ public static class ProtocolSnapshotMapper
     private static object ToDuelPlaybackDto(DuelPlaybackState duel, int? inspectedEnemyIndex, int? inspectedAllyIndex, Action? onAttributesProjected = null)
     {
         var includeLeadOpponentAttributes = inspectedEnemyIndex == 0;
-        var opponentAttributes = includeLeadOpponentAttributes ? ToAttributesDto(duel.OpponentStats) : null;
+        var opponentAttributes = includeLeadOpponentAttributes
+            ? ToAttributesDto(CombatantState.ResolveDisplayStats(duel.OpponentStats, null)) : null;
         var projected = opponentAttributes is not null;
 
         object[]? selfUnitsDto = null;
@@ -1225,7 +1208,7 @@ public static class ProtocolSnapshotMapper
             {
                 var u = selfUnits[i];
                 var inspectThis = inspectedAllyIndex == i;
-                var attrs = inspectThis ? ToAttributesDto(u.Stats) : null;
+                var attrs = inspectThis ? ToAttributesDto(CombatantState.ResolveDisplayStats(u.Stats, null)) : null;
                 if (attrs is not null) projected = true;
                 selfUnitsDto[i] = new
                 {
@@ -1252,7 +1235,7 @@ public static class ProtocolSnapshotMapper
             {
                 var u = opponentUnits[i];
                 var inspectThis = inspectedEnemyIndex == i;
-                var attrs = inspectThis ? ToAttributesDto(u.Stats) : null;
+                var attrs = inspectThis ? ToAttributesDto(CombatantState.ResolveDisplayStats(u.Stats, null)) : null;
                 if (attrs is not null) projected = true;
                 opponentUnitsDto[i] = new
                 {
