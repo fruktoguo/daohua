@@ -3,12 +3,31 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 const {
   formatTraitDescription,
+  summarizeTraitEffects,
   TRAIT_DEFINITIONS,
   areTraitsMutuallyExclusive,
   findMutuallyExclusiveTrait,
   resolveEnhancementBlessingPreview,
   resolveEquippedTraitLevels,
 } = await import('./combatConstants.ts')
+
+test('装配汇总按等级累加，惩罚先合并再折算，混合特质保留机制名', () => {
+  const result = summarizeTraitEffects([
+    { def: TRAIT_DEFINITIONS['trait.kurongchangqingjue'], level: 3 },
+    { def: TRAIT_DEFINITIONS['trait.yaodutongyuan'], level: 1 },
+    { def: TRAIT_DEFINITIONS['trait.fufatianming'], level: 3 },
+    { def: TRAIT_DEFINITIONS['trait.yangjianshu'], level: 1 },
+    { def: TRAIT_DEFINITIONS['trait.xunhuo'], level: 2 },
+    { def: TRAIT_DEFINITIONS['trait.luhuochunshu'], level: 1 },
+    { def: TRAIT_DEFINITIONS['trait.wenguzhixin'], level: 2 },
+  ])
+  assert.ok(result.modifiers.includes('最大生命提升 130%'))
+  assert.ok(result.modifiers.includes('增伤降低 28.57%'))
+  assert.ok(result.modifiers.includes('符箓增伤提升 11%'))
+  assert.ok(result.modifiers.includes('炼丹速度提升 38%'))
+  assert.match(result.modifiers.join('、'), /技艺经验与伴生底蕴获取提升 42%/)
+  assert.deepEqual(result.mechanisms.map(def => def.name), ['符法·天命', '养剑术'])
+})
 
 test('特质描述：Lv.1 返回出厂自动生成描述（韵文 + 机制）', () => {
   assert.equal(Object.keys(TRAIT_DEFINITIONS).length, 71)

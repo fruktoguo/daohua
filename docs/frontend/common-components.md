@@ -97,7 +97,8 @@
 
 ## 5. 面板二级导航与子选项卡 (Panel Sub-Tabs Navigation)
 
-- **配装预设与行动选择**：[`LoadoutPresetPanel.tsx`](../../frontend/src/components/LoadoutPresetPanel.tsx) 沿用战场装配分组、实体瓦片、功法／物品网格；配装与模拟器复用 [`TraitSelectionList.tsx`](../../frontend/src/components/TraitSelectionList.tsx) 编辑特质；个人行动及队伍本人就绪使用 [`ActionLoadoutSelect.tsx`](../../frontend/src/components/ActionLoadoutSelect.tsx)，配装耗材栏域和队伍表单复用 [`DropdownSelect.tsx`](../../frontend/src/components/DropdownSelect.tsx)。
+- **特质配置**：内视、配装和模拟器统一使用 [`TraitConfigButton`](../../frontend/src/components/TraitConfigButton.tsx) 打开独立弹窗，查看装配、搜索与筛选特质、汇总加成；样式见 [`trait-config.css`](../../frontend/src/styles/trait-config.css)。
+- **配装预设与行动选择**：[`LoadoutPresetPanel.tsx`](../../frontend/src/components/LoadoutPresetPanel.tsx) 沿用战场装配分组、实体瓦片、功法／物品网格；个人行动及队伍本人就绪使用 [`ActionLoadoutSelect.tsx`](../../frontend/src/components/ActionLoadoutSelect.tsx)，配装耗材栏域和队伍表单复用 [`DropdownSelect.tsx`](../../frontend/src/components/DropdownSelect.tsx)。
 
 - **适用场景**：
   - 面板主分类下的二级切换栏（如内视根基下的「六维」与「基础」切换，采用紧凑暗墨胶囊按键与金色微光高亮）。

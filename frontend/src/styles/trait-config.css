@@ -1,0 +1,74 @@
+.trait-config-button { margin-left: auto; white-space: nowrap; }
+.modal-shell.trait-config {
+  display: flex;
+  flex-direction: column;
+  width: min(1060px, 100vw - 40px);
+  max-width: none;
+  height: min(670px, 100dvh - 40px);
+  overflow: hidden;
+  gap: 12px;
+}
+.trait-config header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-right: 32px;
+  font-size: 13px;
+}
+.trait-config h2, .trait-config h3 { margin: 0; color: var(--gold-bright); font-size: 16px; }
+.trait-config h3 { font-size: 13px; }
+.trait-config small, .trait-config-tools label { font-size: 12px; color: var(--text-dim); }
+.trait-config-body {
+  display: grid;
+  grid-template-columns: minmax(310px, 1fr) minmax(0, 2fr);
+  min-height: 0;
+  flex: 1;
+  gap: 14px;
+}
+.trait-config-body section { min-width: 0; min-height: 0; }
+.trait-config-current {
+  overflow: auto;
+  padding-right: 12px;
+  border-right: 1px solid var(--gold-faint);
+}
+.trait-config-current h3 { margin-bottom: 8px; }
+.trait-config-current .trait-config-grid + h3 { margin-top: 16px; }
+.trait-config-current .insight-sub-tabs { display: none; }
+.trait-config-effects { display: flex; flex-wrap: wrap; gap: 5px; font-size: 12px; }
+.trait-config-effects > span { background: var(--gold-faint); padding: 4px 7px; border-radius: 5px; }
+.trait-config-library { display: flex; flex-direction: column; gap: 8px; }
+.trait-config-tools, .trait-config-tools label { display: flex; align-items: center; gap: 6px; }
+.trait-config-tools { flex-wrap: wrap; }
+.trait-config-tools input { flex: 1 1 140px; min-width: 0; }
+.trait-config-tools :is(input, button, select) { font-size: 12px; height: 30px; padding: 0 8px; }
+.trait-config-tools label { white-space: nowrap; min-width: 0; }
+.trait-config-tools select { flex: 1; min-width: 0; }
+.trait-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
+  gap: 6px;
+  align-content: start;
+}
+.trait-config-library .trait-config-grid { overflow: auto; padding-right: 3px; }
+.trait-config-grid .trait-bar-item { width: 100%; min-width: 0; gap: 5px; padding: 0 6px; height: auto; min-height: 38px; }
+.trait-config-grid .trait-bar-name { margin-right: auto; white-space: normal; overflow-wrap: anywhere; }
+.trait-config-grid .trait-bar-insight-right { flex-shrink: 0; gap: 4px; }
+@media (max-width: 960px) {
+  .modal-shell.trait-config { padding: 12px; gap: 8px; }
+  .trait-config-tools label { flex: 1 1 40%; }
+  .trait-config-tools input { flex-basis: 65%; }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .trait-config-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+  .trait-config-current { display: flex; flex-direction: column; max-height: 32dvh; padding: 0 0 8px; border: 0; border-bottom: 1px solid var(--gold-faint); }
+  .trait-config-current .insight-sub-tabs { display: flex; padding: 0; margin: 0 0 6px; border: 0; }
+  .trait-config-current :is(.trait-config-effects, .trait-config-grid) { overflow: auto; }
+  .trait-config-current h3,
+  .trait-config-current.show-summary .trait-config-grid,
+  .trait-config-current:not(.show-summary) .trait-config-effects { display: none; }
+}
+@media (max-width: 680px) and (orientation: landscape) {
+  .trait-config-body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .trait-config-current { padding-right: 4px; }
+}

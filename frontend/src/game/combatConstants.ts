@@ -1356,6 +1356,51 @@ function buildTraitPointsClauses(
   })
 }
 
+/** 只汇总常驻修饰；先按等级累加原值，再统一折算非线性通道。 */
+export function summarizeTraitEffects(equipped: readonly { def: TraitMeta; level: number }[]) {
+  const ratios: Record<string, number> = {}
+  const points: Record<string, number> = {}
+  const mechanisms: TraitMeta[] = []
+  const techniqueBonuses: string[] = []
+  const levels = new Map(equipped.map(({ def, level }) => [def.id, level]))
+  const speedTraits = new Set<string>()
+  const speeds: Record<string, number> = {}
+  const speedNames: Record<string, string> = {}
+  for (const id of TECHNIQUE_IDS) {
+    const { totalRatio, entries } = resolveTechniqueTraitSpeedBonuses(levels, id)
+    if (!totalRatio) continue
+    speeds[id] = totalRatio
+    speedNames[id] = getT()('insight.traits.techniqueSpeed', { name: getT()(`insight.technique.${id}`) })
+    for (const entry of entries) speedTraits.add(entry.traitId)
+  }
+  for (const { def, level } of equipped) {
+    const scale = getTraitLevelScale(level)
+    for (const [target, modifiers] of [[ratios, def.statRatios], [points, def.points]] as const) {
+      for (const [key, value] of Object.entries(modifiers ?? {})) {
+        const total = (target[key] ?? 0) + (value > 0 ? value * scale : value)
+        if (Math.abs(total) < 1e-9) delete target[key]
+        else target[key] = total
+      }
+    }
+    // 流水线除速度外还会阻断感悟，需同时列名。
+    if (speedTraits.has(def.id) && def.id !== TRAIT_PIPELINE_ID) continue
+    if (def.id === TRAIT_WENGUZHIXIN_ID && def.mechanics) {
+      techniqueBonuses.push(def.mechanics(scale, level))
+      continue
+    }
+    if (def.mechanics || def.buff || (!def.statRatios && !def.points)) mechanisms.push(def)
+  }
+  return {
+    modifiers: [
+      ...buildTraitModifierClauses(ratios, TRAIT_STAT_RATIO_NAMES, 1, '%'),
+      ...buildTraitPointsClauses(points, 1),
+      ...buildTraitModifierClauses(speeds, speedNames, 1, '%'),
+      ...techniqueBonuses,
+    ],
+    mechanisms,
+  }
+}
+
 type TraitDefInput = Omit<TraitMeta, 'description'>
 
 /**

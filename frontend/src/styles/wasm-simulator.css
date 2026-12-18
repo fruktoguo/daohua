@@ -95,12 +95,6 @@
   margin-bottom: 6px;
 }
 
-.wasm-sim-add-trait-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .wasm-sim-empty {
   padding: 10px 8px;
   text-align: center;
@@ -196,42 +190,6 @@
   text-align: center;
   padding: 3px 6px !important;
   font-size: 12px !important;
-}
-
-.wasm-sim-trait-popover {
-  width: min(360px, 88vw);
-  max-height: 360px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0;
-}
-
-.wasm-sim-trait-popover-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--gold-faint);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--gold-bright);
-}
-
-.wasm-sim-trait-cap {
-  font-size: 11px;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.wasm-sim-trait-popover-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  overflow-y: auto;
-  max-height: 300px;
 }
 
 /* 装备与饰品扩展细节 */

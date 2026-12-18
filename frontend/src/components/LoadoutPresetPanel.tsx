@@ -27,7 +27,7 @@ import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { Modal } from './Modal'
 import { PartyLoadoutLock } from './PartyLoadoutLock'
 import { TraitBarItem } from './TraitBarItem'
-import { TraitSelectionList } from './TraitSelectionList'
+import { TraitConfigButton } from './TraitConfigButton'
 
 const EMPTY_PRESETS: readonly LoadoutPreset[] = []
 const EMPTY_TRAITS: readonly string[] = []
@@ -528,15 +528,12 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       )}
       <div className="insight-pill-group">
         <div className="loadout-preset-toolbar"><h4 className="insight-pill-group-title">{t('insight.combat.loadoutTraits')}</h4>
-          <FloatingPopover disabled={busy} interactive placement="bottom-start" trigger="click" content={
-            <div className="wasm-sim-trait-popover"><TraitSelectionList
-              empty={<p className="nearby-empty">{t('app.loadout.emptySlot')}</p>}
+          <span>{spent}/{capacity}</span>
+          <TraitConfigButton disabled={busy} equippedIds={draft.traitIds} spent={spent} capacity={capacity}
               choices={(unlockedTraits ?? []).flatMap(trait => {
                 const def = displayTraitDefinition(traitCatalog, trait.id)
                 if (!def) return []
-                const isEquipped = draft.traitIds.includes(trait.id)
-                const hasConflict = !isEquipped && findMutuallyExclusiveTrait(draft.traitIds, trait.id) !== null
-                return [{ def, level: trait.level, isEquipped, disabled: !isEquipped && (hasConflict || spent + def.cost > capacity) }]
+                return [{ def, level: trait.level, exp: trait.exp }]
               })} onToggle={id => {
                 if (!draft.traitIds.includes(id) && findMutuallyExclusiveTrait(draft.traitIds, id) !== null) return
                 const traitIds = draft.traitIds.includes(id) ? draft.traitIds.filter(old => old !== id) : [...draft.traitIds, id]
@@ -545,9 +542,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
                   traitIds,
                   abilitySlots: traitIds.includes('trait.fufatianming') ? slots : slots.map(slot => slot?.startsWith('item.') ? null : slot),
                 }))
-              }} /></div>}>
-            <button className="ghost-button" disabled={busy} type="button">{t('app.loadout.editTraits')} · {spent}/{capacity}</button>
-          </FloatingPopover>
+              }} />
         </div>
         <div className="insight-traits-bar-list">{draft.traitIds.map(id => {
           const def = displayTraitDefinition(traitCatalog, id)

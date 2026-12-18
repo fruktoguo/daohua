@@ -10,7 +10,6 @@ import {
   calculateAbilityLevelAndProgress,
   calculateRealmInfo,
   calculateTraitCapacity,
-  findMutuallyExclusiveTrait,
   getAbilityCumulativeExpForLevel,
   getRootCumulativeExpForLevel,
   getRootPointsForExp,
@@ -34,7 +33,7 @@ import { CombatTriggerEditor } from '../CombatTriggerEditor'
 import { CombatAttributePanel } from '../CombatAttributePanel'
 import { RealmBadge } from '../RealmBadge'
 import { TraitBarItem } from '../TraitBarItem'
-import { TraitSelectionList } from '../TraitSelectionList'
+import { TraitConfigButton } from '../TraitConfigButton'
 import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
 import { StatGlyph } from '../StatGlyph'
 import type { CombatAttributes, CombatTrigger, EquipmentSlot } from '../../game/types'
@@ -119,7 +118,6 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const [picker, setPicker] = useState<{ anchor: HTMLElement; target: PickerTarget } | null>(null)
   const [abilityAnchor, setAbilityAnchor] = useState<{ el: HTMLElement; slot: number } | null>(null)
   const [triggerTarget, setTriggerTarget] = useState<TriggerTarget>(null)
-  const [traitPickerOpen, setTraitPickerOpen] = useState(false)
 
   const itemName = useCallback((id: string) =>
     resolveAssetName(
@@ -251,7 +249,6 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     [member.experience, member.realmLevel, t],
   )
 
-  const traitIdSet = useMemo(() => new Set(member.traitIds ?? []), [member.traitIds])
   const unlockedMap = useMemo(() =>
     new Map((member.unlockedTraits ?? []).map(tr => [tr.id, tr])), [member.unlockedTraits])
   const traitCapacity = useMemo(
@@ -452,20 +449,6 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     || (member.combatSkills?.cooldowns?.length ?? 0) > 0
     || Boolean(member.combatSkills?.castingAbilityId)
 
-  const traitPopoverContent = (
-    <div className="wasm-sim-trait-popover">
-      <div className="wasm-sim-trait-popover-head">
-        <span>{t('combat.simulator.addTraitBtn')}</span>
-        <span className="wasm-sim-trait-cap">{traitCost}/{traitCapacity}</span>
-      </div>
-      <TraitSelectionList choices={allTraitDefs.map(def => {
-        const isEquipped = traitIdSet.has(def.id)
-        const hasConflict = !isEquipped && findMutuallyExclusiveTrait(member.traitIds ?? [], def.id) !== null
-        return { def, level: unlockedMap.get(def.id)?.level ?? 1, isEquipped, disabled: disabled || hasConflict }
-      })} onToggle={toggleTrait} />
-    </div>
-  )
-
   return (
     <div className="wasm-sim-editor">
       {/* 子 Tab 导航：基础与特质 / 详细属性 / 装备 / 功法 / 消耗品 */}
@@ -656,25 +639,15 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
             </div>
           </div>
 
-          {/* 只显示当前已装配特质，通过悬浮选择器无限制自由装卸 */}
+          {/* 模拟器不限制解锁和点数，保留互斥约束。 */}
           <div className="sim-stats-category-block">
             <div className="wasm-sim-section-head">
               <h5 className="sim-stats-category-title">
                 {t('combat.simulator.equippedTraits')}{localeParens(`${traitCost}/${traitCapacity}`)}
               </h5>
-              <FloatingPopover
-                open={traitPickerOpen}
-                onOpenChange={setTraitPickerOpen}
-                trigger="click"
-                placement="bottom-end"
-                interactive
-                size="medium"
-                content={traitPopoverContent}
-              >
-                <button type="button" className="sim-btn sim-btn--secondary wasm-sim-add-trait-btn" disabled={disabled}>
-                  ＋ {t('combat.simulator.addTraitBtn')}
-                </button>
-              </FloatingPopover>
+              <TraitConfigButton sandbox disabled={disabled} equippedIds={member.traitIds ?? []}
+                spent={traitCost} capacity={traitCapacity} onToggle={toggleTrait}
+                choices={allTraitDefs.map(def => ({ def, level: unlockedMap.get(def.id)?.level ?? 1 }))} />
             </div>
             {equippedTraits.length === 0 ? (
               <div className="wasm-sim-empty">{t('combat.simulator.noEquippedTraits')}</div>
@@ -1399,7 +1372,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
         const currentAbilityId = abilitySlots[abilityAnchor.slot]?.abilityId ?? null
         const canEditCond = Boolean(currentAbilityId && abilityAnchor.slot > 0)
         const currentTriggerKind: 'ability' | 'consumable' = currentAbilityId?.startsWith('item.') ? 'consumable' : 'ability'
-        const pickerTalismans = traitIdSet.has('trait.fufatianming') && abilityAnchor.slot > 0
+        const pickerTalismans = member.traitIds?.includes('trait.fufatianming') && abilityAnchor.slot > 0
           ? items.filter(it =>
               it.category === 'consumable'
               && it.subCategory === 'talisman'

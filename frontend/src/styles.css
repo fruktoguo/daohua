@@ -14577,17 +14577,6 @@ img.badge-item-icon[src^="https://"] {
   color: var(--text-dim);
 }
 
-.insight-traits-filter-bar {
-  margin-bottom: 0;
-}
-
-.insight-traits-filter-reset {
-  height: 26px;
-  padding: 0 8px;
-  font-size: 11px;
-  line-height: 1;
-}
-
 .insight-traits-bar-list {
   display: flex;
   flex-direction: row;

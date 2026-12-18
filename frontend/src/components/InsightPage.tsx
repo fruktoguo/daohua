@@ -23,13 +23,8 @@ import {
   serverExpToNextCap,
   type TraitMeta,
 } from '../game/combatConstants'
-import {
-  displayTraitDefinition,
-  matchesTraitTags,
-  normalizeTraitTagFilter,
-  traitMainTagLabel,
-  traitSecondaryTagLabel,
-} from '../game/traitCatalog'
+import { displayTraitDefinition } from '../game/traitCatalog'
+import { TraitConfigButton } from './TraitConfigButton'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import {
@@ -102,8 +97,6 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const t = useT()
   const [activeTab, setActiveTab] = useState<InsightTab>('roots')
   const traitCatalog = useTraitCatalogValue(activeTab === 'traits', true)
-  const [traitMainTagFilter, setTraitMainTagFilter] = useState('all')
-  const [traitSecondaryTagFilter, setTraitSecondaryTagFilter] = useState('all')
   const [rootsSubTab, setRootsSubTab] = useState<RootsSubTab>('sixDimensions')
   const [isBreakthroughModalOpen, setIsBreakthroughModalOpen] = useState(false)
   const [isJindanChooseModalOpen, setIsJindanChooseModalOpen] = useState(false)
@@ -523,19 +516,6 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         return a.id.localeCompare(b.id)
       })
   }, [unlockedTraitsRaw, traitCatalog])
-
-  const { mainTag: effectiveTraitMainTag, secondaryTag: effectiveTraitSecondaryTag } = useMemo(
-    () => normalizeTraitTagFilter(traitCatalog, traitMainTagFilter, traitSecondaryTagFilter),
-    [traitCatalog, traitMainTagFilter, traitSecondaryTagFilter],
-  )
-  const isTraitTagFilterActive = effectiveTraitMainTag !== 'all' || effectiveTraitSecondaryTag !== 'all'
-
-  const filteredUnlockedTraits = useMemo(() => {
-    if (!isTraitTagFilterActive) return unlockedTraits
-    return unlockedTraits.filter(item => matchesTraitTags(item.def, effectiveTraitMainTag, effectiveTraitSecondaryTag))
-  }, [unlockedTraits, isTraitTagFilterActive, effectiveTraitMainTag, effectiveTraitSecondaryTag])
-
-  const equippedTraitIdSet = useMemo(() => new Set(traitIds ?? []), [traitIds])
 
   const toggleTraitCtxRef = useRef({
     equippedTraitCost,
@@ -1414,6 +1394,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
               <h3 className="insight-traits-section-title">
                 {t('insight.traits.equippedListTitle')}
                 <span className="insight-traits-section-count">({equippedTraits.length})</span>
+                <TraitConfigButton choices={unlockedTraits} equippedIds={traitIds ?? []} spent={equippedTraitCost}
+                  capacity={traitCapacity} onToggle={handleToggleTrait} />
               </h3>
               {equippedTraits.length === 0 ? (
                 <div className="nearby-empty insight-traits-empty">
@@ -1437,89 +1419,6 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
               )}
             </div>
 
-            {/* 已解锁特质列表 */}
-            <div className="insight-traits-section">
-              <h3 className="insight-traits-section-title">
-                {t('insight.traits.unlockedListTitle')}
-                <span className="insight-traits-section-count">
-                  ({isTraitTagFilterActive ? `${filteredUnlockedTraits.length} / ${unlockedTraits.length}` : unlockedTraits.length})
-                </span>
-              </h3>
-              {unlockedTraits.length > 0 && traitCatalog && (
-                <div className="filter-bar insight-traits-filter-bar" role="toolbar" aria-label={t('insight.traits.filterAria')}>
-                  <label className="filter-grade-field">
-                    <span className="filter-label">{t('app.traitTags.mainLabel')}</span>
-                    <select
-                      aria-label={t('app.traitTags.mainLabel')}
-                      className="filter-grade-select"
-                      value={effectiveTraitMainTag}
-                      onChange={event => setTraitMainTagFilter(event.target.value)}
-                    >
-                      <option value="all">{t('insight.traits.filterAll')}</option>
-                      {traitCatalog.activeMainTagIds.map(id => (
-                        <option key={id} value={id}>{traitMainTagLabel(t, id)}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="filter-grade-field">
-                    <span className="filter-label">{t('app.traitTags.secondaryLabel')}</span>
-                    <select
-                      aria-label={t('app.traitTags.secondaryLabel')}
-                      className="filter-grade-select"
-                      value={effectiveTraitSecondaryTag}
-                      onChange={event => setTraitSecondaryTagFilter(event.target.value)}
-                    >
-                      <option value="all">{t('insight.traits.filterAll')}</option>
-                      {traitCatalog.secondaryTags.map(tag => (
-                        <option key={tag.id} value={tag.id}>{traitSecondaryTagLabel(t, tag)}</option>
-                      ))}
-                    </select>
-                  </label>
-                  {isTraitTagFilterActive && (
-                    <button
-                      className="ghost-button insight-traits-filter-reset"
-                      onClick={() => {
-                        setTraitMainTagFilter('all')
-                        setTraitSecondaryTagFilter('all')
-                      }}
-                      type="button"
-                    >
-                      {t('insight.traits.resetFilterBtn')}
-                    </button>
-                  )}
-                </div>
-              )}
-              {unlockedTraits.length === 0 ? (
-                <div className="nearby-empty insight-traits-empty">
-                  <p>{t('insight.traits.noneUnlockedTip')}</p>
-                </div>
-              ) : filteredUnlockedTraits.length === 0 ? (
-                <div className="nearby-empty insight-traits-empty insight-traits-empty--filtered">
-                  <p>{t('insight.traits.noMatchedTip')}</p>
-                </div>
-              ) : (
-                <div className="insight-traits-bar-list">
-                  {filteredUnlockedTraits.map(item => {
-                    const isEquipped = equippedTraitIdSet.has(item.id)
-                    const conflictId = !isEquipped ? findMutuallyExclusiveTrait(traitIds ?? [], item.id) : null
-                    const canEquip = isEquipped || (conflictId === null && equippedTraitCost + item.def.cost <= traitCapacity)
-                    return (
-                      <TraitBarItem
-                        actionLabel={isEquipped ? t('insight.traits.unequipBtn') : t('insight.traits.equipBtn')}
-                        def={item.def}
-                        disabled={!isEquipped && !canEquip}
-                        exp={item.exp}
-                        isEquipped={isEquipped}
-                        key={item.id}
-                        level={item.level}
-                        mode="insight"
-                        onToggleTrait={handleToggleTrait}
-                      />
-                    )
-                  })}
-                </div>
-              )}
-            </div>
           </div>
         )}
       </div>

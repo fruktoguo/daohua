@@ -6460,13 +6460,14 @@ insight.traits.equipped,已装配,Equipped
 insight.traits.equippedListTitle,已装配特质,Equipped Traits
 insight.traits.expLabel,感悟经验,Insight EXP
 insight.traits.filterAll,全部,All
-insight.traits.filterAria,按标签筛选已觉醒特质,Filter awakened traits by tags
+insight.traits.filterAria,搜索和筛选特质,Search and filter traits
 insight.traits.levelGrowHint,成长加成：额外提升 +{scale}% 效果,Growth Bonus: +{scale}% extra effect
+insight.traits.list,特质列表,Trait List
 insight.traits.modalTitle,调整特质装配,Manage Equipped Traits
-insight.traits.modifyBtn,调整装配,Modify Loadout
+insight.traits.modifyBtn,配置特质,Configure Traits
 insight.traits.mutuallyExclusiveTip,特质「{name}」与「{conflict}」互斥，无法同时装配,Traits [{name}] and [{conflict}] are mutually exclusive and cannot be equipped together
-insight.traits.noMatchedTip,当前标签筛选条件下暂无匹配的已觉醒特质。,No awakened traits match the current tag filters.
-insight.traits.noneEquippedTip,尚未装配任何特质。点击下方已觉醒特质直接装配。,No Traits equipped. Click an awakened Trait below to equip it.
+insight.traits.noMatchedTip,没有匹配的特质,No matching traits
+insight.traits.noneEquippedTip,尚未装配特质,No traits equipped
 insight.traits.noneUnlockedTip,尚未觉醒任何特质。使用「觉醒石」可随机觉醒先天特质。,No Traits awakened yet. Use an Awakening Stone to awaken innate Traits.
 insight.traits.overCapacityTip,特质点数容量不足,Insufficient Trait Point capacity
 insight.traits.pointUnit,点,pts
@@ -6479,6 +6480,9 @@ insight.traits.qualityQ6,灵阶,Spirit
 insight.traits.remainLabel,余 {count} 点,{count} pts left
 insight.traits.resetFilterBtn,重置筛选,Reset
 insight.traits.saveBtn,保存装配,Save Loadout
+insight.traits.search,搜索名称或效果,Search by name or effect
+insight.traits.summary,加成效果汇总,Bonus Summary
+insight.traits.techniqueSpeed,{name}速度,{name} Speed
 insight.traits.unequipBtn,卸下,Unequip
 insight.traits.unequipped,未装配,Unequipped
 insight.traits.unlockedListTitle,已觉醒特质,Awakened Traits
