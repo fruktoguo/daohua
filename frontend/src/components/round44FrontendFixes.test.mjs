@@ -69,7 +69,7 @@ await build({
       } from '../game/cdnAssets.ts'
       export { getQqEmojiUrls } from '../game/qqEmojis.ts'
       export { QqEmoji } from './QqEmoji.tsx'
-      export { TraitBarItem } from './TraitBarItem.tsx'
+      export { TraitBarItem, TraitInfoCard } from './TraitBarItem.tsx'
       export { resolveBuffCard } from './EntityReference.tsx'
       export { resolveTriggerBuffName } from '../game/format.ts'
       export { formatDuelBattleRecord } from '../game/duelRecordFormatter.ts'
@@ -79,8 +79,13 @@ await build({
   },
   plugins: [
     {
-      name: 'sync-chat-image-lease-for-ssr-test',
+      name: 'sync-stores-for-ssr-test',
       setup(b) {
+        b.onResolve({ filter: /useTraitCatalog$/ }, ({ importer }) =>
+          importer.endsWith('TraitBarItem.tsx') ? { path: 'useTraitCatalog-stub', namespace: 'test-stub' } : undefined)
+        b.onLoad({ filter: /^useTraitCatalog-stub$/, namespace: 'test-stub' }, () => ({
+          contents: 'export function useTraitCatalogValue() { return null }',
+        }))
         b.onResolve({ filter: /useChatImageLease$/ }, () => ({
           path: 'useChatImageLease-stub',
           namespace: 'test-stub',
@@ -170,6 +175,7 @@ const {
   getQqEmojiUrls,
   QqEmoji,
   TraitBarItem,
+  TraitInfoCard,
   resolveBuffCard,
   resolveTriggerBuffName,
   formatDuelBattleRecord,
@@ -589,6 +595,11 @@ test('Round 44.5: 浅色主题 .chat-sticker-placeholder / .chat-sticker-error �
 
   const sampleTrait = Object.values(TRAIT_DEFINITIONS)[0]
   assert.ok(sampleTrait)
+
+  const armorCard = renderToStaticMarkup(React.createElement(TraitInfoCard, {
+    def: TRAIT_DEFINITIONS['trait.shiyingzhuangjia'], level: 3,
+  }))
+  assert.match(armorCard, /class="value-capsule [^"]*">110%<\/span>/)
 
   const clickableHtml = renderToStaticMarkup(
     React.createElement(TraitBarItem, {

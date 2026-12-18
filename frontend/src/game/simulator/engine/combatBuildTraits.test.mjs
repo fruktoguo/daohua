@@ -296,6 +296,11 @@ test('适应装甲仅转换受击侧：双抗增益各一次，群攻和持续�
   battle.statsBook = new CombatUnitStatsBook()
   const [armored, plain] = battle.enemies
   assert.equal(armored.effectiveStats.defense, 120)
+  armored.restoreTraits([TraitIds.Shiyingzhuangjia], { [TraitIds.Shiyingzhuangjia]: 3 })
+  close(armored.effectiveStats.defense, 122)
+  close(armored.effectiveStats.physicalDamageReductionPoints, 107.5)
+  close(armored.effectiveStats.fixedPhysicalDamageReduction, 15.5)
+  armored.restoreTraits([TraitIds.Shiyingzhuangjia], null)
   assert.equal(armored.incomingDamageKind(CombatDamageKind.True), CombatDamageKind.True)
   armored.setBuff(buff('buff.test-resistance', BuffEffectChannel.ResistancePoints, 50))
   armored.setBuff(buff('buff.test-resist', BuffEffectChannel.MagicResistancePostRatio, 1))

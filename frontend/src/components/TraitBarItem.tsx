@@ -14,6 +14,7 @@ import { isBuffEffectChannel, type BuffEffectEntry } from '../game/buffChannels'
 import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import { traitMainTagLabel, traitSecondaryTagLabel } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
+import { ValueText } from './ValueText'
 export interface TraitBarItemProps {
   /** 特质定义 */
   def: TraitMeta
@@ -80,7 +81,7 @@ export const TraitInfoCard = memo(function TraitInfoCard({
   const tone = TRAIT_QUALITY_TONE_MAP[quality] ?? 'muted'
   const qualityName = t(`insight.traits.qualityQ${quality}`)
   const desc = TRAIT_DEFINITIONS[def.id] ? formatTraitDescription(def.id, level) : def.description
-  const showGrowth = level > 1 && def.id !== 'trait.qingtianzhinu' && def.id !== 'trait.shiyingzhuangjia'
+  const showGrowth = level > 1 && def.id !== 'trait.qingtianzhinu'
   const displayName = resolveLocalizedEntityName(t, 'trait', def.id, def.name)
   const colon = isExternalLocaleActive() ? ': ' : '：'
 
@@ -88,7 +89,7 @@ export const TraitInfoCard = memo(function TraitInfoCard({
     <FloatingInfoCard
       badge={qualityName}
       badgeTone={tone}
-      description={desc}
+      description={<ValueText text={desc} />}
       lines={catalog && tagged ? [
         `${t('app.traitTags.mainLabel')}${colon}${tagged.mainTagIds.map(id => traitMainTagLabel(t, id)).join(' · ')}`,
         `${t('app.traitTags.secondaryLabel')}${colon}${tagged.secondaryTagIds.map(id =>

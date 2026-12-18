@@ -521,6 +521,7 @@ export class CombatantState {
     if (this._effectiveStatsCache !== null) return this._effectiveStatsCache
     const armor = containsTrait(this.traits, TraitIds.Shiyingzhuangjia)
     if (this._buffs.length === 0 && !armor) return this.stats
+    const armorScale = armor ? traitLevelScale(this.stats.traitLevels, TraitIds.Shiyingzhuangjia) : 0
     const totals = this.ensureBuffTotals()
     const resistanceTotal = totals[BuffEffectChannel.ResistancePoints]
     const resistance =
@@ -566,12 +567,12 @@ export class CombatantState {
       },
       defense: Math.max(
         0,
-        (this.stats.defense + (armor ? magic : 0)) * resistance * postSoftRatio(totals[BuffEffectChannel.DefensePostRatio]),
+        (this.stats.defense + magic * armorScale) * resistance * postSoftRatio(totals[BuffEffectChannel.DefensePostRatio]),
       ),
       magicResistance: armor ? 0 : magic,
-      physicalDamageReductionPoints: this.stats.physicalDamageReductionPoints + (armor ? this.stats.spellDamageReductionPoints : 0),
+      physicalDamageReductionPoints: this.stats.physicalDamageReductionPoints + this.stats.spellDamageReductionPoints * armorScale,
       spellDamageReductionPoints: armor ? 0 : this.stats.spellDamageReductionPoints,
-      fixedPhysicalDamageReduction: this.stats.fixedPhysicalDamageReduction + (armor ? this.stats.fixedSpellDamageReduction : 0),
+      fixedPhysicalDamageReduction: this.stats.fixedPhysicalDamageReduction + this.stats.fixedSpellDamageReduction * armorScale,
       fixedSpellDamageReduction: armor ? 0 : this.stats.fixedSpellDamageReduction,
       evasion: Math.max(
         0,

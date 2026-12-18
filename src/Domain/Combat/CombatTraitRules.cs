@@ -762,7 +762,7 @@ public static class CombatTraitRules
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.05, ["spellAttack"] = 0.05 },
             Description: "剑随意动，心御其锋。拥有「移形」时，伤害型技能的主要目标无视威胁随机选取。物理攻击与术法攻击各提升 5%"));
         Add(new(ShiyingZhuangjiaTraitId, "适应装甲", 5, 12, [Survival], ["armor", "resistance", "damage-reduction", "receiving-hit"],
-            Description: "法抗全部转为护甲，术法减伤和固定术法减免全部转为对应物理减免。受到的术法伤害转为物理伤害，五行不变。"));
+            Description: "法抗转为护甲，术法减伤和固定术法减免转为对应物理减免。初始转化率 100%，每级提高 5 个百分点。受到的术法伤害全部转为物理伤害，五行不变。"));
         Add(new(HuoshenTraitId, "火神", 5, 12, [Mishu], ["fire", "element-conversion", "damage-bonus"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["fireDamageBonusPoints"] = 10 },
             Description: "火焰尊主，万法归炎。自身造成的所有伤害转为火属性（保留物理、术法与真实伤害类别）。火属性增伤提升 10%"));

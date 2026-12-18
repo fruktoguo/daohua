@@ -748,6 +748,8 @@ public sealed class CombatantState
             totals[(int)BuffEffectChannel.SpellAttackPostRatio]);
         var defense = new StatInput(baseStats.Defense, totals[(int)BuffEffectChannel.DefensePostRatio], resistance);
         var magic = new StatInput(baseStats.MagicResistance, totals[(int)BuffEffectChannel.MagicResistancePostRatio], resistance);
+        var armorScale = armor ? CombatTraitRules.TraitLevelScale(
+            baseStats.TraitLevels?.GetValueOrDefault(CombatTraitRules.ShiyingZhuangjiaTraitId) ?? 1) : 0;
         var yin = conversionId == AttackConversionRules.YinId;
         var yang = conversionId == AttackConversionRules.YangId;
         var extraPhysical = totals[(int)BuffEffectChannel.ConvertedAttackPower]
@@ -757,11 +759,11 @@ public sealed class CombatantState
         {
             AttackPower = physical.Resolve(extraPhysical, yin),
             SpellAttack = spell.Resolve(extraSpell, yang),
-            Defense = defense.Resolve(armor ? magic.Source : 0),
+            Defense = defense.Resolve(magic.Source * armorScale),
             MagicResistance = magic.Resolve(0, armor),
-            PhysicalDamageReductionPoints = baseStats.PhysicalDamageReductionPoints + (armor ? baseStats.SpellDamageReductionPoints : 0),
+            PhysicalDamageReductionPoints = baseStats.PhysicalDamageReductionPoints + baseStats.SpellDamageReductionPoints * armorScale,
             SpellDamageReductionPoints = armor ? 0 : baseStats.SpellDamageReductionPoints,
-            FixedPhysicalDamageReduction = baseStats.FixedPhysicalDamageReduction + (armor ? baseStats.FixedSpellDamageReduction : 0),
+            FixedPhysicalDamageReduction = baseStats.FixedPhysicalDamageReduction + baseStats.FixedSpellDamageReduction * armorScale,
             FixedSpellDamageReduction = armor ? 0 : baseStats.FixedSpellDamageReduction,
             Accuracy = Math.Max(0, baseStats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
             Critical = Math.Max(0, (baseStats.Critical + totals[(int)BuffEffectChannel.Critical])

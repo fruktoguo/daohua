@@ -34,26 +34,31 @@ public sealed class CombatDisplayStatsTests
         Assert.Equal(1060, unit.EffectiveStats.SpellAttack);
     }
 
-    [Fact]
-    public void AdaptiveArmor_UsesBothBattleModifiersAndPreservesRawPanel()
+    [Theory]
+    [InlineData(1, 1.00)]
+    [InlineData(2, 1.05)]
+    [InlineData(3, 1.10)]
+    [InlineData(20, 1.95)]
+    public void AdaptiveArmor_UsesBothBattleModifiersAndPreservesRawPanel(int level, double rate)
     {
         var panel = CombatantStats.Create(1000, 100, 80, 2) with
         {
             Traits = [CombatTraitRules.ShiyingZhuangjiaTraitId], MagicResistance = 120,
+            TraitLevels = new Dictionary<string, int> { [CombatTraitRules.ShiyingZhuangjiaTraitId] = level },
             PhysicalDamageReductionPoints = 10, SpellDamageReductionPoints = 20,
             FixedPhysicalDamageReduction = 5, FixedSpellDamageReduction = 7
         };
         var unit = new CombatantState("player", panel);
-        Assert.Equal(200, unit.EffectiveStats.Defense);
+        Assert.Equal(80 + 120 * rate, unit.EffectiveStats.Defense, 9);
         Assert.Equal(0, unit.EffectiveStats.MagicResistance);
-        Assert.Equal(30, unit.EffectiveStats.PhysicalDamageReductionPoints);
+        Assert.Equal(10 + 20 * rate, unit.EffectiveStats.PhysicalDamageReductionPoints, 9);
         Assert.Equal(0, unit.EffectiveStats.SpellDamageReductionPoints);
-        Assert.Equal(12, unit.EffectiveStats.FixedPhysicalDamageReduction);
+        Assert.Equal(5 + 7 * rate, unit.EffectiveStats.FixedPhysicalDamageReduction, 9);
         Assert.Equal(0, unit.EffectiveStats.FixedSpellDamageReduction);
         Assert.Equal(unit.EffectiveStats, CombatantState.ResolveDisplayStats(unit.Stats, null));
         unit.SetBuff(new("buff.test", 20, Effects: [new(BuffEffectChannel.MagicResistancePostRatio, 0.5),
             new(BuffEffectChannel.DefensePostRatio, -1)]));
-        Assert.Equal((80 + 180) * 0.5, unit.EffectiveStats.Defense);
+        Assert.Equal((80 + 180 * rate) * 0.5, unit.EffectiveStats.Defense, 9);
         Assert.Equal(unit.EffectiveStats, CombatantState.ResolveDisplayStats(unit.Stats, unit.Buffs));
         Assert.Equal(120, unit.Stats.MagicResistance);
     }

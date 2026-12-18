@@ -78,6 +78,7 @@
 - **适用场景**：
   - 战报日志、效果描述文本中自动识别正负数、百分比、数值单位，并自动包裹为修仙五行色彩的高亮小胶囊 -> `ValueText`
 - **组件源码**：[`frontend/src/components/ValueText.tsx`](../../frontend/src/components/ValueText.tsx)
+  - **特质悬浮卡**：[`TraitInfoCard`](../../frontend/src/components/TraitBarItem.tsx) 用 `ValueText` 展示当前等级的机制数值和百分比。
 - **样式文件**：[`frontend/src/styles.css`](../../frontend/src/styles.css) (搜索 `.value-capsule`, `.value-capsule--*`)
 
 ---

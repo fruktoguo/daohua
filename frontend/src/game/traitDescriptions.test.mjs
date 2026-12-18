@@ -24,7 +24,9 @@ test('战斗流派：显示快引导固定冷却代价、慢引导双成长和�
   assert.match(formatTraitDescription('trait.wobudaole', 20), /提升 975%.*降低 100 点/)
   assert.match(formatTraitDescription('trait.bietingzhiyindao', 20), /降低 390%.*提升 390%/)
   assert.equal(formatTraitDescription('trait.qingtianzhinu', 20), formatTraitDescription('trait.qingtianzhinu', 1))
-  assert.equal(formatTraitDescription('trait.shiyingzhuangjia', 20), formatTraitDescription('trait.shiyingzhuangjia', 1))
+  for (const [level, pct] of [[1, 100], [2, 105], [3, 110], [20, 195]]) {
+    assert.ok(formatTraitDescription('trait.shiyingzhuangjia', level).includes(`${pct}%`))
+  }
 })
 
 test('特质描述：纯正向特质升级按 5%/级线性成长', () => {

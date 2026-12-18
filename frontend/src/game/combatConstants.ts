@@ -1652,7 +1652,7 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
   'trait.shiyingzhuangjia': {
     id: 'trait.shiyingzhuangjia', name: '适应装甲', quality: 5, cost: 12,
     flavor: '万法归甲，百术如刃', localizedDescription: true,
-    mechanics: () => getT()('game.traitMechanics.shiyingzhuangjia'),
+    mechanics: scale => getT()('game.traitMechanics.shiyingzhuangjia', { pct: fmtTraitNumber(100 * scale) }),
   },
   'trait.shengjizhanfang': {
     id: 'trait.shengjizhanfang', name: '生机绽放', quality: 6, cost: 20,
