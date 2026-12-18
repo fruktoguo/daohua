@@ -289,6 +289,10 @@ test('CombatAttributePanel 基础属性只展示最终数值，不显示独立�
     }))
     assert.match(converted, /Physical ATK.*>0<.*Spell ATK.*>420<.*Armor.*>329<.*Magic RES.*>0</)
     assert.match(converted, /Polar Conversion: Yin/)
+    const wuyue = renderToStaticMarkup(React.createElement(CombatAttributePanel, {
+      attributes: { ...sampleAttrs, physicalAttack: 0, spellAttack: 0, traits: ['trait.shenhuawuyue'] },
+    }))
+    assert.match(wuyue, /Physical ATK.*>0<.*Spell ATK.*>0</)
   } finally {
     await setTestLocale('zh-CN')
   }

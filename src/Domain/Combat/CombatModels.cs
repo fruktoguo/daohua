@@ -679,9 +679,10 @@ public sealed class CombatantState
         {
             if (_effectiveStatsCache is not null) return _effectiveStatsCache;
             var armor = CombatTraitRules.ContainsTrait(Stats.Traits, CombatTraitRules.ShiyingZhuangjiaTraitId);
-            if (Buffs.Count == 0 && PhaseActionSpeedBonusPoints == 0 && !armor) return Stats;
+            var mountain = CombatTraitRules.ContainsTrait(Stats.Traits, CombatTraitRules.ShenhuaWuyueTraitId);
+            if (Buffs.Count == 0 && PhaseActionSpeedBonusPoints == 0 && !armor && !mountain) return Stats;
             var totals = EnsureBuffTotals();
-            return _effectiveStatsCache = FoldStats(Stats, totals, _conversionId, armor, PhaseActionSpeedBonusPoints);
+            return _effectiveStatsCache = FoldStats(Stats, totals, _conversionId, armor, mountain, PhaseActionSpeedBonusPoints);
         }
     }
 
@@ -704,14 +705,15 @@ public sealed class CombatantState
         ArgumentNullException.ThrowIfNull(baseStats);
         var hasBuffs = buffs is { Count: > 0 };
         var armor = CombatTraitRules.ContainsTrait(baseStats.Traits, CombatTraitRules.ShiyingZhuangjiaTraitId);
-        if (!hasBuffs && !armor && threatBonusPoints == 0 && bonusAbsorptionPoints == 0)
+        var mountain = CombatTraitRules.ContainsTrait(baseStats.Traits, CombatTraitRules.ShenhuaWuyueTraitId);
+        if (!hasBuffs && !armor && !mountain && threatBonusPoints == 0 && bonusAbsorptionPoints == 0)
             return baseStats;
 
         string? conversionId = null;
         var totals = hasBuffs
             ? AccumulateBuffTotals(buffs!, out _, out _, out conversionId)
             : new double[BuffEffectRegistry.ChannelCount];
-        var effective = FoldStats(baseStats, totals, conversionId, armor, 0);
+        var effective = FoldStats(baseStats, totals, conversionId, armor, mountain, 0);
         // 以下通道在战斗中于各结算点单独读取，只有展示面板需要提前合并。
         return effective with
         {
@@ -736,7 +738,7 @@ public sealed class CombatantState
     }
 
     private static CombatantStats FoldStats(CombatantStats baseStats, double[] totals, string? conversionId,
-        bool armor, double phaseSpeed)
+        bool armor, bool mountain, double phaseSpeed)
     {
         var resistanceTotal = totals[(int)BuffEffectChannel.ResistancePoints];
         var resistance = resistanceTotal == 0
@@ -755,11 +757,20 @@ public sealed class CombatantState
         var extraPhysical = totals[(int)BuffEffectChannel.ConvertedAttackPower]
             + (yang ? Math.Floor(spell.Source * 0.15 + 1e-9) : 0);
         var extraSpell = yin ? Math.Floor(physical.Source * 0.30 + 1e-9) : 0;
+        // 上限已减半，扣除量恰等于剩余上限；只读双攻来源，不再折算双极转换等额外值。
+        var extraArmor = magic.Source * armorScale;
+        if (mountain)
+        {
+            var scale = CombatTraitRules.TraitLevelScale(
+                baseStats.TraitLevels?.GetValueOrDefault(CombatTraitRules.ShenhuaWuyueTraitId) ?? 1);
+            extraArmor += (physical.Source + spell.Source + baseStats.MaxHitpoints * 0.10
+                + baseStats.MaxManapoints * 0.05) * scale;
+        }
         return baseStats with
         {
-            AttackPower = physical.Resolve(extraPhysical, yin),
-            SpellAttack = spell.Resolve(extraSpell, yang),
-            Defense = defense.Resolve(magic.Source * armorScale),
+            AttackPower = physical.Resolve(extraPhysical, yin || mountain),
+            SpellAttack = spell.Resolve(extraSpell, yang || mountain),
+            Defense = defense.Resolve(extraArmor),
             MagicResistance = magic.Resolve(0, armor),
             PhysicalDamageReductionPoints = baseStats.PhysicalDamageReductionPoints + baseStats.SpellDamageReductionPoints * armorScale,
             SpellDamageReductionPoints = armor ? 0 : baseStats.SpellDamageReductionPoints,

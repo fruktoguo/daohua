@@ -156,6 +156,7 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
   }
   // 归零也是转换结果。只控制行是否可见，数值直接读最终面板。
   const armorConversion = attributes.traits?.includes('trait.shiyingzhuangjia') ?? false
+  const wuyue = attributes.traits?.includes('trait.shenhuawuyue') ?? false
   const fixedBoostReducePill = (key: string, bonus: number, reduction: number, tone: PillTone) =>
     pill(key, fixedBoostReduceText(bonus, reduction), tone,
       !atDefault(bonus) || !atDefault(reduction) || (key === 'fixedSpellBoostReduce' && armorConversion))
@@ -182,8 +183,8 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
       rawPill('mp', attributes.maxManapoints, 'cyan'),
       rawPill('hpRegen', attributes.hpRegenPerFiveSeconds, 'emerald'),
       rawPill('mpRegen', attributes.mpRegenPerFiveSeconds, 'cyan')],
-    [rawPill('physAtk', attributes.physicalAttack, 'crimson', buffs.some(b => b.buffId === 'buff.shuangji-yin')),
-      rawPill('spellAtk', attributes.spellAttack, 'indigo', buffs.some(b => b.buffId === 'buff.shuangji-yang')),
+    [rawPill('physAtk', attributes.physicalAttack, 'crimson', wuyue || buffs.some(b => b.buffId === 'buff.shuangji-yin')),
+      rawPill('spellAtk', attributes.spellAttack, 'indigo', wuyue || buffs.some(b => b.buffId === 'buff.shuangji-yang')),
       rawPill('armor', attributes.armor, 'bronze'),
       rawPill('magicRes', attributes.magicResistance, 'violet', armorConversion)],
     [pointsPill('accuracy', attributes.accuracy, 'sky'),

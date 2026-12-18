@@ -122,6 +122,11 @@ function hasActiveAttackConversion(unit: CombatantState): boolean {
     (unit.buffStacks(BuffIds.ShuangjiYin) > 0 || unit.buffStacks(BuffIds.ShuangjiYang) > 0)
 }
 
+// 身化五岳也须读取归零后的技能攻击，但不占用双极转换的施法互斥状态。
+function usesEffectiveSkillAttack(unit: CombatantState): boolean {
+  return containsTrait(unit.traits, TraitIds.Shenhuawuyue) || hasActiveAttackConversion(unit)
+}
+
 function abilityText(obj: Record<string, unknown>, key: string): string | null {
   const v = obj[key]
   return typeof v === 'string' ? v : null
@@ -415,7 +420,7 @@ export function resolveHit(context: CombatHitContext): void {
     abilityId === null
       ? attackEffective.attackPower *
         percentMultiplier(attackEffective.basicAttackBonusPoints, PercentCurveMode.Linear)
-      : hasActiveAttackConversion(context.attacker)
+      : usesEffectiveSkillAttack(context.attacker)
         ? attack.attackPower
         : attack.attackPower + context.attacker.buffTotal(BuffEffectChannel.AttackPower)
   context.rawDamage = rawDamage
@@ -2583,7 +2588,7 @@ function castSkill(
   const spell = abilityText(ability, 'category') === 'spell'
   const attackBase = spell
     ? caster.effectiveStats.spellAttack
-    : hasActiveAttackConversion(caster) ? caster.effectiveStats.attackPower : caster.stats.attackPower
+    : usesEffectiveSkillAttack(caster) ? caster.effectiveStats.attackPower : caster.stats.attackPower
   const id = abilityText(ability, 'id') ?? ''
   const levelGrowth = 1 + 0.02 * (Math.max(1, slot.level) - 1)
   const targetType = abilityText(ability, 'targetType')

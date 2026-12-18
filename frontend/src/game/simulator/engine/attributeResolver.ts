@@ -505,9 +505,10 @@ export function resolveAttributesCore(
   // 注意 PlayerAttributeResolver.cs:483 传 P("threatOnTakenPoints"), 而在 Traits 里面 AccumulateModifiers 已经把所有除不缩放外的结果加到 points；Wait: check CombatTraitRules.cs! Wait — ThreatOnTakenPoints IS added to points? No! Wait line 214 computes `threatOnTaken`, line 483 passes `P("threatOnTakenPoints")`! Let's verify in parity test against `resolveCase`!
   effects.threatOnTakenPoints = P('threatOnTakenPoints');
 
+  const limitScale = traits?.includes(TraitIds.Shenhuawuyue) ? 0.5 : 1;
   return {
-    maxHitpoints: stat('maxHitpoints', a.hp),
-    maxManapoints: stat('maxManapoints', a.mp),
+    maxHitpoints: stat('maxHitpoints', a.hp) * limitScale,
+    maxManapoints: stat('maxManapoints', a.mp) * limitScale,
     physicalAttack: physical,
     spellAttack: spell,
     // 玩家境界基础双抗在插值后翻倍，怪物期望面板不变。
@@ -1098,7 +1099,7 @@ export function resolveProfiles(
     const attributes = resolvePlayerAttributesFromState(state, catalog);
     // 配置页只展示开战前的终值；实战仍从原始面板入场，不能把派生值写回。
     const raw = playerAttributesToCombatantStats(attributes, state.combatExperience);
-    const combatantStats = raw.traits?.includes(TraitIds.Shiyingzhuangjia)
+    const combatantStats = raw.traits?.some(id => id === TraitIds.Shiyingzhuangjia || id === TraitIds.Shenhuawuyue)
       ? new CombatantState(state.playerId, raw).effectiveStats : raw;
     return {
       memberIndex: index,
@@ -1106,6 +1107,8 @@ export function resolveProfiles(
       displayName: state.displayName,
       attributes: {
         ...attributes,
+        physicalAttack: combatantStats.attackPower,
+        spellAttack: combatantStats.spellAttack,
         armor: combatantStats.defense,
         magicResistance: combatantStats.magicResistance,
         physicalDamageReductionPoints: combatantStats.physicalDamageReductionPoints,

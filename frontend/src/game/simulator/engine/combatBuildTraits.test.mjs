@@ -2,7 +2,7 @@ import '../../../../test-loader.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildSimulatorCatalogPayload } from '../../../../../scripts/gen-simulator-catalog.mjs'
-import { restoreToState } from './attributeResolver.ts'
+import { resolveProfilesResult, restoreToState } from './attributeResolver.ts'
 import { buildGameDataCatalog, resolveDungeonClearRewards } from './catalog.ts'
 import { completeCombatAdvanceCore, createCombatSearchState, prepareCombatEntry, restoreCombatBattle } from './combatActionRules.ts'
 import { advanceCombatTo, applyCombatDamage, decideInitialActions, decideNextAction } from './combatEngine.ts'
@@ -281,6 +281,51 @@ test('预演的行动条按每一跳排定的时长计，速度状态到期只�
   advanceCombatTo(battle, 0.5)
   close(unit.nextAttackAtSeconds, 2)
   close(pendingActionDurationOf(unit), 1.5)
+})
+
+test('身化五岳预览与参战快照只减半一次，实时护甲不重复转入派生攻击', () => {
+  const id = TraitIds.Shenhuawuyue
+  const nodeId = 'node.yunxi-village'
+  const node = { nodeId, buildings: [], effects: { monsterWeakenRatio: 0 }, usages: [] }
+  const plain = { ...createDefaultProfile(catalog), realmLevel: 60, hitpoints: 1e6, maxHitpoints: 1e6, manapoints: 1 }
+  const equipped = { ...plain, traitIds: [id], unlockedTraits: [{ id, level: 3, exp: 0 }] }
+  const [base, preview] = resolveProfilesResult({ formatVersion: 1, nodeId, members: [plain, equipped],
+    environment: { formatVersion: 1, gameDataFingerprint: catalog.fingerprint, capturedAtUnixSeconds: 0, nodes: [node] } }, catalog).members
+  const state = restoreToState(equipped, 0, nodeId, node, catalog, 0)
+  const { stats: raw } = buildActionParticipantSnapshot(state, catalog)
+  close(raw.maxHitpoints, base.attributes.maxHitpoints / 2)
+  close(raw.maxManapoints, base.attributes.maxManapoints / 2)
+  close(state.hitpoints, raw.maxHitpoints)
+  close(state.manapoints, 1)
+  const limits = raw.maxHitpoints * 0.1 + raw.maxManapoints * 0.05
+  const armor = raw.defense + (base.attributes.physicalAttack + base.attributes.spellAttack + limits) * 1.1
+  close(preview.attributes.armor, armor)
+  assert.deepEqual([preview.attributes.physicalAttack, preview.attributes.spellAttack], [0, 0])
+  const unit = CombatEncounterState.create('wuyue', 1n, fixture(raw), [fixture()]).player
+  close(unit.effectiveStats.defense, armor)
+  unit.restoreTraits([id, TraitIds.Shiyingzhuangjia], { [id]: 3 })
+  unit.setBuff(buff('buff.test-ad', BuffEffectChannel.AttackPower, 12))
+  unit.setBuff(buff('buff.test-ap', BuffEffectChannel.SpellAttackPostRatio, 0.5))
+  unit.setBuff(buff('buff.test-armor', BuffEffectChannel.DefensePostRatio, 1))
+  unit.setBuff(buff('buff.test-extra', BuffEffectChannel.ConvertedAttackPower, 500))
+  unit.setBuff({ ...buff(BuffIds.ShuangjiYang), effects: null })
+  const expected = (raw.defense + raw.magicResistance + (raw.attackPower + 12 + raw.spellAttack * 1.5 + limits) * 1.1) * 2
+  close(unit.effectiveStats.defense, expected)
+  const restored = CombatEncounterState.create('wuyue', 1n, fixture(raw), [fixture()]).player
+  CombatEncounterState.applySnapshot(restored, CombatEncounterState.snapshot(unit), raw.maxHitpoints, raw.maxManapoints)
+  close(restored.effectiveStats.defense, expected)
+  assert.deepEqual([restored.effectiveStats.attackPower, restored.effectiveStats.spellAttack], [0, 0])
+})
+
+test('身化五岳技能保留固定伤害，不再追加基础物攻或战斗加攻', () => {
+  const strike = { id: 'ability.test-wuyue', category: 'physical', targetType: 'targetEnemy',
+    damageRatio: 1, flatDamage: 100, castMilliseconds: 1000, cooldownMilliseconds: 60000 }
+  const player = fixture({ traits: [TraitIds.Shenhuawuyue] }, [slot(strike)])
+  const battle = CombatEncounterState.create('wuyue', 1n, player, [fixture()])
+  battle.player.setBuff(buff('buff.test-ad', BuffEffectChannel.AttackPower, 12))
+  decideInitialActions(battle)
+  const hit = advanceCombatTo(battle, 1).events.find(e => e.abilityId === strike.id)
+  close(hit.damage, mitigated(100))
 })
 
 test('适应装甲仅转换受击侧：双抗增益各一次，群攻和持续伤害逐目标分账，五行不变', () => {

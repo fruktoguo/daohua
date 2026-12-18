@@ -431,6 +431,32 @@ public sealed class CombatBuildTraitsTests
             && frame.GetProperty("actionDurationSeconds").GetDouble() == firstCast.ActionDurationSeconds);
     }
 
+    [Fact]
+    public void ShenhuaWuyue_ConvertsLiveSourcesOnceAndKeepsBothSkillTypesSuppressed()
+    {
+        const string id = CombatTraitRules.ShenhuaWuyueTraitId;
+        var stats = Panel with
+        {
+            Traits = [id, CombatTraitRules.ShiyingZhuangjiaTraitId], TraitLevels = new Dictionary<string, int> { [id] = 3 },
+            MagicResistance = 50, Defense = 80, MaxHitpoints = 10000, MaxManapoints = 2000
+        };
+        var template = new CombatantTemplate(stats, [new(Strike("ability.test-physical", "physical")), new(Strike("ability.test-spell", "spell"))]);
+        var battle = DeterministicCombatEngine.Start("shenhuawuyue", 1, template, [Foe]);
+        var unit = battle.Player;
+        unit.SetBuff(new("buff.test", 60, Effects: [new(BuffEffectChannel.AttackPower, 100),
+            new(BuffEffectChannel.SpellAttackPostRatio, 0.5), new(BuffEffectChannel.DefensePostRatio, -1)]));
+        var armor = (80 + 50 + (1101 + 2003 * 1.5 + 1000 + 100) * 1.1) / 2;
+        Assert.Equal(armor, unit.EffectiveStats.Defense, 9);
+        var result = DeterministicCombatEngine.AdvanceTo(battle, 2);
+        Assert.Equal(0, Assert.Single(result.Events, e => e.AbilityId == "ability.test-physical").Damage);
+        Assert.Equal(0, Assert.Single(result.Events, e => e.AbilityId == "ability.test-spell").Damage);
+        unit.SetBuff(new(AttackConversionRules.YangId, 60));
+        Assert.Equal(armor, unit.EffectiveStats.Defense, 9);
+        Assert.Equal(0, unit.EffectiveStats.AttackPower);
+        Assert.Equal(0, unit.EffectiveStats.SpellAttack);
+        Assert.Equal(unit.EffectiveStats, CombatantState.ResolveDisplayStats(unit.Stats, unit.Buffs));
+    }
+
     [Theory]
     [InlineData("yin", "yang", 330)]
     [InlineData("yang", "yin", 300)]

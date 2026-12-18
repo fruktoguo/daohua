@@ -520,7 +520,8 @@ export class CombatantState {
   get effectiveStats(): CombatantStats {
     if (this._effectiveStatsCache !== null) return this._effectiveStatsCache
     const armor = containsTrait(this.traits, TraitIds.Shiyingzhuangjia)
-    if (this._buffs.length === 0 && !armor) return this.stats
+    const wuyue = containsTrait(this.traits, TraitIds.Shenhuawuyue)
+    if (this._buffs.length === 0 && !armor && !wuyue) return this.stats
     const armorScale = armor ? traitLevelScale(this.stats.traitLevels, TraitIds.Shiyingzhuangjia) : 0
     const totals = this.ensureBuffTotals()
     const resistanceTotal = totals[BuffEffectChannel.ResistancePoints]
@@ -533,6 +534,12 @@ export class CombatantState {
     const spell = this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower]
     const physicalRatio = postSoftRatio(totals[BuffEffectChannel.AttackPowerPostRatio])
     const spellRatio = postSoftRatio(totals[BuffEffectChannel.SpellAttackPostRatio])
+    // 上限已在常驻面板减半，扣除量恰为现上限。双攻只取派生前的来源。
+    const wuyueArmor = wuyue
+      ? (Math.max(0, physical * physicalRatio) + Math.max(0, spell * spellRatio) +
+          this.stats.maxHitpoints * 0.1 + this.stats.maxManapoints * 0.05) *
+        traitLevelScale(this.stats.traitLevels, TraitIds.Shenhuawuyue)
+      : 0
     const extraPhysical = totals[BuffEffectChannel.ConvertedAttackPower] +
       (yang ? normalizeBuffStacks(spell * spellRatio * 0.15) : 0)
     const extraSpell = yin ? normalizeBuffStacks(physical * physicalRatio * 0.30) : 0
@@ -540,7 +547,7 @@ export class CombatantState {
       postSoftRatio(totals[BuffEffectChannel.MagicResistancePostRatio]))
     const next: CombatantStats = {
       ...this.stats,
-      attackPower: yin ? 0 : Math.max(0, (physical + extraPhysical) * physicalRatio),
+      attackPower: wuyue || yin ? 0 : Math.max(0, (physical + extraPhysical) * physicalRatio),
       accuracy: Math.max(0, this.stats.accuracy + totals[BuffEffectChannel.Accuracy]),
       critical: Math.max(
         0,
@@ -554,7 +561,7 @@ export class CombatantState {
         this.stats.basicAttackBonusPoints + totals[BuffEffectChannel.BasicAttackBonusPoints],
       skillBonusPoints:
         this.stats.skillBonusPoints + totals[BuffEffectChannel.SkillBonusPoints],
-      spellAttack: yang ? 0 : Math.max(0, (spell + extraSpell) * spellRatio),
+      spellAttack: wuyue || yang ? 0 : Math.max(0, (spell + extraSpell) * spellRatio),
       breakPower: Math.max(0, this.stats.breakPower + totals[BuffEffectChannel.BreakPower]),
       effects: {
         ...this.stats.effects,
@@ -567,7 +574,7 @@ export class CombatantState {
       },
       defense: Math.max(
         0,
-        (this.stats.defense + magic * armorScale) * resistance * postSoftRatio(totals[BuffEffectChannel.DefensePostRatio]),
+        (this.stats.defense + (magic * armorScale + wuyueArmor)) * resistance * postSoftRatio(totals[BuffEffectChannel.DefensePostRatio]),
       ),
       magicResistance: armor ? 0 : magic,
       physicalDamageReductionPoints: this.stats.physicalDamageReductionPoints + this.stats.spellDamageReductionPoints * armorScale,

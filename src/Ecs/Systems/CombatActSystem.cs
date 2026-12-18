@@ -619,7 +619,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     {
         var ability = slot.Ability;
         var spell = AbilityText(ability, "category") == "spell";
-        var conversionActive = caster.Buffs.Count > 0 && AttackConversionRules.IsActive(caster);
+        // 身化五岳也必须使用归零后的攻击，不能在技能命中时补回固定物攻。
+        var conversionActive = CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.ShenhuaWuyueTraitId)
+            || caster.Buffs.Count > 0 && AttackConversionRules.IsActive(caster);
         var work = new CombatSkillCast(encounter, caster, allies, opponents, target, ability, slotIndex, side, events)
         {
             Id = AbilityText(ability, "id") ?? string.Empty,

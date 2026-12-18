@@ -816,6 +816,7 @@ export const gameZh = {
       upToEnemies: '至多 {n} 名敌人',
     },
     trait: {
+      'trait.shenhuawuyue': { name: '身化五岳', flavor: '血肉凝岩，筋骨成峰。此身不动，便是一山' },
       'trait.shiyingzhuangjia': { name: '适应装甲', flavor: '万法归甲，百术如刃' },
       'trait.shengjizhanfang': { name: '生机绽放', flavor: '枯荣一脉，春生亦可夺生' },
       'trait.wobudaole': { name: '我不导了', flavor: '咒未出口，雷已到眼前' },
@@ -825,6 +826,7 @@ export const gameZh = {
       'trait.qingtianzhinu': { name: '擎天之怒', flavor: '万刃不移，掣天反击' },
     },
     traitMechanics: {
+      shenhuawuyue: '[[物理攻击]]与[[术法攻击]]归零，按两者之和的 {pct}% 转为[[护甲]]。[[最大生命]]与[[最大灵力]]各降低 50%，扣除的部分分别按 {hp}% 和 {mp}% 转为[[护甲]]',
       shiyingzhuangjia: '[[术法抗性]]转为[[护甲]]，[[术法减伤]]转为[[物理减伤]]，[[固定术法减免]]转为[[固定物理减免]]。转化率均为 {pct}%（每级提高 5 个百分点）。受到的[[术法伤害]]全部转为[[物理伤害]]，五行不变',
       shengjizhanfang: '保留原有治疗。造成的全部直接治疗（主动直疗功法、战斗瞬回丹药、血气化盾波末治疗，含满血溢出）按 {pct}% 积为「生机绽放」层数（同场跨波保留，阵亡或结束行动清空）；开战后每秒消耗全部层数，对全体敌人造成等额术法威力伤害（不暴击、不吃技能增幅，可被火神转火）。持续治疗与汲取不计入',
       wobudaole: '有基础冷却的功法行动速度提升 {pct}%，冷却速度降低 100 点。与「别停止引导」互斥',

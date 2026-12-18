@@ -13,6 +13,33 @@ namespace Domain.Tests;
 public sealed class CombatDisplayStatsTests
 {
     [Fact]
+    public void ShenhuaWuyue_HalvesFinalCapsOnceAndOnlyClampsExcess()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "五岳", DateTimeOffset.UnixEpoch, catalog.Fingerprint);
+        player.Progression.TraitIds.Add("trait.jinqiangguijan");
+        var before = PlayerAttributeResolver.Apply(player, catalog);
+        player.Resources.Hitpoints = before.MaxHitpoints * 0.3;
+        player.Resources.Manapoints = before.MaxManapoints;
+        player.Progression.TraitIds.Add(CombatTraitRules.ShenhuaWuyueTraitId);
+        PlayerAttributeResolver.Apply(player, catalog);
+        var panel = PlayerAttributeResolver.Apply(player, catalog);
+        Assert.Equal(before.MaxHitpoints / 2, panel.MaxHitpoints);
+        Assert.Equal(before.MaxManapoints / 2, panel.MaxManapoints);
+        var effective = CombatantState.ResolveDisplayStats(panel.ToCombatant(0), null);
+        Assert.Equal(before.Armor + before.PhysicalAttack + before.SpellAttack
+            + before.MaxHitpoints * 0.05 + before.MaxManapoints * 0.025, effective.Defense, 9);
+        Assert.Equal(0, effective.AttackPower);
+        Assert.Equal(0, effective.SpellAttack);
+        player.Progression.TraitIds.Remove(CombatTraitRules.ShenhuaWuyueTraitId);
+        PlayerAttributeResolver.Apply(player, catalog);
+        Assert.Equal(before.MaxHitpoints, player.Resources.MaxHitpoints);
+        Assert.Equal(before.MaxManapoints, player.Resources.MaxManapoints);
+        Assert.Equal(before.MaxHitpoints * 0.3, player.Resources.Hitpoints);
+        Assert.Equal(before.MaxManapoints / 2, player.Resources.Manapoints);
+    }
+
+    [Fact]
     public void Derivation_TracksSourceAndTargetWithoutFeedingExtraValuesBack()
     {
         var panel = CombatantStats.Create(1000, 100, 80, 2) with { SpellAttack = 1000 };

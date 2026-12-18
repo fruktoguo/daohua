@@ -1615,8 +1615,9 @@ public sealed class GameDataCatalog
             && modifiersValue.ValueKind == JsonValueKind.Object ? modifiersValue : default;
         double Modifier(string key) => (modifiers.ValueKind == JsonValueKind.Object ? JsonRead.Number(modifiers, key) : 0)
             + traitPoints.GetValueOrDefault(key);
+        var capScale = CombatTraitRules.ResourceCapScale(traitIds);
         var stats = CombatantStats.Create(
-            anchor.Hp * hpMultiplier * Weight("hp"),
+            anchor.Hp * hpMultiplier * Weight("hp") * capScale,
             ad,
             anchor.Armor * attrMultiplier * Weight("armor"),
             interval,
@@ -1625,7 +1626,7 @@ public sealed class GameDataCatalog
             CombatDamageKind.Physical) with
         {
             SpellAttack = ap,
-            MaxManapoints = anchor.Mp * attrMultiplier * Weight("mp"),
+            MaxManapoints = anchor.Mp * attrMultiplier * Weight("mp") * capScale,
             MagicResistance = anchor.Mr * attrMultiplier * Weight("mres"),
             ResistanceScale = CombatGrowthCurve.ResistanceScaleForTier(tier),
             Critical = anchor.Crit * attrMultiplier * Weight("crit"),

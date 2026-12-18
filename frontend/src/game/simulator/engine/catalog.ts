@@ -754,8 +754,9 @@ function buildMonsterDefinition(
     threatOnTakenPoints: num(value, 'threatOnTakenPoints', 0) || modifier('threatOnTakenPoints'),
   };
 
+  const capScale = traitIds.includes(TraitIds.Shenhuawuyue) ? 0.5 : 1;
   const rawStats = createCombatantStats(
-    anchor.hp * hpMultiplier * weight('hp'),
+    anchor.hp * hpMultiplier * weight('hp') * capScale,
     ad,
     anchor.armor * attrMultiplier * weight('armor'),
     interval,
@@ -764,7 +765,7 @@ function buildMonsterDefinition(
     CombatDamageKind.Physical,
     {
       spellAttack: ap,
-      maxManapoints: anchor.mp * attrMultiplier * weight('mp'),
+      maxManapoints: anchor.mp * attrMultiplier * weight('mp') * capScale,
       magicResistance: anchor.mr * attrMultiplier * weight('mres'),
       resistanceScale: resistanceScaleForTier(tier),
       critical: anchor.crit * attrMultiplier * weight('crit'),
@@ -1161,8 +1162,6 @@ function deriveTriggerBuffIds(
   buffs.add(BuffIds.ShilingLeiyu);
   buffs.add(BuffIds.Xueji);
   buffs.add(SHIELD_STATUS_ID);
-  // 保持与 TraitIds 引用的机制一致
-  void TraitIds;
   return buffs;
 }
 

@@ -49,6 +49,11 @@ public static class CombatTraitRules
     public const string HuoshenTraitId = "trait.huoshen";
     /// <summary>适应装甲：法抗与术法减免并入物理防御，仅在受击侧改变伤害大类。</summary>
     public const string ShiyingZhuangjiaTraitId = "trait.shiyingzhuangjia";
+    public const string ShenhuaWuyueTraitId = "trait.shenhuawuyue";
+
+    /// <summary>身化五岳在常驻上限结算后减半，入战定格与快照恢复不再扣除。</summary>
+    public static double ResourceCapScale(IReadOnlyList<string>? traits)
+        => ContainsTrait(traits, ShenhuaWuyueTraitId) ? 0.5 : 1;
     /// <summary>阵法大师特质标识。</summary>
     public const string ZhenfadashiTraitId = "trait.zhenfadashi";
     /// <summary>符法·疾特质标识。</summary>
@@ -844,6 +849,8 @@ public static class CombatTraitRules
             Description: "按动作原始吟唱时间直接增伤，每秒提升 10%。引导按原始整段时长计算，每跳同享加成"));
         Add(new(ZhenzhengDeZhandouTraitId, "真正的战斗", 5, 10, [Mishu], ["challenge", "combat-cultivation"],
             Description: "单人对妖兽时，敌人气血上限变为 4 倍，击杀这些妖兽所得修为提升 100%。不增加掉落与秘境通关奖励"));
+        Add(new(ShenhuaWuyueTraitId, "身化五岳", 6, 20, [Survival], ["armor", "max-hitpoints", "max-manapoints", "physical-attack", "spell-attack", "cost"],
+            Description: "物理攻击与术法攻击归零，按 100% 转为护甲。最大生命和最大灵力各减半，扣除部分分别按 10% 和 5% 转为护甲。每级额外获得初始转入量的 5%。"));
         Add(new(QingtianZhinuTraitId, "擎天之怒", 6, 25, [Survival], ["receiving-hit", "dual-resistance", "stacking", "basic-attack"],
             Description: "每次被敌人伤及气血或护盾获得 1 层擎天，每层双抗提升 1%，最多 50 层。满层后获得擎天之怒：每次普攻增加 1 层怒，最多 10 层；每层使普攻命中时附加相当于双抗之和 10% 的物理威力。换波或阵亡清空"));
         return new ReadOnlyDictionary<string, TraitDefinition>(dict);

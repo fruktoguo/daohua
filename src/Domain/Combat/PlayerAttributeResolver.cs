@@ -548,7 +548,8 @@ public static class PlayerAttributeResolver
         // 普攻基准读条恒为 1.0s：速度点数由引擎在出手边界按 NonLinear 双除数结算，不在此预折。
         const double interval = 1;
         // 玩家境界基础双抗在锚点缩放、插值后翻倍；不修改原始锚点或怪物期望属性。
-        return new(Stat("maxHitpoints", a.Hp), Stat("maxManapoints", a.Mp), physical,
+        var capScale = CombatTraitRules.ResourceCapScale(traits);
+        return new(Stat("maxHitpoints", a.Hp) * capScale, Stat("maxManapoints", a.Mp) * capScale, physical,
             spell, Stat("physicalArmor", a.Armor * 2), Stat("spellResistance", a.Mr * 2),
             Stat("accuracy", a.Acc), Stat("evasion", a.Eva), Stat("criticalChance", a.Crit),
             Stat("criticalAvoidance", a.Cavoid), Stat("break", a.BreakPt), Stat("parry", a.Parry),

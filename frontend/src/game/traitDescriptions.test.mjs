@@ -11,7 +11,7 @@ const {
 } = await import('./combatConstants.ts')
 
 test('特质描述：Lv.1 返回出厂自动生成描述（韵文 + 机制）', () => {
-  assert.equal(Object.keys(TRAIT_DEFINITIONS).length, 70)
+  assert.equal(Object.keys(TRAIT_DEFINITIONS).length, 71)
   for (const [id, meta] of Object.entries(TRAIT_DEFINITIONS)) {
     assert.equal(formatTraitDescription(id, 1), meta.description)
     // 双层结构：韵文一句在前、机制叙述在后，禁止韵文夹带机制条款
@@ -26,6 +26,8 @@ test('战斗流派：显示快引导固定冷却代价、慢引导双成长和�
   assert.equal(formatTraitDescription('trait.qingtianzhinu', 20), formatTraitDescription('trait.qingtianzhinu', 1))
   for (const [level, pct] of [[1, 100], [2, 105], [3, 110], [20, 195]]) {
     assert.ok(formatTraitDescription('trait.shiyingzhuangjia', level).includes(`${pct}%`))
+    assert.deepEqual(formatTraitDescription('trait.shenhuawuyue', level).match(/[\d.]+%/g),
+      [`${pct}%`, '50%', `${pct / 10}%`, `${pct / 20}%`])
   }
 })
 
