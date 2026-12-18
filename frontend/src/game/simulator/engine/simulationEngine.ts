@@ -1,6 +1,7 @@
 // 单人确定性模拟主循环引擎（资源自然窗口 + 行动分派 + 复用战斗会话 + 事件驱动即时消耗品）
 // 严格对应 DaoHua.Ecs.SimulationEngine
 
+import type { PreparationRegen } from './consumableClock.ts'
 import { resolveEncounterOrDungeon, type GameDataCatalog } from './catalog.ts'
 import {
   advanceCombatPreparationCore,
@@ -134,7 +135,7 @@ export function advanceSimulationTo(
     const regenStep = result.stoppedEarly
       ? result.actualElapsedSeconds
       : ticksDiffSeconds(nowTicks, coreTarget)
-    if (completeResourceRegeneration(player, catalog, regenStep)) changed = true
+    if (completeResourceRegeneration(player, catalog, regenStep, true, result.preparationRegen)) changed = true
     if (
       player.state.buffs.length > 0 &&
       player.expireBuffs(ticksToUnixSeconds(player.lastSimulatedAtTicks))
@@ -180,6 +181,7 @@ function advanceToCore(
   stopWhenQueueEmpty = false,
 ): {
   sortedDeltas: [string, number][]
+  preparationRegen?: PreparationRegen
   events: SimEventTail
   completedActions: number
   completedRepeats: number
@@ -191,6 +193,7 @@ function advanceToCore(
   const totalSec = ticksDiffSeconds(fromTicks, targetTicks)
   const stateRef = {
     remainingSeconds: totalSec,
+    preparationRegen: undefined as PreparationRegen | undefined,
     completedActions: 0,
     completedRepeats: 0,
     idleSkillChanged: false,
@@ -295,6 +298,7 @@ function advanceToCore(
 
   return {
     sortedDeltas,
+    preparationRegen: stateRef.preparationRegen,
     events,
     completedActions: stateRef.completedActions,
     completedRepeats: stateRef.completedRepeats,
@@ -312,6 +316,7 @@ function advanceCombatAction(
   fromTicks: bigint,
   targetTicks: bigint,
   stateRef: {
+    preparationRegen?: PreparationRegen
     remainingSeconds: number
     completedActions: number
     completedRepeats: number
@@ -340,6 +345,7 @@ function advanceCombatAction(
     return
   }
 
+  stateRef.preparationRegen = undefined
   const expedition = action.expedition
   const encounter = resolveEncounterOrDungeon(catalog, expedition.encounterId)
   if (!encounter) throw new Error(`远征状态引用的遭遇或追忆副本 ${expedition.encounterId} 不存在。`)

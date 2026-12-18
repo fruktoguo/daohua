@@ -1,6 +1,7 @@
 // 组队协同推演会话容器与个人结算引擎（严格对应 DaoHua.Ecs.ActionParticipationSessionEngine 与 PlayerAggregate.Participation）
 
 import { resolveEncounterOrDungeon, type GameDataCatalog } from './catalog.ts'
+import { PreparationRegen, recoveryBuffs, usesWallClock } from './consumableClock.ts'
 import {
   advanceCombatPreparationCore,
   completeCombatAdvanceCore,
@@ -909,7 +910,8 @@ export class ActionParticipationSessionEngine {
       Math.max(0, expedition.phaseDurationSeconds - expedition.phaseElapsedSeconds),
     )
     const wasRespawning = expedition.phase === CombatExpeditionPhase.Respawning
-    this.advancePreparationResources(preparationSeconds)
+    const start = addSecondsExactTicks(targetTicks, -remaining)
+    this.advancePreparationResources(preparationSeconds, start)
 
     const stateRef = {
       remainingSeconds: remaining,
@@ -1867,14 +1869,42 @@ export class ActionParticipationSessionEngine {
     this.action.expedition = { ...expedition, allies }
   }
 
-  private advancePreparationResources(seconds: number): void {
+  private advancePreparationResources(seconds: number, start: bigint): void {
     let expedition = this.action.expedition!
     let allies = expedition.allies ? [...expedition.allies] : []
+    const from = ticksToUnixSeconds(start)
+    const until = ticksToUnixSeconds(addSecondsExactTicks(start, seconds))
+    const bonuses = this._members.map(() => new PreparationRegen())
+    for (const row of this._consumables ?? []) {
+      if (row.sustainedExpiresAtUnixSeconds <= from) continue
+      const buffs = recoveryBuffs(this._catalog, row.itemId)
+      if (!buffs.length) {
+        // 组队槽以绝对到期时间表示；只平移纯战斗阵盘的期限，不平移使用冷却。
+        row.sustainedExpiresAtUnixSeconds = until + (row.sustainedExpiresAtUnixSeconds - from)
+      } else if (row.sustainedExpiresAtUnixSeconds >= until) {
+        for (const buff of buffs) {
+          bonuses.forEach((bonus, i) => {
+            if (buff.teamWide || i === row.memberIndex) bonus.add(buff.buffId, buff.effects)
+          })
+        }
+      }
+    }
+    const drainCarry = (entries: CombatBuffCarryState[], index: number) => entries.flatMap(entry => {
+      if (!usesWallClock(entry.effects)) return [entry]
+      const left = entry.remainingSeconds - seconds
+      if (left >= -1e-7) bonuses[index].add(entry.buffId, entry.effects, entry.stacks)
+      return left > 1e-9 ? [{ ...entry, remainingSeconds: left }] : []
+    })
+    this.canonical.state.combatBuffCarry = drainCarry(this.canonical.state.combatBuffCarry, 0)
+    allies = allies.map(ally => ally.combatBuffs
+      ? { ...ally, combatBuffs: drainCarry(ally.combatBuffs, ally.memberIndex) }
+      : ally)
     for (let i = 0; i < this._members.length; i++) {
       const member = this._members[i]
       const hpBefore = member.state.hitpoints
-      completeResourceRegeneration(member, this._catalog, seconds, false)
+      completeResourceRegeneration(member, this._catalog, seconds, false, bonuses[i])
       if (i === 0) {
+        expedition = this.action.expedition!
         if (member.state.hitpoints <= 0 && expedition.playerRespawnAtSeconds !== null) {
           const next = expedition.playerRespawnAtSeconds - seconds
           if (next <= 0) {

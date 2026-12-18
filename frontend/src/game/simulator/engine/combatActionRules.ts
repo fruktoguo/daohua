@@ -1,6 +1,7 @@
 // 战斗准备、入场、恢复、收尾结算、奖励分配与持续消耗品规则
 // 严格对应 DaoHua.Ecs.Systems.CombatActionRules
 
+import { PreparationRegen, recoveryBuffs, usesWallClock } from './consumableClock.ts'
 import {
   resolveDungeonClearRewards,
   resolveDungeonMonster,
@@ -820,18 +821,29 @@ export function injectSustainedCombatBuffs(
 export function drainCombatSustainedSlots(
   player: SimPlayerRuntime,
   catalog: GameDataCatalog,
-  consumedBattleSeconds: number,
+  seconds: number,
   atTicks: bigint,
   actionId: string,
   events: SimEventTail,
-): void {
-  if (consumedBattleSeconds <= 0) return
+  preparing = false,
+): PreparationRegen | undefined {
+  if (seconds <= 0) return
+  let regen: PreparationRegen | undefined
   for (let index = 0; index < player.state.autoUseSlots.length; index++) {
     const match = tryGetCombatSustainedSlot(player, catalog, index)
     if (!match) continue
     const { slot, item } = match
     if (slot.remainingDurationSeconds <= 0) continue
-    let remaining = slot.remainingDurationSeconds - consumedBattleSeconds
+    let remaining = slot.remainingDurationSeconds - seconds
+    if (preparing) {
+      const buffs = recoveryBuffs(catalog, item.id)
+      if (!buffs.length) continue
+      // 同刻先回复再耗尽；早于窗口末端耗尽的效果不计入该跳。
+      if (remaining >= -1e-7) {
+        regen ??= new PreparationRegen()
+        for (const buff of buffs) regen.add(buff.buffId, buff.effects)
+      }
+    }
     // 亚 tick（<= 1e-7s = 100ns）尾差无法被 tick 时钟推进，直接归零触发耗尽与续用，避免断档不续充。
     if (remaining <= 1e-7) remaining = 0
     player.state.autoUseSlots[index] = {
@@ -848,6 +860,7 @@ export function drainCombatSustainedSlots(
       itemDeltas: null,
     })
   }
+  return regen
 }
 
 export function prepareCombatEntry(
@@ -989,7 +1002,7 @@ export function prepareCombatEntry(
       if (member.sustainedBuffs) {
         for (const frozen of member.sustainedBuffs) {
           if (frozen.teamWide) continue
-          const sustainedRemaining = frozen.remainingSeconds - sessionElapsed
+          const sustainedRemaining = frozen.remainingSeconds - (usesWallClock(frozen.effects) ? sessionElapsed : 0)
           if (sustainedRemaining <= 0) continue
           unit.setBuff({
             buffId: frozen.buffId,
@@ -1011,7 +1024,7 @@ export function prepareCombatEntry(
       if (!sustained) continue
       for (const frozen of sustained) {
         if (!frozen.teamWide) continue
-        const sustainedRemaining = frozen.remainingSeconds - sessionElapsed
+        const sustainedRemaining = frozen.remainingSeconds - (usesWallClock(frozen.effects) ? sessionElapsed : 0)
         if (sustainedRemaining <= 0) continue
         for (let unitIdx = 0; unitIdx < battle.playerAllies.length; unitIdx++) {
           battle.playerAllies[unitIdx].setBuff({
@@ -1313,6 +1326,7 @@ export function advanceCombatPreparationCore(
   stateRef: {
     remainingSeconds: number
     idleSkillChanged: boolean
+    preparationRegen?: PreparationRegen
   },
   deltas: Map<string, number>,
   events: SimEventTail,
@@ -1338,10 +1352,17 @@ export function advanceCombatPreparationCore(
     encounter = found
   }
 
+  function advancePreparationClock(step: number) {
+    stateRef.remainingSeconds -= step
+    if (!action.participation && step > 0) {
+      const end = addSecondsExactTicks(fromTicks, totalSec - stateRef.remainingSeconds)
+      stateRef.preparationRegen = drainCombatSustainedSlots(player, catalog, step, end, action.actionId, events, true)
+    }
+  }
   if (expedition.phase === CombatExpeditionPhase.Respawning) {
     const phaseRemaining = Math.max(0, expedition.phaseDurationSeconds - expedition.phaseElapsedSeconds)
     const step = Math.min(stateRef.remainingSeconds, phaseRemaining)
-    stateRef.remainingSeconds -= step
+    advancePreparationClock(step)
     expedition = {
       ...expedition,
       phaseElapsedSeconds: expedition.phaseElapsedSeconds + step,
@@ -1407,7 +1428,7 @@ export function advanceCombatPreparationCore(
     expedition.phase === CombatExpeditionPhase.Search
   ) {
     const step = advanceCombatSearchPhase(action, stateRef.remainingSeconds)
-    stateRef.remainingSeconds -= step
+    advancePreparationClock(step)
     if (step > 0 && advanceIdleSkillResources(player, step)) {
       stateRef.idleSkillChanged = true
     }

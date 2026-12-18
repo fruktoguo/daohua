@@ -1,6 +1,7 @@
 // 资源时钟自然窗口、即时消耗品（药品/雷击符）、持久增益同步、自然回复与战态镜像捕获
 // 严格对应 DaoHua.Ecs.Systems.ActionExecutionRules.Resources
 
+import { usesWallClock, type PreparationRegen } from './consumableClock.ts'
 import { playerAttributesToCombatantStats } from './attributeResolver.ts'
 import { resolveDungeonMonster, type GameDataCatalog } from './catalog.ts'
 import { resolveSoloWaveSkills, tryGetCombatSustainedSlot } from './combatActionRules.ts'
@@ -601,6 +602,7 @@ export function completeResourceRegeneration(
   catalog: GameDataCatalog,
   stepSeconds: number,
   regenerateAllies = true,
+  bonus?: PreparationRegen,
 ): boolean {
   const head = player.actions[0]
   if (head && head.participation !== null && !player.isParticipationSessionContainer) {
@@ -634,6 +636,10 @@ export function completeResourceRegeneration(
     mpRegen = attributes.mpRegen
   }
 
+  if (bonus) {
+    hpRegen = (hpRegen + bonus.hpFlat) * (1 + bonus.hpPost)
+    mpRegen = (mpRegen + bonus.mpFlat) * (1 + bonus.mpPost)
+  }
   const hitpoints = player.state.hitpoints
   const manapoints = player.state.manapoints
   const statsBook =
@@ -1858,11 +1864,9 @@ export function activateInstantConsumables(
     }
     if (rawBuffs) {
       for (const buff of rawBuffs) {
-        // 战内限定或单次挡伤状态（如天罡护体）不进入战外持久化 Buff 列表，防跨波或消耗后回写复活。
-        const isCombatOnly =
-          buff.resetOnWave === true ||
-          (typeof buff.nextHitDamageBlockRatio === 'number' && buff.nextHitDamageBlockRatio > 0)
-        if (isCombatOnly) continue
+        // 纯战斗符咒由战斗携带态跨波，不能同时写入按绝对时间到期的战外池。
+        const effects = parseBuffEffects(buff, 1.0)
+        if (!usesWallClock(effects, buff.clockScope)) continue
         const buffId = String(buff.buffId)
         const duration = typeof buff.durationSeconds === 'number' ? buff.durationSeconds : 0
         const name = typeof buff.name === 'string' ? buff.name : buffId
@@ -1881,7 +1885,7 @@ export function activateInstantConsumables(
           stacks: 1,
           name,
           sourceItemId: item.id,
-          effects: parseBuffEffects(buff, 1.0),
+          effects,
           statRatios: null,
         })
       }
@@ -1893,14 +1897,16 @@ export function activateInstantConsumables(
           if (duration <= 0) continue
           const buffId = String(buff.buffId)
           const name = typeof buff.name === 'string' ? buff.name : buffId
+          const effects = parseBuffEffects(buff, 1.0)
           battleBuffs.push({
             buffId,
             expiresAtSeconds: battleExp.battleElapsedSeconds + duration,
             stacks: 1,
             name,
-            resetOnWave: true,
+            resetOnWave: usesWallClock(effects, buff.clockScope) || buff.resetOnWave === true ||
+              (typeof buff.nextHitDamageBlockRatio === 'number' && buff.nextHitDamageBlockRatio > 0),
             missingHitpointsPerStack: 0,
-            effects: parseBuffEffects(buff, 1.0),
+            effects,
             statRatios: null,
             sourceUnitId: null,
           })

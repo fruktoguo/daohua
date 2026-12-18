@@ -5060,3 +5060,49 @@ test('TASK-20261215-03：前端模拟器全通用净化、天罡护体单次挡�
   assert.equal(player.hitpoints, 900)
   assert.equal(player.buffStacks(BuffIds.ChangshengReturn), 0)
 })
+test('单人和组队寻怪：阵盘按回复通道计时、同刻回复后耗尽、神行符跨波冻结', async () => {
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const live = buildGameDataCatalog(buildSimulatorCatalogPayload())
+  const nodeId = 'node.yunxi-village'
+  for (const encounter of live.encounters.values()) {
+    encounter.searchSeconds = 10
+    encounter.respawnSeconds = 30
+  }
+  const environment = {
+    formatVersion: 1, gameDataFingerprint: live.fingerprint, capturedAtUnixSeconds: 1_700_000_000,
+    nodes: [{ nodeId, buildings: [], usages: [], effects: {
+      combatHitpointRegen: 0, combatManapointRegen: 0, combatDamageReductionRatio: 0, monsterWeakenRatio: 0,
+    } }],
+  }
+  for (const size of [1, 2]) {
+    const simulate = (durationSeconds, remaining) => {
+      const members = Array.from({ length: size }, (_, i) => ({
+        ...createDefaultProfile(live), displayName: `阵修${i}`, realmLevel: 100, manapoints: durationSeconds > 10 ? 10000 : 0,
+        combatAutoUseSlots: ['item.mizong-formation-disk', 'item.juling-formation-disk', 'item.shenxing-talisman']
+          .map((itemId, slotIndex) => ({
+            itemId, slotIndex, actionType: 'combat', quantity: 1, enabled: true, group: 'general',
+            cooldownUntilUnixSeconds: 0, remainingDurationSeconds: [100, remaining, 0][slotIndex],
+          })),
+        assets: [{ itemId: 'item.shenxing-talisman', variant: '', quantity: 1 }],
+      }))
+      return runSimulation({ formatVersion: 1, nodeId, difficulty: 0, durationSeconds, seed: '20261127', members, environment }, live).members
+    }
+    const base = simulate(5, 3)
+    const exact = simulate(5, 5)
+    const start = simulate(20, 100)
+    const end = simulate(26, 100)
+    for (let i = 0; i < size; i++) {
+      assert.equal(exact[i].phase, 'InitialSearch')
+      assert.deepEqual(exact[i].combatAutoUseSlots.map(s => s.remainingDurationSeconds), [100, 0, 0])
+      assert.equal(exact[i].manapoints, (base[i].manapoints + 5) * 1.3)
+      assert.equal(start[i].phase, 'Search')
+      assert.equal(end[i].phase, 'Search')
+      const disk = start[i].combatAutoUseSlots[0].remainingDurationSeconds
+      assert.ok(disk < 100 && disk > 90)
+      assert.equal(end[i].combatAutoUseSlots[0].remainingDurationSeconds, disk)
+      assert.equal(end[i].combatAutoUseSlots[1].remainingDurationSeconds, 74)
+      const shenxing = m => m.combatBuffCarry.find(b => b.buffId === 'buff.shenxing').remainingSeconds
+      assert.equal(shenxing(start[i]), shenxing(end[i]))
+    }
+  }
+})
