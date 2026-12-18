@@ -1,0 +1,95 @@
+.modal-shell.battle-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  width: min(900px, 100vw - 40px);
+  max-width: none;
+  padding: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.modal-shell.battle-viewer.bv-full {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-height: none;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  border-radius: 0;
+}
+.battle-viewer > * { flex-shrink: 0; min-width: 0; }
+.battle-viewer .bv-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.battle-viewer header.bv-row { padding-right: 38px; }
+.battle-viewer header strong { margin-right: auto; color: var(--gold-bright); overflow-wrap: anywhere; }
+.battle-viewer .bv-row button { min-height: 30px; padding: 3px 9px; font-size: inherit; }
+.battle-viewer .bv-row button[aria-pressed=true] { color: var(--gold-bright); border-color: currentColor; }
+.bv-rounds > span { margin-left: auto; white-space: nowrap; }
+.bv-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(8px, 5vw, 60px); }
+.bv-name { display: flex; align-items: center; gap: 4px; }
+.bv-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bv-name span { margin-left: auto; flex-shrink: 0; color: var(--gold-bright); font-size: 12px; }
+.bv-bar {
+  position: relative;
+  text-align: center;
+  background: #141c23;
+  border-radius: 3px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 17px;
+  margin-top: 2px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+.bv-bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #873335, #bc5343); }
+.bv-bar span { position: relative; color: inherit; }
+.bv-mp i { background: linear-gradient(90deg, #1f4782, #217b98); }
+.bv-shield i { background: linear-gradient(90deg, #716031, #ac843f); }
+.bv-cast i { background: linear-gradient(90deg, #234d45, #357562); }
+.bv-cast span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 17px; }
+.bv-side:last-child i { left: auto; right: 0; }
+.bv-buffs { display: flex; height: 26px; gap: 3px; align-items: center; overflow-x: auto; scrollbar-width: thin; }
+.bv-buffs .arena-buff-square { flex: none; }
+.battle-viewer .bv-field {
+  position: relative;
+  isolation: isolate;
+  flex: 1 0 auto;
+  height: clamp(150px, 36dvh, 370px);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 110%, #68604955, transparent 68%), linear-gradient(#0e121c, #243336 77%, #141a22);
+}
+.bv-position { position: relative; width: 50%; height: 100%; }
+.bv-portrait { position: absolute; inset: 19%; z-index: 2; }
+.bv-position .arena-resource-floats { inset: 0 10% 45%; z-index: 9; }
+.bv-position .arena-resource-floats em { font-size: clamp(16px, 2vw, 22px); }
+.bv-stats { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; }
+.bv-stats > span { white-space: nowrap; }
+.bv-track { display: flex; align-items: center; gap: 8px; }
+.battle-viewer .bv-track input { flex: 1; min-width: 0; height: 24px; padding: 0; cursor: pointer; accent-color: var(--gold-bright); }
+.bv-controls { justify-content: center; }
+.battle-viewer .bv-controls .party-select { width: 76px; min-width: 0; flex: none; }
+@media (max-width: 720px), (max-height: 540px) {
+  .modal-shell.battle-viewer { width: calc(100vw - 40px); padding: 8px; font-size: 12px; gap: 4px; }
+  .battle-viewer .bv-row { gap: 4px; }
+  .battle-viewer .bv-row button { padding: 2px 5px; }
+  .bv-pair { gap: 8px; }
+  .bv-name span { font-size: 11px; }
+  .bv-bar { font-size: 11px; }
+  .bv-stats { justify-content: center; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .battle-viewer .bv-field { height: 32dvh; min-height: 92px; }
+  .bv-side { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; }
+  .bv-name { grid-column: 1 / -1; }
+  .bv-buffs { height: 20px; }
+  .battle-viewer .bv-rounds { min-height: 26px; }
+  .battle-viewer .bv-row button { min-height: 24px; }
+}

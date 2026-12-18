@@ -33,6 +33,7 @@ public sealed class PostgresRetentionRepository(
         NonWhitelistTransactions,
         WhitelistTransactions,
         DuelLogs,
+        ArenaReplays,
         MarketTrades,
         TerminalOrders,
         TerminalReservations,
@@ -228,6 +229,14 @@ public sealed class PostgresRetentionRepository(
                 ORDER BY occurred_at
                 LIMIT $2
                 """, "DELETE FROM game.duel_logs d USING ({0}) doomed WHERE d.duel_log_id = doomed.duel_log_id"),
+
+            // 只回收分局事件，不影响永久历史、称号和发奖幂等键。
+            new(CleanupStepKind.ArenaReplays, now - TimeSpan.FromDays(30), normalBatch, """
+                SELECT replay_key FROM game.arena_replays
+                WHERE created_at <= $1
+                ORDER BY created_at
+                LIMIT $2
+                """, "DELETE FROM game.arena_replays r USING ({0}) doomed WHERE r.replay_key = doomed.replay_key"),
 
             // 5. 坊市成交明细：必须在终态 orders 之前删除，释放 buy_order_id/sell_order_id 外键约束。
             new(CleanupStepKind.MarketTrades, ledgerBefore, largeBatch, """
@@ -525,16 +534,17 @@ public sealed class PostgresRetentionRepository(
                 + totals[(int)CleanupStepKind.FinishedDouDiZhuGames]
                 + totals[(int)CleanupStepKind.TerminalNpcOffers]
                 + totals[(int)CleanupStepKind.ExpiredNpcBailoutUsage]
-                + totals[(int)CleanupStepKind.ExpiredChatImageUploadEvents]);
+                + totals[(int)CleanupStepKind.ExpiredChatImageUploadEvents],
+            totals[(int)CleanupStepKind.ArenaReplays]);
 
         if (result.Total > 0)
             logger.LogInformation(
-                "已完成运行与白名单流水清理 outbox={Outbox} deadOutbox={DeadOutbox} deadQueue={DeadQueue} staleLeases={StaleLeases} sessions={Sessions} audit={Audit} compute={Compute} dataProtectionKeys={DataProtectionKeys} settlementClaims={SettlementClaims} accountRiskEvents={AccountRiskEvents} participationInboxes={ParticipationInboxes} transactions={Transactions} transientIdempotency={TransientIdempotency} expiredMails={ExpiredMails} duelLogs={DuelLogs} marketTrades={MarketTrades} terminalOrders={TerminalOrders} terminalReservations={TerminalReservations} shopDailyPurchases={ShopDailyPurchases} stickerTombstones={StickerTombstones}",
+                "已完成运行与白名单流水清理 outbox={Outbox} deadOutbox={DeadOutbox} deadQueue={DeadQueue} staleLeases={StaleLeases} sessions={Sessions} audit={Audit} compute={Compute} dataProtectionKeys={DataProtectionKeys} settlementClaims={SettlementClaims} accountRiskEvents={AccountRiskEvents} participationInboxes={ParticipationInboxes} transactions={Transactions} transientIdempotency={TransientIdempotency} expiredMails={ExpiredMails} duelLogs={DuelLogs} marketTrades={MarketTrades} terminalOrders={TerminalOrders} terminalReservations={TerminalReservations} shopDailyPurchases={ShopDailyPurchases} stickerTombstones={StickerTombstones} arenaReplays={ArenaReplays}",
                 result.Outbox, result.DeadOutboxRows, result.DeadQueueRows, result.StaleRuntimeLeases,
                 result.Sessions, result.Audit, result.ComputeJobs, result.DataProtectionKeys,
                 result.SettlementClaims, result.AccountRiskEvents, result.ParticipationInboxes, result.EmptyTransactions,
                 result.TransientIdempotency, result.ExpiredMails, result.DuelLogs, result.MarketTrades,
-                result.TerminalOrders, result.TerminalReservations, result.ShopDailyPurchases, result.StickerTombstones);
+                result.TerminalOrders, result.TerminalReservations, result.ShopDailyPurchases, result.StickerTombstones, result.ArenaReplays);
         return result;
     }
 
@@ -624,6 +634,7 @@ public sealed class PostgresRetentionRepository(
 /// <param name="DeadQueueRows">已删除的超期 section 死信队列行数。</param>
 /// <param name="DeadOutboxRows">已删除的超期 outbox 死信行数。</param>
 /// <param name="StickerTombstones">已删除的超期表情包软删除墓碑行数。</param>
+/// <param name="ArenaReplays">已删除的超期竞技场分局事件行数。</param>
 public sealed record RetentionResult(
     int Outbox,
     int Sessions,
@@ -645,12 +656,13 @@ public sealed record RetentionResult(
     int DeadQueueRows = 0,
     int DeadOutboxRows = 0,
     int StickerTombstones = 0,
-    int GuideAndPrivacyPruned = 0)
+    int GuideAndPrivacyPruned = 0,
+    int ArenaReplays = 0)
 {
     /// <summary>本轮删除总行数。</summary>
     public int Total => Outbox + Sessions + Audit + ComputeJobs + DataProtectionKeys + SettlementClaims
         + AccountRiskEvents + ParticipationInboxes + EmptyTransactions + TransientIdempotency + ExpiredMails
-        + DuelLogs + MarketTrades + TerminalOrders + TerminalReservations + ShopDailyPurchases
+        + DuelLogs + ArenaReplays + MarketTrades + TerminalOrders + TerminalReservations + ShopDailyPurchases
         + StaleRuntimeLeases + DeadQueueRows + DeadOutboxRows + StickerTombstones + GuideAndPrivacyPruned;
 }
 

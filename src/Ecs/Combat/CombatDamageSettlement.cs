@@ -17,6 +17,8 @@ internal static class CombatDamageSettlement
         bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0,
         bool isDirectHit = true, bool accumulateXueji = true)
     {
+        if (encounter?.ArenaEffectiveDamage is not null && attacker.Side != target.Side)
+            damage *= ArenaBattle.DamageMultiplier(encounter.ElapsedSeconds);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
@@ -60,6 +62,7 @@ internal static class CombatDamageSettlement
         var before = target.Hitpoints;
         target.Hitpoints = Math.Max(0, before - hpDamage);
         var actual = before - target.Hitpoints;
+        ArenaBattle.Record(encounter, attacker, target, actual + shieldAbsorbed);
         if (!target.IsAlive) target.Shield = 0;
         target.SyncDerivedStacks();
         if (accumulateXuyi && actual > 0 && target.IsAlive

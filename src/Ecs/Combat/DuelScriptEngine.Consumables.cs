@@ -294,7 +294,11 @@ public static partial class DuelScriptEngine
                                     AttackerUnitIndex: strike.Caster.SideIndex,
                                     TargetUnitIndex: foe.SideIndex,
                                     AttackerShieldAfter: strike.Caster.Shield,
-                                    TargetShieldAfter: foe.Shield));
+                                    TargetShieldAfter: foe.Shield)
+                                {
+                                    DamageKind = encounter.ArenaEffectiveDamage is not null && damage > 0
+                                        ? targetDamages[tIdx].IncomingKind : null
+                                });
                             }
                             if (!emittedAnyTargetEvent && strike.Targets.Count > 0)
                             {

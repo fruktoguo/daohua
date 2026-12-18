@@ -1,0 +1,35 @@
+.arena-page.social-page-body { gap: 9px; padding-top: 6px; font-size: 13px; }
+.arena-page .market-tabs { flex-wrap: wrap; gap: 3px; }
+.arena-page .market-tabs button { min-width: 0; padding: 7px 10px; }
+.arena-page small, .arena-page time, .arena-match > span { color: var(--text-dim); font-size: 12px; }
+.arena-page [role="alert"], .arena-line[role="alert"] { color: var(--danger-bright); }
+.arena-line, .arena-person, .arena-prize > span { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.arena-line { flex-wrap: wrap; overflow-wrap: anywhere; }
+.arena-line > button, .arena-match > button { min-height: 31px; padding: 5px 9px; font-size: 12px; }
+.arena-line > .party-select { max-width: 100%; }
+.arena-line > .arena-preset { flex: 1 1 128px; max-width: 240px; }
+.arena-line > .arena-person { background: none; border: 0; padding: 0; white-space: normal; }
+.arena-person strong, .arena-record > strong, .arena-page h3 { color: var(--gold-bright); }
+.arena-entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 8px; }
+.arena-entries > .party-card { min-width: 0; }
+.arena-page h3 { margin: 0; }
+.arena-record, .arena-match { border-bottom: 1px solid var(--gold-faint); padding: 5px; }
+.arena-match { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; }
+.arena-match.is-mine { background: rgba(201, 180, 109, .09); border-inline-start: 2px solid var(--gold); }
+.arena-match > button { grid-area: 1 / 2 / 3; }
+.arena-pair { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.arena-pair strong:first-child { text-align: right; }
+.arena-bracket { display: flex; gap: 8px; overflow-x: auto; flex: none; }
+.arena-bracket > section { flex: 0 0 min(100%, 320px); min-width: 0; padding: 8px; }
+.arena-bracket .arena-match { margin-block: auto; }
+.arena-prize { display: grid; grid-template-columns: 1fr 1.1fr .8fr .8fr; gap: 4px; font-size: 12px; }
+@media (max-width: 960px) {
+  .arena-page .party-card { padding: 8px; }
+  .bottom-sub-tabs--social .bottom-sub-tab-btn { flex-basis: auto; }
+}
+@media (max-width: 720px) {
+  .arena-page .market-tabs button { flex: auto; padding: 7px 6px; }
+  .arena-line { gap: 5px; }
+  .arena-page.social-page-body { gap: 6px; }
+  .arena-pair { gap: 5px; }
+}

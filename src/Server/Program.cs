@@ -113,6 +113,12 @@ builder.Services.AddRateLimiter(rateLimiterOptions =>
             QueueLimit = 0,
             AutoReplenishment = true
         }));
+    rateLimiterOptions.AddPolicy("arena-simulation", context => RateLimitPartition.GetTokenBucketLimiter(
+        context.User.FindFirstValue("player_id") ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = 3, TokensPerPeriod = 1, ReplenishmentPeriod = TimeSpan.FromSeconds(2), QueueLimit = 0
+        }));
     rateLimiterOptions.AddPolicy("command", context => RateLimitPartition.GetTokenBucketLimiter(
         context.User.FindFirstValue("player_id") ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new TokenBucketRateLimiterOptions
@@ -259,6 +265,10 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<Server.Clean.Social.ChatRuntime>();
     builder.Services.AddSingleton<Server.Clean.Social.SocialRuntime>();
     builder.Services.AddSingleton<Server.Clean.Social.PostgresMailRepository>();
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddSingleton<PostgresArenaRepository>();
+    builder.Services.AddSingleton<ArenaBattles>();
+    builder.Services.AddSingleton<ArenaRuntime>();
     builder.Services.AddSingleton<Server.Clean.Social.MailRuntime>();
     builder.Services.AddSingleton<Server.Clean.MonthlyCard.PostgresMonthlyCardRepository>();
     builder.Services.AddSingleton<Server.Clean.MonthlyCard.MonthlyCardRuntime>();
@@ -344,6 +354,7 @@ if (processRole == ServerProcessRole.Api)
         builder.Services.AddHostedService<Server.Clean.Social.PartySessionWatchdog>();
         builder.Services.AddHostedService<Server.Clean.Social.DouDiZhuTurnWatchdog>();
         builder.Services.AddHostedService<Server.Clean.Social.ScheduledMailWorker>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<ArenaRuntime>());
         builder.Services.AddHostedService<Server.Clean.Leaderboards.LeaderboardSnapshotWorker>();
     }
     builder.Services.AddHostedService<LingtianFlushWorker>();
@@ -1080,6 +1091,7 @@ if (processRole == ServerProcessRole.Api)
     Server.Clean.Checkin.CheckinEndpoints.Map(app);
     Server.Clean.Redeem.RedeemEndpoints.Map(app);
     Server.Clean.Social.StickerEndpoints.Map(app);
+    ArenaEndpoints.Map(app);
 
     // 对弈八阶匹配池实时人数快照：纯内存零锁读取，供前端对弈大厅刷新各阶人数与本人排队阶位。
     app.MapGet("/api/v1/doudizhu/queues", (ClaimsPrincipal user, Server.Clean.Social.SocialRuntime social) =>

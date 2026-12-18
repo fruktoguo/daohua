@@ -187,6 +187,14 @@ public sealed class CombatSimulatorEndpointAuthTests
         Assert.Equal(1, host.Sections.LoadCalls);
         Assert.Equal(0, host.Runtime.LoadCalls);
         Assert.Equal(1, host.Assets.LoadCalls);
+
+        var loaded = LoadedSnapshot(catalog, Ally, "队友");
+        host.Runtime.Loaded[Ally] = loaded with { State = loaded.State with
+        {
+            Settings = loaded.State.Settings with { PublicLoadoutVisible = false, LoadoutInspectPrice = 500 }
+        } };
+        var denied = await host.Client.GetAsync($"/api/v1/players/{Self}/simulator-profile?targetPlayerId={Ally}");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 
     [Fact]

@@ -31,6 +31,126 @@ public sealed class MailIntegrationTests
 {
     private const string OpsToken = "test-mail-ops-token-123456";
 
+    private sealed class CupClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task Arena_LocksOfflinePlayers_ResumesWithoutSpoilers_AndAwardsOnce()
+    {
+        await using var fixture = await MailFixture.CreateAsync();
+        await fixture.Sql("TRUNCATE game.arena_states, game.arena_replays, game.arena_rewards");
+        var clock = new CupClock(new DateTimeOffset(2030, 1, 6, 17, 59, 0, ArenaDay.Zone));
+        var a = await fixture.CreatePlayerAsync("问道甲", TimeSpan.Zero, false);
+        var b = await fixture.CreatePlayerAsync("问道乙", TimeSpan.Zero, false);
+        using var ecs = new DaoHua.Ecs.EcsGameRuntime(fixture.Catalog, clock.Now);
+        var battles = new ArenaBattles(fixture, new PostgresSectionRepository(fixture.Source, NullLogger<PostgresSectionRepository>.Instance),
+            new PostgresAssetRepository(fixture.Source), fixture.Catalog, ecs);
+        ArenaRuntime Start() => new(new PostgresArenaRepository(fixture.Source), battles, clock, NullLogger<ArenaRuntime>.Instance, fixture.Runtime);
+        var arena = Start();
+        await arena.TickAsync(default);
+        var entry = new ArenaRegistrationDto(false, "2030-01-06", false, true, "");
+        foreach (var id in new[] { a, b }) await arena.RegisterAsync(id, entry, default);
+        var simulated = await battles.SimulateAsync(a, new(b, ""), default);
+        Assert.NotEmpty(Assert.Single(simulated.Games).Events);
+        var hidden = PlayerAggregate.Create(new Domain.Common.PlayerId(b), new Domain.Common.AccountId(b), "问道乙", clock.Now, fixture.Catalog.Fingerprint);
+        hidden.SetPublicLoadoutVisible(false);
+        var state = hidden.ExportState();
+        fixture.Online = new(b, b.ToString(), "问道乙", state.StateVersion, clock.Now, state with
+            { Settings = state.Settings with { LoadoutInspectPrice = 500 } }, 0, []);
+        Assert.False(await battles.AllowedAsync(b, default));
+        await Assert.ThrowsAsync<ArenaError>(() => battles.SimulateAsync(a, new(b, ""), default));
+        fixture.Online = null;
+        Assert.DoesNotContain((await arena.HomeAsync(a, default)).Cups, x => x.Date == entry.Date);
+        clock.Now = clock.Now.AddMinutes(1);
+        await arena.TickAsync(default);
+        await Assert.ThrowsAsync<ArenaError>(() => arena.RegisterAsync(a, entry with { Enrolled = false }, default));
+        arena = Start();
+        await arena.TickAsync(default);
+        var cup = Assert.Single((await arena.HomeAsync(a, default)).Cups, x => x.Date == entry.Date);
+        var match = Assert.Single(cup.Matches);
+        Assert.False(match.Live);
+        await Assert.ThrowsAsync<ArenaError>(() => arena.WatchAsync(cup.Key, match.Key, default));
+        clock.Now = clock.Now.AddHours(3);
+        var live = await arena.WatchAsync(cup.Key, match.Key, default);
+        Assert.False(live.Finished);
+        var game = Assert.Single(live.Games);
+        Assert.Empty(game.Winner);
+        Assert.All(game.Events, e => Assert.Equal(0, e.Time));
+        var increment = await arena.WatchAsync(cup.Key, match.Key, default, game.Events.Length);
+        Assert.Empty(Assert.Single(increment.Games).Events);
+        clock.Now = clock.Now.AddMinutes(16);
+        await arena.TickAsync(default);
+        var replay = await arena.WatchAsync(cup.Key, match.Key, default);
+        Assert.True(replay.Finished);
+        Assert.InRange(replay.Games.Length, 3, 5);
+        var champion = replay.Games[^1].Winner;
+        Assert.Contains("万道之巅·天下独尊", arena.Titles()[champion]);
+        await Start().TickAsync(default);
+        Assert.Single((await fixture.Runtime.ListMailsAsync(Guid.Parse(champion))).Mails);
+    }
+
+    [Fact]
+    public async Task Arena_ThreeWayDoubleElimination_RebuildsNextRoundAfterRestart()
+    {
+        await using var fixture = await MailFixture.CreateAsync();
+        await fixture.Sql("TRUNCATE game.arena_states, game.arena_replays, game.arena_rewards");
+        var clock = new CupClock(new DateTimeOffset(2030, 1, 13, 17, 59, 0, ArenaDay.Zone));
+        using var ecs = new DaoHua.Ecs.EcsGameRuntime(fixture.Catalog, clock.Now);
+        var battles = new ArenaBattles(fixture, new PostgresSectionRepository(fixture.Source, NullLogger<PostgresSectionRepository>.Instance),
+            new PostgresAssetRepository(fixture.Source), fixture.Catalog, ecs);
+        ArenaRuntime Start() => new(new PostgresArenaRepository(fixture.Source), battles, clock, NullLogger<ArenaRuntime>.Instance, fixture.Runtime);
+        using var arena = Start();
+        await arena.TickAsync(default);
+        var entry = new ArenaRegistrationDto(false, "2030-01-13", true, true, "");
+        var id = Guid.Empty;
+        foreach (var name in new[] { "论剑甲", "论剑乙", "论剑丙", "论剑丁" })
+        {
+            id = await fixture.CreatePlayerAsync(name, TimeSpan.Zero, false);
+            await arena.RegisterAsync(id, entry, default);
+        }
+        await arena.RegisterAsync(id, entry with { Enrolled = false }, default);
+        clock.Now = clock.Now.AddMinutes(1);
+        await arena.TickAsync(default);
+        using var restarted = Start();
+        clock.Now = clock.Now.AddHours(4);
+        for (var i = 0; i < 7; i++) await restarted.TickAsync(default);
+        var cup = Assert.Single((await restarted.HomeAsync(id, default)).Cups, x => x.Date == entry.Date);
+        Assert.True(cup.Finished);
+        Assert.Equal(3, cup.Players.Length);
+        Assert.InRange(cup.Matches.Length, 4, 5);
+        Assert.DoesNotContain(id.ToString(), cup.Places.Keys);
+        clock.Now = clock.Now.AddDays(1);
+        Assert.True((await restarted.HomeAsync(id, default)).Entries.Single(e => !e.Realm).Enrolled);
+    }
+
+    [Fact]
+    public async Task ArenaReward_RollsBackOnFailure_AndCannotResendAfterClaimAndDeletion()
+    {
+        await using var fixture = await MailFixture.CreateAsync();
+        var player = await fixture.CreatePlayerAsync("论道魁首", TimeSpan.Zero, isBot: false);
+        var key = $"realm:{player:D}";
+        Task Send(PostgresArenaRepository arena, Guid recipient) =>
+            arena.RewardAsync(key, recipient.ToString("D"), "境界论道冠军", 1500, 2, 3, CancellationToken.None);
+
+        var repo = new PostgresArenaRepository(fixture.Source);
+        var failure = await Assert.ThrowsAsync<MailOperationException>(() => Send(repo, Guid.NewGuid()));
+        Assert.Equal(MailOperationFailure.NotFound, failure.Failure);
+        await Send(repo, player);
+        await Send(repo, player);
+        var mail = Assert.Single((await fixture.Runtime.ListMailsAsync(player)).Mails);
+        Assert.Equal("境界论道冠军", mail.Title);
+        await fixture.Runtime.ClaimSingleAsync(player, mail.MailKey);
+        Assert.Equal(1500d, await fixture.GetAssetBalanceAsync(player, "item.gongde-bound"));
+        Assert.Equal(2d, await fixture.GetAssetBalanceAsync(player, "item.awakening-stone"));
+        Assert.Equal(3d, await fixture.GetAssetBalanceAsync(player, "item.zhuji-pill"));
+        await fixture.Runtime.DeleteSingleAsync(player, mail.MailKey);
+        await Send(new PostgresArenaRepository(fixture.Source), player);
+        Assert.Empty((await fixture.Runtime.ListMailsAsync(player)).Mails);
+    }
+
     /// <summary>
     /// 1. 群发公告全服仅写 1 行，未读未领玩家在 player_mail_states 为 0 行；
     /// 2. 列表省略正文 body，点击详情按需加载并标已读且不产生未领取冲突；
@@ -798,7 +918,8 @@ public sealed class MailIntegrationTests
 #pragma warning restore CS0067
         public ValueTask<PlayerRuntimeSnapshot> LoadAsync(Guid playerId, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask<PlayerRuntimeSnapshot> AttachConnectionAsync(Guid playerId, CancellationToken ct = default) => throw new NotSupportedException();
-        public PlayerRuntimeSnapshot? TryGetLoaded(Guid playerId) => null;
+        public PlayerRuntimeSnapshot? Online { get; set; }
+        public PlayerRuntimeSnapshot? TryGetLoaded(Guid playerId) => Online?.PlayerId == playerId ? Online : null;
         public ValueTask<PlayerCommandResult> ExecuteAsync(Guid playerId, string command, JsonElement payload, long expectedStateVersion, Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask FlushAsync(Guid playerId, bool force, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask FlushAllAsync(bool force, CancellationToken ct = default) => ValueTask.CompletedTask;

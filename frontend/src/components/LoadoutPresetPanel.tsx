@@ -70,7 +70,7 @@ function savePreset(key: string) {
 }
 
 /** 列表和整页详情互斥；离开未保存的详情不产生真实装配指令。 */
-export function LoadoutPresetPanel(): React.JSX.Element {
+export function LoadoutPresetPanel({ mirrorOnly = false }: { mirrorOnly?: boolean } = {}): React.JSX.Element {
   const t = useT()
   const presets = useGameStore(state => state.combat?.presets ?? EMPTY_PRESETS)
   const editor = useUiStore(state => state.loadoutEditorDraft)
@@ -78,6 +78,7 @@ export function LoadoutPresetPanel(): React.JSX.Element {
   const [confirmDeletePreset, setConfirmDeletePreset] = useState<LoadoutPreset | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const openEditor = (preset?: LoadoutPreset) => setEditor({
+    mirrorCreation: mirrorOnly && !preset,
     key: createRequestId(), presetId: preset?.id ?? null, name: preset?.name ?? '', importCurrent: true, config: null, saving: false,
   })
   const handleDeleteFromList = (preset: LoadoutPreset) => {
@@ -91,8 +92,8 @@ export function LoadoutPresetPanel(): React.JSX.Element {
   const nameField = useRef<HTMLInputElement>(null)
   const titleId = useId()
   const selected = presets.find(preset => preset.id === editor?.presetId)
-  if (selected && editor) return <LoadoutPresetDetail key={editor.key} preset={selected} editor={editor} />
-  const creation = editor?.presetId === null ? editor : null
+  if (selected && editor) return <LoadoutPresetDetail key={editor.key} preset={selected} editor={editor} mirrorOnly={mirrorOnly} />
+  const creation = editor?.presetId === null && Boolean(editor.mirrorCreation) === mirrorOnly ? editor : null
   return (
     <div className="loadout-preset-page">
       <button className="confirm-primary" onClick={() => openEditor()} type="button">{t('app.loadout.create')}</button>
@@ -164,7 +165,7 @@ export function LoadoutPresetPanel(): React.JSX.Element {
   )
 }
 
-function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor: LoadoutEditorDraft }): React.JSX.Element {
+function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPreset; editor: LoadoutEditorDraft; mirrorOnly: boolean }): React.JSX.Element {
   const t = useT()
   const traitCatalog = useTraitCatalogValue()
   const equippedItems = useGameStore(state => state.combat?.equipment)
@@ -358,8 +359,9 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     }
     if (target?.kind !== 'consumable') return []
     return items.flatMap(item => item.category === 'consumable' && item.usableBars.includes(target.slot.actionType)
-      && (target.slot.group === 'general' || (item.subCategory === 'pill' && !item.isContinuous)) && (amountById.get(item.itemId) ?? 0) > 0
-      ? [{ itemId: item.itemId, name: resolveAssetName(t, item.itemId, item.name), amount: amountById.get(item.itemId)!, tier: item.tier,
+      && (target.slot.group === 'general' || (item.subCategory === 'pill' && !item.isContinuous))
+      && (target.slot.actionType === 'combat' || (amountById.get(item.itemId) ?? 0) > 0)
+      ? [{ itemId: item.itemId, name: resolveAssetName(t, item.itemId, item.name), amount: amountById.get(item.itemId) ?? 0, tier: item.tier,
         description: item.description, category: resolveItemCategoryLabel(resolveItemSubCategory(item.itemId, item), t), definition: item }] : [])
   }, [target, entries, inventory, equipmentById, equippedItems, realm, techniqueExperiences, itemById, items, amountById, t])
   const slotButton = (
@@ -469,7 +471,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
         <button className="ghost-button" disabled={busy} onClick={handleImportCurrent} type="button">
           {t('app.loadout.importCurrent')}
         </button>
-        <button
+        {!mirrorOnly && <button
           className="ghost-button"
           disabled={busy || locked || hasUnsavedChanges}
           onClick={() => {
@@ -480,7 +482,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
           type="button"
         >
           {t('app.loadout.applyThis')}
-        </button>
+        </button>}
         <button
           className="ghost-button loadout-preset-danger-btn"
           disabled={busy}
@@ -605,7 +607,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
         })}
       </div>
       {target?.kind === 'ability' && <AbilityGridPicker abilities={abilities.filter(ability => learnedAbilityIds?.includes(ability.abilityId))}
-        abilityExperiences={pickerAbilityExperiences} anchor={target.anchor} itemAmountFor={id => amountById.get(id) ?? 0} levelFor={levelFor}
+        abilityExperiences={pickerAbilityExperiences} anchor={target.anchor} levelFor={levelFor}
         onClose={closePicker} onSelect={id => setDraft(configForSave({
           ...draft,
           abilitySlots: slots.map((old, index) => index === target.index ? id : old === id ? null : old),
@@ -616,6 +618,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
         onEditCondition={pickAbility && target.index > 0 ? () => openConditionEditor(pickAbility) : undefined}
         triggerCount={pickAbility ? conditionFor(pickAbility)?.length : undefined} />}
       {target && target.kind !== 'ability' && <ItemGridPicker anchor={target.anchor} items={pickerItems} onClose={closePicker} onSelect={chooseItem} open
+        ignoreQuantity={target.kind === 'consumable' && target.slot.actionType === 'combat'}
         title={target.kind === 'equipment' ? labelForGear(target.slot) : t('app.action.autoUseLabel')}
         value={pickGear ? itemPickerEntryKey(pickGear.itemId, variant(pickGear.enhancementLevel)) : pickItem?.itemId ?? null}
         onEditCondition={target.kind === 'consumable' && target.slot.actionType === 'combat' && pickItem ? () => openConditionEditor(pickItem.itemId) : undefined}

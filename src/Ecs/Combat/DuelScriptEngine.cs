@@ -84,7 +84,7 @@ public static partial class DuelScriptEngine
     }
 
     /// <summary>
-    /// 测试便捷入口：隔离 Fiber 中推演一场双阵营 1~5 vs 1~5 对称斗法：
+    /// 隔离 Fiber 中推演一场双阵营 1~5 vs 1~5 对称斗法：
     /// 双方全体参战单位均标记为 <see cref="CombatantKind.Player"/>，同刻出手/消耗品/周期效果同时生效，
     /// 返回的 <see cref="DuelScript.Outcome"/> 与事件坐标均翻译回传入的 initiator/defender 视角。
     /// </summary>
@@ -93,15 +93,16 @@ public static partial class DuelScriptEngine
         IReadOnlyList<DuelCombatant> defenderSide,
         long seed,
         DuelSettings settings,
-        GameDataCatalog? gameData = null)
+        GameDataCatalog? gameData = null,
+        bool arena = false)
     {
         EcsWorldShard.EnterCloseSystemTry();
         try
         {
             using var fibers = new YuoFiberManager();
-            var fiber = fibers.CreateFiber("duel-test", setWorldAsDefault: false);
+            var fiber = fibers.CreateFiber(arena ? "arena" : "duel-test", setWorldAsDefault: false);
             var result = fiber.CallAsync((_, _) => ValueTask.FromResult(
-                ResolveOwned(fiber, initiatorSide, defenderSide, seed, settings, gameData)));
+                ResolveOwned(fiber, initiatorSide, defenderSide, seed, settings, gameData, arena)));
             fiber.DrainMailboxAsync().AsTask().GetAwaiter().GetResult();
             return result.AsTask().GetAwaiter().GetResult();
         }
@@ -118,7 +119,8 @@ public static partial class DuelScriptEngine
         IReadOnlyList<DuelCombatant> defenderSide,
         long seed,
         DuelSettings settings,
-        GameDataCatalog? gameData)
+        GameDataCatalog? gameData,
+        bool arena = false)
     {
         ArgumentNullException.ThrowIfNull(initiatorSide);
         ArgumentNullException.ThrowIfNull(defenderSide);
@@ -139,6 +141,7 @@ public static partial class DuelScriptEngine
         var encounter = CombatEncounterState.CreateSymmetricRoster("duel", seed,
             BuildTemplates(sideACombatants),
             BuildTemplates(sideBCombatants));
+        if (arena) encounter.ArenaEffectiveDamage = new double[2];
         using var entities = new DuelTagBattle(fiber, encounter);
         var battle = entities.Battle;
         CombatInitialTraitDispatch.Initialize(battle.Entity, encounter);
@@ -162,7 +165,11 @@ public static partial class DuelScriptEngine
 
         var sideARuntimes = BuildSideConsumables(sideACombatants, gameData, out var hasSideAConsumables);
         var sideBRuntimes = BuildSideConsumables(sideBCombatants, gameData, out var hasSideBConsumables);
-        var hasConsumables = hasSideAConsumables || hasSideBConsumables;
+        // 竞技场即使空槽也逐边界录制，确保回复、护盾和状态到期在原时刻回放。
+        var stepByBoundary = arena || hasSideAConsumables || hasSideBConsumables;
+        DuelVisibleBuff[] buffsA = [], buffsB = [];
+        double lastScoreA = -1, lastScoreB = -1;
+        (int Index, double End) castA = default, castB = default;
 
         var events = new List<DuelScriptEvent>();
         var trackedSideAHp = InitHp(sideACombatants);
@@ -173,7 +180,7 @@ public static partial class DuelScriptEngine
         var trackedSideBShield = new double[sideBCombatants.Count];
 
         // 开局持续槽先提交；入场反应和首次双侧决策再读取更新后的属性与资源。
-        if (hasConsumables)
+        if (stepByBoundary)
         {
             battle.Consumables = new ConsumableWork(encounter, initiatorCombatSide, sideARuntimes, sideBRuntimes,
                 statsBook, events, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
@@ -192,7 +199,7 @@ public static partial class DuelScriptEngine
             trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
 
         // 开打首帧双侧同步收敛即时消耗品（同刻双雷击符互秒判平，被打残后同刻下一波收敛吃止血散）。
-        if (!hasConsumables)
+        if (!stepByBoundary)
         {
             CombatEventAdvanceSystem.AdvanceDuelTo(battle, settings.MaxDuelSeconds);
             AppendStepEvents();
@@ -205,6 +212,8 @@ public static partial class DuelScriptEngine
             while (encounter.Outcome == CombatOutcome.Running
                 && encounter.ElapsedSeconds < settings.MaxDuelSeconds - 1e-12)
             {
+                // 前一边界的同刻伤害、反应与消耗品均已提交，按目标本人投影累计分。
+                if (arena) RecordArenaState(final: false);
                 if (++stepCount > CombatEventAdvanceSystem.MaxEventsPerAdvance)
                     throw new DomainException(DomainErrorCode.InvariantViolation, "斗法剧本推进超过最大事件数。");
                 var prevElapsed = encounter.ElapsedSeconds;
@@ -220,15 +229,18 @@ public static partial class DuelScriptEngine
                     ShiftFrozenSideConsumables(sideBRuntimes, frozenMaskB, dt);
                 }
                 AppendStepEvents();
-                if (encounter.Outcome != CombatOutcome.Running) break;
-                battle.Dispatch<IDuelExpireSustained>();
-                EvaluateSymmetricConsumables(battle, evaluateInstant: true);
+                if (encounter.Outcome == CombatOutcome.Running)
+                {
+                    battle.Dispatch<IDuelExpireSustained>();
+                    EvaluateSymmetricConsumables(battle, evaluateInstant: true);
+                }
             }
         }
 
         if (encounter.Outcome == CombatOutcome.Running)
         {
-            encounter.Outcome = CombatOutcome.Draw;
+            // 先按截止时血比裁决，再清算离场还盾。
+            encounter.Outcome = arena ? ArenaBattle.Decide(encounter) : CombatOutcome.Draw;
             List<CombatEvent>? timeoutEndEvents = null;
             CombatMomentTags.EndShields(encounter, ref timeoutEndEvents);
             if (timeoutEndEvents is { Count: > 0 })
@@ -238,6 +250,9 @@ public static partial class DuelScriptEngine
                 trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
         }
 
+        if (arena && encounter.Outcome == CombatOutcome.Draw)
+            encounter.Outcome = ArenaBattle.Decide(encounter);
+        if (arena) RecordArenaState(final: true);
         var rawOutcome = encounter.Outcome;
         var initiatorOutcome = swapped ? FlipOutcome(rawOutcome) : rawOutcome;
         var defenderOutcome = FlipOutcome(initiatorOutcome);
@@ -264,6 +279,43 @@ public static partial class DuelScriptEngine
             DefenderMemberStats: defenderMemberStats,
             InitiatorMemberRecords: initiatorMemberRecords,
             DefenderMemberRecords: defenderMemberRecords);
+
+        void RecordArenaState(bool final)
+        {
+            EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+            RecordUnit(encounter.SideA[0], ref buffsA, ref lastScoreA, ref castA, final);
+            RecordUnit(encounter.SideB[0], ref buffsB, ref lastScoreB, ref castB, final);
+        }
+
+        void RecordUnit(CombatantState unit, ref DuelVisibleBuff[] previous, ref double lastScore, ref (int Index, double End) cast, bool final)
+        {
+            var score = encounter.ArenaEffectiveDamage![(int)unit.Side];
+            var buffs = unit.Buffs;
+            var changed = previous.Length != buffs.Count;
+            for (var i = 0; !changed && i < previous.Length; i++)
+                changed = previous[i].BuffId != buffs[i].BuffId || previous[i].Name != buffs[i].Name
+                    || previous[i].Stacks != buffs[i].Stacks || previous[i].ExpiresAtSeconds != buffs[i].ExpiresAtSeconds;
+            var castEnd = !final && double.IsFinite(unit.NextAttackAtSeconds) && unit.PendingActionDurationSeconds > 0
+                ? unit.NextAttackAtSeconds : 0;
+            if (!changed && score == lastScore && !final && cast == (unit.PendingSkillIndex, castEnd)) return;
+            cast = (unit.PendingSkillIndex, castEnd);
+            lastScore = score;
+            if (changed)
+            {
+                previous = buffs.Select(b => new DuelVisibleBuff(b.BuffId, b.Name, b.Stacks, b.ExpiresAtSeconds)).ToArray();
+            }
+            var side = unit.Side == initiatorCombatSide;
+            events.Add(new DuelScriptEvent(encounter.ElapsedSeconds, side, side, 0, true, false, unit.Hitpoints,
+                AttackerManapointsAfter: unit.Manapoints, TargetManapointsAfter: unit.Manapoints,
+                AttackerShieldAfter: unit.Shield, TargetShieldAfter: unit.Shield)
+                {
+                    IsResourceSync = true, EffectiveDamageAfter = score, TargetBuffsAfter = changed ? previous : null,
+                    CastEndSeconds = castEnd,
+                    CastingId = castEnd > 0 && unit.PendingSkillIndex >= 0 && unit.PendingSkillIndex < unit.Skills.Count
+                        ? DeterministicCombatEngine.AbilityText(unit.Skills[unit.PendingSkillIndex].Ability, "id") : null
+                });
+        }
 
         void AppendStepEvents()
         {
@@ -651,7 +703,11 @@ public static partial class DuelScriptEngine
                     AttackerUnitIndex: unit.SideIndex,
                     TargetUnitIndex: unit.SideIndex,
                     AttackerShieldAfter: unit.Shield,
-                    TargetShieldAfter: unit.Shield));
+                    TargetShieldAfter: unit.Shield)
+                {
+                    IsResourceSync = encounter.ArenaEffectiveDamage is not null,
+                    EffectiveDamageAfter = encounter.ArenaEffectiveDamage?[(int)unit.Side]
+                });
             }
         }
     }
@@ -714,7 +770,8 @@ public static partial class DuelScriptEngine
                 AttackerShieldAfter: attackerShieldArr[attacker.SideIndex],
                 TargetShieldAfter: targetShieldArr[target.SideIndex])
             {
-                ActionDurationSeconds = combatEvent.ActionDurationSeconds
+                ActionDurationSeconds = combatEvent.ActionDurationSeconds,
+                DamageKind = encounter.ArenaEffectiveDamage is not null && combatEvent.Damage > 0 ? combatEvent.DamageKind : null
             });
         }
     }

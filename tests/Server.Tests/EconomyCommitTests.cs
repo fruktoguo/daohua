@@ -287,6 +287,12 @@ public sealed class EconomyCommitTests
         await duelRepo.RecordAsync(duelEntry);
         Assert.Equal(1L, await Scalar(source, "SELECT count(*) FROM game.duel_logs WHERE duel_id=$1", duelId));
 
+        var arena = new PostgresArenaRepository(source);
+        await arena.SaveAsync(duelId, "{}", CancellationToken.None);
+        await arena.SaveAsync(duelId, "{\"rank\":1}", CancellationToken.None);
+        await arena.SaveReplayAsync(duelId, "[1,2]", CancellationToken.None);
+        await arena.SaveReplayAsync(duelId, "[]", CancellationToken.None);
+
         // 3. 写入坊市挂单（1 active + 2 filled）、成交、冻结预占与商店每日限购
         var activeOrderId = Guid.NewGuid();
         var buyOrderId = Guid.NewGuid();
@@ -336,12 +342,15 @@ public sealed class EconomyCommitTests
 
         // 5. 第 29 天（未满 30 天）：全部白名单与关联记录依然完整保留
         await retention.PruneAsync(now.AddDays(29), CancellationToken.None);
+        Assert.Equal("[1,2]", await arena.ReplayAsync(duelId, CancellationToken.None));
         Assert.Equal(4L, await Scalar(source, "SELECT count(*) FROM economy.transactions WHERE transaction_id IN ($1,$2,$3,$4)", marketTx, shopTx, mailTx, doudizhuTx));
         Assert.Equal(1L, await Scalar(source, "SELECT count(*) FROM game.duel_logs WHERE duel_id=$1", duelId));
         Assert.Equal(1L, await Scalar(source, "SELECT count(*) FROM market.trades WHERE trade_id=$1", tradeId));
 
         // 6. 第 31 天（超过 30 天）：白名单账本、斗法日志、上下线审计、坊市成交与终态无引用挂单、终态冻结与商店限购全数清理，活跃单/活跃冻结永不删除
         await retention.PruneAsync(now.AddDays(31), CancellationToken.None);
+        Assert.Null(await arena.ReplayAsync(duelId, CancellationToken.None));
+        Assert.Equal("{\"rank\":1}", (await arena.LoadAsync(CancellationToken.None))[duelId]);
         Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM economy.transactions WHERE transaction_id IN ($1,$2,$3,$4)", marketTx, shopTx, mailTx, doudizhuTx));
         Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM economy.transaction_lines WHERE transaction_id IN ($1,$2,$3,$4)", marketTx, shopTx, mailTx, doudizhuTx));
         Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM game.duel_logs WHERE duel_id=$1", duelId));

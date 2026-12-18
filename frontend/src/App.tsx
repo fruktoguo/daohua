@@ -1,4 +1,5 @@
 import { useZongmenStore } from './game/zongmenStore'
+import { useArenaTitles } from './arena/ArenaTitle'
 import { useDongfuStore } from './game/dongfuStore'
 import { hasActionParticipation } from './game/types'
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -1657,6 +1658,7 @@ const CraftingModeTabs = memo(function CraftingModeTabs(): React.JSX.Element {
 /** 同道通用二级菜单项（桌面侧栏折叠子菜单与竖屏底部子行共用顺序与标识） */
 const SOCIAL_NAV_TABS: ReadonlyArray<{ id: SocialSubTab; icon: IconName }> = [
   { id: 'party', icon: 'social' },
+  { id: 'arena', icon: 'combat' },
   { id: 'doudizhu', icon: 'dice' },
   { id: 'zongmen', icon: 'gate' },
   { id: 'dongfu', icon: 'building' },
@@ -1665,7 +1667,7 @@ const SOCIAL_NAV_TABS: ReadonlyArray<{ id: SocialSubTab; icon: IconName }> = [
 ]
 
 /**
- * 竖屏同道二级切换栏（队伍/对弈/宗门/攻略/邀请）
+ * 竖屏同道二级切换栏，与桌面共用 SOCIAL_NAV_TABS。
  * 桌面端由侧边栏可折叠二级菜单承载；竖屏侧边栏整体隐藏，本栏作为底部导航在激活「同道」页签时
  * 浮现于「更多」子行之上的子行渲染，页面主体内不再重复出现。
  */
@@ -4180,6 +4182,7 @@ export default function App(): React.JSX.Element {
   const hasReceivedSnapshot = useGameStore(state => state.hasReceivedSnapshot)
   const disconnectReason = useGameStore(state => state.disconnectReason)
   const zongmenPlayerId = useGameStore(state => state.playerId)
+  useArenaTitles(connection === 'online' && hasReceivedSnapshot)
   const idleModeOpen = useUiStore(state => state.idleModeOpen)
   const setIdleModeOpen = useUiStore(state => state.setIdleModeOpen)
   useEffect(() => {

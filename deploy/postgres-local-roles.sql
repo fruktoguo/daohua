@@ -16,6 +16,10 @@ GRANT USAGE ON SCHEMA identity, game, economy, market, platform, social TO daohu
 GRANT USAGE ON SCHEMA identity, game, platform TO daohua_worker;
 REVOKE USAGE ON SCHEMA economy, market, social FROM daohua_worker;
 GRANT SELECT ON platform.schema_version TO daohua_api, daohua_worker;
+GRANT SELECT, INSERT, UPDATE ON game.arena_states TO daohua_api;
+GRANT SELECT, INSERT, DELETE ON game.arena_replays TO daohua_api;
+GRANT SELECT, INSERT ON game.arena_rewards TO daohua_api;
+REVOKE ALL PRIVILEGES ON game.arena_states, game.arena_replays, game.arena_rewards FROM daohua_worker;
 -- API 当前内置刷盘、outbox 和 retention worker，所以同时需要其运行权限。
 GRANT SELECT, INSERT, UPDATE, DELETE ON identity.accounts, identity.players,
     identity.auth_sessions, identity.audit_events, identity.data_protection_keys,

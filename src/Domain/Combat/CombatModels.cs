@@ -1221,6 +1221,8 @@ public sealed class CombatEncounterState
     /// 为 false 时沿用 PVE 既有边界序与随机通道。
     /// </summary>
     public bool IsSymmetric { get; }
+    /// <summary>仅竞技场小局持有；按规范阵营记录实际扣除的敌方气血和护盾，不进入存档。</summary>
+    internal double[]? ArenaEffectiveDamage { get; set; }
     /// <summary>
     /// 边界事实追踪已接入（TASK-20261112-15）：由 CombatFactTracker 置位；为 false 时
     /// 技能判定缓存不得复用（无增量折叠，复用会永久滞留过期判定）。

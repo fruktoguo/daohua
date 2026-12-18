@@ -796,6 +796,19 @@ public sealed class PostgresMailRepository(
         return (resolvedPlayerId, mailId, summary);
     }
 
+    /// <summary>业务发奖与个人邮件在同一事务内提交，沿用定向邮件的收件资格、容量和锁序。</summary>
+    internal static async Task SendRewardInTransactionAsync(
+        NpgsqlConnection connection, NpgsqlTransaction tx, Guid playerId, string title,
+        IReadOnlyList<MailAttachmentDto> attachments, CancellationToken ct)
+    {
+        await ResolvePersonalTargetCoreAsync(connection, tx, playerId, null, ct).ConfigureAwait(false);
+        await LockPlayerStateAsync(connection, tx, playerId, ct).ConfigureAwait(false);
+        var now = DateTimeOffset.UtcNow;
+        await InsertPersonalMailAndTrimAsync(
+            connection, tx, Guid.NewGuid(), playerId, title, "请领取随信附上的奖励。", MailRules.DefaultSenderName,
+            SerializeAttachments(attachments), attachments.Count > 0, now, now.AddDays(MailRules.DefaultExpireDays), ct).ConfigureAwait(false);
+    }
+
     private static async ValueTask InsertPersonalMailAndTrimAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction tx,

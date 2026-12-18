@@ -1,4 +1,5 @@
 import '../styles/guide.css'
+import { ArenaCardActions } from '../arena/ArenaCardActions'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { localeColon, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateRealmInfo, getRootCumulativeExpForLevel, hitpointRegenLadderMultiplier } from '../game/combatConstants'
@@ -354,6 +355,7 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
         </div>
       </header>
 
+      <ArenaCardActions key={card.playerId} targetId={card.playerId} name={card.displayName ?? ''} self={isSelf} />
       <div className="player-card-stats">
         <div className="player-card-stat">
           <span className="player-card-stat-label">{t('social.card.cultivation')}</span>

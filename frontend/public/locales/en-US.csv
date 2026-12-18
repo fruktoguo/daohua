@@ -7159,6 +7159,69 @@ social.activity.exploration,历练,Exploration
 social.activity.forging,炼器,Forging
 social.activity.formation,阵法,Formation
 social.activity.talisman,符箓,Talisman
+social.arena.again,再战,Rematch
+social.arena.against,切磋 · {name},Spar · {name}
+social.arena.all,全部轮次,All rounds
+social.arena.auto,长期报名,Auto-register
+social.arena.awardRule,仅发最终一档。冠军称号保留至下一位同组冠军产生。,Only the final prize tier is awarded. Champions keep their titles until the next champion of their group emerges.
+social.arena.battleRule,每局最多 180 秒，逐分钟从 1 倍升至 2 倍、再渐升至 4 倍。满 60 秒双方增伤 50%，之后每 10 秒再加 10 个百分点。超时依次比较有效伤害、剩余气血比例，再同则抽签。,"Each game lasts up to 180 seconds. Speed doubles after one minute and rises to 4× in the last minute. Both sides gain 50% damage after 60 seconds and another 10 percentage points every 10 seconds. Ties are broken by effective damage, then HP ratio, then lots."
+social.arena.best1,一局定胜,Best of 1
+social.arena.best3,三局两胜,Best of 3
+social.arena.best5,五局三胜,Best of 5
+social.arena.bracket,签表,Bracket
+social.arena.cancel,取消本届,Skip this cup
+social.arena.champion,冠军,Champion
+social.arena.closed,未开放,Not open
+social.arena.count,{count} 人报名,{count} entrants
+social.arena.cup,选择赛事,Choose cup
+social.arena.current,当前配装,Current loadout
+social.arena.currentTitles,现任称号,Reigning champions
+social.arena.cutoff,{date} 18:00 截止,Closes {date} 18:00
+social.arena.cutoffRule,北京时间，截止时按常驻修为及所选配装定组、排种子。长期报名可单独跳过本届。,Beijing time. Seeding and grouping use permanent growth and the chosen loadout at cutoff. Auto-registered players may skip one cup.
+social.arena.denied,未公开配装，无法切磋,Private loadout · Sparring unavailable
+social.arena.edit,改装,Edit presets
+social.arena.empty,暂无比赛,No matches
+social.arena.ended,已截止,Closed
+social.arena.enroll,报名本届,Register
+social.arena.enrolled,已报名,Registered
+social.arena.failure,请求失败，请稍后重试,Request failed. Try again later.
+social.arena.finished,已结束,Finished
+social.arena.history,历史,History
+social.arena.home,赛事中心,Arena
+social.arena.honors,荣誉,Honors
+social.arena.invalid,预设已失效,Invalid preset
+social.arena.last,上局回放,Replay last match
+social.arena.live,直播,Live
+social.arena.loading,加载中…,Loading…
+social.arena.me,我,Me
+social.arena.mine,我的比赛,My matches
+social.arena.mirror,仅用镜像对战，每局满血满蓝，每种所选战斗消耗品 999 份，不消耗实物。,Mirrors fight at full HP and MP with 999 of each selected combat consumable per game. No items are consumed.
+social.arena.noPlaces,名次待定,Standings pending
+social.arena.noReward,不计战绩，无奖励。,No record or rewards.
+social.arena.none,暂无记录,No records
+social.arena.past,历届冠军,Past champions
+social.arena.pending,待定,TBD
+social.arena.places,名次,Standings
+social.arena.preset,选择配装,Choose loadout
+social.arena.preview,报名预览,Entry preview
+social.arena.rank,第 {rank} 名,Rank {rank}
+social.arena.realm,境界论道,Realm Cup
+social.arena.realmRule,20:00 分大境界同时开赛，单败一局定胜负，半决赛负者并列第三。,All realms start at 20:00. Single elimination with one game per match. Both semifinal losers take third.
+social.arena.realmTime,周二、四、六当天开放 · 18:00 截止,Tue / Thu / Sat · Closes 18:00
+social.arena.refresh,刷新,Refresh
+social.arena.replay,回放,Replay
+social.arena.retry,重试,Retry
+social.arena.rules,赛制与奖励,Rules & prizes
+social.arena.schedule,赛程,Schedule
+social.arena.skipped,本届未报名,Not registered
+social.arena.spar,模拟切磋,Spar
+social.arena.start,开始切磋,Start sparring
+social.arena.top,{count} 强,Top {count}
+social.arena.upcoming,待开赛,Upcoming
+social.arena.update,保存变更,Save changes
+social.arena.world,天下大会,World Cup
+social.arena.worldRule,不足 2 人不赛。129 人起先打瑞士轮取 64 人。19:30 起单败决出八强，20:10 起双败三局两胜。21:00 总决赛五局三胜，败者组夺胜须再胜一场。,At least 2 entrants. Swiss qualifiers for 129+ entrants select 64. Single elimination from 19:30 to the top 8. Best-of-three double elimination from 20:10. Best-of-five finals at 21:00. The lower bracket champion must win twice.
+social.arena.worldTime,周一开放 · 周日 18:00 截止,Opens Monday · Closes Sunday 18:00
 social.card.abilities,技能,Abilities
 social.card.abilityLevel,Lv.{level},Lv.{level}
 social.card.availableQuantity,可用 {quantity},Available {quantity}
@@ -7701,6 +7764,7 @@ social.session.allyAria,队友 {name},Ally {name}
 social.session.badge,组队讨伐,Party Crusade
 social.session.badgeCount,组队讨伐 · {count} 人,Party Crusade · {count}
 social.session.cancelHint,组队讨伐由队伍统一调度，无法单独移除；如需终止，请在队伍页离队（将解散本次共战）,Party Crusades are managed by the party and cannot be cancelled individually; leave the party to end this co-op session.
+social.sub.arena,竞技场,Arena
 social.sub.dongfu,洞府,Cave
 social.sub.doudizhu,对弈,Games
 social.sub.guide,论坛,Forum

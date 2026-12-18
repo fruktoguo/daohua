@@ -99,9 +99,34 @@ public sealed record DuelScriptEvent(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? ActionDurationSeconds { get; init; }
 
+    /// <summary>竞技场观战投影：资源同步帧不代表普通攻击。</summary>
+    [JsonIgnore]
+    public bool IsResourceSync { get; init; }
+
+    /// <summary>仅竞技场正在读条的公开动作，不包含后续决策或触发条件。</summary>
+    [JsonIgnore]
+    public double? CastEndSeconds { get; init; }
+    [JsonIgnore]
+    public string? CastingId { get; init; }
+
+    /// <summary>竞技场同步帧目标本人累计对敌有效伤害（气血与护盾），非同步帧为 null。</summary>
+    [JsonIgnore]
+    public double? EffectiveDamageAfter { get; init; }
+
+    /// <summary>竞技场观战投影：实际伤害类别，含真实伤害。</summary>
+    [JsonIgnore]
+    public CombatDamageKind? DamageKind { get; init; }
+
+    /// <summary>竞技场边界目标状态全量替换；空集合表示清空，null 表示未变。</summary>
+    [JsonIgnore]
+    public IReadOnlyList<DuelVisibleBuff>? TargetBuffsAfter { get; init; }
+
     /// <summary>持续消耗品（阵盘）充能事件标记：回放扣件并刷新槽位持续时间，不下发前端动作表现。</summary>
     public const string SustainedActivateMarker = "@sustained-activate";
 }
+
+/// <summary>仅供观战显示的战内状态，不包含属性载荷或触发条件；到期时间为战斗秒。</summary>
+public sealed record DuelVisibleBuff(string BuffId, string Name, double Stacks, double ExpiresAtSeconds);
 
 /// <summary>
 /// 多方斗法回放中的单个参战玩家镜像（总纲 §7.10.4，原生支持 1~5 vs 1~5）：

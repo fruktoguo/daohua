@@ -1,5 +1,6 @@
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { calculateRealmInfo } from '../game/combatConstants'
+import { ArenaTitle } from '../arena/ArenaTitle'
 import { resolvePartyLinkDisplay } from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
 import { useGameStore } from '../game/gameStore'
@@ -193,6 +194,7 @@ const ChatRow = memo(function ChatRow({
           </FloatingTooltip>
         )}
 
+        <ArenaTitle id={message.senderId} />
         {message.senderTopRank && (
           <LeaderboardRankBadge badge={message.senderTopRank} variant="chat" />
         )}

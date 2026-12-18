@@ -58,7 +58,7 @@ export interface ItemCodexTarget {
 }
 
 /** 同道页子选项卡：队伍、对弈、宗门、洞府、论坛与邀请。 */
-export type SocialSubTab = 'party' | 'doudizhu' | 'zongmen' | 'dongfu' | 'guide' | 'invite'
+export type SocialSubTab = 'party' | 'arena' | 'doudizhu' | 'zongmen' | 'dongfu' | 'guide' | 'invite'
 
 /** 地图页子选项卡：地图本体 vs 附近同域（妖兽、同道修士、灵地建筑） */
 export type MapSubTab = 'map' | 'monsters' | 'people' | 'buildings'
@@ -86,6 +86,8 @@ export type RightColumnTab = 'inventory' | 'equipment' | 'abilities' | 'loadout'
 /** 临时配装草稿，跨连接错误页保留；账号会话切换时清除。 */
 export interface LoadoutEditorDraft {
   key: string
+  /** 侧栏和竞技场可同时挂载，仅由发起方打开创建弹窗。 */
+  mirrorCreation?: boolean
   presetId: string | null
   name: string
   importCurrent: boolean

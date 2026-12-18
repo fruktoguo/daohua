@@ -21,6 +21,7 @@
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
     <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="2" />
     <Compile Remove="Clean/**/*.cs" />
+    <InternalsVisibleTo Include="Server.Tests" />
     <ProjectReference Include="../Domain/Domain.csproj" />
     <ProjectReference Include="../Ecs/Ecs.csproj" />
     <ProjectReference Include="../Server.Clean/Server.Clean.csproj" />

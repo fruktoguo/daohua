@@ -3,6 +3,7 @@ import { DongfuPage } from './DongfuPage'
 import { GuidePage } from './GuidePage'
 import { RichTemplateText } from './EntityReference'
 import { DouDiZhuTable } from './doudizhu/DouDiZhuTable'
+import { ArenaPage } from '../arena/ArenaPage'
 import { DOUDIZHU_TIERS, getDouDiZhuTierMeta } from './doudizhu/doudizhuRules'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveLocalizedEntityName } from '../game/entityNames'
@@ -1759,6 +1760,7 @@ export const SocialPage = memo(function SocialPage(): React.JSX.Element {
   return (
     <section className={`panel social-page${isZongmen || isDongfu ? ' is-zongmen' : ''}${isDoudizhuTable ? ' is-doudizhu-table' : ''}`}>
       {socialSubTab === 'party' && <PartyPage />}
+      {socialSubTab === 'arena' && <ArenaPage />}
       {socialSubTab === 'doudizhu' && (
         <div className={`social-page-body${douDiZhuGame !== null ? ' is-doudizhu-game' : ''}`}>
           <DouDiZhuPage />

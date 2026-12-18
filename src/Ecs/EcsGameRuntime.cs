@@ -85,6 +85,11 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
         IReadOnlyList<DuelCombatant> initiatorSide, IReadOnlyList<DuelCombatant> defenderSide, long seed)
         => GetShard(initiatorId).ResolveSelectedDuelAsync(initiatorId, initiatorSide, defenderSide, seed);
 
+    /// <summary>在隔离 Fiber 推演竞技场小局，不要求玩家在线。时间均为战斗秒，发起方为 a。</summary>
+    public DuelScript ResolveArena(DuelCombatant a, DuelCombatant b, long seed)
+        => DuelScriptEngine.Resolve([ArenaBattle.Prepare(a)], [ArenaBattle.Prepare(b)], seed,
+            GameData.Duel with { MaxDuelSeconds = ArenaBattle.Duration }, GameData, arena: true);
+
     /// <summary>按玩家路由取其所在分片的 World；未加载玩家抛异常。</summary>
     public YuoWorld GetWorld(Guid playerId) => GetShard(playerId).World;
     /// <summary>按玩家路由取其所在分片的 Fiber；未加载玩家抛异常。</summary>

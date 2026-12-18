@@ -44,7 +44,11 @@ public static class SimulatorEndpoints
                     : PlayerAggregate.Create(new PlayerId(targetId), new AccountId(targetId),
                         bundle.Identity.DisplayName, bundle.Identity.CreatedAt, gameData.Fingerprint).ExportState();
             }
+            // 队友可查名片不等于允许导入模拟；不能从旧预演入口取得隐藏配装。
+            if (targetId != playerId && !state.Settings.PublicLoadoutVisible) return Results.Forbid();
             var balances = loaded?.Assets ?? await assetBalances.LoadBalancesAsync(targetId, ct);
+            if (targetId != playerId && runtime.TryGetLoaded(targetId)?.State.Settings.PublicLoadoutVisible == false)
+                return Results.Forbid();
             return Results.Ok(SimulatorProfileCapture.Capture(state,
                 balances
                     .Where(balance => gameData.Items.ContainsKey(new Domain.Common.ItemId(balance.AssetId)))

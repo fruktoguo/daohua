@@ -311,6 +311,7 @@ internal sealed class SimultaneousCombatWave
             var before = entry.Target.Hitpoints;
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
+            ArenaBattle.Record(encounter, entry.Attacker, entry.Target, absorbed + actual);
             if (entry.AccumulateXueji && actual > 0)
                 xuejiDamageGain += CombatBuffState.NormalizeStacks(actual);
             if (!entry.Target.IsAlive) entry.Target.Shield = 0;

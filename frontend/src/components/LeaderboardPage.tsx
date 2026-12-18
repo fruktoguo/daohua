@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { ArenaTitle } from '../arena/ArenaTitle'
 import {
   fetchLeaderboardBoard,
   fetchLeaderboardIndex,
@@ -400,6 +401,7 @@ const LeaderboardRow = memo(function LeaderboardRow({
         <div className="leaderboard-row-identity">
           <div className="leaderboard-row-name-line">
             <strong className="leaderboard-row-name">{entry.displayName}</strong>
+            <ArenaTitle id={entry.playerId} />
             {entry.playerSeq > 0 && (
               <span className="leaderboard-player-seq">#{entry.playerSeq}</span>
             )}
