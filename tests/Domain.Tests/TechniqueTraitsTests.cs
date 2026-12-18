@@ -228,7 +228,7 @@ public sealed class TechniqueTraitsTests
         // 2. 消耗底蕴配方（逆命丹 & 筑基丹）：慢工整体不生效（耗时不 ×3，不产额外成品）
         foreach (var foundationAction in new[] { reverseFate, zhuji })
         {
-            // 筑基丹（Lv.31）与逆命丹（Lv.18）共用 Lv.31 境界档位保证双双准入
+            // 按筑基丹的境界门槛测试，确保筑基丹与逆命丹均可炼制。
             var fp = CreateHighRealmPlayer("底蕴炼丹", GenjiRules.ZhujiPillRecipeRealmLevel);
             UnlockAndSetLevel(fp, CombatTraitRules.SlowCraftTraitId, 20);
             fp.Progression.SetTraits([CombatTraitRules.SlowCraftTraitId]);
