@@ -267,6 +267,21 @@ public sealed record ActionParticipationSpec(
         return CalculateLevelMalus(Members[memberIndex].RealmLevel, highest);
     }
 
+    /// <summary>野外讨伐按开场人数确定每人击杀经验比例，再扣除个人等级惩罚（总纲 §21.13.3）。</summary>
+    public double WildExperienceRatioFor(int memberIndex)
+    {
+        var ratio = Members.Count switch
+        {
+            1 => 1.0,
+            2 => 0.80,
+            3 => 0.70,
+            4 => 0.65,
+            5 => 0.60,
+            _ => throw new InvalidOperationException("野外讨伐参战人数必须为 1～5 人。")
+        };
+        return ratio * (1 - LevelMalusFor(memberIndex));
+    }
+
     /// <summary>全队掉落增幅点数合计（共享掉率乘区：1 + Σ点数/100）。</summary>
     public double TotalDropBonusPoints
     {

@@ -889,7 +889,6 @@ export function prepareCombatEntry(
       itemDeltas: null,
     })
   }
-  const partySize = spec ? spec.members.length : 1
   let wave: CombatMonsterDefinition[]
   if (dungeon) {
     const maxPartyRealmLevel =
@@ -909,7 +908,6 @@ export function prepareCombatEntry(
       catalog.monsters,
       completedSearch.seed,
       completedSearch.waveNumber,
-      partySize,
     )
   }
   const weaken = dungeon ? 0 : player.state.nodeBuildingEffects.monsterWeakenRatio
@@ -1648,6 +1646,9 @@ function distributeRootExp(
   }
 }
 
+// 与服务端 WildExperienceRatioFor 一致，仅用于野外讨伐，按参战人数从 1 人起排列。
+const WILD_EXPERIENCE_RATIOS = [1, 0.8, 0.7, 0.65, 0.6] as const
+
 function applyCombatRewards(
   player: SimPlayerRuntime,
   monster: CombatMonsterDefinition,
@@ -1665,11 +1666,8 @@ function applyCombatRewards(
     monster.experience > 0 || spec === null ? player.resolveAttributes(catalog) : null
   if (monster.experience > 0) {
     const diffExpMult = difficultyExperienceMultiplier(difficulty)
-    const experience =
-      (spec === null
-        ? monster.experience
-        : (monster.experience / spec.members.length) * (1 - spec.levelMaluses[selfIndex])) *
-      diffExpMult
+    const ratio = spec === null ? 1 : WILD_EXPERIENCE_RATIOS[spec.members.length - 1] * (1 - spec.levelMaluses[selfIndex])
+    const experience = monster.experience * ratio * diffExpMult
     const rawExp = experience
     const cultivationBonus =
       attributes!.cultivationExpBonusPoints + attributes!.combatExpBonusPoints + trueFightPoints

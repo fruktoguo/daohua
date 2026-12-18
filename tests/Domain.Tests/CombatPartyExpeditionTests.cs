@@ -267,7 +267,7 @@ public sealed class CombatPartyExpeditionTests
 
     /// <summary>
     /// 聚合级端到端：唯一会话推演，两名玩家只消费各自结算投影——
-    /// 双方击杀数与远征相位逐位一致（确定性铁律）、经验按在场人头平分、
+    /// 双方击杀数与远征相位逐位一致（确定性铁律）、经验按参战人数取个人比例、
     /// 共享掉落归属不重不漏（必掉品两钱包之和恒等于击杀数）。
     /// </summary>
     [Fact]
@@ -323,7 +323,7 @@ public sealed class CombatPartyExpeditionTests
         Assert.Equal(memberA.Progression.NormalKills, memberB.Progression.NormalKills);
         Assert.True(memberA.Progression.NormalKills > 0);
 
-        // 经验平分：同境界成员各自拿 exp/N，两成员获得经验严格一致且大于 0。
+        // 同境界成员的个人份额一致，且都已进入角色累计修为。
         Assert.True(memberA.Progression.LifetimeExperience > 0);
         Assert.Equal(memberA.Progression.LifetimeExperience, memberB.Progression.LifetimeExperience, 6);
 
@@ -601,30 +601,39 @@ public sealed class CombatPartyExpeditionTests
         if (id.StartsWith("enemy:", StringComparison.Ordinal) && int.TryParse(id[6..], out var enemy)) return 100 + enemy;
         return -1;
     }
-    /// <summary>
-    /// 组队威胁度缩放倍率门禁（TASK-20261031-06）：
-    /// 单人（1人）为 100%，每多 1 人 +15%，上限 160% 封顶。
-    /// </summary>
-    [Fact]
-    public void PartyThreatMultiplierScalesWithPlayerCountAndCapsAt160Percent()
+    /// <summary>用真实野外会话核对每名成员的战斗经验与修为份额，防止再次按人数平分。</summary>
+    [Theory]
+    [InlineData(1, 1.00)]
+    [InlineData(2, 0.80)]
+    [InlineData(3, 0.70)]
+    [InlineData(4, 0.65)]
+    [InlineData(5, 0.60)]
+    public void WildExpeditionCreditsPersonalExperienceByPartySize(int count, double ratio)
     {
-        Assert.Equal(1.00, EncounterWaveSelector.GetPartyThreatMultiplier(0), 6);
-        Assert.Equal(1.00, EncounterWaveSelector.GetPartyThreatMultiplier(1), 6);
-        Assert.Equal(1.15, EncounterWaveSelector.GetPartyThreatMultiplier(2), 6);
-        Assert.Equal(1.30, EncounterWaveSelector.GetPartyThreatMultiplier(3), 6);
-        Assert.Equal(1.45, EncounterWaveSelector.GetPartyThreatMultiplier(4), 6);
-        Assert.Equal(1.60, EncounterWaveSelector.GetPartyThreatMultiplier(5), 6);
-        Assert.Equal(1.60, EncounterWaveSelector.GetPartyThreatMultiplier(6), 6);
-        Assert.Equal(1.60, EncounterWaveSelector.GetPartyThreatMultiplier(10), 6);
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var start = DateTimeOffset.UnixEpoch.AddDays(1);
+        var stats = CombatantStats.Create(50_000, 2_000, 500, 1.0);
+        var members = Enumerable.Range(0, count).Select(i => new ActionParticipantSnapshot(
+            Guid.NewGuid().ToString(), $"道友{i}", 1, 0, 0, stats.MaxHitpoints, stats.MaxManapoints,
+            stats, [], null, PlayerCombatSkillState.Empty)).ToArray();
+        var spec = new ActionParticipationSpec("session.wild", "encounter.qi-beast", "node.test", 97,
+            0, start.ToUnixTimeSeconds(), members) { ActionId = new ActionId("combat.hunt-qi-beast"), Difficulty = 2 };
+        var settlements = ActionParticipationSessionEngine.Create(spec, catalog).AdvanceTo(start.AddSeconds(120));
+        Assert.Equal(count, settlements.Count);
+        foreach (var settlement in settlements)
+        {
+            var kills = settlement.Stats.Sum(s => s.Delta.NormalKills);
+            Assert.True(kills > 0);
+            var expected = kills * catalog.CombatMonsters["enemy.wood-spirit"].Experience
+                * CombatDifficultyRules.ExperienceMultiplier(spec.Difficulty) * ratio;
+            Assert.Equal(expected, settlement.Stats.Sum(s => s.Delta.CombatExperience), 6);
+            Assert.Equal(expected, settlement.Stats.Sum(s => s.Delta.CultivationExperience), 6);
+        }
     }
 
-    /// <summary>
-    /// 组队威胁度放大预算并扩容波次怪量门禁（TASK-20261031-06）：
-    /// 单人时即使预算充裕，波次怪量严格封顶 3 只（MaxWaveSize）；
-    /// 组队时解除 3 只封顶（支持至九宫格满编 9 只），且遭遇预算按威胁度倍率线性放大。
-    /// </summary>
+    /// <summary>野外统一按配表预算生成，预算充裕时仍不超过三只。</summary>
     [Fact]
-    public void EncounterWaveSelectorPartySizeScalesThreatAndExpandsWaveSize()
+    public void WildWavesUseConfiguredBudgetAndThreeEnemyLimit()
     {
         var monster = new CombatMonsterDefinition("enemy.goblin", "地精", 10, 1, CombatMonsterRank.Minion,
             CombatantStats.Create(100, 10, 0, 1), [], []);
@@ -633,24 +642,12 @@ public sealed class CombatPartyExpeditionTests
         var encounter = new CombatEncounterDefinition("encounter.threat-test", "威胁度测试遭遇", 60, 60, 0, 1, 1, 180,
             [new CombatSpawnDefinition(monster.Id, 1, 10)], [], [], 0);
 
-        // 单人：预算 60，受单人满编 3 只限制，结果恒为 3 只
-        var soloDefault = EncounterWaveSelector.Select(encounter, monsters, 12345, 1);
-        var soloExplicit = EncounterWaveSelector.Select(encounter, monsters, 12345, 1, partySize: 1);
-        Assert.Equal(3, soloDefault.Count);
-        Assert.Equal(3, soloExplicit.Count);
-
-        // 2 人队伍（威胁度 115%）：预算放大为 60 * 1.15 = 69 点；
-        // 解除 3 只限制后，单怪 10 点预算可稳定生成 6 只怪
-        var duo = EncounterWaveSelector.Select(encounter, monsters, 12345, 1, partySize: 2);
-        Assert.Equal(6, duo.Count);
-
-        // 5 人满编队伍（威胁度 160%）：预算放大为 60 * 1.60 = 96 点；
-        // 96 点预算可生成 9 只怪（受九宫格 9 只满编限制封顶）
-        var squad = EncounterWaveSelector.Select(encounter, monsters, 12345, 1, partySize: 5);
-        Assert.Equal(9, squad.Count);
+        Assert.Equal(3, EncounterWaveSelector.Select(encounter, monsters, 12345, 1).Count);
+        var limited = encounter with { MinBudget = 29, MaxBudget = 29 };
+        Assert.Equal(2, EncounterWaveSelector.Select(limited, monsters, 12345, 1).Count);
     }
 
-    /// <summary>组队 9 怪满编远征快照必须通过 CombatExpeditionState.IsValid，超过九宫格上限（10 只）仍须拒绝。</summary>
+    /// <summary>秘境等九宫格满编远征快照仍支持 9 只敌怪，超过上限则拒绝。</summary>
     [Fact]
     public void CombatExpeditionState_IsValidAllowsNineEnemiesAndRejectsTen()
     {

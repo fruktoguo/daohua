@@ -1241,7 +1241,7 @@ internal static class CombatActionRules
     /// 创建战斗行动的搜寻阶段快照。该原语只生成可持久化的阶段数据，供 ECS 的搜寻系统
     /// 作为实体组件状态写入；战斗实体创建、边界推进和奖励结算仍由各自 ECS 系统负责。
     /// </summary>
-    /// <param name="spec">行动参与共享剧本规格：非空时遭遇钉死、种子取自剧本链、寻敌速度取参与者最大、
+    /// <param name="spec">行动参与共享剧本规格：非空时遭遇钉死、种子取自剧本链、寻敌速度取参与者平均值、
     /// 附带盟友镜像；null 为单人池选遭遇。</param>
     /// <param name="allies">跨波携带的盟友镜像（仅参与会话）；null 时按规格冻结面板重建初始镜像。</param>
     public static CombatExpeditionState CreateCombatSearchState(
@@ -1395,7 +1395,6 @@ internal static class CombatActionRules
             ? CombatLoadouts.Enter(player, !isDungeon && !isTribulation && EncounterWaveSelector.IsBossRound(encounter, completedSearch.WaveNumber)
                 ? normal.BossPreset ?? normal : normal, gameData)
             : null;
-        var partySize = spec?.Members.Count ?? 1;
         IReadOnlyList<CombatMonsterDefinition> wave = [];
         CombatTribulationTrial? tribulationTrial = null;
         CombatantTemplate[] enemyTemplates;
@@ -1423,7 +1422,7 @@ internal static class CombatActionRules
             else
             {
                 wave = EncounterWaveSelector.Select(encounter, gameData.CombatMonsters,
-                    completedSearch.Seed, completedSearch.WaveNumber, partySize);
+                    completedSearch.Seed, completedSearch.WaveNumber);
             }
             // 节点封魔阵类削弱：仅野外遭遇生效；秘境强度严格由「副本基础配表 × 难度双轴倍率」唯一决定。
             var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
@@ -2323,7 +2322,7 @@ internal static class CombatActionRules
     /// <summary>
     /// 击杀单只怪物的全部奖励：修为、底蕴、六维经验与掉落。
     /// 斗法开启时掉落爆率乘以配置加成、掉落物进入暂存区；所有收益计入当前战斗账本。
-    /// 行动参与会话：经验按在场人头平分并乘本机成员等级惩罚；掉率乘参与者增幅合计，单件按归属
+    /// 行动参与会话：经验按参战人数取个人比例并扣除等级惩罚；掉率乘参与者增幅合计，单件按归属
     /// 权重掷点——本机账本只记归属自己的件（各成员模拟逐位一致地掷出同一归属）。
     /// </summary>
     private static void ApplyCombatRewards(
@@ -2348,11 +2347,8 @@ internal static class CombatActionRules
             // 击杀奖励单参数（总纲 §7.11.1）：experience 一笔同时结算——修为入账（瓶颈截断 + 底蕴
             // 1:1 兑换放大 ≤3×、溢量沉淀）、战斗经验按基础量等额入账、六维各归属维度得全额；
             // 满级（cap≤0）修为部分全额沉淀为底蕴，六维与战斗经验不受影响。
-            // 组队会话份额 = 基础量 ÷ 在场人头 ×(1-等级惩罚)（总纲 §21.13）。
             var diffExpMult = CombatDifficultyRules.ExperienceMultiplier(difficulty);
-            var experience = (spec is null
-                ? monster.Experience
-                : monster.Experience / spec.Members.Count * (1 - spec.LevelMalusFor(selfIndex))) * diffExpMult;
+            var experience = monster.Experience * (spec?.WildExperienceRatioFor(selfIndex) ?? 1.0) * diffExpMult;
             var rawExp = experience;
             var cultivationBonus = attributes!.CultivationExpBonusPoints + attributes.CombatExpBonusPoints + challengeCultivationPoints;
             var cultivationExp = cultivationBonus != 0

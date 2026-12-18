@@ -5,14 +5,6 @@ import { toUint64 } from './math.ts'
 
 const MASK64 = 0xffffffffffffffffn
 const MAX_WAVE_SIZE = 3
-const MAX_ALLIED_WAVE_SIZE = 9
-const THREAT_RATIO_PER_EXTRA_PLAYER = 0.15
-const MAX_THREAT_MULTIPLIER = 1.6
-
-export function getPartyThreatMultiplier(partySize: number): number {
-  const extra = Math.max(0, partySize - 1)
-  return Math.min(MAX_THREAT_MULTIPLIER, 1 + extra * THREAT_RATIO_PER_EXTRA_PLAYER)
-}
 
 function nextXorshift(stateRef: { s: bigint }): bigint {
   let x = stateRef.s
@@ -28,7 +20,6 @@ export function selectEncounterWave(
   monsters: ReadonlyMap<string, CombatMonsterDefinition>,
   seed: bigint,
   waveNumber: number,
-  partySize = 1,
 ): CombatMonsterDefinition[] {
   if (
     waveNumber < 1 ||
@@ -49,14 +40,8 @@ export function selectEncounterWave(
         ? encounter.eliteEnemyIds
         : null
 
-  const threatMultiplier = getPartyThreatMultiplier(partySize)
-  const minBudget = encounter.minBudget * threatMultiplier
-  const maxBudget = encounter.maxBudget * threatMultiplier
-  let strengthPool =
-    encounter.maxTotalStrength > 0
-      ? encounter.maxTotalStrength * threatMultiplier
-      : Number.POSITIVE_INFINITY
-  const maxWaveSize = partySize > 1 ? MAX_ALLIED_WAVE_SIZE : MAX_WAVE_SIZE
+  const { minBudget, maxBudget, maxTotalStrength } = encounter
+  let strengthPool = maxTotalStrength > 0 ? maxTotalStrength : Number.POSITIVE_INFINITY
 
   const stateRef = { s: toUint64(seed) }
   const result: CombatMonsterDefinition[] = []
@@ -109,7 +94,7 @@ export function selectEncounterWave(
     throw new Error('遭遇没有有效怪物池。')
   }
 
-  while (result.length < maxWaveSize && remain > 0) {
+  while (result.length < MAX_WAVE_SIZE && remain > 0) {
     let total = 0
     let affordableCount = 0
     for (let i = 0; i < spawnCount; i++) {

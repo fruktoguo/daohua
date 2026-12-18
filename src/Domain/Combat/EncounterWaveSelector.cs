@@ -5,8 +5,7 @@ namespace Domain.Combat;
 
 /// <summary>
 /// 按遭遇预算生成确定性的单波怪物阵容。
-/// 波次结构：普通波最多 3 只普通怪（组队最多 9 只）；精英波 1 只精英 + 普通怪护从；Boss 波 1 只 Boss + 普通怪护从。
-/// 总强度受 maxTotalStrength 约束；组队讨伐时随队伍人数增加动态提高威胁度（每多1人+15%，最多160%）。
+/// 野外单人和组队共用相同预算与数量上限；精英或妖王先占一位，再填充普通怪护从。
 /// </summary>
 public static class EncounterWaveSelector
 {
@@ -17,27 +16,11 @@ public static class EncounterWaveSelector
     public static bool IsBossRound(CombatEncounterDefinition encounter, int waveNumber)
         => encounter.BossEnemyIds.Count > 0 && IsBossInterval(encounter, waveNumber);
 
-    /// <summary>单人单波满编怪物数量（1 特殊怪 + 2 护从 / 3 普通怪）。</summary>
+    /// <summary>野外单波满编怪物数量（1 特殊怪 + 2 护从 / 3 普通怪）。</summary>
     public const int MaxWaveSize = 3;
 
-    /// <summary>组队讨伐单波满编怪物数量（九宫格 3x3 敌方阵型上限 9 只）。</summary>
+    /// <summary>秘境配表与远征快照可容纳的敌方阵型上限，不作为野外生成上限。</summary>
     public const int MaxAlliedWaveSize = 9;
-
-    /// <summary>组队讨伐每多一名玩家增加的威胁度比率（15%）。</summary>
-    public const double ThreatRatioPerExtraPlayer = 0.15;
-
-    /// <summary>组队最终威胁度加成倍率上限（160%）。</summary>
-    public const double MaxThreatMultiplier = 1.60;
-
-    /// <summary>
-    /// 计算队伍人数对应的最终威胁度加成倍率：
-    /// 以单人（1 人）为基准 1.0 (100%)，每多一个玩家增加 15%，最高封顶 160% (1.60)。
-    /// </summary>
-    public static double GetPartyThreatMultiplier(int partySize)
-    {
-        var extra = Math.Max(0, partySize - 1);
-        return Math.Min(MaxThreatMultiplier, 1.0 + extra * ThreatRatioPerExtraPlayer);
-    }
 
     /// <summary>
     /// 遭遇刷怪池的物化缓存：RandomSpawns 拆为并行数组，免每波 ToArray/字段反射。
@@ -58,10 +41,9 @@ public static class EncounterWaveSelector
     /// <param name="monsters">怪物定义表（预算与强度校验依据）。</param>
     /// <param name="seed">确定性随机种子。</param>
     /// <param name="waveNumber">当前波次（1 起）。</param>
-    /// <param name="partySize">队伍参战人数（默认 1；每多 1 人增加 15% 威胁度，最多 160%）。</param>
-    /// <returns>本波怪物定义列表（单人 1~MaxWaveSize 只，组队 1~MaxAlliedWaveSize 只）。</returns>
+    /// <returns>本波怪物定义列表（1～MaxWaveSize 只）。</returns>
     public static IReadOnlyList<CombatMonsterDefinition> Select(CombatEncounterDefinition encounter,
-        IReadOnlyDictionary<string, CombatMonsterDefinition> monsters, long seed, int waveNumber, int partySize = 1)
+        IReadOnlyDictionary<string, CombatMonsterDefinition> monsters, long seed, int waveNumber)
     {
         ArgumentNullException.ThrowIfNull(encounter); ArgumentNullException.ThrowIfNull(monsters);
         if (waveNumber < 1 || !double.IsFinite(encounter.MinBudget) || !double.IsFinite(encounter.MaxBudget)
@@ -69,11 +51,9 @@ public static class EncounterWaveSelector
             throw new DomainException(DomainErrorCode.InvalidArgument, "遭遇波次或预算无效。");
         var eliteInterval = encounter.BattlesPerElite > 0 ? encounter.BattlesPerElite : 5;
         var special = IsBossInterval(encounter, waveNumber) ? encounter.BossEnemyIds : waveNumber % eliteInterval == 0 ? encounter.EliteEnemyIds : null;
-        var threatMultiplier = GetPartyThreatMultiplier(partySize);
-        var minBudget = encounter.MinBudget * threatMultiplier;
-        var maxBudget = encounter.MaxBudget * threatMultiplier;
-        var strengthPool = encounter.MaxTotalStrength > 0 ? encounter.MaxTotalStrength * threatMultiplier : double.PositiveInfinity;
-        var maxWaveSize = partySize > 1 ? MaxAlliedWaveSize : MaxWaveSize;
+        var minBudget = encounter.MinBudget;
+        var maxBudget = encounter.MaxBudget;
+        var strengthPool = encounter.MaxTotalStrength > 0 ? encounter.MaxTotalStrength : double.PositiveInfinity;
         var result = new List<CombatMonsterDefinition>();
         var remain = minBudget + (Next(ref seed) % 1_000_000UL) / 1_000_000d * (maxBudget - minBudget);
         var spawns = s_spawnCache.GetValue(encounter, static e =>
@@ -123,7 +103,7 @@ public static class EncounterWaveSelector
             budgetCosts[i] = definition.BudgetCost;
         }
         if (spawnCount == 0 && result.Count == 0) throw new DomainException(DomainErrorCode.InvalidArgument, "遭遇没有有效怪物池。");
-        while (result.Count < maxWaveSize && remain > 0)
+        while (result.Count < MaxWaveSize && remain > 0)
         {
             // affordable 子集不物化：单趟按原顺序累加满足预算/强度门槛的候选权重，与原 Where+Sum 同序。
             var total = 0d;
