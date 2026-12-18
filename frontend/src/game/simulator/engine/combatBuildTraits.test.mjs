@@ -297,7 +297,7 @@ test('身化五岳预览与参战快照只减半一次，实时护甲不重复�
   close(raw.maxManapoints, base.attributes.maxManapoints / 2)
   close(state.hitpoints, raw.maxHitpoints)
   close(state.manapoints, 1)
-  const limits = raw.maxHitpoints * 0.1 + raw.maxManapoints * 0.05
+  const limits = raw.maxHitpoints * 0.2 + raw.maxManapoints * 0.1
   const armor = raw.defense + (base.attributes.physicalAttack + base.attributes.spellAttack + limits) * 1.1
   close(preview.attributes.armor, armor)
   assert.deepEqual([preview.attributes.physicalAttack, preview.attributes.spellAttack], [0, 0])

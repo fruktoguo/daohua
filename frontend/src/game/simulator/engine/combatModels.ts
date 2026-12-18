@@ -537,7 +537,7 @@ export class CombatantState {
     // 上限已在常驻面板减半，扣除量恰为现上限。双攻只取派生前的来源。
     const wuyueArmor = wuyue
       ? (Math.max(0, physical * physicalRatio) + Math.max(0, spell * spellRatio) +
-          this.stats.maxHitpoints * 0.1 + this.stats.maxManapoints * 0.05) *
+          this.stats.maxHitpoints * 0.2 + this.stats.maxManapoints * 0.1) *
         traitLevelScale(this.stats.traitLevels, TraitIds.Shenhuawuyue)
       : 0
     const extraPhysical = totals[BuffEffectChannel.ConvertedAttackPower] +

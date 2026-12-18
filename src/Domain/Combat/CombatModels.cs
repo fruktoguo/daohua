@@ -763,8 +763,8 @@ public sealed class CombatantState
         {
             var scale = CombatTraitRules.TraitLevelScale(
                 baseStats.TraitLevels?.GetValueOrDefault(CombatTraitRules.ShenhuaWuyueTraitId) ?? 1);
-            extraArmor += (physical.Source + spell.Source + baseStats.MaxHitpoints * 0.10
-                + baseStats.MaxManapoints * 0.05) * scale;
+            extraArmor += (physical.Source + spell.Source + baseStats.MaxHitpoints * 0.20
+                + baseStats.MaxManapoints * 0.10) * scale;
         }
         return baseStats with
         {

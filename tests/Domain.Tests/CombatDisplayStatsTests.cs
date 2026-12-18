@@ -28,7 +28,7 @@ public sealed class CombatDisplayStatsTests
         Assert.Equal(before.MaxManapoints / 2, panel.MaxManapoints);
         var effective = CombatantState.ResolveDisplayStats(panel.ToCombatant(0), null);
         Assert.Equal(before.Armor + before.PhysicalAttack + before.SpellAttack
-            + before.MaxHitpoints * 0.05 + before.MaxManapoints * 0.025, effective.Defense, 9);
+            + before.MaxHitpoints * 0.10 + before.MaxManapoints * 0.05, effective.Defense, 9);
         Assert.Equal(0, effective.AttackPower);
         Assert.Equal(0, effective.SpellAttack);
         player.Progression.TraitIds.Remove(CombatTraitRules.ShenhuaWuyueTraitId);

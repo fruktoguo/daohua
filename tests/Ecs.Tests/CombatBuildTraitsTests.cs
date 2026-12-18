@@ -445,7 +445,7 @@ public sealed class CombatBuildTraitsTests
         var unit = battle.Player;
         unit.SetBuff(new("buff.test", 60, Effects: [new(BuffEffectChannel.AttackPower, 100),
             new(BuffEffectChannel.SpellAttackPostRatio, 0.5), new(BuffEffectChannel.DefensePostRatio, -1)]));
-        var armor = (80 + 50 + (1101 + 2003 * 1.5 + 1000 + 100) * 1.1) / 2;
+        var armor = (80 + 50 + (1101 + 2003 * 1.5 + 2000 + 200) * 1.1) / 2;
         Assert.Equal(armor, unit.EffectiveStats.Defense, 9);
         var result = DeterministicCombatEngine.AdvanceTo(battle, 2);
         Assert.Equal(0, Assert.Single(result.Events, e => e.AbilityId == "ability.test-physical").Damage);

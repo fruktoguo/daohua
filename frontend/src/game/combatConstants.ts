@@ -1698,7 +1698,7 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
     id: 'trait.shenhuawuyue', name: '身化五岳', quality: 6, cost: 20,
     flavor: '血肉凝岩，筋骨成峰。此身不动，便是一山', localizedDescription: true,
     mechanics: scale => getT()('game.traitMechanics.shenhuawuyue', {
-      pct: fmtTraitNumber(100 * scale), hp: fmtTraitNumber(10 * scale), mp: fmtTraitNumber(5 * scale),
+      pct: fmtTraitNumber(100 * scale), hp: fmtTraitNumber(20 * scale), mp: fmtTraitNumber(10 * scale),
     }),
   },
   'trait.shiyingzhuangjia': {

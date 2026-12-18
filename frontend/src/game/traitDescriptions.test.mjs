@@ -46,7 +46,7 @@ test('战斗流派：显示快引导固定冷却代价、慢引导双成长和�
   for (const [level, pct] of [[1, 100], [2, 105], [3, 110], [20, 195]]) {
     assert.ok(formatTraitDescription('trait.shiyingzhuangjia', level).includes(`${pct}%`))
     assert.deepEqual(formatTraitDescription('trait.shenhuawuyue', level).match(/[\d.]+%/g),
-      [`${pct}%`, '50%', `${pct / 10}%`, `${pct / 20}%`])
+      [`${pct}%`, '50%', `${pct / 5}%`, `${pct / 10}%`])
   }
 })
 
