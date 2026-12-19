@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { battlePace, battleTimeline, toCombatEvent } from './battleViewerTimeline.ts'
+import { battleLog, battlePace, battleTimeline, toCombatEvent } from './battleViewerTimeline.ts'
 
 const a = { hp: 100, mp: 50 }, b = { hp: 80, mp: 40 }
 const attack = { time: 1, fromA: true, toA: false, damage: 10, healing: 0, hit: true, critical: true,
@@ -8,6 +8,14 @@ const attack = { time: 1, fromA: true, toA: false, damage: 10, healing: 0, hit: 
 const regen = { ...attack, sync: true, fromA: false, damage: 0, healing: 5, hp: 75,
   buffs: [{ id: 'b', name: '护体', stacks: 2, until: 4 }] }
 const game = { seconds: 5, winner: 'a', events: [attack, regen, { ...attack, time: 5, hp: 0, damage: 75 }] }
+
+test('文字战报只呈现当前时间前的动作和回血，跳过纯读条同步，回拖不留未来记录', () => {
+  const events = [{ ...regen, healing: 0, time: 0, castEnd: 1 }, ...game.events]
+  const frame = battleTimeline(a, b, { ...game, events })
+  assert.deepEqual(battleLog(events, frame(5).count), game.events)
+  assert.deepEqual(battleLog(events, frame(1).count), [attack, regen])
+  assert.deepEqual(battleLog(events, frame(0).count), [])
+})
 
 test('首帧和回拖不泄露后续胜负；同刻同步资源按下发顺序生效，不重复累计出招', () => {
   const frame = battleTimeline(a, b, game)

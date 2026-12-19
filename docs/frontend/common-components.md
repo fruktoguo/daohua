@@ -12,7 +12,7 @@
 
 ---
 
-竞技场、历史战斗与名片模拟切磋共用画面回放：[BattleViewer](../../frontend/src/arena/BattleViewer.tsx)、[时间轴](../../frontend/src/arena/battleViewerTimeline.ts)、[样式](../../frontend/src/arena/battleViewer.css)。聊天与榜单展示冠军使用 [ArenaTitle](../../frontend/src/arena/ArenaTitle.tsx)。
+竞技场、历史战斗与名片模拟切磋共用战斗画面和实时文字日志：[BattleViewer](../../frontend/src/arena/BattleViewer.tsx)、[时间轴](../../frontend/src/arena/battleViewerTimeline.ts)、[观战特效](../../frontend/src/arena/battleViewerFx.ts)、[样式](../../frontend/src/arena/battleViewer.css)。聊天与榜单展示冠军使用 [ArenaTitle](../../frontend/src/arena/ArenaTitle.tsx)。
 
 ## 1. 悬浮提示、信息卡片与浮层菜单 (Hover / Click Floating Popovers)
 

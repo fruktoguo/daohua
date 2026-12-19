@@ -14,6 +14,11 @@ function initialSide({ hp, mp }: Fighter) {
 
 export type BattleSide = ReturnType<typeof initialSide>
 
+/** 资源同步中只有实际回血形成日志，避免把读条、面板或计分刷新误报为普攻。 */
+export function battleLog(events: ArenaEvent[], count: number) {
+  return events.slice(0, count).filter(e => e.healing > 0 || (!e.sync && (e.abilityId || e.fromA !== e.toA || e.damage > 0)))
+}
+
 /** 同刻事件沿用服务端顺序。每次轮询仅建一次索引，回拖时不逆推资源或重复累加伤害。 */
 export function battleTimeline(a: Fighter, b: Fighter, game: ArenaGame) {
   const frames = [{ a: initialSide(a), b: initialSide(b) }]
