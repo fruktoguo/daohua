@@ -766,11 +766,11 @@ public sealed class DuelSimulationTests
         var forfeitResult = SimulationEngine.AdvanceTo(earlyForfeitInitiator, matchAt.AddSeconds(1), catalog, initiatorWallet, new DuelAdvanceOptions(true));
         Assert.DoesNotContain(forfeitResult.AssetDeltas, d => d.QuantityDelta < 0);
 
-        // 完整回放推进：扣减 1 张雷击符、1 份止血散、1 枚天雷阵盘，并写入槽位冷却与阵盘余量。
+        // PVP 减伤后战斗跨过两次 60 秒冷却，符药各消耗三次，阵盘仍只启用一次。
         var playResult = SimulationEngine.AdvanceTo(initiator, matchAt.AddSeconds(script.DurationSeconds + 1),
             catalog, initiatorWallet, new DuelAdvanceOptions(true));
-        Assert.Contains(playResult.AssetDeltas, d => d.Asset.ItemId == talismanId && d.QuantityDelta == -1);
-        Assert.Contains(playResult.AssetDeltas, d => d.Asset.ItemId == pillId && d.QuantityDelta == -1);
+        Assert.Contains(playResult.AssetDeltas, d => d.Asset.ItemId == talismanId && d.QuantityDelta == -3);
+        Assert.Contains(playResult.AssetDeltas, d => d.Asset.ItemId == pillId && d.QuantityDelta == -3);
         Assert.Contains(playResult.AssetDeltas, d => d.Asset.ItemId == formationId && d.QuantityDelta == -1);
         Assert.Contains(playResult.Events, e => e.Code == "auto-use.activated");
         var talismanSlot = initiator.Settings.AutoUseSlots.Single(s => s.ActionType == "combat" && s.ItemId == talismanId.Value);

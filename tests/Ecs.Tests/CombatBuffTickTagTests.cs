@@ -152,7 +152,7 @@ public sealed class CombatBuffTickTagTests
         var ticks = result.InitiatorRecord!.Actions!
             .Where(a => a.Kind == DuelRecordActionKind.Periodic && a.Actor == 0 && a.AtSeconds <= 11.5)
             .SelectMany(a => a.Effects!.Where(e => e.Kind == DuelRecordEffectKind.Heal).Select(e => (a.AtSeconds, e.Value)));
-        Assert.Equal(Enumerable.Range(2, 10).Select(second => ((double)second, 9d)), ticks);
+        Assert.Equal(Enumerable.Range(2, 10).Select(second => ((double)second, 9d * 0.25)), ticks);
     }
 }
 

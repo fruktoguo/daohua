@@ -863,7 +863,7 @@ public sealed class CombatConsumableTests
         Assert.True(slot.CooldownUntilUnixSeconds > (Baseline.AddSeconds(2.5) - DateTimeOffset.UnixEpoch).TotalSeconds + 59);
     }
 
-    /// <summary>PVP 斗法与组队共斗会话中的瞬回丹药与单人战斗严格同口径（战时有效自动回复 × 倍率 × 治疗加成）。</summary>
+    /// <summary>瞬回丹药共享额定治疗公式，斗法中只有最终回血量降至四分之一。</summary>
     [Fact]
     public void InstantRegenRatioPillWorksConsistentlyInDuelAndPartySession()
     {
@@ -905,7 +905,7 @@ public sealed class CombatConsumableTests
         var defender = new DuelCombatant(PlayerId.New(), "玩家乙", 100, strongAttacker, [], [], []);
         var script = DuelScriptEngine.Resolve(initiator, defender, seed: 42, settings: catalog.Duel, gameData: catalog);
         var dahuanEvent = Assert.Single(script.Events, e => e.AbilityId == dahuanItem.Id.Value);
-        Assert.Equal(345d, dahuanEvent.Healing, 6);
+        Assert.Equal(resolvedHeal * 0.25, dahuanEvent.Healing, 6);
     }
 
     /// <summary>

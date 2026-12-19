@@ -26,9 +26,9 @@ internal static class DuelTagFixture
         {
             var armored = normal with { Traits = [CombatTraitRules.XueqihuadunTraitId, CombatTraitRules.XuyiTraitId] };
             var reserve = normal with { AttackIntervalSeconds = 1.5 };
-            // 血气化盾后开局为 20%，首次同刻吸血落账才超过 21%；旧状态提前决策会错过重斩。
+            // 血气化盾后开局为 20%，首次同刻吸血落账才严格超过 20%；旧状态提前决策会错过重斩。
             var afterLeech = new SkillSlot(Catalog.Abilities["ability.heavy-slash"], 3,
-                [Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"greater-than","value":21}""")]);
+                [Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"greater-than","value":20}""")]);
             return ([Make(1, normal), Make(2, reserve)],
                     [Make(3, armored, [afterLeech]), Make(4, normal with { Critical = 75 })], scenario == "wave-odd" ? 303 : 302);
         }

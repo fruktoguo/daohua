@@ -510,6 +510,7 @@ internal static class CombatBuffTickResources
         var unit = context.BuffTick.Unit;
         if (amount == 0 || !unit.IsAlive) return;
         var before = unit.Hitpoints;
+        if (amount > 0) amount = PvpSettlement.FinalAmount(context.Encounter, amount);
         unit.Hitpoints = Math.Clamp(unit.Hitpoints + amount, 0, unit.Stats.MaxHitpoints);
         if (!unit.IsAlive)
         {

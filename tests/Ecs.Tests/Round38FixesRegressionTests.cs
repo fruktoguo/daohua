@@ -57,7 +57,7 @@ public sealed class Round38FixesRegressionTests
             encounter.ActiveWave = wave;
             try
             {
-                // 出手者 1：敌方命中 hero 造成 45 点实伤，同波记入新的蓄意、坚决（+1）与擎天受击（+1）。
+                // 出手者 1：45 点经 PVP 减免后实扣 11.25，蓄意取整为 11，坚决与擎天受击各 +1。
                 wave.BeginActor();
                 CombatDamageSettlement.Apply(encounter, foe, hero, 45d, accumulateXuyi: true, countQingtian: true);
 
@@ -83,6 +83,7 @@ public sealed class Round38FixesRegressionTests
 
                 List<CombatEvent>? events = null;
                 wave.Commit(encounter, ref events);
+                Assert.Equal(500 - 250 * 0.25, foe.Hitpoints, 9); // 蓄意主目标真伤也只结算一次减免。
             }
             finally
             {
@@ -105,8 +106,8 @@ public sealed class Round38FixesRegressionTests
         });
         await fiber.DrainMailboxAsync();
 
-        Assert.Equal(155d, sideAResult.HeroHp, 9);
-        Assert.Equal(45d, sideAResult.XuyiStacks, 9);
+        Assert.Equal(188.75d, sideAResult.HeroHp, 9);
+        Assert.Equal(11d, sideAResult.XuyiStacks, 9);
         Assert.Equal(1d, sideAResult.JianjueStacks, 9);
         Assert.True(sideAResult.QingtianStacks > 0d);
 

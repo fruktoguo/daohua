@@ -690,7 +690,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         // 局部函数不能捕获外层 ref 参数：events 以 ref 形参传递，语义与原先一致。
         void ApplyHeal(CombatantState ally, ref List<CombatEvent>? ev)
         {
-            var effectiveOutput = Math.Max(0, output) * DeterministicCombatEngine.HealingReceivedMultiplier(ally);
+            var effectiveOutput = PvpSettlement.FinalAmount(encounter,
+                Math.Max(0, output) * DeterministicCombatEngine.HealingReceivedMultiplier(ally));
             if (wave is not null)
             {
                 ev ??= new List<CombatEvent>();

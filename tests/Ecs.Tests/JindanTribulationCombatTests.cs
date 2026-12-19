@@ -841,6 +841,7 @@ public sealed class JindanTribulationCombatTests
             [new CombatantTemplate(symStats)], [new CombatantTemplate(symStats)]);
         var unitA = symEnc.SideA[0];
         var unitB = symEnc.SideB[0];
+        unitA.Hitpoints = unitB.Hitpoints = 300; // 确保减免后的血祭爆发仍能同刻互杀。
         unitA.SetBuff(new CombatBuffState(CombatFormationRules.XuejiFormationBuffId, 300, 1, "血祭阵", ResetOnWave: true));
         unitB.SetBuff(new CombatBuffState(CombatFormationRules.XuejiFormationBuffId, 300, 1, "血祭阵", ResetOnWave: true));
         unitA.SetBuff(new CombatBuffState(CombatFormationRules.XuejiStackBuffId, CombatTraitRules.BattleLifetimeSeconds, 950, "血祭", ResetOnWave: true));
@@ -848,9 +849,9 @@ public sealed class JindanTribulationCombatTests
         var wave = new SimultaneousCombatWave(0);
         symEnc.ActiveWave = wave;
         wave.BeginActor();
-        CombatDamageSettlement.Apply(symEnc, unitA, unitB, 60);
+        CombatDamageSettlement.Apply(symEnc, unitA, unitB, 240);
         wave.BeginActor();
-        CombatDamageSettlement.Apply(symEnc, unitB, unitA, 60);
+        CombatDamageSettlement.Apply(symEnc, unitB, unitA, 240);
         symEnc.ActiveWave = null;
         List<CombatEvent>? waveEvents = null;
         wave.Commit(symEnc, ref waveEvents);

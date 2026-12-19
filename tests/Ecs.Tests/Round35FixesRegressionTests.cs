@@ -163,7 +163,7 @@ public sealed class Round35FixesRegressionTests
             {
                 using var entities = new DuelTagBattle(fiber, dotEncounter);
                 StartSymmetricDecisions(entities.Battle, dotEncounter);
-                CombatTraitReactions.AddRanhunStacks(dotEncounter.SideA[0], dotEncounter.SideB[0], 50, 0, dotEncounter);
+                CombatTraitReactions.AddRanhunStacks(dotEncounter.SideA[0], dotEncounter.SideB[0], 200, 0, dotEncounter);
                 Assert.Equal(0, dotEncounter.SideB[0].PendingSkillIndex);
                 Assert.Equal(120d, dotEncounter.SideB[0].Manapoints, 9);
                 CombatEventAdvanceSystem.AdvanceDuelTo(entities.Battle, 1.5);

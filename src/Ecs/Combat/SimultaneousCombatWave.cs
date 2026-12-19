@@ -114,7 +114,8 @@ internal sealed class SimultaneousCombatWave
         bool rageFollowup = false,
         bool countQingtian = true,
         bool isDirectHit = true,
-        bool accumulateXueji = true)
+        bool accumulateXueji = true,
+        bool isHealthCost = false)
     {
         var virtualHp = GetLocalVirtualHp(target);
         if (virtualHp <= 1e-12) return (0, 0, false);
@@ -133,6 +134,7 @@ internal sealed class SimultaneousCombatWave
                 _blockBuffConsumed.Add(target);
             }
         }
+        if (!isHealthCost) remaining = PvpSettlement.FinalAmount(encounter, remaining);
         var shieldAbsorbed = 0d;
         if (!bypassShield)
         {

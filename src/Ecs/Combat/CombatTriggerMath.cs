@@ -17,6 +17,7 @@ public static class CombatTriggerMath
         var rawHeal = context.Damage * points / 100
             * PercentValue.Multiplier(context.Attacker.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
             * DeterministicCombatEngine.HealingReceivedMultiplier(context.Attacker);
+        rawHeal = PvpSettlement.FinalAmount(context.Encounter, rawHeal);
         if (rawHeal <= 0) return;
         if (context.Encounter.ActiveWave is SimultaneousCombatWave wave)
         {
@@ -236,6 +237,7 @@ public static class CombatTriggerMath
 
                 var rawHeal = actualDamage * PercentValue.Multiplier(ally.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
                     * DeterministicCombatEngine.HealingReceivedMultiplier(ally);
+                rawHeal = PvpSettlement.FinalAmount(encounter, rawHeal);
                 double heal;
                 if (wave is not null)
                 {

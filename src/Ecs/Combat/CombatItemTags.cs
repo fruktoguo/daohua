@@ -91,7 +91,7 @@ internal static class CombatItemTags
     internal static (double Healed, double Mana) RestoreMedicine(CombatEncounterState? encounter,
         CombatantState? unit, IPlayerResourceContext? pool, double hp, double mp, bool syncDerivedOnHealing = true)
     {
-        var medicine = new CombatMedicineRestore(unit, pool, hp, mp, syncDerivedOnHealing);
+        var medicine = new CombatMedicineRestore(unit, pool, PvpSettlement.FinalAmount(encounter, hp), mp, syncDerivedOnHealing);
         return RunWithInbox(encounter, inbox =>
         {
             var previous = (inbox.Medicine, inbox.MedicineResult, inbox.Consumed);

@@ -165,7 +165,8 @@ internal static class CombatTraitReactions
         var threshold = unit.Stats.MaxHitpoints * 0.20;
         if (unit.Hitpoints <= threshold + 1e-9) return 0;
         var excess = unit.Hitpoints - threshold;
-        var settled = CombatDamageSettlement.Apply(encounter, unit, unit, excess, accumulateXuyi: true, bypassShield: true, isDirectHit: false);
+        var settled = CombatDamageSettlement.Apply(encounter, unit, unit, excess, accumulateXuyi: true,
+            bypassShield: true, isDirectHit: false, isHealthCost: true);
         if (settled.Actual <= 0 || !unit.IsAlive) return 0;
         var threatOnTaken = unit.Stats.Effects.ThreatOnTakenPoints;
         if (threatOnTaken > 0)
@@ -214,7 +215,7 @@ internal static class CombatTraitReactions
                     || !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XueqihuadunTraitId))
                     continue;
                 var rawHeal = remainingShield;
-                var healed = Math.Min(unit.Stats.MaxHitpoints - unit.Hitpoints, Math.Max(0, rawHeal));
+                var healed = Math.Min(unit.Stats.MaxHitpoints - unit.Hitpoints, PvpSettlement.FinalAmount(enc, rawHeal));
                 if (healed > 1e-9)
                 {
                     unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + healed);

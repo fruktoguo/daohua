@@ -55,12 +55,12 @@ public sealed class CombatBuildTraitsTests
         battle.SideB[2].Hitpoints = 0; // 倒地友方不计入群疗人数
         CombatActSystem.DecideInitialActions(battle);
 
-        // t=0.5s 施放直疗技能：保留原本治疗并按 (100×1.5×0.5 + 25)×1.1×2 = 220 × recipients × 1.5(Lv11) 叠层。
+        // 额定 220，PVP 仅回 55，仍按 220 × recipients × 1.5(Lv11) 叠层。
         var healStep = DeterministicCombatEngine.AdvanceTo(battle, 0.5 + 1e-9);
         var healEvents = healStep.Events.Where(e => e.AbilityId == id).ToArray();
         Assert.Equal(recipients, healEvents.Length);
-        Assert.Equal(100, healEvents.Sum(e => e.Healing), 8);
-        Assert.Equal(1_000_000, unit.Hitpoints, 8);
+        Assert.Equal(55, healEvents.Sum(e => e.Healing), 8);
+        Assert.Equal(999_955, unit.Hitpoints, 8);
         var expectedStacks = Math.Floor(220.0 * recipients * 1.5 + 1e-9);
         Assert.Equal(expectedStacks, unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId), 8);
         Assert.Equal(0, battle.SideB[2].Hitpoints);
@@ -74,7 +74,7 @@ public sealed class CombatBuildTraitsTests
         {
             Assert.Equal(CombatDamageKind.Spell, e.DamageKind);
             Assert.False(e.Critical);
-            Assert.Equal(Mitigated(expectedStacks) * 1.5, e.Damage, 8);
+            Assert.Equal(Mitigated(expectedStacks) * 1.5 * 0.25, e.Damage, 8);
         });
     }
 
@@ -101,7 +101,7 @@ public sealed class CombatBuildTraitsTests
         // 对称斗法双方同刻爆发生机绽放：互杀判平，无先手偏向。
         var glassStats = Panel with
         {
-            MaxHitpoints = 500, AttackPower = 0, AttackIntervalSeconds = 10,
+            MaxHitpoints = 125, AttackPower = 0, AttackIntervalSeconds = 10,
             Traits = [CombatTraitRules.ShengjiZhanfangTraitId]
         };
         var sym = CombatEncounterState.CreateSymmetric("shengji-sym", 1, [new CombatantTemplate(glassStats)], [new CombatantTemplate(glassStats)]);
@@ -205,7 +205,7 @@ public sealed class CombatBuildTraitsTests
         var expectedStacks = Math.Floor(expectedNominal + 1e-9);
         var burst = Assert.Single(script.Events, e => e.AbilityId == CombatTraitRules.ShengjiZhanfangTraitId);
         Assert.Equal(1.0, burst.AtSeconds, 8);
-        Assert.Equal(Mitigated(expectedStacks), burst.Damage, 8);
+        Assert.Equal(Mitigated(expectedStacks) * 0.25, burst.Damage, 8);
     }
 
     [Theory]
@@ -537,7 +537,7 @@ public sealed class CombatBuildTraitsTests
 
         var hit = Assert.Single(DeterministicCombatEngine.AdvanceTo(battle, 1).Events, e => e.AbilityId == trait);
         Assert.Equal(attacker.Id, hit.AttackerId);
-        Assert.Equal(Mitigated(15, 149) / 4 - 0.2, hit.Damage, 8);
+        Assert.Equal((Mitigated(15, 149) / 4 - 0.2) * 0.25, hit.Damage, 8);
         Assert.Equal(2, attacker.BuffStacks(rage));
         Assert.Equal(1, target.BuffStacks(rage));
         Assert.Equal(1, target.BuffStacks(CombatEquipmentRules.JianjueBuffId));

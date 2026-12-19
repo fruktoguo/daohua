@@ -395,7 +395,7 @@ public sealed class DuelRecordSimulationTests
             .Single(a => a.Actor == 0 && a.Kind == DuelRecordActionKind.Skill && a.DefIndex == suigangDefIdx)
             .Effects!
             .Single(e => e.Kind == DuelRecordEffectKind.BuffGrant && e.DefIndex == gangfengDefIdx);
-        Assert.Equal(285d, suigangGrant.Value);
+        Assert.Equal(71d, suigangGrant.Value);
 
         // 4. 同刻波次致死时，不应对已阵亡尸体录入幽灵 BuffGrant。
         var lethalDebuffSkill = JsonDocument.Parse($$"""

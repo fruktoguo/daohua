@@ -280,7 +280,8 @@ public sealed class PersistenceGovernanceRuntimeTests
 
         // 场景 A：推进直到撮合斗法，再推进至斗法自然结算
         string? matchedDuelId = null;
-        for (var i = 0; i < 40; i++)
+        // 撮合窗口之外还需覆盖减伤后的完整斗法时限，不能再假定 80 秒内已经击杀。
+        for (var elapsed = 0; elapsed < 80 + catalog.Duel.MaxDuelSeconds; elapsed += 2)
         {
             clock.Advance(TimeSpan.FromSeconds(2));
             await adapter.AdvanceAllAsync(clock.UtcNow);

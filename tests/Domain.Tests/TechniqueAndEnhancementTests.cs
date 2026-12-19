@@ -1997,8 +1997,8 @@ public sealed class TechniqueAndEnhancementTests
         var duelLv50 = ResolveDuel(50);
         var duelStrike0 = duelLv0.Events.First(ev => ev.AbilityId == talismanId.Value && ev.Damage > 0).Damage;
         var duelStrike50 = duelLv50.Events.First(ev => ev.AbilityId == talismanId.Value && ev.Damage > 0).Damage;
-        Assert.Equal(expectedLv0, duelStrike0, 6);
-        Assert.Equal(expectedLv50, duelStrike50, 6);
+        Assert.Equal(expectedLv0 * 0.25, duelStrike0, 6);
+        Assert.Equal(expectedLv50 * 0.25, duelStrike50, 6);
 
         var basicAtk0 = duelLv0.Events.First(ev => ev.AbilityId is null && ev.AttackerIsInitiator && ev.Damage > 0).Damage;
         var basicAtk50 = duelLv50.Events.First(ev => ev.AbilityId is null && ev.AttackerIsInitiator && ev.Damage > 0).Damage;

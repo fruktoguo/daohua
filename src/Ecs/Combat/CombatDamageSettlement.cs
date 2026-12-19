@@ -2,6 +2,13 @@ using Domain.Combat;
 
 namespace DaoHua.Ecs;
 
+/// <summary>斗法和竞技场的独立最终乘区。治疗只缩放入账量，不改生机绽放等机制读取的额定量。</summary>
+internal static class PvpSettlement
+{
+    internal static double FinalAmount(CombatEncounterState? encounter, double amount)
+        => encounter?.IsSymmetric == true ? amount * 0.25 : amount;
+}
+
 /// <summary>各类战斗伤害共用的最终扣血裁决，统一留一、实际损失、蓄意与存活人数变化。</summary>
 internal static class CombatDamageSettlement
 {
@@ -15,14 +22,14 @@ internal static class CombatDamageSettlement
     internal static (double Damage, double Actual) Apply(CombatEncounterState? encounter,
         CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false,
         bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0,
-        bool isDirectHit = true, bool accumulateXueji = true)
+        bool isDirectHit = true, bool accumulateXueji = true, bool isHealthCost = false)
     {
         if (encounter?.ArenaEffectiveDamage is not null && attacker.Side != target.Side)
             damage *= ArenaBattle.DamageMultiplier(encounter.ElapsedSeconds);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
-                rageFollowup, countQingtian, isDirectHit, accumulateXueji);
+                rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost);
             return (deferred.Damage, deferred.Actual);
         }
         if (!target.IsAlive) return (0, 0);
@@ -40,6 +47,7 @@ internal static class CombatDamageSettlement
                 target.RemoveBuffsWhere(static b => b.EffectValue(BuffEffectChannel.NextHitDamageBlockRatio) > 0);
             }
         }
+        if (!isHealthCost) remainingDamage = PvpSettlement.FinalAmount(encounter, remainingDamage);
         var shieldAbsorbed = 0d;
         if (!bypassShield && target.Shield > 0 && remainingDamage > 0)
         {

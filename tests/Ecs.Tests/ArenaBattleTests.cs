@@ -21,6 +21,8 @@ public sealed class ArenaBattleTests
         Assert.Equal(CombatOutcome.PlayerWon, script.Outcome);
         var hits = script.Events.Where(e => e.AttackerIsInitiator && !e.TargetIsInitiator).ToDictionary(e => e.AtSeconds);
         Assert.True(hits[360].TargetShieldAfter > 0);
+        Assert.Equal(CombatResistanceTestMath.Damage(100, 0) * 0.25, hits[1].Damage, 8);
+        Assert.Equal(8_000_000 - hits[1].Damage, hits[1].TargetShieldAfter, 8);
         foreach (var (time, multiple) in new (int, double)[]
                  { (59, 1), (60, 1.5), (79, 1.5), (80, 1.6), (180, 2.1), (201, 2.1), (202, 2.2), (359, 2.6), (360, 2.7) })
             Assert.Equal(hits[1].Damage * multiple, hits[time].Damage, 8);

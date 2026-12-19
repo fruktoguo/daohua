@@ -45,9 +45,9 @@ public sealed class ShiyingZhuangjiaTests
             var converted = Assert.Single(events, e => e.AbilityId == source && e.TargetId == battle.SideB[0].Id);
             var normal = Assert.Single(events, e => e.AbilityId == source && e.TargetId == battle.SideB[1].Id);
             Assert.Equal(CombatDamageKind.Physical, converted.DamageKind);
-            Assert.Equal(CombatResistanceTestMath.Damage(power, 100) * 1.5 * 1.2 / 2 / 1.5 + 30 - 10, converted.Damage, 8);
+            Assert.Equal((CombatResistanceTestMath.Damage(power, 100) * 1.5 * 1.2 / 2 / 1.5 + 30 - 10) * 0.25, converted.Damage, 8);
             Assert.Equal(CombatDamageKind.Spell, normal.DamageKind);
-            Assert.Equal(CombatResistanceTestMath.Damage(power, 60) * 1.5 * 1.2 / 1.25 / 1.5 + 30 - 4, normal.Damage, 8);
+            Assert.Equal((CombatResistanceTestMath.Damage(power, 60) * 1.5 * 1.2 / 1.25 / 1.5 + 30 - 4) * 0.25, normal.Damage, 8);
         }
         Assert.Equal(events.Where(e => e.TargetId == battle.SideB[0].Id).Sum(e => e.Damage), output.DamageDealtPhysical, 8);
         Assert.Equal(events.Where(e => e.TargetId == battle.SideB[1].Id).Sum(e => e.Damage), output.DamageDealtSpell, 8);
