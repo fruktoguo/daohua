@@ -47,7 +47,8 @@ internal static class CombatTraitReactions
             var damage = primary ? stacks : DeterministicCombatEngine.ResolveStrikeDamage(
                 CombatDamageSettlement.StrikeStats(attacker, stacks, CombatDamageKind.Physical, strikeElement),
                 target, encounter: context.Encounter, attacker: attacker);
-            var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false);
+            var arena = ArenaBattle.Detail(context.Encounter, "passive");
+            var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false, arena: arena);
             if (attacker.Side != target.Side)
             {
                 if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
@@ -62,7 +63,7 @@ internal static class CombatTraitReactions
             context.Emit(new CombatEvent(context.AtSeconds, attacker.Id, target.Id, settled.Damage, true,
                 primary ? CombatDamageKind.True : CombatDamageKind.Physical, target.Hitpoints)
             {
-                AbilityId = CombatTraitRules.XuyiTraitId,
+                Arena = arena, AbilityId = CombatTraitRules.XuyiTraitId,
                 AttackerManapointsAfter = attacker.Manapoints,
                 TargetManapointsAfter = target.Manapoints,
                 AttackerShieldAfter = attacker.Shield,
@@ -262,7 +263,8 @@ internal static class CombatTraitReactions
             var wasAlive = target.IsAlive;
             var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
             var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, out var incomingKind, encounter: encounter, attacker: source);
-            var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false);
+            var arena = ArenaBattle.Detail(encounter, "periodic");
+            var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false, arena: arena);
             // 友方燃烧（如雷劫友伤施加）跳伤不计威胁（总纲 §7.8.1）。
             if (source.Side != target.Side) source.Threat += settled.Damage;
             encounter.StatsBook?.RecordHit(source, target, incomingKind, settled.Damage, Math.Max(0, power - settled.Damage), CombatTraitRules.RanhunTraitId);
@@ -282,7 +284,7 @@ internal static class CombatTraitReactions
             }
             (events ??= []).Add(new CombatEvent(at, source.Id, target.Id, settled.Damage, true, incomingKind, target.Hitpoints)
             {
-                AbilityId = CombatTraitRules.RanhunTraitId,
+                Arena = arena, AbilityId = CombatTraitRules.RanhunTraitId,
                 AttackerManapointsAfter = source.Manapoints,
                 TargetManapointsAfter = target.Manapoints,
                 AttackerShieldAfter = source.Shield,
@@ -320,12 +322,13 @@ internal static class CombatTraitReactions
         var wasAlive = target.IsAlive;
         var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
         var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, out var incomingKind, encounter: encounter, attacker: source);
-        var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false);
+        var arena = ArenaBattle.Detail(encounter, "periodic");
+        var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false, arena: arena);
         if (source.Side != target.Side) source.Threat += settled.Damage;
         encounter.StatsBook?.RecordHit(source, target, incomingKind, settled.Damage, Math.Max(0, power - settled.Damage), yehuo.BuffId);
         (events ??= []).Add(new CombatEvent(at, source.Id, target.Id, settled.Damage, true, incomingKind, target.Hitpoints)
         {
-            AbilityId = yehuo.BuffId,
+            Arena = arena, AbilityId = yehuo.BuffId,
             AttackerManapointsAfter = source.Manapoints,
             TargetManapointsAfter = target.Manapoints,
             AttackerShieldAfter = source.Shield,
@@ -416,7 +419,8 @@ internal static class CombatTraitReactions
                 if (!CombatDamageSettlement.IsTargetAlive(encounter, foe)) continue;
                 var damage = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, out var incomingKind, encounter: encounter, attacker: caster);
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
-                var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
+                var arena = ArenaBattle.Detail(encounter, "passive");
+                var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage, arena: arena);
                 ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
@@ -429,7 +433,7 @@ internal static class CombatTraitReactions
                 (events ??= []).Add(new CombatEvent(at, caster.Id, foe.Id,
                     settled.Damage, true, incomingKind, foe.Hitpoints)
                 {
-                    AbilityId = CombatTraitRules.ShengjiZhanfangTraitId,
+                    Arena = arena, AbilityId = CombatTraitRules.ShengjiZhanfangTraitId,
                     AttackerManapointsAfter = caster.Manapoints,
                     TargetManapointsAfter = foe.Manapoints,
                     AttackerShieldAfter = caster.Shield,

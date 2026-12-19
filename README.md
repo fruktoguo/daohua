@@ -224,6 +224,8 @@ v97 存档按 [0098 离线迁移步骤](migrations/README.md#0098-双极层数) 
 
 同道 → [竞技场](docs/design/总纲/27-竞技场与通用观战.md)：登录后 `GET /api/v1/arena` 查报名和赛事，`POST /api/v1/arena/entry` 提交报名，`GET /api/v1/arena/watch` 按 `cup` 和 `match` 看已发生的事件（回放保留 30 天）。`GET /api/v1/arena/titles` 查询冠军，`GET /api/v1/arena/access` 查询目标的公开状态和称号。名片 `POST /api/v1/arena/simulate` 只允许目标主动公开配装；原预演导入队友档案也须队友主动公开。正式参赛会公开实际战斗画面，不开放完整参赛配装。
 
+观战与模拟切磋的 `games[].events[]` 使用 `kind` 区分动作、触发、汲取、消耗与同步，`damageKind`、`abilityNameOverride`、`break`、`parried` 标注伤害类别、变招及命中结果；`hpLost`、`shieldAbsorbed`、`hpCost`、`manaDrained`、`manaRestored` 分别为实际扣血、耗盾、主动气血代价、目标被抽走的灵力及施法者实际接收量。未记录的明细不代表零。只扩充限期留存的公开事件，不改玩家存档、赛事检查点或数据库表，不重写历史回放。
+
 报名锁成长，18:00 截止后 `canChange` 为真时仍可用原 `entry` 更新配装，每场开赛锁至整场结束。`GET /api/v1/arena/preview?realm=true&presetId=` 预览本人道行，`GET /api/v1/arena/profile` 用相同参数查本人完整卡（空预设为当前配装），或用 `cup`、`match` 查本人的逐场历史卡，随回放保留 30 天。无指定他人身份的入口。
 
 组队讨伐由独立会话权威推进一次，成员只消费个人结算；任一成员在线实时推进，非耐久战斗消耗品按合法边界使用真实可用钱包，缺物不停战、购入后下一合法边界续用。全员离线后将相关可用库存划为不可售储备，按小时批算且本批新购入物品不倒灌已经推演的时间；成员重连或散场时退回未耗储备，并保留持续效果和冷却时钟。会话检查点与结算收件箱落 PostgreSQL，重启从检查点恢复；队伍解散保留未消费结算。规则与验收见 [总纲 §21.13](docs/design/总纲/21-同道与组队系统.md#2113-同图共战行动参与讨伐)。

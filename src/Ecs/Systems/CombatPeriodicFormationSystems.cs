@@ -123,7 +123,8 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
                 if (damage > 0)
                 {
                     var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
-                    var settled = CombatDamageSettlement.Apply(encounter, caster, target, damage);
+                    var arena = ArenaBattle.Detail(encounter, "periodic");
+                    var settled = CombatDamageSettlement.Apply(encounter, caster, target, damage, arena: arena);
                     var dealtDamage = settled.Damage;
                     CombatTraitReactions.ApplyRanhun(caster, target, strikeElement, settled.Actual, at, encounter);
                     if (wave is not null) wave.AddThreatDelta(caster, dealtDamage);
@@ -135,7 +136,7 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
                     (context.Events ??= []).Add(new CombatEvent(at, caster.Id, target.Id,
                         dealtDamage, true, CombatDamageKind.Physical, target.Hitpoints)
                     {
-                        AbilityId = "item.gengjin-formation-disk",
+                        Arena = arena, AbilityId = "item.gengjin-formation-disk",
                         AttackerManapointsAfter = caster.Manapoints,
                         TargetManapointsAfter = target.Manapoints,
                         AttackerShieldAfter = caster.Shield,
@@ -212,7 +213,8 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
                         strikeStats, foe, out var incomingKind, isTalismanOrFormation: true, encounter: encounter);
                     if (damage <= 0) continue;
                     var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
-                    var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
+                    var arena = ArenaBattle.Detail(encounter, "periodic");
+                    var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage, arena: arena);
                     var dealtDamage = settled.Damage;
                     CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
                     if (wave is not null) wave.AddThreatDelta(caster, dealtDamage);
@@ -224,7 +226,7 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
                     (context.Events ??= []).Add(new CombatEvent(at, caster.Id, foe.Id,
                         dealtDamage, true, incomingKind, foe.Hitpoints)
                     {
-                        AbilityId = "item.fentian-formation-disk",
+                        Arena = arena, AbilityId = "item.fentian-formation-disk",
                         AttackerManapointsAfter = caster.Manapoints,
                         TargetManapointsAfter = foe.Manapoints,
                         AttackerShieldAfter = caster.Shield,

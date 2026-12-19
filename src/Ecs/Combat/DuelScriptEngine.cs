@@ -310,7 +310,7 @@ public static partial class DuelScriptEngine
                 AttackerManapointsAfter: unit.Manapoints, TargetManapointsAfter: unit.Manapoints,
                 AttackerShieldAfter: unit.Shield, TargetShieldAfter: unit.Shield)
                 {
-                    IsResourceSync = true, EffectiveDamageAfter = score, TargetBuffsAfter = changed ? previous : null,
+                    ArenaKind = "sync", IsResourceSync = true, EffectiveDamageAfter = score, TargetBuffsAfter = changed ? previous : null,
                     CastEndSeconds = castEnd,
                     CastingId = castEnd > 0 && unit.PendingSkillIndex >= 0 && unit.PendingSkillIndex < unit.Skills.Count
                         ? DeterministicCombatEngine.AbilityText(unit.Skills[unit.PendingSkillIndex].Ability, "id") : null
@@ -679,6 +679,16 @@ public static partial class DuelScriptEngine
             for (var i = 0; i < units.Count; i++)
             {
                 var unit = units[i];
+                // 起手扣血可能被同刻回复抵消，独立投影已支付的代价，不公开随后可能被打断的技能。
+                if (unit.ArenaHpCost > 0)
+                {
+                    var side = unit.Side == initiatorCombatSide;
+                    events.Add(new DuelScriptEvent(encounter.ElapsedSeconds, side, side, 0, true, false, unit.Hitpoints,
+                        AttackerManapointsAfter: unit.Manapoints, TargetManapointsAfter: unit.Manapoints,
+                        AttackerShieldAfter: unit.Shield, TargetShieldAfter: unit.Shield)
+                        { ArenaKind = "hpCost", HpCost = unit.ArenaHpCost });
+                    unit.ArenaHpCost = 0;
+                }
                 if (Math.Abs(unit.Hitpoints - trackedHp[i]) <= 1e-9
                     && Math.Abs(unit.Manapoints - trackedMp[i]) <= 1e-9
                     && Math.Abs(unit.Shield - trackedShield[i]) <= 1e-9)
@@ -705,6 +715,7 @@ public static partial class DuelScriptEngine
                     AttackerShieldAfter: unit.Shield,
                     TargetShieldAfter: unit.Shield)
                 {
+                    ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "sync",
                     IsResourceSync = encounter.ArenaEffectiveDamage is not null,
                     EffectiveDamageAfter = encounter.ArenaEffectiveDamage?[(int)unit.Side]
                 });
@@ -771,8 +782,18 @@ public static partial class DuelScriptEngine
                 TargetShieldAfter: targetShieldArr[target.SideIndex])
             {
                 ActionDurationSeconds = combatEvent.ActionDurationSeconds,
-                DamageKind = encounter.ArenaEffectiveDamage is not null && combatEvent.Damage > 0 ? combatEvent.DamageKind : null
+                ArenaKind = encounter.ArenaEffectiveDamage is null ? null : combatEvent.Arena?.Kind ?? "passive",
+                HpLost = combatEvent.Arena?.HpLost,
+                ShieldAbsorbed = combatEvent.Arena?.ShieldAbsorbed,
+                DamageKind = combatEvent.Arena?.HpLost is not null ? combatEvent.DamageKind : null
             });
+            // 等波次完成伤害、吸血和资源回填后再拆出汲取帧，不能在战斗事件列表中插入占位。
+            if (combatEvent.Arena is { ManaDrained: > 0 } detail)
+                events.Add(new DuelScriptEvent(combatEvent.AtSeconds, attackerIsInitiator, targetIsInitiator,
+                    0, true, false, combatEvent.TargetHitpointsAfter,
+                    AttackerManapointsAfter: attackerMpArr[attacker.SideIndex], TargetManapointsAfter: targetMpArr[target.SideIndex],
+                    AttackerShieldAfter: attackerShieldArr[attacker.SideIndex], TargetShieldAfter: targetShieldArr[target.SideIndex])
+                    { ArenaKind = "mpDrain", ManaDrained = detail.ManaDrained, ManaRestored = detail.ManaRestored });
         }
     }
 

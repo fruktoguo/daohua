@@ -117,6 +117,14 @@ public sealed record DuelScriptEvent(
     [JsonIgnore]
     public CombatDamageKind? DamageKind { get; init; }
 
+    /// <summary>仅竞技场投影实际事件来源及落账量，不进入普通斗法剧本或存档。</summary>
+    [JsonIgnore] public string? ArenaKind { get; init; }
+    [JsonIgnore] public double? ManaDrained { get; init; }
+    [JsonIgnore] public double? ManaRestored { get; init; }
+    [JsonIgnore] public double? HpCost { get; init; }
+    [JsonIgnore] public double? HpLost { get; init; }
+    [JsonIgnore] public double? ShieldAbsorbed { get; init; }
+
     /// <summary>竞技场边界目标状态全量替换；空集合表示清空，null 表示未变。</summary>
     [JsonIgnore]
     public IReadOnlyList<DuelVisibleBuff>? TargetBuffsAfter { get; init; }

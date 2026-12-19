@@ -330,6 +330,8 @@ public sealed record CombatantTemplate(
 /// </summary>
 public sealed class CombatantState
 {
+    /// <summary>当前竞技场边界已预扣的气血，随资源帧发送，不携带待施放技能。</summary>
+    internal double ArenaHpCost { get; set; }
     /// <summary>以静态属性创建战斗单位运行时状态；气血灵力初始为满，首次出手动作由开战决策决定。</summary>
     /// <param name="id">战斗单位标识（player / ally:{i} / enemy:{i} / sideA:{i} / sideB:{i}，≤128 字符）。</param>
     /// <param name="stats">静态属性面板。</param>
@@ -1836,6 +1838,7 @@ public sealed record CombatEvent(
     CombatDamageKind DamageKind,
     double TargetHitpointsAfter)
 {
+    [JsonIgnore] internal ArenaEventDetail? Arena { get; init; }
     /// <summary>斗法动作的首个结算事件携带排定时长；衍生落账不挂读条。只在编排剧本时消费。</summary>
     [JsonIgnore]
     internal double ActionDurationSeconds { get; set; }
@@ -1859,6 +1862,16 @@ public sealed record CombatEvent(
     public double? AttackerShieldAfter { get; init; }
     /// <summary>事件结算完成时刻受击方的剩余护盾；衍生事件不携带则为 null。</summary>
     public double? TargetShieldAfter { get; init; }
+}
+
+/// <summary>仅竞技场记录。事件与同刻伤害共用回执，波末按实际落账回填，不依赖事件下标。</summary>
+internal sealed class ArenaEventDetail(string kind)
+{
+    internal string Kind { get; } = kind;
+    internal double? HpLost { get; set; }
+    internal double? ShieldAbsorbed { get; set; }
+    internal double ManaDrained { get; set; }
+    internal double ManaRestored { get; set; }
 }
 
 /// <summary>

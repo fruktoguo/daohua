@@ -112,18 +112,36 @@ internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepositor
             var won = script.Outcome == CombatOutcome.PlayerWon;
             if (won) left++; else right++;
             var seconds = RealSeconds(script.DurationSeconds);
-            var events = script.Events
-                .Select(e => new ArenaEventDto(RealSeconds(e.AtSeconds), e.AttackerIsInitiator, e.TargetIsInitiator,
-                    e.Damage, e.Healing, e.Hit, e.Critical, e.AbilityId, e.TargetHitpointsAfter, e.TargetManapointsAfter,
-                    e.TargetShieldAfter, e.AttackerManapointsAfter, e.AttackerShieldAfter,
-                    RealSeconds(e.AtSeconds + (e.ActionDurationSeconds ?? 0)) - RealSeconds(e.AtSeconds), e.IsResourceSync,
-                    e.TargetBuffsAfter?.Select(x => new ArenaBuffDto(x.BuffId, x.Name, x.Stacks, RealSeconds(Math.Min(360, x.ExpiresAtSeconds)))).ToArray(),
-                    e.EffectiveDamageAfter, e.CastEndSeconds is { } end ? RealSeconds(end) : null, e.CastingId)).ToArray();
+            var events = script.Events.Select(PublicEvent).ToArray();
             games.Add(new(startMs, seconds, events, won ? a.Fighter.Id : b.Fighter.Id));
             startMs += (long)Math.Ceiling(seconds * 1000);
         }
         return new(a.Fighter, b.Fighter, [.. games], startMs, true, round, bestOf);
     }
+
+    internal static ArenaEventDto PublicEvent(DuelScriptEvent e) => new(
+        RealSeconds(e.AtSeconds), e.AttackerIsInitiator, e.TargetIsInitiator,
+        e.Damage, e.Healing, e.Hit, e.Critical, e.AbilityId, e.TargetHitpointsAfter, e.TargetManapointsAfter,
+        e.TargetShieldAfter, e.AttackerManapointsAfter, e.AttackerShieldAfter,
+        RealSeconds(e.AtSeconds + (e.ActionDurationSeconds ?? 0)) - RealSeconds(e.AtSeconds), e.IsResourceSync,
+        e.TargetBuffsAfter?.Select(x => new ArenaBuffDto(x.BuffId, x.Name, x.Stacks, RealSeconds(Math.Min(360, x.ExpiresAtSeconds)))).ToArray(),
+        e.EffectiveDamageAfter, e.CastEndSeconds is { } end ? RealSeconds(end) : null, e.CastingId)
+    {
+        Kind = e.ArenaKind,
+        DamageKind = e.DamageKind switch
+        {
+            CombatDamageKind.Physical => "physical",
+            CombatDamageKind.Spell => "spell",
+            CombatDamageKind.True => "true",
+            null => null,
+            _ => throw new InvalidDataException("未知竞技场伤害类型")
+        },
+        // 物品的内部激活标记不是变招名。
+        AbilityNameOverride = e.ArenaKind == "skill" ? e.AbilityNameOverride : null,
+        Break = e.Break, Parried = e.Parried,
+        ManaDrained = e.ManaDrained, ManaRestored = e.ManaRestored,
+        HpCost = e.HpCost, HpLost = e.HpLost, ShieldAbsorbed = e.ShieldAbsorbed
+    };
 
     // 末段战斗秒 = 180 + 2t + t²/60，逆变换使回放与直播共用现实时间轴。
     internal static double RealSeconds(double s) => s <= 60 ? s : s <= 180 ? 60 + (s - 60) / 2 : 60 + Math.Sqrt(3600 + 60 * (s - 180));

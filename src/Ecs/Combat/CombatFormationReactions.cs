@@ -201,6 +201,7 @@ internal static class CombatFormationReactions
         encounter.ActionRecorder?.BeginAction(atSeconds, caster, DuelRecordActionKind.Formation, CombatFormationRules.XuejiFormationItemId);
         try
         {
+            var arena = ArenaBattle.Detail(encounter, "passive");
             var settled = CombatDamageSettlement.Apply(
                 encounter, caster, target, burst.Damage,
                 accumulateXuyi: true,
@@ -209,7 +210,7 @@ internal static class CombatFormationReactions
                 countQingtian: true,
                 shieldDamageMultiplier: 1.0,
                 isDirectHit: true,
-                accumulateXueji: false);
+                accumulateXueji: false, arena: arena);
             CombatTraitReactions.ApplyRanhun(caster, target, burst.Element, settled.Actual, atSeconds, encounter);
             caster.Threat += settled.Damage;
             encounter.StatsBook?.RecordHit(caster, target, burst.IncomingKind,
@@ -221,7 +222,7 @@ internal static class CombatFormationReactions
             var ev = new CombatEvent(atSeconds, caster.Id, target.Id,
                 settled.Damage, true, burst.IncomingKind, target.Hitpoints)
             {
-                AbilityId = CombatFormationRules.XuejiFormationItemId,
+                Arena = arena, AbilityId = CombatFormationRules.XuejiFormationItemId,
                 AttackerManapointsAfter = caster.Manapoints,
                 TargetManapointsAfter = target.Manapoints,
                 AttackerShieldAfter = caster.Shield,

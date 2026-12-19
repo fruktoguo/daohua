@@ -161,6 +161,10 @@ export const socialZh = {
       saving: '绘制中…', failure: '绘制失败，请重试', retry: '重试', traits: '特质', equipment: '装备',
       internal: '心法', order: '出招顺序', general: '通用',
     },
+    arenaLog: {
+      basic: '普攻', passive: '被动', use: '使用', deploy: '布阵', formation: '阵法触发', counter: '阵法反击', burst: '阵法爆发',
+      damage: '伤害', absorbed: '护盾抵扣', overflow: '溢出', cost: '消耗气血', hpDelta: '气血净变动', waiting: '等待出招', won: '本局胜',
+    },
     arena: {
       home: '赛事中心', schedule: '赛程', mine: '我的比赛', bracket: '签表', places: '名次', history: '历史', honors: '荣誉',
       world: '天下大会', realm: '境界论道', worldTime: '周一开放 · 周日 18:00 截止', realmTime: '周二、四、六当天开放 · 18:00 截止',

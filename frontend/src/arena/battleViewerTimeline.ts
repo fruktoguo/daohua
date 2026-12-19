@@ -1,4 +1,4 @@
-import type { ArenaEvent, ArenaGame, Fighter } from './types'
+import type { ArenaEvent, ArenaEventKind, ArenaGame, Fighter } from './types'
 
 /** 按现实秒显示赛制加速，不叠加观众选用的播放速度。 */
 export function battlePace(seconds: number) {
@@ -16,10 +16,31 @@ export type BattleSide = ReturnType<typeof initialSide>
 
 export type VisibleBuff = NonNullable<ArenaEvent['buffs']>[number]
 type BuffChange = { buff: VisibleBuff; delta: number; total: number }
-export type BattleLine = ArenaEvent & { changes?: BuffChange[]; burning?: VisibleBuff; reflected?: boolean }
+export type BattleLine = ArenaEvent & {
+  kind: ArenaEventKind; changes?: BuffChange[]; burning?: VisibleBuff; morphed?: boolean
+  hpDelta?: number; shieldDelta?: number; sourceShieldDelta?: number
+}
 
-export function isBasicAttack(e: ArenaEvent) {
+function isBasicAttack(e: ArenaEvent) {
   return !e.sync && !e.abilityId && e.fromA !== e.toA && e.duration > 0
+}
+
+/** 只有未标注来源的公开记录才按可观察的动作和状态识别，未知衍生伤害不补成普攻。 */
+function eventKind(events: ArenaEvent[], index: number): ArenaEventKind {
+  const e = events[index]
+  if (e.kind) return e.kind
+  if (e.sync) return 'sync'
+  if (isBasicAttack(e)) return 'basic'
+  if (isReflectedHit(events, index)) return 'reflect'
+  const id = e.abilityId
+  if (!id) return 'unknown'
+  if (id.startsWith('ability.')) return 'skill'
+  if (id.startsWith('item.')) {
+    if (id.endsWith('-formation-disk') && (e.fromA !== e.toA || e.healing > 0)) return 'passive'
+    return 'item'
+  }
+  if (id === 'trait.ranhun' || id.startsWith('buff.yehuo')) return 'periodic'
+  return 'passive'
 }
 
 /** 反伤没有技能标识。按同刻已结算的反向命中核对，不要求紧邻（可能夹有汲取、装备反应）。 */
@@ -48,21 +69,78 @@ function buffChanges(before: VisibleBuff[], after: VisibleBuff[]) {
   return changes
 }
 
+// 同刻多段会回填相同的波末盾值。逐段展示吸收，只把扣除全部吸收后的净变化额外列一次。
+function shieldTracker() {
+  let shield = 0, start = 0, absorbed = 0
+  let changed: BattleLine | undefined
+  let onSource = false
+  return {
+    observe(line: BattleLine, source: boolean) {
+      const next = source ? line.sourceShield : line.shield
+      if (shield !== next) {
+        changed = line
+        onSource = source
+      }
+      shield = next
+      if (!source) absorbed += line.shieldAbsorbed ?? 0
+    },
+    flush() {
+      const delta = shield - start + absorbed
+      if (changed && Math.abs(delta) > 1e-8) {
+        if (onSource) changed.sourceShieldDelta = delta
+        else changed.shieldDelta = delta
+      }
+      start = shield
+      absorbed = 0
+      changed = undefined
+    },
+  }
+}
+
+/** 日志、角色状态与表现共用一份按原下标解析的结果，不重排同刻事件，也不跨局借用状态。 */
+export function resolveBattleEvents(events: ArenaEvent[]): BattleLine[] {
+  const initial = () => ({ buffs: [] as VisibleBuff[], shield: shieldTracker(), hp: undefined as number | undefined,
+    cost: undefined as BattleLine | undefined })
+  const a = initial(), b = initial()
+  return events.map((e, index) => {
+    const source = e.fromA ? a : b, target = e.toA ? a : b
+    const kind = eventKind(events, index)
+    const line: BattleLine = { ...e, kind }
+    if (e.abilityNameOverride || (!e.kind && e.abilityId === 'ability.zhanyu'
+      && source.buffs.some(buff => buff.id === 'buff.yixing' && buff.stacks > 0 && buff.until > e.time))) line.morphed = true
+    if (kind === 'periodic' && e.abilityId === 'trait.ranhun') {
+      line.burning = target.buffs.find(buff => buff.id === 'buff.ranhun' && buff.until >= e.time)
+    }
+    if (e.buffs) {
+      const changes = buffChanges(target.buffs, e.buffs)
+      if (changes.length) line.changes = changes
+      target.buffs = e.buffs
+    }
+    // 仅同刻已经公开读条的代价可关联技能；终局前未公开的起手不能通过战报泄露。
+    if (kind === 'hpCost' && !e.abilityId) source.cost = line
+    if (e.castingId && target.cost?.time === e.time && !target.cost.abilityId) {
+      target.cost.abilityId = e.castingId
+      target.cost = undefined
+    }
+    if (target.hp != null && target.hp > e.hp && e.hpLost == null && e.hpCost == null) line.hpDelta = e.hp - target.hp
+    if (source !== target) source.shield.observe(line, true)
+    target.shield.observe(line, false)
+    if (events[index + 1]?.time !== e.time) {
+      a.shield.flush()
+      b.shield.flush()
+    }
+    target.hp = e.hp
+    return line
+  })
+}
+
 /** 按事件下标截取已公开的日志，回拖不重新计算层数，也不把读条、计分同步误报为普攻。 */
-export function battleLog(events: ArenaEvent[]) {
-  const sides: VisibleBuff[][] = [[], []]
+export function battleLog(events: BattleLine[]) {
   const lines: BattleLine[] = []
   const ends = [0]
-  for (const [index, e] of events.entries()) {
-    const target = e.toA ? 0 : 1
-    const before = sides[target]
-    const changes = e.buffs && buffChanges(before, e.buffs)
-    if (e.buffs) sides[target] = e.buffs
-    if (changes?.length || e.healing > 0 || (!e.sync && (e.abilityId || e.fromA !== e.toA || e.damage > 0))) {
-      const burning = e.abilityId === 'trait.ranhun' && before.find(b => b.id === 'buff.ranhun')
-      lines.push({ ...e, ...(changes?.length && { changes }), ...(burning && { burning }),
-        ...(isReflectedHit(events, index) && { reflected: true }) })
-    }
+  for (const e of events) {
+    if (e.changes || e.hpDelta || e.shieldDelta || e.sourceShieldDelta || e.hpCost || e.manaDrained || e.healing > 0
+      || (!e.sync && (e.abilityId || e.fromA !== e.toA || e.damage > 0))) lines.push(e)
     ends.push(lines.length)
   }
   return (count: number) => lines.slice(0, ends[count] ?? 0)
@@ -86,7 +164,7 @@ export function battleTimeline(a: Fighter, b: Fighter, game: ArenaGame) {
     if (!event.sync && source !== target) {
       source.damage += event.damage
       if (event.critical) source.critical++
-      if (!event.hit) target.dodged++
+      if (!event.hit && !event.parried) target.dodged++
     }
     if (event.effectiveDamageAfter != null) target.damage = event.effectiveDamageAfter
     if (event.castEnd != null && (event.castEnd !== target.castEnd || (event.castingId ?? '') !== target.castingId)) {
@@ -94,7 +172,7 @@ export function battleTimeline(a: Fighter, b: Fighter, game: ArenaGame) {
       target.castEnd = event.castEnd
       target.castingId = event.castingId ?? ''
     }
-    if (event.abilityId?.startsWith('item.')) {
+    if (event.kind === 'item' && event.abilityId) {
       source.itemId = event.abilityId
       source.itemUntil = event.time + 1.5
     }

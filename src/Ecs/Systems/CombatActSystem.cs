@@ -525,6 +525,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             var hpBefore = unit.Hitpoints;
             unit.Hitpoints = Math.Max(1e-9, unit.Hitpoints - plan.HpCost);
             var hpLoss = hpBefore - unit.Hitpoints;
+            if (encounter?.ArenaEffectiveDamage is not null) unit.ArenaHpCost += hpLoss;
             unit.SyncDerivedStacks();
             if (hpLoss > 0 && encounter is not null)
                 CombatFormationReactions.OnUnitHpLost(encounter, unit, hpLoss, encounter.ElapsedSeconds, allowXuejiAccumulate: true);
@@ -700,6 +701,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 ev.Add(new CombatEvent(encounter.ElapsedSeconds, caster.Id, ally.Id, 0, true,
                     spell ? CombatDamageKind.Spell : CombatDamageKind.Physical, ally.Hitpoints)
                 {
+                    Arena = ArenaBattle.Detail(encounter, "skill"),
                     AbilityId = id, Healing = effectiveOutput,
                     AttackerManapointsAfter = caster.Manapoints,
                     TargetManapointsAfter = ally.Manapoints,
@@ -721,6 +723,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             ev.Add(new CombatEvent(encounter.ElapsedSeconds, caster.Id, ally.Id, 0, true,
                 spell ? CombatDamageKind.Spell : CombatDamageKind.Physical, ally.Hitpoints)
             {
+                Arena = ArenaBattle.Detail(encounter, "skill"),
                 AbilityId = id, Healing = healed,
                 AttackerManapointsAfter = caster.Manapoints,
                 TargetManapointsAfter = ally.Manapoints,
@@ -814,6 +817,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         events.Add(new CombatEvent(encounter.ElapsedSeconds, caster.Id, caster.Id, 0, true,
             spell ? CombatDamageKind.Spell : CombatDamageKind.Physical, caster.Hitpoints)
         {
+            Arena = ArenaBattle.Detail(encounter, "skill"),
             AbilityId = id,
             AttackerManapointsAfter = caster.Manapoints,
             TargetManapointsAfter = caster.Manapoints,
@@ -1086,8 +1090,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var rage = abilityId is null && attacker.Buffs.Count > 0
             ? attacker.BuffStacks(CombatTraitRules.QingtianRageBuffId) : 0;
         var ragePower = context.Hit && rage > 0 ? CombatQingtianRules.RageDamage(attacker, target, rage) : default;
+        context.Arena = ArenaBattle.Detail(encounter, abilityId is null ? "basic" : "skill");
         var settled = CombatDamageSettlement.Apply(encounter, attacker, target, context.Damage,
-            shieldDamageMultiplier: shieldDamageMultiplier);
+            shieldDamageMultiplier: shieldDamageMultiplier, arena: context.Arena);
         context.Damage = settled.Damage;
         context.ActualDamage = settled.Actual;
         dealtDirectDamage = context.Hit && context.Damage > 0;
@@ -1118,6 +1123,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var mainEventIndex = events.Count;
         events.Add(new CombatEvent(at, attacker.Id, target.Id, context.Damage, context.Hit, incomingKind, target.Hitpoints)
         {
+            Arena = context.Arena,
             Critical = context.Critical, Break = context.Broken, Parried = context.Parried,
             AbilityId = abilityId, AbilityNameOverride = abilityNameOverride,
             AttackerShieldAfter = attacker.Shield, TargetShieldAfter = target.Shield
@@ -1146,13 +1152,14 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 target.Manapoints = Math.Max(0, target.Manapoints - burnedMana);
                 if (burnedMana > 1e-9)
                 {
-                    var trueSettled = CombatDamageSettlement.Apply(encounter, attacker, target, burnedMana, isDirectHit: false);
+                    var extra = ArenaBattle.Detail(encounter, "passive");
+                    var trueSettled = CombatDamageSettlement.Apply(encounter, attacker, target, burnedMana, isDirectHit: false, arena: extra);
                     encounter.StatsBook?.RecordHit(attacker, target, CombatDamageKind.True,
                         trueSettled.Damage, 0, abilityId ?? CombatStatSources.BasicAttack);
                     events.Add(new CombatEvent(at, attacker.Id, target.Id, trueSettled.Damage, true,
                         CombatDamageKind.True, target.Hitpoints)
                     {
-                        AbilityId = abilityId,
+                        Arena = extra, AbilityId = abilityId,
                         AttackerManapointsAfter = attacker.Manapoints,
                         TargetManapointsAfter = target.Manapoints,
                         AttackerShieldAfter = attacker.Shield,

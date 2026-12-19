@@ -34,11 +34,20 @@ internal static class ArenaBattle
         return 2.1 + steps / 10d;
     }
 
+    internal static ArenaEventDetail? Detail(CombatEncounterState encounter, string kind)
+        => encounter.ArenaEffectiveDamage is null ? null : new(kind);
+
     /// <summary>按实际扣除量记分；同刻波次只能在提交阶段记一次，不能计入预演或过量伤害。</summary>
-    internal static void Record(CombatEncounterState? encounter, CombatantState attacker, CombatantState target, double dealt)
+    internal static void Record(CombatEncounterState? encounter, CombatantState attacker, CombatantState target,
+        double actual, double absorbed, ArenaEventDetail? detail)
     {
+        if (detail is not null)
+        {
+            detail.HpLost = actual;
+            detail.ShieldAbsorbed = absorbed;
+        }
         if (encounter?.ArenaEffectiveDamage is { } scores && attacker.Side != target.Side)
-            scores[(int)attacker.Side] += dealt;
+            scores[(int)attacker.Side] += actual + absorbed;
     }
 
     internal static CombatOutcome Decide(CombatEncounterState encounter)

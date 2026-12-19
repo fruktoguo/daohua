@@ -80,8 +80,9 @@ internal static class CombatQingtianRules
         double at, (double Raw, double Mitigated) power, bool mainDealtDamage, List<CombatEvent> events)
     {
         if (power.Mitigated <= 0 || !CombatDamageSettlement.IsTargetAlive(encounter, target)) return false;
+        var arena = ArenaBattle.Detail(encounter, "passive");
         var dealt = CombatDamageSettlement.Apply(encounter, attacker, target, power.Mitigated,
-            accumulateXuyi: false, rageFollowup: true, countQingtian: !mainDealtDamage).Damage;
+            accumulateXuyi: false, rageFollowup: true, countQingtian: !mainDealtDamage, arena: arena).Damage;
         if (dealt <= 0) return false;
 
         const string id = CombatTraitRules.QingtianZhinuTraitId;
@@ -92,7 +93,7 @@ internal static class CombatQingtianRules
             CombatElement.None, DuelRecordHitMark.Hit, dealt, id, targetDowned: !CombatDamageSettlement.IsTargetAlive(encounter, target));
         events.Add(new CombatEvent(at, attacker.Id, target.Id, dealt, true, CombatDamageKind.Physical, target.Hitpoints)
         {
-            AbilityId = id,
+            Arena = arena, AbilityId = id,
             AttackerShieldAfter = attacker.Shield,
             TargetShieldAfter = target.Shield
         });

@@ -54,7 +54,8 @@ internal static class CombatEquipmentReactions
         var strikeStats = CombatDamageSettlement.StrikeStats(attacker, power, CombatDamageKind.Spell, strikeElement);
         var damage = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, out var incomingKind, encounter: encounter);
         var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
-        var settled = CombatDamageSettlement.Apply(encounter, attacker, context.Target, damage);
+        var arena = ArenaBattle.Detail(encounter, "passive");
+        var settled = CombatDamageSettlement.Apply(encounter, attacker, context.Target, damage, arena: arena);
         CombatTraitReactions.ApplyRanhun(attacker, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
         // 友伤衍生伤害同样不计威胁（总纲 §7.8.1）。
         if (!context.FriendlyFire)
@@ -71,7 +72,7 @@ internal static class CombatEquipmentReactions
         context.Emit(new CombatEvent(context.AtSeconds, attacker.Id, context.Target.Id,
             settled.Damage, true, incomingKind, context.Target.Hitpoints)
         {
-            AbilityId = CombatEquipmentRules.ChanghuPendantId,
+            Arena = arena, AbilityId = CombatEquipmentRules.ChanghuPendantId,
             AttackerManapointsAfter = attacker.Manapoints,
             TargetManapointsAfter = context.Target.Manapoints,
             AttackerShieldAfter = attacker.Shield,
@@ -164,7 +165,8 @@ internal static class CombatEquipmentReactions
                 var strikeStats = CombatDamageSettlement.StrikeStats(caster, power, CombatDamageKind.Physical, strikeElement);
                 var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, encounter: encounter));
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
-                var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
+                var arena = ArenaBattle.Detail(encounter, "passive");
+                var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage, arena: arena);
                 CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
@@ -177,7 +179,7 @@ internal static class CombatEquipmentReactions
                 (events ??= []).Add(new CombatEvent(at, caster.Id, foe.Id,
                     settled.Damage, true, CombatDamageKind.Physical, foe.Hitpoints)
                 {
-                    AbilityId = CombatEquipmentRules.CantianJueyiBuffId,
+                    Arena = arena, AbilityId = CombatEquipmentRules.CantianJueyiBuffId,
                     AttackerManapointsAfter = caster.Manapoints,
                     TargetManapointsAfter = foe.Manapoints,
                     AttackerShieldAfter = caster.Shield,
@@ -274,7 +276,8 @@ internal static class CombatEquipmentReactions
                 var strikeStats = CombatDamageSettlement.StrikeStats(caster, Math.Max(0, power), CombatDamageKind.Physical, strikeElement);
                 var damage = power > 0 ? Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, encounter: encounter)) : 0;
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
-                var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
+                var arena = ArenaBattle.Detail(encounter, "passive");
+                var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage, arena: arena);
                 CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
@@ -287,7 +290,7 @@ internal static class CombatEquipmentReactions
                 (events ??= []).Add(new CombatEvent(at, caster.Id, foe.Id,
                     settled.Damage, true, CombatDamageKind.Physical, foe.Hitpoints)
                 {
-                    AbilityId = CombatEquipmentRules.StarfallCrownId,
+                    Arena = arena, AbilityId = CombatEquipmentRules.StarfallCrownId,
                     AttackerManapointsAfter = caster.Manapoints,
                     TargetManapointsAfter = foe.Manapoints,
                     AttackerShieldAfter = caster.Shield,

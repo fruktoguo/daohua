@@ -20,6 +20,7 @@ internal sealed class SimultaneousCombatWave
         bool RageFollowup,
         bool CountQingtian,
         bool AccumulateXueji,
+        ArenaEventDetail? Arena,
         object? RecorderActionHandle);
 
     private readonly record struct PendingHealEntry(
@@ -115,7 +116,7 @@ internal sealed class SimultaneousCombatWave
         bool countQingtian = true,
         bool isDirectHit = true,
         bool accumulateXueji = true,
-        bool isHealthCost = false)
+        bool isHealthCost = false, ArenaEventDetail? arena = null)
     {
         var virtualHp = GetLocalVirtualHp(target);
         if (virtualHp <= 1e-12) return (0, 0, false);
@@ -153,7 +154,7 @@ internal sealed class SimultaneousCombatWave
         var totalDealt = shieldAbsorbed + limitedHp;
         var handle = (encounter.ActionRecorder as DuelActionRecorder)?.CaptureActiveAction();
         _damages.Add(new PendingDamageEntry(attacker, target, totalDealt, accumulateXuyi, bypassShield,
-            rageFollowup, countQingtian, accumulateXueji, handle));
+            rageFollowup, countQingtian, accumulateXueji, arena, handle));
         var localDowned = virtualHp > 1e-12 && nextVirtualHp <= 1e-12;
         if (localDowned) _downedRecorded.Add(target);
         return (totalDealt, actual, localDowned);
@@ -313,7 +314,7 @@ internal sealed class SimultaneousCombatWave
             var before = entry.Target.Hitpoints;
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
-            ArenaBattle.Record(encounter, entry.Attacker, entry.Target, absorbed + actual);
+            ArenaBattle.Record(encounter, entry.Attacker, entry.Target, actual, absorbed, entry.Arena);
             if (entry.AccumulateXueji && actual > 0)
                 xuejiDamageGain += CombatBuffState.NormalizeStacks(actual);
             if (!entry.Target.IsAlive) entry.Target.Shield = 0;
@@ -437,7 +438,21 @@ internal sealed class SimultaneousCombatWave
 
         // 3. 统一应用灵力、威胁、延迟 Buff 与派生层数。
         foreach (var (unit, delta) in _manaDeltas)
-            unit.Manapoints = Math.Clamp(unit.Manapoints + delta, 0, unit.Stats.MaxManapoints);
+        {
+            var total = unit.Manapoints + delta;
+            unit.Manapoints = Math.Clamp(total, 0, unit.Stats.MaxManapoints);
+            if (encounter.ArenaEffectiveDamage is null || total <= unit.Manapoints) continue;
+            // 同波所有正向灵力变动来自汲取。按逆序扣掉回执中的溢出，先触发的段优先计入回复。
+            var overflow = total - unit.Manapoints;
+            for (var i = _damages.Count - 1; i >= 0 && overflow > 0; i--)
+            {
+                var hit = _damages[i];
+                if (hit.Attacker != unit || hit.Arena is not { ManaRestored: > 0 } detail) continue;
+                var excess = Math.Min(overflow, detail.ManaRestored);
+                detail.ManaRestored -= excess;
+                overflow -= excess;
+            }
+        }
         foreach (var (unit, delta) in _threatDeltas)
             unit.Threat = Math.Max(0, unit.Threat + delta);
         foreach (var (unit, delta) in _threatBonusDeltas)

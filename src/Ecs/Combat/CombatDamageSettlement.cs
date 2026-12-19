@@ -22,14 +22,16 @@ internal static class CombatDamageSettlement
     internal static (double Damage, double Actual) Apply(CombatEncounterState? encounter,
         CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false,
         bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0,
-        bool isDirectHit = true, bool accumulateXueji = true, bool isHealthCost = false)
+        bool isDirectHit = true, bool accumulateXueji = true, bool isHealthCost = false, ArenaEventDetail? arena = null)
     {
+        // 进入伤害裁决即是攻击；同刻目标先行倒地、未命中或零伤也要区别于纯增益和治疗。
+        if (arena is not null) arena.HpLost = arena.ShieldAbsorbed = 0;
         if (encounter?.ArenaEffectiveDamage is not null && attacker.Side != target.Side)
             damage *= ArenaBattle.DamageMultiplier(encounter.ElapsedSeconds);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
-                rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost);
+                rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost, arena);
             return (deferred.Damage, deferred.Actual);
         }
         if (!target.IsAlive) return (0, 0);
@@ -70,7 +72,7 @@ internal static class CombatDamageSettlement
         var before = target.Hitpoints;
         target.Hitpoints = Math.Max(0, before - hpDamage);
         var actual = before - target.Hitpoints;
-        ArenaBattle.Record(encounter, attacker, target, actual + shieldAbsorbed);
+        ArenaBattle.Record(encounter, attacker, target, actual, shieldAbsorbed, arena);
         if (!target.IsAlive) target.Shield = 0;
         target.SyncDerivedStacks();
         if (accumulateXuyi && actual > 0 && target.IsAlive

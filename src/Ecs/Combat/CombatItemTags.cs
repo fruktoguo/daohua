@@ -19,7 +19,7 @@ internal interface ICombatGrantItemShield : ISystemTag;
 
 /// <summary>进攻符箓命中落账参数包。</summary>
 internal readonly record struct CombatTalismanHit(CombatEncounterState Encounter, CombatantState Attacker,
-    CombatantState Target, double Power);
+    CombatantState Target, double Power, ArenaEventDetail? Arena);
 
 /// <summary>丹药恢复参数包（战内写入 <see cref="Unit"/>，战外写入 <see cref="Pool"/>）。</summary>
 internal readonly record struct CombatMedicineRestore(CombatantState? Unit, IPlayerResourceContext? Pool,
@@ -71,9 +71,9 @@ internal static class CombatItemTags
 {
     /// <summary>结算一次进攻符箓对目标的伤害落账，返回总伤害与实际扣血量。</summary>
     internal static (double Damage, double Actual) LandTalisman(CombatEncounterState encounter,
-        CombatantState attacker, CombatantState target, double damage)
+        CombatantState attacker, CombatantState target, double damage, ArenaEventDetail? arena = null)
     {
-        var hit = new CombatTalismanHit(encounter, attacker, target, damage);
+        var hit = new CombatTalismanHit(encounter, attacker, target, damage, arena);
         return RunWithInbox(encounter, inbox =>
         {
             var previous = (inbox.Strike, inbox.StrikeResult, inbox.Consumed);
@@ -107,7 +107,7 @@ internal static class CombatItemTags
 
     /// <summary>执行符箓伤害落账，由 <see cref="CombatLandTalismanSystem"/> 调用。</summary>
     internal static (double Damage, double Actual) ApplyHit(in CombatTalismanHit hit)
-        => CombatDamageSettlement.Apply(hit.Encounter, hit.Attacker, hit.Target, hit.Power);
+        => CombatDamageSettlement.Apply(hit.Encounter, hit.Attacker, hit.Target, hit.Power, arena: hit.Arena);
 
     /// <summary>执行丹药气血与灵力恢复，由 <see cref="CombatRestoreMedicineSystem"/> 调用。</summary>
     internal static (double Healed, double Mana) ApplyMedicine(in CombatMedicineRestore medicine)

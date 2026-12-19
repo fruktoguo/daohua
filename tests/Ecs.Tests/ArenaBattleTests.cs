@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DaoHua.Ecs;
 using Domain.Combat;
 using Xunit;
@@ -21,6 +22,9 @@ public sealed class ArenaBattleTests
         Assert.Equal(CombatOutcome.PlayerWon, script.Outcome);
         var hits = script.Events.Where(e => e.AttackerIsInitiator && !e.TargetIsInitiator).ToDictionary(e => e.AtSeconds);
         Assert.True(hits[360].TargetShieldAfter > 0);
+        Assert.Equal("basic", hits[1].ArenaKind);
+        Assert.Equal(0, hits[1].HpLost);
+        Assert.Equal(hits[1].Damage, hits[1].ShieldAbsorbed);
         Assert.Equal(CombatResistanceTestMath.Damage(100, 0) * 0.25, hits[1].Damage, 8);
         Assert.Equal(8_000_000 - hits[1].Damage, hits[1].TargetShieldAfter, 8);
         foreach (var (time, multiple) in new (int, double)[]
@@ -52,6 +56,9 @@ public sealed class ArenaBattleTests
         var script = runtime.ResolveArena(a, b, seed);
         var hits = script.Events.Where(e => e.AbilityId == "item.leiji-talisman").ToArray();
         Assert.Equal(2, hits.Length);
+        Assert.All(hits, e => Assert.Equal("item", e.ArenaKind));
+        Assert.Equal(50, hits.Single(e => e.AttackerIsInitiator).HpLost);
+        Assert.Equal(100, hits.Single(e => !e.AttackerIsInitiator).HpLost);
         Assert.All(hits, e => { Assert.Equal(0, e.AtSeconds); Assert.Equal(0, e.TargetHitpointsAfter); });
         Assert.Equal(CombatOutcome.EnemyWon, script.Outcome);
         var final = script.Events.TakeLast(2).ToDictionary(e => e.TargetIsInitiator);
@@ -70,6 +77,9 @@ public sealed class ArenaBattleTests
         var frame = Assert.Single(script.Events, e => e.AtSeconds == 0
             && e.AbilityNameOverride == DuelScriptEvent.SustainedActivateMarker);
         Assert.Equal("item.tianlei-formation-disk", frame.AbilityId);
+        Assert.Equal("item", frame.ArenaKind);
+        Assert.Null(frame.DamageKind);
+        Assert.Contains(script.Events, e => e.AbilityId == frame.AbilityId && e.ArenaKind == "passive" && e.HpLost > 0);
         Assert.True(frame.TargetIsInitiator && frame.AttackerIsInitiator);
         Assert.Equal(left[0].Stats.MaxHitpoints, frame.TargetHitpointsAfter);
         Assert.Equal(left[0].Stats.MaxManapoints, frame.TargetManapointsAfter);
@@ -92,10 +102,120 @@ public sealed class ArenaBattleTests
         var events = runtime.ResolveArena(a, b, 7).Events;
         Assert.Contains(events, e => e.IsResourceSync && !e.TargetIsInitiator && e.AtSeconds == 1
             && e.TargetBuffsAfter?.Any(buff => buff.BuffId == CombatTraitRules.RanhunBuffId) == true);
-        Assert.Contains(events, e => e.AbilityId == CombatTraitRules.RanhunTraitId && e.Damage > 0 && e.AttackerIsInitiator);
-        Assert.Contains(events, e => e.AbilityId == CombatTraitRules.XuyiTraitId && e.DamageKind == CombatDamageKind.True
+        Assert.Contains(events, e => e.ArenaKind == "periodic" && e.AbilityId == CombatTraitRules.RanhunTraitId && e.HpLost > 0 && e.AttackerIsInitiator);
+        Assert.Contains(events, e => e.ArenaKind == "passive" && e.AbilityId == CombatTraitRules.XuyiTraitId && e.DamageKind == CombatDamageKind.True
             && e.Damage > 0 && e.TargetIsInitiator);
         Assert.All(events.Zip(events.Skip(1)), pair => Assert.True(pair.First.AtSeconds <= pair.Second.AtSeconds));
+    }
+
+    [Fact]
+    public void 同刻汲取反弹按实际落账展示且不改变普通斗法记录()
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var (left, right, seed) = DuelTagFixture.Build("wave-odd");
+        var a = left[0];
+        var b = right[0];
+        var events = runtime.ResolveArena(a, b, seed).Events;
+        Assert.Contains(events, e => e.ArenaKind == "hpDrain" && e.Healing > 0 && e.AttackerIsInitiator == e.TargetIsInitiator);
+        Assert.Contains(events, e => e.ArenaKind == "mpDrain" && e.ManaDrained > 0 && e.AttackerIsInitiator != e.TargetIsInitiator);
+        var opener = Assert.Single(events, e => e.AtSeconds == 1 && e.AttackerIsInitiator && e.ArenaKind == "basic");
+        var drain = Assert.Single(events, e => e.AtSeconds == 1 && e.AttackerIsInitiator && e.ArenaKind == "mpDrain");
+        Assert.Equal(opener.Damage * 0.12, drain.ManaDrained!.Value, 8);
+        Assert.Equal(opener.TargetManapointsAfter, drain.TargetManapointsAfter);
+        Assert.Equal(opener.AttackerManapointsAfter, drain.AttackerManapointsAfter);
+        Assert.Equal(0, drain.Damage);
+        Assert.Contains(events, e => e.ArenaKind == "reflect" && e.DamageKind == CombatDamageKind.Physical && e.HpLost > 0);
+        Assert.All(events, e => Assert.Equal(e.IsResourceSync, e.ArenaKind == "sync"));
+        foreach (var side in new[] { true, false })
+        {
+            var dealt = events.Where(e => e.AttackerIsInitiator == side && e.TargetIsInitiator != side)
+                .Sum(e => (e.HpLost ?? 0) + (e.ShieldAbsorbed ?? 0));
+            Assert.Equal(events.Last(e => e.IsResourceSync && e.TargetIsInitiator == side).EffectiveDamageAfter!.Value, dealt, 7);
+        }
+        var duel = DuelScriptEngine.Resolve(a, b, seed, DuelTagFixture.Settings, DuelTagFixture.Catalog);
+        Assert.All(duel.Events, e => Assert.Null(e.ArenaKind));
+        var serialized = JsonSerializer.Serialize(events);
+        foreach (var name in new[] { "ArenaKind", "ManaDrained", "ManaRestored", "HpLost", "ShieldAbsorbed", "HpCost" })
+            Assert.DoesNotContain(name, serialized);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 0)]
+    [InlineData(1, 5)]
+    public void 满蓝汲取仅计实际接收量_同刻互吸按波末上限裁剪(double interval, double otherDrain)
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var stats = CombatantStats.Create(1000, 100, 0, 1, accuracy: 1_000_000) with
+            { MaxManapoints = 100, Effects = new CombatEffectProfile(MpDrainPoints: 30) };
+        var a = DuelTagFixture.Make(1, stats);
+        var b = DuelTagFixture.Make(2, stats with { AttackIntervalSeconds = interval,
+            Effects = new CombatEffectProfile(MpDrainPoints: otherDrain) });
+        var events = runtime.ResolveArena(a, b, 17).Events;
+        var drains = events.Where(e => e.AtSeconds == 1 && e.ArenaKind == "mpDrain").ToArray();
+        var first = Assert.Single(drains, e => e.AttackerIsInitiator);
+        Assert.True(first.ManaDrained > 0);
+        var spent = otherDrain == 0 ? 0 : Assert.Single(drains, e => !e.AttackerIsInitiator).ManaDrained!.Value;
+        Assert.Equal(spent, first.ManaRestored!.Value, 8);
+        Assert.Equal(100, first.AttackerManapointsAfter, 8);
+    }
+
+    [Fact]
+    public void 罡气护体落账后迸裂起手只记录实际扣血而不提前公开技能()
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var stats = CombatantStats.Create(1000, 100, 0, 4, accuracy: 1_000_000) with { MaxManapoints = 10_000 };
+        var a = DuelTagFixture.Make(1, stats, [new(DuelTagFixture.Catalog.Abilities["ability.gangqi-huti"]),
+            new(DuelTagFixture.Catalog.Abilities["ability.benglie"])]);
+        var events = runtime.ResolveArena(a, DuelTagFixture.Make(2, stats), 17).Events;
+        var shield = events.First(e => e.AbilityId == "ability.gangqi-huti");
+        Assert.True(shield.TargetShieldAfter > 0);
+        Assert.Equal(1000, shield.TargetHitpointsAfter);
+        Assert.Null(shield.DamageKind);
+        var cost = Assert.Single(events, e => e.AtSeconds == shield.AtSeconds && e.ArenaKind == "hpCost");
+        Assert.Equal(50, cost.HpCost);
+        Assert.Equal(950, cost.TargetHitpointsAfter);
+        Assert.Equal(shield.TargetShieldAfter, cost.TargetShieldAfter);
+        var synced = events.Where(e => e.AtSeconds == cost.AtSeconds && e.TargetIsInitiator && e.IsResourceSync).ToArray();
+        Assert.Contains(synced, e => e.CastingId == "ability.benglie");
+        Assert.All(synced, e =>
+        {
+            Assert.Equal(cost.TargetHitpointsAfter, e.TargetHitpointsAfter);
+            Assert.Null(e.HpCost);
+        });
+        Assert.True(cost.AttackerIsInitiator && cost.TargetIsInitiator);
+        Assert.Null(cost.AbilityId);
+        Assert.Null(cost.CastingId);
+        Assert.Contains(events, e => e.AtSeconds > 0 && e.ArenaKind == "skill" && e.AbilityId == "ability.benglie");
+    }
+
+    [Fact]
+    public void 血剑符与迸裂同刻消耗不混记()
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var stats = CombatantStats.Create(1000, 100, 0, 4) with { MaxManapoints = 10_000 };
+        var a = DuelTagFixture.Make(1, stats, [new(DuelTagFixture.Catalog.Abilities["ability.benglie"])]) with
+        {
+            ConsumableSlots = [new(0, Domain.Player.AutoUseSlotState.SlotGroupGeneral, "item.jian-talisman", 0, 0)]
+        };
+        var costs = runtime.ResolveArena(a, DuelTagFixture.Make(2, stats), 17).Events
+            .Where(e => e.AtSeconds == 0 && e.ArenaKind == "hpCost").ToArray();
+        Assert.Equal(2, costs.Length);
+        Assert.Equal(50d, Assert.Single(costs, e => e.AbilityId is null).HpCost);
+        Assert.Equal(47.5, Assert.Single(costs, e => e.AbilityId == "item.jian-talisman").HpCost);
+    }
+
+    [Fact]
+    public void 零伤暴击与化解仍保留攻击属性()
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var a = DuelTagFixture.Make(1, CombatantStats.Create(100, 0, 0, 1) with { Critical = 1_000_000 });
+        var b = DuelTagFixture.Make(2, CombatantStats.Create(100, 1000, 0, 2) with { ParryResolve = 1_000_000 });
+        var hit = Assert.Single(runtime.ResolveArena(a, b, 22).Events, e => e.AtSeconds == 1 && e.ArenaKind == "basic");
+        Assert.True(hit.Critical && hit.Parried);
+        Assert.Equal(CombatDamageKind.Physical, hit.DamageKind);
+        Assert.Equal(0, hit.Damage);
+        Assert.Equal(0, hit.HpLost);
     }
 
     [Fact]

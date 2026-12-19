@@ -1,7 +1,8 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArenaActionTrack, ArenaBuffSquare, ArenaResource, ArenaShieldSquare } from '../components/CombatArena'
 import { AbilityReference, BuffCardDescription, BuffReference, RichContentSegmentView, TraitReference, useResolvedBuffCard } from '../components/EntityReference'
-import { FloatingInfoCard, FloatingTooltip } from '../components/FloatingPopover'
+import { FloatingInfoCard, FloatingPopover, FloatingTooltip } from '../components/FloatingPopover'
+import { createAbilityMorphAsideCard } from '../components/EffectTooltip'
 import { StatGlyph } from '../components/StatGlyph'
 import { formatNumber } from '../game/format'
 import { CharacterAvatar } from '../components/CharacterAvatar'
@@ -9,13 +10,15 @@ import { DropdownSelect } from '../components/DropdownSelect'
 import { Modal } from '../components/Modal'
 import { UnitNumber } from '../components/UnitNumber'
 import { ItemIcon } from '../components/ItemIcon'
-import { resolveAssetName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
+import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
 import { combatSourceKind } from '../game/duelRecordFormatter'
-import { useT } from '../i18n'
+import { hasTranslation, useT } from '../i18n'
+import { useGameStore } from '../game/gameStore'
+import { findAbilityInCatalog } from '../game/ids'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { useCombatVfxStore, useDocumentVisible } from '../game/combatVfxStore'
 import { mountViewerFx } from './battleViewerFx'
-import { battleLog, battlePace, battleTimeline, isBasicAttack, toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
+import { battleLog, battlePace, battleTimeline, resolveBattleEvents, toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
 import type { ArenaEvent, ArenaGame, ArenaReplay, Fighter } from './types'
 import './battleViewer.css'
 
@@ -25,6 +28,8 @@ interface ViewerProps {
   onPrev?: () => void
   onNext?: () => void
 }
+
+type ViewerGame = Omit<ArenaGame, 'events'> & { events: BattleLine[] }
 
 const speeds = [0.25, 0.5, 1, 1.5, 2, 4, 8].map(n => ({ id: String(n), label: `${n}×` }))
 
@@ -58,7 +63,7 @@ function Resources({ fighter, side, seconds, wins, won, role, events, count }: {
   const recentEvents = useMemo(() => events.slice(Math.max(start, count - 48), count)
     .filter(e => !e.sync && e.toA === (role === 'player') && (!e.hit || e.damage > 0))
     .map((e, i) => toCombatEvent(e, i).event), [events, count, start, role])
-  const active = seconds < side.castEnd
+  const active = side.hp > 0 && seconds < side.castEnd
   const progress = active ? (seconds - side.castStart) / (side.castEnd - side.castStart) : 0
   return <div className="bv-side">
     <div className="bv-name"><strong>{fighter.name}</strong><span>{won ? '本局胜' : fighter.realm} · {wins}胜</span></div>
@@ -96,15 +101,90 @@ function Stats({ side }: { side: BattleSide }) {
   </div>
 }
 
-function BattleSource({ id }: { id: string }) {
+/** 变招与原招共用标识和图标，但名称、目标和说明均取实际变招，不能被原招译名覆盖。 */
+function MorphReference({ id, name }: { id: string; name?: string | null }) {
+  const t = useT()
+  const ability = useGameStore(state => findAbilityInCatalog(state.abilities, id))
+  const card = ability && createAbilityMorphAsideCard(ability)
+  const key = `game.ability.${id}.morphName`
+  const title = name && !isExternalLocaleActive() ? name
+    : hasTranslation(key) ? t(key) : name || card?.title || resolveAssetName(t, id)
+  return <FloatingPopover trigger="hover" triggerClassName="log-reference log-reference--ability"
+    content={<FloatingInfoCard title={title} badge={card?.mark} badgeTone="qi" subtitle={resolveAssetName(t, id)} description={card?.content} />}>
+    <ItemIcon itemId={id} />{title}
+  </FloatingPopover>
+}
+
+function BattleSource({ id, event }: { id: string; event: BattleLine }) {
   const t = useT()
   const baseId = stripPerCasterBuffSuffix(id)
   switch (combatSourceKind(baseId)) {
-    case 'trait': return <TraitReference traitId={id} />
+    case 'trait': return <TraitReference traitId={baseId} />
     case 'buff': return <BuffReference buffId={baseId} />
-    case 'ability': return <AbilityReference abilityId={id} />
-    case 'item': return <RichContentSegmentView segment={{ type: 'reference', kind: 'item', id, label: resolveAssetName(t, id) }} />
+    case 'ability': return event.morphed || event.abilityNameOverride
+      ? <MorphReference id={baseId} name={event.abilityNameOverride} /> : <AbilityReference abilityId={baseId} />
+    case 'item': return <RichContentSegmentView segment={{ type: 'reference', kind: 'item', id: baseId, label: resolveAssetName(t, baseId) }} />
   }
+}
+
+function EventKind({ event: e }: { event: BattleLine }) {
+  const t = useT()
+  const formation = e.abilityId?.endsWith('-formation-disk')
+  function tag(label: string, glyph?: string, hint?: string) {
+    const mark = <span className="log-reference bv-kind">{glyph && <StatGlyph glyph={glyph} size={12} />}{label}</span>
+    return hint ? <FloatingTooltip title={hint}>{mark}</FloatingTooltip> : mark
+  }
+  switch (e.kind) {
+    case 'basic': return tag(t('social.arenaLog.basic'), 'phys-atk')
+    case 'skill': return e.abilityId ? null : tag(t('combat.simulator.thSkill'), 'skill-bonus')
+    case 'reflect': return tag(t('combat.stats.sourceReflect'), 'damage-reflect', t('insight.combat.damageReflectTooltip'))
+    case 'hpDrain': return tag(t('insight.combat.hpDrain'), 'hp-drain', t('insight.combat.hpDrainTooltip'))
+    case 'mpDrain': return tag(t('insight.combat.mpDrain'), 'mp-drain', t('insight.combat.mpDrainTooltip'))
+    case 'item': return formation ? tag(t('social.arenaLog.deploy'), 'formation') : tag(t('social.arenaLog.use'))
+    case 'periodic': return tag(t('combat.stats.duelRecordPeriodicAction'), formation ? 'formation' : undefined)
+    case 'passive':
+      if (!formation) return tag(t('social.arenaLog.passive'))
+      if (e.abilityId === 'item.zhenyue-formation-disk' && e.fromA !== e.toA) return tag(t('social.arenaLog.counter'), 'formation')
+      if (e.abilityId === 'item.xueji-formation-disk' && e.fromA !== e.toA) return tag(t('social.arenaLog.burst'), 'formation')
+      return tag(t('social.arenaLog.formation'), 'formation')
+    case 'unknown': case 'sync': case 'hpCost': return null
+  }
+}
+
+function Amount({ label, value, signed = false, tone = '' }: { label: string; value: number; signed?: boolean; tone?: string }) {
+  const number = `${signed && value > 0 ? '+' : ''}${formatNumber(value)}`
+  return <span className={`bv-amount ${tone}`}><RichContentSegmentView segment={{ type: 'text', value: `${label} ${number}` }} /></span>
+}
+
+function ResultDetails({ event: e }: { event: BattleLine }) {
+  const t = useT()
+  const mechanic = (id: 'break' | 'parry' | 'crit' | 'dodge') =>
+    <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id, label: t(`combat.arena.${id}`) }} />
+  const miss = !e.hit && !e.parried && e.fromA !== e.toA && !e.sync && e.kind !== 'mpDrain'
+  const showDamage = e.damage > 0 || (e.hit && !e.healing && (e.damageKind || e.critical || e.kind === 'basic' || e.kind === 'reflect'))
+  const damage = e.damageKind === 'physical' ? t('combat.stats.duelRecordDamageTypePhysical')
+    : e.damageKind === 'spell' ? t('combat.stats.duelRecordDamageTypeSpell')
+      : e.damageKind === 'true' ? t('combat.stats.duelRecordDamageTypeTrue') : t('social.arenaLog.damage')
+  // 历史记录缺项时不推算溢出；同刻多段伤害的盾值由时间线统一扣除已显示的抵扣。
+  const overflow = e.hpLost != null && e.shieldAbsorbed != null ? e.damage - e.hpLost - e.shieldAbsorbed : 0
+  const shield = e.shieldDelta ?? 0
+  return <>
+    {e.break && mechanic('break')}{e.parried && mechanic('parry')}{e.critical && mechanic('crit')}
+    {miss && mechanic('dodge')}
+    {showDamage && <Amount label={damage} value={e.damage} tone="bv-loss" />}
+    {!!e.shieldAbsorbed && <Amount label={t('social.arenaLog.absorbed')} value={e.shieldAbsorbed} tone="bv-shield" />}
+    {e.hpLost != null && e.kind !== 'hpCost' && (e.damage > 0 || e.hpLost > 0) &&
+      <Amount label={t('combat.log.statHp')} value={-e.hpLost} tone="bv-loss" />}
+    {overflow > 1e-8 && <Amount label={t('social.arenaLog.overflow')} value={overflow} tone="bv-overflow" />}
+    {!!shield && <Amount label={t('combat.arena.shieldName')} value={shield} signed tone="bv-shield" />}
+    {e.hpCost != null && <Amount label={t('social.arenaLog.cost')} value={e.hpCost} tone="bv-loss" />}
+    {e.hpDelta != null && e.hpDelta < 0 && e.hpLost == null && e.hpCost == null && <span className="bv-net">
+      <StatGlyph glyph="hp" size={13} /><Amount label={t('social.arenaLog.hpDelta')} value={e.hpDelta} tone="bv-loss" />
+    </span>}
+    {e.manaDrained != null && <Amount label={t('combat.log.statMp')} value={-e.manaDrained} tone="bv-shield" />}
+    {(e.healing > 0 || e.kind === 'hpDrain') && <Amount label={t(e.kind === 'hpDrain' ? 'combat.log.statHp' : 'combat.stats.healing')}
+      value={e.healing} signed tone="bv-gain" />}
+  </>
 }
 
 const LogLine = memo(function LogLine({ event: e, a, b }: { event: BattleLine; a: string; b: string }) {
@@ -115,19 +195,13 @@ const LogLine = memo(function LogLine({ event: e, a, b }: { event: BattleLine; a
     <time>{clock(e.time)}</time>
     <span className={`log-message ${e.fromA ? 'bv-from-left' : 'bv-from-right'}`}>
       {actor(e.fromA)}
-      {!e.sync && (e.abilityId ? <BattleSource id={e.abilityId} />
-        : isBasicAttack(e) && <span className="log-reference"><StatGlyph glyph="phys-atk" size={12} />普攻</span>)}
-      {e.reflected && <FloatingTooltip title={t('insight.combat.damageReflectTooltip')}>
-        <span className="log-reference"><StatGlyph glyph="damage-reflect" size={12} />{t('combat.stats.sourceReflect')}</span>
-      </FloatingTooltip>}
+      {!!e.sourceShieldDelta && <Amount label={t('combat.arena.shieldName')} value={e.sourceShieldDelta} signed tone="bv-shield" />}
+      <EventKind event={e} />
+      {e.manaRestored != null && <Amount label={t('combat.log.statMp')} value={e.manaRestored} signed tone="bv-gain" />}
+      {e.kind !== 'sync' && e.abilityId && <BattleSource id={e.abilityId} event={e} />}
       {e.fromA !== e.toA && <>→{actor(e.toA)}</>}
       {e.burning && <><BuffReference buffId={e.burning.id} label={e.burning.name} />{t('combat.arena.buffStacks', { n: e.burning.stacks })}</>}
-      {!e.sync && !e.hit ? <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id: 'dodge', label: '闪避' }} />
-        : e.damage > 0 && <>
-          {e.critical && <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id: 'crit', label: '暴击' }} />}
-          <RichContentSegmentView segment={{ type: 'text', value: `-${formatNumber(e.damage)}` }} />
-        </>}
-      {e.healing > 0 && <RichContentSegmentView segment={{ type: 'text', value: `治疗 +${formatNumber(e.healing)}` }} />}
+      <ResultDetails event={e} />
       {e.changes?.map(({ buff, delta, total }) => <span className="bv-change" key={buff.id}>
         <BuffReference buffId={buff.id} label={buff.name} />
         <strong className={delta < 0 ? 'bv-loss' : 'bv-gain'}>{delta
@@ -140,8 +214,9 @@ const LogLine = memo(function LogLine({ event: e, a, b }: { event: BattleLine; a
 })
 
 const BattleLog = memo(function BattleLog({ game, count, seek, a, b, winner }: {
-  game: ArenaGame; count: number; seek: number; a: string; b: string; winner: string
+  game: ViewerGame; count: number; seek: number; a: string; b: string; winner: string
 }) {
+  const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const logAt = useMemo(() => battleLog(game.events), [game.events])
@@ -151,18 +226,18 @@ const BattleLog = memo(function BattleLog({ game, count, seek, a, b, winner }: {
     const el = box.current!
     if (follow.current) el.scrollTop = el.scrollHeight
   }, [lines.length, winner, seek])
-  return <div className="bv-log" role="log" aria-label="战斗日志" ref={box} onScroll={e => {
+  return <div className="bv-log" role="log" aria-label={t('combat.simulator.resultTabLogs')} ref={box} onScroll={e => {
     const el = e.currentTarget
     follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 12
   }}>
-    {!lines.length && !winner && <span>等待出招</span>}
+    {!lines.length && !winner && <span>{t('social.arenaLog.waiting')}</span>}
     {lines.map((event, i) => <LogLine key={i} event={event} a={a} b={b} />)}
-    {winner && <div><time>{clock(game.seconds)}</time><strong>{winner} 本局胜</strong></div>}
+    {winner && <div><time>{clock(game.seconds)}</time><strong>{winner} {t('social.arenaLog.won')}</strong></div>}
   </div>
 })
 
 function Stage({ replay, game, count, seek, a, b, seconds }: {
-  replay: ArenaReplay; game: ArenaGame; count: number; seek: number; a: BattleSide; b: BattleSide; seconds: number
+  replay: ArenaReplay; game: ViewerGame; count: number; seek: number; a: BattleSide; b: BattleSide; seconds: number
 }) {
   const shell = useRef<HTMLDivElement>(null), sky = useRef<HTMLDivElement>(null), ground = useRef<HTMLDivElement>(null)
   const left = useRef<HTMLDivElement>(null), right = useRef<HTMLDivElement>(null)
@@ -220,7 +295,8 @@ function Playback({ replay }: { replay: ArenaReplay }) {
   const [showLog, setShowLog] = useState(true)
   const visible = useDocumentVisible()
   const index = selected ?? games.length - 1
-  const game = games[index]
+  const rawGame = games[index]
+  const game = useMemo(() => ({ ...rawGame, events: resolveBattleEvents(rawGame.events) }), [rawGame])
   const timeline = useMemo(() => battleTimeline(a, b, game), [a, b, game])
   const frame = timeline(selected === null ? game.seconds : time)
   const pace = battlePace(frame.seconds)

@@ -7272,6 +7272,20 @@ social.arena.worldRule,不足 2 人不赛。129 人起先打瑞士轮取 64 人�
 social.arena.worldTime,周一开放 · 周日 18:00 截止,Opens Monday · Closes Sunday 18:00
 social.arena.zoomIn,放大,Zoom in
 social.arena.zoomOut,缩小,Zoom out
+social.arenaLog.absorbed,护盾抵扣,Shield absorbed
+social.arenaLog.basic,普攻,Basic attack
+social.arenaLog.burst,阵法爆发,Formation burst
+social.arenaLog.cost,消耗气血,HP cost
+social.arenaLog.counter,阵法反击,Formation counter
+social.arenaLog.damage,伤害,Damage
+social.arenaLog.deploy,布阵,Deploy
+social.arenaLog.formation,阵法触发,Formation triggered
+social.arenaLog.hpDelta,气血净变动,Net HP
+social.arenaLog.overflow,溢出,Overkill
+social.arenaLog.passive,被动,Passive
+social.arenaLog.use,使用,Use
+social.arenaLog.waiting,等待出招,Awaiting first move
+social.arenaLog.won,本局胜,Round won
 social.arenaProfile.equipment,装备,Equipment
 social.arenaProfile.failure,绘制失败，请重试,Rendering failed. Please retry.
 social.arenaProfile.general,通用,General

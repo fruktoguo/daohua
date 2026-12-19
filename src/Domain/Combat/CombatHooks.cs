@@ -42,6 +42,7 @@ public sealed record CombatEffectProfile(
 /// </summary>
 public sealed class CombatHitContext
 {
+    internal ArenaEventDetail? Arena { get; set; }
     /// <summary>转疗伤害及转换中的物理技能已构造完整威力，不复加遗留物攻 Buff。</summary>
     public bool FinalSkillPower { get; init; }
 

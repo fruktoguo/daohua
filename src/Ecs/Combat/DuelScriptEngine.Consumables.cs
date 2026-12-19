@@ -119,7 +119,7 @@ public static partial class DuelScriptEngine
                     AttackerUnitIndex: plan.Caster.SideIndex,
                     TargetUnitIndex: plan.Caster.SideIndex,
                     AttackerShieldAfter: plan.Caster.Shield,
-                    TargetShieldAfter: plan.Caster.Shield));
+                    TargetShieldAfter: plan.Caster.Shield) { ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item" });
             }
             plannedSustained = null;
         }
@@ -158,6 +158,16 @@ public static partial class DuelScriptEngine
                         activeStrikes[s] = true;
                         hpSpents[s] = CombatItemTags.PayTalisman(encounter, strike.Caster, null,
                             strike.HitpointCost, strike.ManaCost, resolveDuelHealthCost: true);
+                        // 血剑符可与技能同刻支付气血。按实际用物单列，不能归给随后公开的读条。
+                        if (hpSpents[s] > 0 && encounter.ArenaEffectiveDamage is not null)
+                        {
+                            var caster = strike.Caster;
+                            var side = caster.Side == initiatorCombatSide;
+                            events.Add(new DuelScriptEvent(encounter.ElapsedSeconds, side, side, 0, true, false,
+                                caster.Hitpoints, strike.Slot.Item.Id.Value, AttackerManapointsAfter: caster.Manapoints,
+                                TargetManapointsAfter: caster.Manapoints, AttackerShieldAfter: caster.Shield,
+                                TargetShieldAfter: caster.Shield) { ArenaKind = "hpCost", HpCost = hpSpents[s] });
+                        }
                     }
 
                     // 阶段 2b：基于自损血已生效、敌方打击尚未落伤的对称快照统一求值 rawPower 与各目标命中/暴击/伤害。
@@ -237,6 +247,7 @@ public static partial class DuelScriptEngine
                                 var hit = true;
                                 var damage = 0d;
                                 var isCrit = false;
+                                var arena = ArenaBattle.Detail(encounter, "item");
                                 if (strike.HasDirectDamage)
                                 {
                                     var precomputed = targetDamages[tIdx];
@@ -244,7 +255,7 @@ public static partial class DuelScriptEngine
                                     if (hit)
                                     {
                                         isCrit = precomputed.Critical;
-                                        var settled = CombatItemTags.LandTalisman(encounter, strike.Caster, foe, precomputed.Damage);
+                                        var settled = CombatItemTags.LandTalisman(encounter, strike.Caster, foe, precomputed.Damage, arena);
                                         damage = settled.Damage;
                                         var hitFlags = DuelRecordHitMark.Hit | (isCrit ? DuelRecordHitMark.Crit : DuelRecordHitMark.None);
                                         encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
@@ -296,7 +307,10 @@ public static partial class DuelScriptEngine
                                     AttackerShieldAfter: strike.Caster.Shield,
                                     TargetShieldAfter: foe.Shield)
                                 {
-                                    DamageKind = encounter.ArenaEffectiveDamage is not null && damage > 0
+                                    ArenaKind = arena?.Kind,
+                                    HpLost = arena?.HpLost,
+                                    ShieldAbsorbed = arena?.ShieldAbsorbed,
+                                    DamageKind = arena is not null && strike.HasDirectDamage
                                         ? targetDamages[tIdx].IncomingKind : null
                                 });
                             }
@@ -336,7 +350,12 @@ public static partial class DuelScriptEngine
                                     AttackerUnitIndex: strike.Caster.SideIndex,
                                     TargetUnitIndex: fallbackFoe.SideIndex,
                                     AttackerShieldAfter: strike.Caster.Shield,
-                                    TargetShieldAfter: fallbackFoe.Shield));
+                                    TargetShieldAfter: fallbackFoe.Shield)
+                                {
+                                    ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item",
+                                    DamageKind = encounter.ArenaEffectiveDamage is not null && strike.HasDirectDamage
+                                        ? targetDamages[0].IncomingKind : null
+                                });
                             }
                         }
                         finally
@@ -441,7 +460,7 @@ public static partial class DuelScriptEngine
                             AttackerUnitIndex: potion.Caster.SideIndex,
                             TargetUnitIndex: potion.Caster.SideIndex,
                             AttackerShieldAfter: potion.Caster.Shield,
-                            TargetShieldAfter: potion.Caster.Shield));
+                            TargetShieldAfter: potion.Caster.Shield) { ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item" });
                     }
                 }
             }

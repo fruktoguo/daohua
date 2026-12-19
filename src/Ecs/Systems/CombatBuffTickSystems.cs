@@ -268,6 +268,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                     : CombatDebuffRules.KurongJieqiBuffId;
                 (events ??= []).Add(new CombatEvent(at, unit.Id, unit.Id, loss, true, CombatDamageKind.True, unit.Hitpoints)
                 {
+                    Arena = encounter.ArenaEffectiveDamage is null ? null : new("periodic") { HpLost = loss, ShieldAbsorbed = 0 },
                     AbilityId = envId,
                     AttackerManapointsAfter = unit.Manapoints,
                     TargetManapointsAfter = unit.Manapoints,

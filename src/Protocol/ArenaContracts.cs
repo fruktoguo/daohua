@@ -5,7 +5,20 @@ public sealed record ArenaFighterDto(string Id, string Name, string Avatar, stri
 public sealed record ArenaBuffDto(string Id, string Name, double Stacks, double Until);
 public sealed record ArenaEventDto(double Time, bool FromA, bool ToA, double Damage, double Healing, bool Hit, bool Critical,
     string? AbilityId, double Hp, double Mp, double Shield, double SourceMp, double SourceShield, double Duration,
-    bool Sync, ArenaBuffDto[]? Buffs, double? EffectiveDamageAfter, double? CastEnd, string? CastingId);
+    bool Sync, ArenaBuffDto[]? Buffs, double? EffectiveDamageAfter, double? CastEnd, string? CastingId)
+{
+    // 公开事件明细。未记录的数值与实际为零的结算不同，不由接收方补算。
+    public string? Kind { get; init; }
+    public string? DamageKind { get; init; }
+    public string? AbilityNameOverride { get; init; }
+    public bool Break { get; init; }
+    public bool Parried { get; init; }
+    public double? ManaDrained { get; init; }
+    public double? ManaRestored { get; init; }
+    public double? HpCost { get; init; }
+    public double? HpLost { get; init; }
+    public double? ShieldAbsorbed { get; init; }
+}
 public sealed record ArenaGameDto(long StartMs, double Seconds, ArenaEventDto[] Events, string Winner);
 public sealed record ArenaReplayDto(ArenaFighterDto A, ArenaFighterDto B, ArenaGameDto[] Games,
     long NowMs, bool Finished, string Round, int BestOf);

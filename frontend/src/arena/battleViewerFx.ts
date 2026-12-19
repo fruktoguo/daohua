@@ -1,9 +1,21 @@
 import '../vfx/engine'
 import { combatHitDelayMilliseconds } from '../game/combatFeedback'
 import { stripPerCasterBuffSuffix } from '../game/entityNames'
-import { FORMATION_BUFF_TO_VFX, PILL_BUFF_TO_ITEM, groupCombatEventBatches, resolveRegisteredVfxId } from '../vfx/vfxRouting'
-import { isBasicAttack, toCombatEvent, type BattleSide } from './battleViewerTimeline'
-import type { ArenaEvent } from './types'
+import { FORMATION_BUFF_TO_VFX, FORMATION_PROC_MAP, PILL_BUFF_TO_ITEM, groupCombatEventBatches, resolveRegisteredVfxId } from '../vfx/vfxRouting'
+import { toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
+
+const equipmentTriggers: Readonly<Record<string, string>> = {
+  'equipment.changhu-pendant': 'equip.elei',
+  'equipment.starfall-crown': 'equip.xingyun',
+}
+
+// 血祭与共享触发路由一致，借用血煞的布阵、常驻和爆发三种独立演出。
+const bloodDisk = 'item.xuesha-formation-disk'
+
+function formationFx(id: string | null | undefined) {
+  if (!id?.endsWith('-formation-disk')) return undefined
+  return id === 'item.xueji-formation-disk' ? bloodDisk : id
+}
 
 interface PixelStage {
   measureEl(el: HTMLElement): { x: number; y: number; headY: number; footY: number; w: number; h: number } | null
@@ -76,7 +88,7 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
         for (const buff of state.buffs) {
           if (buff.until <= seconds) continue
           const id = stripPerCasterBuffSuffix(buff.id)
-          keep(FORMATION_BUFF_TO_VFX[id]?.vfxId ?? PILL_BUFF_TO_ITEM[id] ?? id.replace(/^ability-buff:/, ''), id)
+          keep(id === 'formation.xueji' ? bloodDisk : FORMATION_BUFF_TO_VFX[id]?.vfxId ?? PILL_BUFF_TO_ITEM[id] ?? id.replace(/^ability-buff:/, ''), id)
         }
       }
       syncActor(left, 'ally', a)
@@ -86,32 +98,59 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
         active.delete(key)
       }
     },
-    play(events: ArenaEvent[]) {
+    play(events: BattleLine[]) {
       const a = stage.measureEl(left), b = stage.measureEl(right)
       if (!a || !b) return
       const ally = { ...a, id: 'player' }, enemy = { ...b, id: 'enemy:0' }
-      const actions = events.filter(e => !e.sync && (e.abilityId || isBasicAttack(e))).map(toCombatEvent)
-      for (const batch of groupCombatEventBatches(actions)) {
-        const fromA = batch.attackerId === ally.id
-        const caster = fromA ? ally : enemy
-        const primaryTarget = batch.targetIds[0] === ally.id ? ally : enemy
-        animate(fromA ? left : right, batch.abilityId ? 'is-action-cast' : 'is-action-attack')
-        if (primaryTarget !== caster) {
+      const isPortrait = shellEl.clientHeight > shellEl.clientWidth
+      function spawn(id: string, fromA: boolean, toA: boolean, extra: object) {
+        const definition = fx.resolve(id)
+        if (!definition) return
+        const caster = fromA ? ally : enemy, primaryTarget = toA ? ally : enemy
+        stage.spawn(definition, {
+          caster, primaryTarget, targets: [primaryTarget], secondaryTargets: [], allies: [ally], enemies: [enemy],
+          allyCenter: ally, sideCenter: fromA ? enemy : ally, isPortrait,
+          extra: { side: fromA ? 'ally' : 'enemy', attackerKey: caster.id, ...extra },
+        })
+      }
+      // 同刻布阵、反击和汲取可能带相同物品 ID。只合并主动事件，不能把结算回声并进出手批次。
+      const actions = events.flatMap((e, i) => e.kind === 'basic' || e.kind === 'skill' || e.kind === 'item'
+        ? [toCombatEvent(e, i)] : [])
+      const batches = new Map(groupCombatEventBatches(actions).map(batch => [batch.key, batch]))
+      for (const [index, line] of events.entries()) {
+        const batch = batches.get(String(index))
+        if (!batch) {
+          if (line.kind !== 'passive' && line.kind !== 'periodic' && line.kind !== 'reflect' && line.kind !== 'unknown') continue
+          if (line.hit && line.damage > 0) animate(line.toA ? left : right, 'is-hit')
+          // 被动只认专属触发特效，不按来源功法重播，也不走普攻兜底。
+          const id = line.abilityId
+          // 旧战报的血煞汲取也标作阵盘被动，只有对敌段才触发反击。
+          if (!id || line.kind === 'unknown') continue
+          const disk = formationFx(id)
+          const proc = disk ? line.fromA !== line.toA && FORMATION_PROC_MAP[disk]
+            : equipmentTriggers[id] ?? (id.startsWith('trait.') ? id : undefined)
+          if (proc) spawn(proc, line.fromA, line.toA, { crit: line.critical, hit: line.hit, damage: line.damage })
+          continue
+        }
+        const fromA = batch.attackerId === ally.id, toA = batch.targetIds[0] === ally.id
+        const basic = line.kind === 'basic'
+        animate(fromA ? left : right, basic ? 'is-action-attack' : 'is-action-cast')
+        if (toA !== fromA) {
           const timer = window.setTimeout(() => {
             timers.delete(timer)
             animate(fromA ? right : left, batch.anyHit ? 'is-hit' : 'is-dodging')
           }, combatHitDelayMilliseconds(batch))
           timers.add(timer)
         }
-        const id = resolveRegisteredVfxId(batch.abilityId, false, key => Boolean(fx.resolve(key)))
-        stage.spawn(fx.resolve(id), {
-          caster, primaryTarget, targets: [primaryTarget], secondaryTargets: [], allies: [ally], enemies: [enemy],
-          allyCenter: ally, sideCenter: fromA ? enemy : ally, isPortrait: false,
-          extra: {
-            side: fromA ? 'ally' : 'enemy', attackerKey: caster.id,
-            attackVariant: batch.abilityId ? undefined : combos[fromA ? 'player' : 'enemy']++ % 6,
-            crit: batch.anyCrit, hit: batch.anyHit, damage: batch.totalDamage,
-          },
+        // 通用解析器将阵盘 ID 默认视为反击，首次布阵必须直接取原始注册项。
+        const ability = batch.abilityId
+        const id = basic ? 'feedback.attack' : formationFx(ability)
+          ?? resolveRegisteredVfxId(ability, Boolean(line.morphed), key => Boolean(fx.resolve(key)))
+        if (!basic && id === 'feedback.attack') continue
+        spawn(id, fromA, toA, {
+          attackVariant: basic ? combos[fromA ? 'player' : 'enemy']++ % 6 : undefined,
+          crit: batch.anyCrit, hit: batch.anyHit, damage: batch.totalDamage, morphed: line.morphed,
+          broken: line.break, parried: line.parried,
         })
       }
     },

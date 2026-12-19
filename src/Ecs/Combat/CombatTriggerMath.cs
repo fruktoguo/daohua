@@ -24,7 +24,7 @@ public static class CombatTriggerMath
             wave.RecordHeal(context.Encounter, context.Attacker, context.Attacker, DuelRecordEffectKind.HpDrain, rawHeal);
             context.Emit(new CombatEvent(context.AtSeconds, context.Attacker.Id, context.Attacker.Id,
                 0, true, context.AttackStats.DamageKind, context.Attacker.Hitpoints)
-            { AbilityId = context.AbilityId, Healing = rawHeal });
+            { Arena = ArenaBattle.Detail(context.Encounter, "hpDrain"), AbilityId = context.AbilityId, Healing = rawHeal });
             return;
         }
         var healing = Math.Min(context.Attacker.Stats.MaxHitpoints - context.Attacker.Hitpoints, rawHeal);
@@ -36,7 +36,7 @@ public static class CombatTriggerMath
         context.Encounter.ActionRecorder?.RecordHeal(context.Attacker, context.Attacker, DuelRecordEffectKind.HpDrain, healing);
         context.Emit(new CombatEvent(context.AtSeconds, context.Attacker.Id, context.Attacker.Id,
             0, true, context.AttackStats.DamageKind, context.Attacker.Hitpoints)
-        { AbilityId = context.AbilityId, Healing = healing });
+        { Arena = ArenaBattle.Detail(context.Encounter, "hpDrain"), AbilityId = context.AbilityId, Healing = healing });
     }
 
     /// <summary>灵力汲取：命中后按实际伤害从目标灵力池偷取；目标减多少算多少，攻击方只装得下的部分。</summary>
@@ -50,14 +50,26 @@ public static class CombatTriggerMath
             if (drainedWave <= 0) return;
             wave.AddManaDelta(context.Target, -drainedWave);
             wave.AddManaDelta(context.Attacker, drainedWave);
+            if (context.Arena is { } detail)
+            {
+                detail.ManaDrained += drainedWave;
+                // 同刻还可能被抽蓝或支付阵法代价，波末才知道实际溢出。
+                detail.ManaRestored += drainedWave;
+            }
             context.Encounter.ActionRecorder?.RecordMana(context.Attacker, context.Target, DuelRecordEffectKind.ManaDrain, drainedWave);
             return;
         }
         var drained = Math.Min(context.Target.Manapoints, context.Damage * points / 100);
         if (drained <= 0) return;
         context.Target.Manapoints = Math.Max(0, context.Target.Manapoints - drained);
+        var before = context.Attacker.Manapoints;
         context.Attacker.Manapoints = Math.Min(context.Attacker.Stats.MaxManapoints,
             context.Attacker.Manapoints + drained);
+        if (context.Arena is { } arena)
+        {
+            arena.ManaDrained += drained;
+            arena.ManaRestored += context.Attacker.Manapoints - before;
+        }
         context.Encounter.ActionRecorder?.RecordMana(context.Attacker, context.Target, DuelRecordEffectKind.ManaDrain, drained);
     }
 
@@ -81,7 +93,8 @@ public static class CombatTriggerMath
                 damage *= trial.NonCritDamageTakenRatio;
         }
         if (damage <= 0) return;
-        var reflected = CombatDamageSettlement.Apply(context.Encounter, context.Target, context.Attacker, damage).Damage;
+        var arena = ArenaBattle.Detail(context.Encounter, "reflect");
+        var reflected = CombatDamageSettlement.Apply(context.Encounter, context.Target, context.Attacker, damage, arena: arena).Damage;
         if (context.Encounter.ActiveWave is SimultaneousCombatWave wave)
             wave.AddThreatDelta(context.Target, reflected);
         else
@@ -95,6 +108,7 @@ public static class CombatTriggerMath
         context.Emit(new CombatEvent(context.AtSeconds, context.Target.Id, context.Attacker.Id,
             reflected, true, CombatDamageKind.Physical, context.Attacker.Hitpoints)
         {
+            Arena = arena,
             AttackerManapointsAfter = context.Target.Manapoints,
             TargetManapointsAfter = context.Attacker.Manapoints,
             AttackerShieldAfter = context.Target.Shield,
@@ -180,7 +194,8 @@ public static class CombatTriggerMath
             if (damage > 0)
             {
                 var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
-                var settled = CombatDamageSettlement.Apply(encounter, ally, context.Target, damage);
+                var arena = ArenaBattle.Detail(encounter, "passive");
+                var settled = CombatDamageSettlement.Apply(encounter, ally, context.Target, damage, arena: arena);
                 CombatTraitReactions.ApplyRanhun(ally, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
                 if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
                 else ally.Threat += settled.Damage;
@@ -192,7 +207,7 @@ public static class CombatTriggerMath
                 context.Emit(new CombatEvent(context.AtSeconds, ally.Id, context.Target.Id,
                     settled.Damage, true, incomingKind, context.Target.Hitpoints)
                 {
-                    AbilityId = "item.tianlei-formation-disk",
+                    Arena = arena, AbilityId = "item.tianlei-formation-disk",
                     AttackerManapointsAfter = ally.Manapoints,
                     TargetManapointsAfter = context.Target.Manapoints,
                     AttackerShieldAfter = ally.Shield,
@@ -231,7 +246,8 @@ public static class CombatTriggerMath
             if (damage > 0)
             {
                 var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
-                var settled = CombatDamageSettlement.Apply(encounter, ally, context.Target, damage);
+                var arena = ArenaBattle.Detail(encounter, "passive");
+                var settled = CombatDamageSettlement.Apply(encounter, ally, context.Target, damage, arena: arena);
                 var actualDamage = settled.Actual;
                 CombatTraitReactions.ApplyRanhun(ally, context.Target, strikeElement, actualDamage, context.AtSeconds, encounter);
 
@@ -270,7 +286,7 @@ public static class CombatTriggerMath
                 context.Emit(new CombatEvent(context.AtSeconds, ally.Id, context.Target.Id,
                     settled.Damage, true, CombatDamageKind.Physical, context.Target.Hitpoints)
                 {
-                    AbilityId = "item.xuesha-formation-disk",
+                    Arena = arena, AbilityId = "item.xuesha-formation-disk",
                     AttackerManapointsAfter = ally.Manapoints,
                     TargetManapointsAfter = context.Target.Manapoints,
                     AttackerShieldAfter = ally.Shield,
@@ -281,7 +297,7 @@ public static class CombatTriggerMath
                     context.Emit(new CombatEvent(context.AtSeconds, ally.Id, ally.Id,
                         0, true, CombatDamageKind.Physical, ally.Hitpoints)
                     {
-                        AbilityId = "item.xuesha-formation-disk",
+                        Arena = ArenaBattle.Detail(encounter, "hpDrain"), AbilityId = "item.xuesha-formation-disk",
                         Healing = heal,
                         AttackerManapointsAfter = ally.Manapoints,
                         TargetManapointsAfter = ally.Manapoints,
@@ -330,7 +346,8 @@ public static class CombatTriggerMath
                     if (damage > 0)
                     {
                         var wasAttackerAlive = CombatDamageSettlement.IsTargetAlive(encounter, attacker);
-                        var settled = CombatDamageSettlement.Apply(encounter, defender, attacker, damage);
+                        var arena = ArenaBattle.Detail(encounter, "passive");
+                        var settled = CombatDamageSettlement.Apply(encounter, defender, attacker, damage, arena: arena);
                         var dealtDamage = settled.Damage;
                         CombatTraitReactions.ApplyRanhun(defender, attacker, strikeElement, settled.Actual, context.AtSeconds, encounter);
                         if (wave is not null) wave.AddThreatDelta(defender, dealtDamage);
@@ -342,7 +359,7 @@ public static class CombatTriggerMath
                         context.Emit(new CombatEvent(context.AtSeconds, defender.Id, attacker.Id,
                             dealtDamage, true, CombatDamageKind.Physical, attacker.Hitpoints)
                         {
-                            AbilityId = "item.zhenyue-formation-disk",
+                            Arena = arena, AbilityId = "item.zhenyue-formation-disk",
                             AttackerManapointsAfter = defender.Manapoints,
                             TargetManapointsAfter = attacker.Manapoints,
                             AttackerShieldAfter = defender.Shield,
