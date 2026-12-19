@@ -60,6 +60,7 @@ public sealed class PostgresNodeBuildingRepository(NpgsqlDataSource dataSource)
         await using var command = new NpgsqlCommand("""
             SELECT node_id, building_id, level, target_level, started_at_unix_seconds, contributed_materials
             FROM game.node_buildings
+            ORDER BY node_id, building_id
             """, connection);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -931,6 +932,7 @@ public sealed class NodeBuildingRegistry(
     /// <summary>锁内重发单节点快照：复制为不可变数组并递增版本戳，读路径随后零锁可见。</summary>
     private void PublishNode(string nodeId, List<NodeBuildingState> list)
     {
+        list.Sort(static (a, b) => string.CompareOrdinal(a.BuildingId, b.BuildingId));
         var version = _versions.GetValueOrDefault(nodeId) + 1;
         _versions[nodeId] = version;
         var next = new Dictionary<string, NodeBuildingSnapshot>(_snapshot, StringComparer.Ordinal);
@@ -944,6 +946,7 @@ public sealed class NodeBuildingRegistry(
         var next = new Dictionary<string, NodeBuildingSnapshot>(_nodes.Count, StringComparer.Ordinal);
         foreach (var (nodeId, list) in _nodes)
         {
+            list.Sort(static (a, b) => string.CompareOrdinal(a.BuildingId, b.BuildingId));
             var version = _versions.GetValueOrDefault(nodeId) + 1;
             _versions[nodeId] = version;
             next[nodeId] = new NodeBuildingSnapshot(version, list.ToArray());
