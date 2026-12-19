@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArenaActionTrack, ArenaResource, ArenaShieldSquare } from '../components/CombatArena'
-import { RichContentSegmentView } from '../components/EntityReference'
+import { AbilityReference, BuffReference, RichContentSegmentView, TraitReference } from '../components/EntityReference'
 import { FloatingTooltip } from '../components/FloatingPopover'
 import { StatGlyph } from '../components/StatGlyph'
 import { formatNumber } from '../game/format'
@@ -9,7 +9,8 @@ import { DropdownSelect } from '../components/DropdownSelect'
 import { Modal } from '../components/Modal'
 import { UnitNumber } from '../components/UnitNumber'
 import { ItemIcon } from '../components/ItemIcon'
-import { resolveAssetName } from '../game/entityNames'
+import { resolveAssetName, stripPerCasterBuffSuffix } from '../game/entityNames'
+import { combatSourceKind } from '../game/duelRecordFormatter'
 import { useT } from '../i18n'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { useCombatVfxStore, useDocumentVisible } from '../game/combatVfxStore'
@@ -85,16 +86,25 @@ function Stats({ side }: { side: BattleSide }) {
   </div>
 }
 
-const LogLine = memo(function LogLine({ event: e, a, b }: { event: ArenaEvent; a: string; b: string }) {
+function BattleSource({ id }: { id: string }) {
   const t = useT()
+  const baseId = stripPerCasterBuffSuffix(id)
+  switch (combatSourceKind(baseId)) {
+    case 'trait': return <TraitReference traitId={id} />
+    case 'buff': return <BuffReference buffId={baseId} />
+    case 'ability': return <AbilityReference abilityId={id} />
+    case 'item': return <RichContentSegmentView segment={{ type: 'reference', kind: 'item', id, label: resolveAssetName(t, id) }} />
+  }
+}
+
+const LogLine = memo(function LogLine({ event: e, a, b }: { event: ArenaEvent; a: string; b: string }) {
   const actor = (left: boolean) => <RichContentSegmentView segment={{ type: 'reference', kind: 'character',
     id: left ? 'player' : 'enemy:0', label: left ? a : b }} />
   return <div className="bv-log-line">
     <time>{clock(e.time)}</time>
     <span className={`log-message ${e.fromA ? 'bv-from-left' : 'bv-from-right'}`}>
       {actor(e.fromA)}
-      {!e.sync && (e.abilityId ? <RichContentSegmentView segment={{ type: 'reference',
-        kind: e.abilityId.startsWith('item.') ? 'item' : 'ability', id: e.abilityId, label: resolveAssetName(t, e.abilityId) }} />
+      {!e.sync && (e.abilityId ? <BattleSource id={e.abilityId} />
         : e.fromA !== e.toA && <span className="log-reference"><StatGlyph glyph="phys-atk" size={12} />普攻</span>)}
       {e.fromA !== e.toA && <>→{actor(e.toA)}</>}
       {!e.sync && !e.hit ? <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id: 'dodge', label: '闪避' }} />

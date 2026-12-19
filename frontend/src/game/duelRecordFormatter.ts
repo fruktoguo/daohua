@@ -156,6 +156,14 @@ function resolveDamageTypeLabel(damageKind: number | undefined, element: number 
   }
 }
 
+/** 观战事件只有来源标识，斗法记录还可按目录识别无前缀的实体。 */
+export function combatSourceKind(id: string) {
+  if (id.startsWith('item.') || id.startsWith('equipment.')) return 'item'
+  if (id.startsWith('trait.')) return 'trait'
+  if (id === 'status.shield' || id.startsWith('buff.') || id.startsWith('formation.') || id.startsWith('ability-buff:')) return 'buff'
+  return 'ability'
+}
+
 function buildEntitySegment(
   defId: string,
   catalog: DuelRecordCatalog,
@@ -163,6 +171,7 @@ function buildEntitySegment(
   overrideLabel?: string | null,
 ): LogSegment {
   const baseDefId = stripPerCasterBuffSuffix(defId)
+  const kind = combatSourceKind(baseDefId)
   const ability = catalog.abilities.find(a => a.abilityId === defId)
   if (ability) {
     const localizedOverride = overrideLabel
@@ -183,7 +192,7 @@ function buildEntitySegment(
   const safeOverride = !isExternalLocaleActive() ? (overrideLabel || undefined) : undefined
   const item = catalog.items.find(i => i.itemId === defId)
   const equipment = catalog.equipment?.find(eq => eq.equipmentId === defId)
-  if (item || equipment || defId.startsWith('item.') || defId.startsWith('equipment.')) {
+  if (item || equipment || kind === 'item') {
     return {
       type: 'reference',
       kind: 'item',
@@ -192,7 +201,7 @@ function buildEntitySegment(
     }
   }
   const trait = catalog.traits?.[defId]
-  if (trait || defId.startsWith('trait.')) {
+  if (trait || kind === 'trait') {
     return {
       type: 'reference',
       kind: 'trait',
@@ -201,13 +210,7 @@ function buildEntitySegment(
     }
   }
   const buff = catalog.buffs?.find(b => b.buffId === baseDefId || b.buffId === defId)
-  if (
-    buff
-    || baseDefId === 'status.shield'
-    || baseDefId.startsWith('buff.')
-    || baseDefId.startsWith('formation.')
-    || baseDefId.startsWith('ability-buff:')
-  ) {
+  if (buff || kind === 'buff') {
     let fallbackLabel: string | undefined
     if (baseDefId.startsWith('ability-buff:')) {
       const raw = baseDefId.slice(13)
