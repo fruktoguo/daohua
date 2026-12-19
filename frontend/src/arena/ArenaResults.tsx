@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CharacterAvatar } from '../components/CharacterAvatar'
 import { DropdownSelect } from '../components/DropdownSelect'
 import { ItemIcon } from '../components/ItemIcon'
@@ -8,10 +8,12 @@ import { ValuationDisplay } from '../components/ValuationDisplay'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { useSocialStore } from '../game/socialStore'
 import { useT, type TFunction } from '../i18n'
-import { schedule, standings, startTime, watchable, liveStream } from './arenaModel'
+import { schedule, standings, startTime, watchable, liveStream, spotlight } from './arenaModel'
 import { useArenaQuery } from './arenaShared'
 import { BattleViewer } from './BattleViewer'
-import type { ArenaCup, ArenaHome, ArenaReplay, Fighter } from './types'
+import { ArenaProfileButton } from './ArenaProfile'
+import { ArenaDraw } from './ArenaDraw'
+import type { ArenaCup, ArenaHome, ArenaMatch, ArenaReplay, Fighter } from './types'
 
 export type ResultTab = 'schedule' | 'mine' | 'bracket' | 'places' | 'history' | 'honors'
 type Fixture = ReturnType<typeof schedule>[number]
@@ -20,11 +22,56 @@ function label(cup: ArenaCup, t: TFunction) {
   return `${cup.date} · ${cup.realm ? `${t('social.arena.realm')} · ${cup.group}` : t('social.arena.world')}`
 }
 
+function MatchClock({ now, match }: { now: number; match: ArenaMatch }) {
+  const t = useT()
+  const [clock, setClock] = useState(now)
+  useEffect(() => {
+    const start = performance.now()
+    setClock(now)
+    if (match.winner) return
+    const id = window.setInterval(() => setClock(now + performance.now() - start), 1000)
+    return () => window.clearInterval(id)
+  }, [now, match.winner])
+  if (match.winner) return <time>{startTime(match.startMs)} · {t('social.arena.finished')}</time>
+  const seconds = Math.max(0, Math.floor((match.live ? clock - match.startMs : match.startMs - clock) / 1000))
+  const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(v => String(v).padStart(2, '0')).join(':')
+  return <time>{t(match.live ? 'social.arena.elapsed' : 'social.arena.countdown', { time })}</time>
+}
+
+export function Spotlight({ home, playerId, openSchedule }: { home: ArenaHome; playerId: string; openSchedule: (key: string) => void }) {
+  const t = useT()
+  const [watch, setWatch] = useState<Fixture>()
+  const fixture = useMemo(() => spotlight(home.cups, playerId), [home.cups, playerId])
+  if (!fixture) return null
+  const { cup, match } = fixture
+  function portrait(id: string, flipped: boolean) {
+    const p = cup.players.find(f => f.id === id)!
+    return <div className={flipped ? 'ar-red' : 'ar-blue'}>
+      <CharacterAvatar actorId={resolvePlayerActorId(p.avatar)} name={p.name} isFlipped={flipped} />
+      <div><strong>{p.name}</strong><small>{p.realm}</small><ValuationDisplay valuation={p.score} /></div>
+    </div>
+  }
+  return <section className="ar-focus">
+    <header className="arena-line"><strong>{t('social.arena.spotlight')}</strong><span>{label(cup, t)} · {match.round}</span>
+      {(match.a === playerId || match.b === playerId) && watchable(match) && <ArenaProfileButton cup={cup.key} match={match.key} />}
+      <button type="button" onClick={() => openSchedule(cup.key)}>{t('social.arena.schedule')}</button></header>
+    {portrait(match.a, false)}
+    <div className="ar-versus">
+      <b>VS</b><strong>{match.winsA} : {match.winsB}</strong>
+      <MatchClock now={home.nowMs} match={match} />
+      {watchable(match) && <button type="button" className={match.live ? 'ar-live' : ''} onClick={() => setWatch(fixture)}>
+        {t(match.live ? 'social.arena.live' : 'social.arena.replay')}</button>}
+    </div>
+    {portrait(match.b, true)}
+    {watch && <MatchViewer fixture={watch} onClose={() => setWatch(undefined)} />}
+  </section>
+}
+
 function Competitor({ fighter, me }: { fighter: Fighter; me: boolean }) {
   const t = useT()
   return <button type="button" className="arena-person" onClick={() => useSocialStore.getState().requestPlayerCard(fighter.id)}>
     <CharacterAvatar actorId={resolvePlayerActorId(fighter.avatar)} role="player" name={fighter.name} style={{ width: 28, height: 28 }} />
-    {fighter.name}{me && <strong>{t('social.arena.me')}</strong>}
+    <span>{fighter.name}</span>{me && <strong>{t('social.arena.me')}</strong>}
   </button>
 }
 
@@ -34,7 +81,7 @@ export function ArenaResults({ tab, home, playerId, cupKey, selectCup, navigate 
 }) {
   const t = useT()
   const cups = useMemo(() => [...home.cups].sort((a, b) => b.date.localeCompare(a.date)), [home.cups])
-  const selected = cups.find(c => c.key === cupKey) ?? cups[0]
+  const selected = cups.find(c => c.key === cupKey) ?? cups.find(c => !c.finished && c.players.some(p => p.id === playerId)) ?? cups[0]
   const players = useMemo(() => {
     const names = new Map<string, Fighter>()
     for (const c of cups) for (const p of c.players) if (!names.has(p.id)) names.set(p.id, p)
@@ -48,6 +95,7 @@ export function ArenaResults({ tab, home, playerId, cupKey, selectCup, navigate 
   const rounds = [...new Set(fixtures.map(f => f.match.round))]
   const visible = fixtures.filter(({ match }) => (!round || round === match.round)
     && (!status || status === (match.live ? 'live' : match.winner ? 'finished' : 'upcoming')))
+    .sort((a, b) => Number(b.match.live) - Number(a.match.live))
   const playable = visible.filter(f => watchable(f.match))
   const current = watch ? playable.findIndex(f => f.cup.key === watch.cup.key && f.match.key === watch.match.key) : -1
   const showCup = (cup: ArenaCup, page: ResultTab) => { selectCup(cup.key); navigate(page) }
@@ -55,12 +103,12 @@ export function ArenaResults({ tab, home, playerId, cupKey, selectCup, navigate 
   const records = cups.filter(c => c.finished && (tab !== 'honors' || Object.values(c.places).includes(1)))
   const places = selected && tab === 'places' ? standings(selected) : []
   if (tab === 'history' || tab === 'honors') return <>
-    {tab === 'honors' && <section className="party-card">
+    {tab === 'honors' && <section className="ar-hall">
       <h3>{t('social.arena.currentTitles')}</h3>
       {!titles.length && <small>{t('social.arena.none')}</small>}
       {titles.map(([id, list]) => {
         const player = players.get(id)
-        return <div className="arena-line" key={id}>
+        return <div className="arena-line ar-laureate" key={id}>
           {player && <Competitor fighter={player} me={player.id === playerId} />}
           {list.map(title => <span className="jindan-title-badge" key={title}>{title}</span>)}
         </div>
@@ -70,7 +118,7 @@ export function ArenaResults({ tab, home, playerId, cupKey, selectCup, navigate 
     {!records.length && <small>{t('social.arena.none')}</small>}
     {records.map(c => {
       const champion = c.players.find(p => c.places[p.id] === 1)
-      return <div key={c.key} className="arena-line arena-record">
+      return <div key={c.key} className="arena-line arena-record ar-archive">
         <strong>{label(c, t)}</strong>
         {champion && <>{t('social.arena.champion')}<Competitor fighter={champion} me={champion.id === playerId} /></>}
         {c.places[playerId] > 0 && <span>{t('social.arena.me')} · {t('social.arena.rank', { rank: c.places[playerId] })}</span>}
@@ -81,51 +129,55 @@ export function ArenaResults({ tab, home, playerId, cupKey, selectCup, navigate 
     })}
   </>
   if (!selected) return <small>{t('social.arena.empty')}</small>
-  const selectedPlayers = new Map(selected.players.map(p => [p.id, p]))
-  const seedNumbers = new Map(cups.map(c => [c.key, new Map(c.players.map((p, i) => [p.id, i + 1]))]))
+  const rosters = new Map((tab === 'mine' ? cups : [selected]).map(c => [c.key, new Map(c.players.map((p, i) => [p.id, { fighter: p, seed: i + 1 }]))]))
   function row(f: Fixture) {
     const { match, cup } = f
-    const lookup = tab === 'mine' ? players : selectedPlayers
-    const a = lookup.get(match.a), b = lookup.get(match.b)
-    const seedLabel = (fighter?: Fighter) => fighter ? `#${seedNumbers.get(cup.key)?.get(fighter.id)} ${fighter.name}` : t('social.arena.pending')
-    const mine = match.a === playerId || match.b === playerId
-    return <div key={`${cup.key}:${match.key}`} className={`arena-match${mine ? ' is-mine' : ''}`}>
-      <span>{tab === 'mine' && `${label(cup, t)} · `}{startTime(match.startMs)} · {match.round} · {t(`social.arena.best${match.bestOf}`)}</span>
-      <div className="arena-pair">
-        <strong className={match.winner === match.a ? 'tone-gold' : ''}>{seedLabel(a)}</strong>
-        <b>{match.live || match.winner ? `${match.winsA} : ${match.winsB}` : 'VS'}</b>
-        <strong className={match.winner === match.b ? 'tone-gold' : ''}>{seedLabel(b)}</strong>
+    const lookup = rosters.get(cup.key)!
+    const seat = (id: string, side: string) => {
+      const seat = lookup.get(id)
+      return <div className={`${side}${match.winner === id && id ? ' ar-won' : ''}`}>
+        {seat ? <><small>#{seat.seed}</small><Competitor fighter={seat.fighter} me={id === playerId} /></> : t('social.arena.pending')}
       </div>
-      <button type="button" disabled={!watchable(match)} onClick={() => setWatch(f)}>
+    }
+    const mine = match.a === playerId || match.b === playerId
+    return <article key={`${cup.key}:${match.key}`} className={`arena-match${mine ? ' is-mine' : ''}${match.live ? ' is-live' : ''}`}>
+      <header className="arena-line"><time>{startTime(match.startMs)}</time>{tab === 'mine' && label(cup, t)} <b>{match.round}</b> <small>{t(`social.arena.best${match.bestOf}`)}</small></header>
+      <div className="arena-pair">
+        {seat(match.a, 'ar-blue')}
+        <b>{match.live || match.winner ? `${match.winsA} : ${match.winsB}` : 'VS'}</b>
+        {seat(match.b, 'ar-red')}
+      </div>
+      <footer className="arena-line">
+      {mine && watchable(match) && <ArenaProfileButton cup={cup.key} match={match.key} />}
+      {tab === 'mine' && <button type="button" onClick={() => showCup(cup, 'bracket')}>{t('social.arena.bracket')}</button>}
+      <button type="button" className={match.live ? 'ar-live' : ''} disabled={!watchable(match)} onClick={() => setWatch(f)}>
         {match.live ? t('social.arena.live') : match.winner ? t('social.arena.replay') : t('social.arena.upcoming')}
       </button>
-    </div>
+      </footer>
+    </article>
   }
   return <>
-    {tab !== 'mine' && <div className="arena-line">
+    {tab !== 'mine' && <div className="arena-line ar-filters">
       <DropdownSelect label={t('social.arena.cup')} value={selected.key} options={cups.map(c => ({ id: c.key, label: label(c, t) }))}
         onSelect={key => { setRound(''); setStatus(''); selectCup(key) }} />
       {tab === 'schedule' && <DropdownSelect label={t('social.arena.schedule')} value={status} onSelect={setStatus}
-        options={[{ id: '', label: '全部状态' }, ...['live', 'upcoming', 'finished'].map(id => ({ id, label: t(`social.arena.${id}`) }))]} />}
+        options={[{ id: '', label: t('social.arena.allStatus') }, ...['live', 'upcoming', 'finished'].map(id => ({ id, label: t(`social.arena.${id}`) }))]} />}
       {tab === 'schedule' && <DropdownSelect label={t('social.arena.all')} value={round} onSelect={setRound}
         options={[{ id: '', label: t('social.arena.all') }, ...rounds.map(r => ({ id: r, label: r }))]} />}
-      {selected.finished && <small>{t('social.arena.finished')}</small>}
+      <small>{t('social.arena.totalPlayers', { count: selected.players.length })} · {t(selected.finished ? 'social.arena.finished' : 'social.arena.inProgress')}</small>
       {tab !== 'places' && <button type="button" onClick={() => showCup(selected, 'places')}>{t('social.arena.places')}</button>}
       {tab !== 'bracket' && <button type="button" onClick={() => showCup(selected, 'bracket')}>{t('social.arena.bracket')}</button>}
       {tab !== 'schedule' && <button type="button" onClick={() => showCup(selected, 'schedule')}>{t('social.arena.schedule')}</button>}
     </div>}
     {tab === 'places' ? <>
       {!places.length && <small>{selected.finished ? t('social.arena.none') : t('social.arena.noPlaces')}</small>}
-      {places.map(player => <div className="arena-line arena-record" key={player.id}>
+      {places.map(player => <div className={`arena-line arena-record ar-placement${player.id === playerId ? ' is-mine' : ''}`} data-place={selected.places[player.id]} key={player.id}>
         <strong>{t('social.arena.rank', { rank: selected.places[player.id] })}</strong>
         <Competitor fighter={player} me={player.id === playerId} />
         {player.realm}<ValuationDisplay valuation={player.score} />
       </div>)}
-    </> : !visible.length ? <small>{t('social.arena.empty')}</small> : tab === 'bracket'
-      ? <div className="arena-bracket">{rounds.map(r => <section key={r} className="party-card"><h3>{r}</h3>
-        {visible.filter(f => f.match.round === r).map(row)}
-      </section>)}</div>
-      : <div>{visible.map(row)}</div>}
+    </> : tab === 'bracket' ? <ArenaDraw key={selected.key} cup={selected} playerId={playerId} onWatch={match => setWatch({ cup: selected, match })} />
+      : !visible.length ? <small>{t('social.arena.empty')}</small> : <div className="ar-fixtures">{visible.map(row)}</div>}
     {watch && <MatchViewer key={`${watch.cup.key}:${watch.match.key}`} fixture={watch}
       onPrev={current > 0 ? () => setWatch(playable[current - 1]) : undefined}
       onNext={current >= 0 && current + 1 < playable.length ? () => setWatch(playable[current + 1]) : undefined}

@@ -10,7 +10,7 @@ using Server.Clean;
 namespace Server;
 
 /// <summary>单实例定时推进。报名与截止共用写闸门；战斗和回放不持有玩家写锁。发布后的赛季快照不再原地修改。</summary>
-internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles battles, TimeProvider clock,
+internal sealed partial class ArenaRuntime(PostgresArenaRepository store, ArenaBattles battles, TimeProvider clock,
     ILogger<ArenaRuntime> logger, Server.Clean.Social.MailRuntime mail) : BackgroundService
 {
     private readonly SemaphoreSlim writes = new(1);
@@ -52,6 +52,8 @@ internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles b
                 else if (key.StartsWith("closed:")) closed[key[7..]] = Parse<Dictionary<Guid,string>>(json);
                 else if (key.StartsWith("cup:")) seasons[key[4..]] = Parse<ArenaSeason>(json);
             }
+            foreach (var season in seasons.Values.Where(s => !s.Finished && s.Day == ArenaDay.Upcoming(clock.GetUtcNow(), s.Day.Realm)))
+                await LockGrowthAsync(season.Day, season.Mirrors.Keys.Select(id => signups[(Guid.Parse(id), season.Day.Realm)]), ct);
             ready = true;
         }
         var instant = clock.GetUtcNow();
@@ -61,9 +63,13 @@ internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles b
             var day = ArenaDay.Upcoming(instant, realm);
             if (now >= day.Cutoff && !closed.ContainsKey(day.Date)) await CloseAsync(day, ct);
         }
-        foreach (var season in seasons.Values.Where(x => !x.Finished && x.AdvanceAt <= now))
+        // 同时开赛的各境界一起取快照，不能让后处理的组在前一组战斗计算期间换装。
+        var due = seasons.Values.Where(x => !x.Finished && x.AdvanceAt <= now).ToArray();
+        var snapshots = due.SelectMany(s => s.Fixtures).Where(f => !f.Sealed && f.Scores.Length == 0 && f.Pair.StartMs <= now)
+            .SelectMany(f => new[] { f.Pair.A, f.Pair.B }).Distinct().ToDictionary(key => key, key => battles.Snapshot(Guid.Parse(key)));
+        foreach (var season in due)
         {
-            try { await AdvanceAsync(season, now, ct); }
+            try { await AdvanceAsync(season, now, snapshots, ct); }
             catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "推进赛事 {Cup} 失败", season.Key); }
         }
     }
@@ -74,12 +80,12 @@ internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles b
         try
         {
             Dictionary<Guid,string> errors = [];
-            var entrants = signups.Values.Where(s => s.Entry.Realm == day.Realm && s.Enters(day.Date)).ToArray();
+            var entrants = await LockGrowthAsync(day, signups.Values.Where(s => s.Entry.Realm == day.Realm && s.Enters(day.Date)), ct);
             // 同步部分先取在线快照，离线装载限制并发，避免报名高峰用尽连接池。
             var frozen = new ConcurrentBag<ArenaMirror>();
             await Parallel.ForEachAsync(entrants, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (s, token) =>
             {
-                try { frozen.Add(await battles.CaptureAsync(s.Owner, s.Entry.PresetId, token)); }
+                try { frozen.Add(await battles.CaptureAsync(s.Owner, s.Entry.PresetId, token, growth: s.Growth)); }
                 catch (Exception ex) when (ex is ArenaError or DomainException) { lock (errors) errors[s.Owner] = ex.Message; }
             });
             foreach (var pool in frozen.GroupBy(x => day.Realm ? x.Fighter.Realm : "天下第一大会"))
@@ -99,7 +105,7 @@ internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles b
         seasons[season.Key] = season;
     }
 
-    private async Task AdvanceAsync(ArenaSeason season, long now, CancellationToken ct)
+    private async Task AdvanceAsync(ArenaSeason season, long now, Dictionary<string,PlayerRuntimeSnapshot?> snapshots, CancellationToken ct)
     {
         var plan = season.Plan(now);
         if (plan.Finished)
@@ -116,7 +122,16 @@ internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles b
             return;
         }
         var existing = season.Fixtures.ToDictionary(x => x.Pair.Key);
-        var newPairs = plan.Matches.Where(p => !existing.ContainsKey(p.Key)).ToArray();
+        var scheduled = plan.Matches.Select(p => existing.GetValueOrDefault(p.Key) ?? new ArenaFixture(p, [])).ToArray();
+        var due = scheduled.Where(f => f.Scores.Length == 0 && f.Pair.StartMs <= now).ToArray();
+        if (due.Any(f => !f.Sealed))
+        {
+            // 先持久化本轮参赛镜像。若生成剧本中断，重启不得再读取已变化的本体。
+            season = await SealAsync(season, scheduled, due, snapshots, ct);
+            await SaveSeasonAsync(season, ct);
+        }
+        var newPairs = due.Select(f => f.Pair).ToArray();
+        existing = scheduled.ToDictionary(f => f.Pair.Key);
         var fixtures = new ConcurrentDictionary<string,ArenaFixture>(existing);
         await Parallel.ForEachAsync(newPairs, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = 2 }, async (pair, token) =>
         {
@@ -127,15 +142,19 @@ internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles b
             if (stored is not null) replay = Parse<ArenaReplayDto>(stored);
             else
             {
-                replay = battles.Fight(season.Mirrors[pair.A], season.Mirrors[pair.B], pair.Round, pair.BestOf, pair.StartMs, Random.Shared.NextInt64());
-                await store.SaveReplayAsync(key, Json(replay), token);
+                var a = season.Mirrors[pair.A];
+                var b = season.Mirrors[pair.B];
+                replay = battles.Fight(a, b, pair.Round, pair.BestOf, pair.StartMs, Random.Shared.NextInt64());
+                await store.SaveReplayAsync(key, Json(replay), token, Json(new Dictionary<string, ArenaProfileDto?>
+                    { [pair.A] = a.Profile, [pair.B] = b.Profile }));
             }
-            fixtures[pair.Key] = new(pair, replay.Games.Select(g => new ArenaScore(g.StartMs + (long)Math.Ceiling(g.Seconds * 1000), g.Winner)).ToArray());
+            fixtures[pair.Key] = existing[pair.Key] with { Scores = replay.Games.Select(g => new ArenaScore(g.StartMs + (long)Math.Ceiling(g.Seconds * 1000), g.Winner)).ToArray() };
         });
         var ordered = plan.Matches.Select(p => fixtures[p.Key]).ToArray();
         // 同轮所有对战结束后一次生成下一轮，避免每场完赛重复重排整张海选签表。
-        var pending = ordered.Where(f => f.End > now).GroupBy(f => f.Pair.StartMs).OrderBy(g => g.Key).FirstOrDefault();
-        var next = pending?.Max(x => x.End) ?? now;
+        var pending = ordered.Where(f => f.Scores.Length > 0 && f.End > now).GroupBy(f => f.Pair.StartMs).OrderBy(g => g.Key).FirstOrDefault();
+        var upcoming = ordered.Where(f => f.Scores.Length == 0).Select(f => f.Pair.StartMs).DefaultIfEmpty(long.MaxValue).Min();
+        var next = newPairs.Any(p => fixtures[p.Key].End <= now) ? now : Math.Min(upcoming, pending?.Max(x => x.End) ?? long.MaxValue);
         await SaveSeasonAsync(season with { Fixtures = ordered, Places = plan.Places, AdvanceAt = next }, ct);
     }
 
@@ -144,15 +163,26 @@ internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles b
         RequireReady();
         var day = ArenaDay.Upcoming(clock.GetUtcNow(), entry.Realm);
         if (entry.PresetId is null || entry.PresetId.Length > 36) throw new ArenaError("请选择有效配装");
-        if (entry.Enrolled) await battles.CaptureAsync(id, entry.PresetId, ct);
         await writes.WaitAsync(ct);
         try
         {
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-            if (entry.Date != day.Date || now < day.Open || now >= day.Cutoff || closed.ContainsKey(day.Date)) throw new ArenaError("当前不在报名时间内");
-            var item = new ArenaSignup(id, entry);
-            await store.SaveAsync($"signup:{id:D}:{entry.Realm}", Json(item), ct);
-            signups[(id, entry.Realm)] = item;
+            if (entry.Date != day.Date || now < day.Open) throw new ArenaError("当前不在报名时间内");
+            signups.TryGetValue((id, entry.Realm), out var previous);
+            var growth = previous?.Entry.Date == day.Date ? previous.Growth : null;
+            var afterCutoff = now >= day.Cutoff;
+            if (afterCutoff && (!entry.Enrolled || previous?.Enters(day.Date) != true || entry.Auto != previous.Entry.Auto
+                || Active(day, id)?.CanChange(id.ToString(), now) != true)) throw new ArenaError("本场已锁定或报名已截止");
+            if (entry.Enrolled)
+            {
+                growth ??= await battles.GrowthAsync(id, ct);
+                CheckRealm(day, id, growth);
+                await battles.CaptureAsync(id, entry.PresetId, ct, growth: growth);
+            }
+            now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+            if (afterCutoff ? Active(day, id)?.CanChange(id.ToString(), now) != true : now >= day.Cutoff)
+                throw new ArenaError("本场已锁定或报名已截止");
+            await SaveSignupAsync(new(id, entry, growth), ct);
         }
         finally { writes.Release(); }
     }
@@ -179,18 +209,23 @@ internal sealed class ArenaRuntime(PostgresArenaRepository store, ArenaBattles b
             var enrolled = item?.Enters(day.Date) == true;
             var error = "";
             ArenaFighterDto? preview = null;
-            if (closed.TryGetValue(day.Date, out var errors))
+            var active = Active(day, id);
+            var locked = active?.Locked(id.ToString(), now);
+            var change = active?.CanChange(id.ToString(), now) == true;
+            if (closed.TryGetValue(day.Date, out var errors) && !change)
             {
-                error = errors.GetValueOrDefault(id, "");
-                preview = seasons.Values.Where(x => x.Day == day).SelectMany(x => x.Players).FirstOrDefault(x => x.Id == id.ToString("D"));
+                error = locked?.Warning(id.ToString()) ?? errors.GetValueOrDefault(id, "");
+                preview = active?.Mirrors[id.ToString()].Fighter ?? seasons.Values.Where(x => x.Day == day).SelectMany(x => x.Players).FirstOrDefault(x => x.Id == id.ToString("D"));
             }
             else
             {
-                try { preview = (await battles.CaptureAsync(id, preset, ct)).Fighter; }
+                try { preview = (await PreviewAsync(id, realm, preset, ct)).Fighter; }
                 catch (Exception ex) when (ex is ArenaError or DomainException) { error = ex.Message; }
             }
             entries.Add(new(realm, day.Date, day.Cutoff, signups.Values.Count(x => x.Entry.Realm == realm && x.Enters(day.Date)) - (errors?.Count ?? 0),
-                enrolled && (now < day.Cutoff || error == ""), item?.Entry.Auto == true, preset, error, preview));
+                enrolled && errors?.ContainsKey(id) != true, item?.Entry.Auto == true, preset, error, preview,
+                change, locked is not null,
+                item?.Entry.Date == day.Date && item.Growth is not null));
         }
         var cups = seasons.Values.OrderByDescending(s => s.Day.Midnight).ThenBy(s => s.Group, StringComparer.Ordinal).Select(s => s.Public(now)).ToArray();
         return new(now, [.. entries], cups, Titles());

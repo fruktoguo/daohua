@@ -258,11 +258,13 @@ function Playback({ replay }: { replay: ArenaReplay }) {
 }
 
 export function BattleViewer({ replay, onClose, onPrev, onNext }: ViewerProps) {
+  const t = useT()
   const title = useId()
   const [full, setFull] = useState(false)
   const key = `${replay.a.id}:${replay.b.id}:${replay.round}:${replay.games[0]?.startMs}`
   return <Modal open size="large" className={`battle-viewer${full ? ' bv-full' : ''}`} labelledBy={title} onClose={onClose}>
-    <header className="bv-row">
+    <header className="bv-row bv-cast-head">
+      <span className={replay.finished ? 'bv-replay-tag' : 'bv-live-tag'}>{t(replay.finished ? 'social.arena.replay' : 'social.arena.live')}</span>
       <strong id={title}>{replay.round} · {replay.bestOf}局{Math.ceil(replay.bestOf / 2)}胜</strong>
       {onPrev && <button type="button" onClick={onPrev}>上一场</button>}
       {onNext && <button type="button" onClick={onNext}>下一场</button>}

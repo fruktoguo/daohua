@@ -21,8 +21,10 @@ internal static class ArenaEndpoints
         });
         group.MapGet("", (ClaimsPrincipal user, ArenaRuntime arena, CancellationToken ct) => arena.HomeAsync(Caller(user), ct));
         group.MapGet("/titles", (ArenaRuntime arena) => arena.Titles());
-        group.MapGet("/preview", async (string presetId, ClaimsPrincipal user, ArenaBattles battles, CancellationToken ct) =>
-            (await battles.CaptureAsync(Caller(user), presetId, ct)).Fighter);
+        group.MapGet("/preview", async (string presetId, bool realm, ClaimsPrincipal user, ArenaRuntime arena, CancellationToken ct) =>
+            (await arena.PreviewAsync(Caller(user), realm, presetId, ct)).Fighter);
+        group.MapGet("/profile", (bool? realm, string? presetId, string? cup, string? match, ClaimsPrincipal user, ArenaRuntime arena, CancellationToken ct) =>
+            arena.ProfileAsync(Caller(user), realm, presetId, cup, match, ct));
         group.MapPost("/entry", async (ArenaRegistrationDto entry, ClaimsPrincipal user, ArenaRuntime arena, CancellationToken ct) =>
         {
             await arena.RegisterAsync(Caller(user), entry, ct);

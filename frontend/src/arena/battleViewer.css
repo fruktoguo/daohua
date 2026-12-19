@@ -123,3 +123,32 @@
   .battle-viewer .bv-rounds { min-height: 26px; }
   .battle-viewer .bv-row button { min-height: 24px; }
 }
+
+/* 观战转播外框与赛程红蓝席位同色；资源和出手层仍复用详情组件。 */
+.modal-shell.battle-viewer {
+  border: 1px solid #c5a36d; box-shadow: inset 0 0 0 4px #171917,inset 0 0 0 5px #d9bd7a38,0 12px 60px #0009;
+  background: radial-gradient(ellipse at 0 0,#203a47,transparent 42%),radial-gradient(ellipse at 100% 0,#472824,transparent 42%),#111a1d;
+  color: #ebe4d3;
+}
+.bv-cast-head { border-bottom: 1px solid #d9bd7a42; padding-bottom: 5px; }
+.bv-cast-head strong { font-family: 'STKaiti','KaiTi',serif; font-size: 16px; letter-spacing: .08em; }
+.bv-live-tag, .bv-replay-tag { font-size: 11px; padding: 2px 6px; background: #972e25; color: #fff1dc; border-radius: 2px; }
+.bv-replay-tag { color: #a0e7cc; background: #17433d; }
+.bv-live-tag::before { content: ''; width: 6px; height: 6px; display: inline-block; margin: 0 4px 1px 0; border-radius: 50%; background: #fff; animation: ar-beat 1.5s ease-out infinite; }
+.battle-viewer .bv-field {
+  border: 1px solid #bf9e6b55;
+  background: linear-gradient(90deg,#12457a55,transparent 43%,transparent 57%,#71282055),linear-gradient(#081417c9,#0c1821b5 68%,#10151bf5),url('../assets/scenes/daohua-pure-bg-2.webp') center / cover;
+}
+.bv-name { padding: 3px 6px; border-left: 2px solid #92cdff; background: linear-gradient(90deg,#357ec96b,transparent); }
+.bv-side:last-child .bv-name { border-color: #ff9985; background: linear-gradient(90deg,#b143366b,transparent); }
+.bv-name strong { color: #c0e6ff; }
+.bv-side:last-child strong { color: #ffbeac; }
+.battle-viewer .bv-log { border-block: 1px solid #c6aa6940; background: #080f137a; }
+.battle-viewer .bv-log time { color: #c8b790; }
+@media(max-height:540px) and (orientation:landscape) {
+  .battle-viewer .bv-field { height: clamp(66px,100dvh - 279px,38dvh); }
+  .bv-cast-head { padding-bottom: 0; }
+  .bv-name { padding-block: 0; }
+}
+@media(max-width:720px) { .bv-cast-head strong { font-size: 13px; } }
+@media(prefers-reduced-motion:reduce) { .bv-live-tag::before { animation: none; } }

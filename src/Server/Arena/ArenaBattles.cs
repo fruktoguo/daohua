@@ -12,54 +12,84 @@ using Server.Clean.Social;
 
 namespace Server;
 
-internal sealed record ArenaMirror(ArenaFighterDto Fighter, DuelCombatant Unit);
+internal sealed record ArenaMirror(ArenaFighterDto Fighter, DuelCombatant Unit, ArenaProfileDto? Profile = null);
 internal sealed class ArenaError(string message) : Exception(message);
 
 /// <summary>名片查阅授权不是模拟授权；不装载离线角色，不将镜像交给网络层。</summary>
 internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepository sections,
     IAssetBalanceRepository balances, GameDataCatalog catalog, EcsGameRuntime ecs)
 {
+    private async Task<PlayerAggregateState> ReadStoredAsync(Guid id, CancellationToken ct)
+    {
+        var bundle = await sections.LoadAsync(id, ct) ?? throw new ArenaError("修士不存在");
+        return bundle.Head.StateVersion > 0 || bundle.Sections.Count > 0
+            ? SectionCodec.DecodeAggregate(bundle)
+            : PlayerAggregate.Create(new PlayerId(id), new AccountId(bundle.Identity.AccountId), bundle.Identity.DisplayName,
+                bundle.Identity.CreatedAt, catalog.Fingerprint).ExportState();
+    }
+
     private async Task<PlayerAggregateState> ReadAsync(Guid id, CancellationToken ct)
     {
         if (runtime.TryGetLoaded(id) is { } current) return current.State;
-        var bundle = await sections.LoadAsync(id, ct) ?? throw new ArenaError("修士不存在");
-        return runtime.TryGetLoaded(id)?.State ?? (bundle.Head.StateVersion > 0 || bundle.Sections.Count > 0
-            ? SectionCodec.DecodeAggregate(bundle)
-            : PlayerAggregate.Create(new PlayerId(id), new AccountId(bundle.Identity.AccountId), bundle.Identity.DisplayName,
-                bundle.Identity.CreatedAt, catalog.Fingerprint).ExportState());
+        var state = await ReadStoredAsync(id, ct);
+        return runtime.TryGetLoaded(id)?.State ?? state;
     }
 
     public async Task<bool> AllowedAsync(Guid id, CancellationToken ct) => (await ReadAsync(id, ct)).Settings.PublicLoadoutVisible;
 
-    public async Task<ArenaMirror> CaptureAsync(Guid id, string preset, CancellationToken ct, bool requirePublic = false)
+    public async Task<ArenaGrowth> GrowthAsync(Guid id, CancellationToken ct) => ArenaGrowth.From(await ReadAsync(id, ct));
+
+    public PlayerRuntimeSnapshot? Snapshot(Guid id) => runtime.TryGetLoaded(id);
+
+    // 开赛时不再切到后来上线的角色；只用当批在线快照或离线存档。
+    public async Task<ArenaMirror> FreezeAtStartAsync(ArenaSignup entry, PlayerRuntimeSnapshot? snapshot, CancellationToken ct)
+    {
+        var state = snapshot?.State ?? await ReadStoredAsync(entry.Owner, ct);
+        var assets = snapshot?.Assets ?? await balances.LoadBalancesAsync(entry.Owner, ct);
+        return Freeze(state, entry.Entry.PresetId, assets, catalog, entry.Growth);
+    }
+
+    public async Task<ArenaMirror> CaptureAsync(Guid id, string preset, CancellationToken ct, bool requirePublic = false,
+        ArenaGrowth? growth = null)
     {
         var loaded = runtime.TryGetLoaded(id);
         var state = loaded?.State ?? await ReadAsync(id, ct);
+        var assets = loaded?.Assets ?? await balances.LoadBalancesAsync(id, ct);
+        // 离线读库期间上线时，以同一份在线快照替换配装和资产。
+        if (loaded is null && runtime.TryGetLoaded(id) is { } online) (state, assets) = (online.State, online.Assets);
         if (requirePublic && !state.Settings.PublicLoadoutVisible) throw new ArenaError("对方已隐藏配装，无法模拟切磋");
-        IReadOnlyList<AssetBalanceRecord> assets = [];
-        if (preset != "") assets = loaded?.Assets ?? await balances.LoadBalancesAsync(id, ct);
-        return Freeze(state, preset, assets, catalog);
+        return Freeze(state, preset, assets, catalog, growth);
     }
 
-    internal static ArenaMirror Freeze(PlayerAggregateState state, string preset, IReadOnlyList<AssetBalanceRecord> assets, GameDataCatalog data)
+    internal static ArenaMirror Freeze(PlayerAggregateState state, string preset, IReadOnlyList<AssetBalanceRecord> assets,
+        GameDataCatalog data, ArenaGrowth? growth = null)
     {
-        // 仅在恢复出的独立副本上应用预设，不借用本体资源、持续效果或暂存物。
-        var player = PlayerAggregate.Restore(state with { Buffs = [] });
-        if (preset != "")
+        var current = PlayerAggregate.Restore(state);
+        PlayerLoadoutPresetConfig config;
+        if (preset == "")
+        {
+            config = PlayerLoadoutPresets.Capture(current, data);
+            if (config.Equipment.Count != state.Loadout.Equipment.Count) throw new ArenaError("配装失效：装备不存在");
+        }
+        else
         {
             if (!Guid.TryParse(preset, out var presetId)) throw new ArenaError("请选择有效配装");
-            var config = PlayerLoadoutPresets.Find(player.Loadout, presetId)!;
-            var wallet = assets.ToDictionary(x => new AssetKey(new ItemId(x.AssetId), x.Variant), x => x.Quantity);
-            var resolved = PlayerLoadoutPresets.Resolve(player, config, data, k => wallet.GetValueOrDefault(k));
-            if (resolved.Skipped.Count > 0) throw new ArenaError("配装失效：" + string.Join('、', PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data)));
-            PlayerLoadoutPresets.Apply(player, resolved, data);
+            config = PlayerLoadoutPresets.Find(current.Loadout, presetId)!;
         }
+        var player = (growth ?? ArenaGrowth.From(state)).CreateMirror(state);
+        config = config with { JindanPathId = config.JindanPathId ?? state.Progression.JindanActivePathId,
+            AutoUseSlots = config.AutoUseSlots.Where(s => s.ActionType == AutoUseBar.Combat).ToArray() };
+        var wallet = assets.ToDictionary(x => new AssetKey(new ItemId(x.AssetId), x.Variant), x => x.Quantity);
+        var resolved = PlayerLoadoutPresets.Resolve(player, config, data, k => wallet.GetValueOrDefault(k));
+        if (resolved.Skipped.Count > 0) throw new ArenaError("配装失效：" + string.Join('、', PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data)));
+        PlayerLoadoutPresets.Apply(player, resolved, data);
         var frozen = player.ExportState();
         var score = ValuationMath.ComputeDaohang(frozen.Progression.RealmLevel, frozen.Progression, frozen.Loadout, data).Total;
         var group = MarketBailoutRules.MajorRealmNameOf(MarketBailoutRules.MajorRealmIndexOf((int)frozen.Progression.RealmLevel));
         var unit = player.BuildDuelMirror(data) with { StagedItems = [], ExternalBuffs = null, SnapshotAtUnixSeconds = 0 };
-        return new(new(state.PlayerId.Value.ToString("D"), unit.DisplayName, unit.Avatar, group, score,
-            unit.Stats.MaxHitpoints, unit.Stats.MaxManapoints), unit);
+        var fighter = new ArenaFighterDto(state.PlayerId.Value.ToString("D"), unit.DisplayName, unit.Avatar, group, score,
+            unit.Stats.MaxHitpoints, unit.Stats.MaxManapoints);
+        return new(fighter, unit, ArenaProfileMapper.Create(frozen, unit, fighter, data));
     }
 
     public async Task<ArenaReplayDto> SimulateAsync(Guid self, ArenaSimulationDto input, CancellationToken ct)

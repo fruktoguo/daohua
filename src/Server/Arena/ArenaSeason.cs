@@ -17,21 +17,24 @@ internal sealed record ArenaDay(string Date, long Midnight, bool Realm)
     }
 }
 
-internal sealed record ArenaSignup(Guid Owner, ArenaRegistrationDto Entry)
+internal sealed record ArenaSignup(Guid Owner, ArenaRegistrationDto Entry, ArenaGrowth? Growth = null)
 {
     public bool Enters(string date) => Entry.Date == date ? Entry.Enrolled : Entry.Auto && string.CompareOrdinal(Entry.Date, date) < 0;
 }
 
 internal sealed record ArenaScore(long EndMs, string Winner);
-internal sealed record ArenaFixture(Domain.Arena.ArenaPair Pair, ArenaScore[] Scores)
+internal sealed record ArenaFixture(Domain.Arena.ArenaPair Pair, ArenaScore[] Scores, bool Sealed = false,
+    string WarningA = "", string WarningB = "")
 {
-    public long End => Scores[^1].EndMs;
+    public bool Includes(string id) => Pair.A == id || Pair.B == id;
+    public string Warning(string id) => Pair.A == id ? WarningA : WarningB;
+    public long End => Scores.Length == 0 ? long.MaxValue : Scores[^1].EndMs;
     public ArenaMatchDto Public(long now)
     {
         var a = Scores.Count(x => x.EndMs <= now && x.Winner == Pair.A);
         var b = Scores.Count(x => x.EndMs <= now && x.Winner == Pair.B);
         return new(Pair.Key, Pair.Round, Pair.StartMs, Pair.BestOf, Pair.A, Pair.B, a, b,
-            now >= End ? Scores[^1].Winner : "", now >= Pair.StartMs && now < End);
+            now >= End ? Scores[^1].Winner : "", Scores.Length > 0 && now >= Pair.StartMs && now < End);
     }
 }
 
@@ -41,6 +44,15 @@ internal sealed record ArenaSeason(ArenaDay Day, string Group, long Seed, ArenaF
     long AdvanceAt)
 {
     public string Key => $"{Day.Date}:{Group}";
+    public ArenaFixture? Locked(string id, long now) => Fixtures.FirstOrDefault(f => f.Includes(id) && f.Pair.StartMs <= now && now < f.End);
+    public bool CanChange(string id, long now)
+    {
+        if (Finished || !Mirrors.ContainsKey(id) || Places.ContainsKey(id) || Locked(id, now) is not null) return false;
+        // 重启追赶时下一场可能已经到点但尚未生成签表，不能借此窗口改装。
+        var plan = Plan(now);
+        return !plan.Finished && !plan.Places.ContainsKey(id) && !plan.Matches.Any(p => p.StartMs <= now
+            && (p.A == id || p.B == id) && !Fixtures.Any(f => f.Pair.Key == p.Key));
+    }
     public ArenaCupDto Public(long now) => new(Key, Day.Date, Group, Day.Realm, Finished, Players,
         Fixtures.Select(x => x.Public(now)).ToArray(), Places);
 

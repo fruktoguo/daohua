@@ -30,15 +30,27 @@ public sealed class PostgresArenaRepository(NpgsqlDataSource dataSource)
     }
 
     /// <summary>同一局以首次落库为准，重试不覆盖事件或延长保留期。</summary>
-    public async Task SaveReplayAsync(string key, string json, CancellationToken ct)
+    public async Task SaveReplayAsync(string key, string json, CancellationToken ct, string profiles = "{}")
     {
         await using var command = dataSource.CreateCommand("""
-            INSERT INTO game.arena_replays(replay_key, payload) VALUES ($1, $2)
+            INSERT INTO game.arena_replays(replay_key, payload, profiles) VALUES ($1, $2, $3)
             ON CONFLICT (replay_key) DO NOTHING
             """);
         command.Parameters.Add(new NpgsqlParameter { Value = key });
         command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Json, Value = json });
+        command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Json, Value = profiles });
         await command.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<string?> ProfileAsync(string key, Guid owner, CancellationToken ct)
+    {
+        await using var command = dataSource.CreateCommand("""
+            SELECT profiles ->> $2::text FROM game.arena_replays
+            WHERE replay_key = $1 AND created_at > now() - interval '30 days'
+            """);
+        command.Parameters.Add(new NpgsqlParameter { Value = key });
+        command.Parameters.Add(new NpgsqlParameter { Value = owner.ToString("D") });
+        return await command.ExecuteScalarAsync(ct) as string;
     }
 
     public async Task<string?> ReplayAsync(string key, CancellationToken ct)

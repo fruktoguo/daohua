@@ -3,14 +3,21 @@ import { ValuationDisplay } from '../components/ValuationDisplay'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
 import { requestJson } from '../network/apiClient'
-import { canEnter } from './arenaModel'
+import { entryMode, startTime } from './arenaModel'
+import { ArenaProfileButton } from './ArenaProfile'
+import { Icon } from '../components/Icon'
+import { CharacterAvatar } from '../components/CharacterAvatar'
+import { resolvePlayerActorId } from '../game/avatarStore'
 import { arenaError, ArenaPreset, useArenaQuery } from './arenaShared'
-import { ArenaResults, ArenaRules, type ResultTab } from './ArenaResults'
+import { ArenaResults, ArenaRules, Spotlight, type ResultTab } from './ArenaResults'
 import type { ArenaEntry, ArenaHome, Fighter } from './types'
 
 const tabs = ['home', 'schedule', 'mine', 'bracket', 'places', 'history', 'honors'] as const
 function homeInterval(home: ArenaHome) {
-  return home.cups.some(cup => !cup.finished) ? 5000 : 60000
+  if (home.entries.some(e => e.locked)) return 5000
+  const next = home.entries.flatMap(e => [e.cutoffMs, e.cutoffMs - (e.realm ? 18 : 162) * 3600000])
+    .filter(ms => ms > home.nowMs).map(ms => ms - home.nowMs + 100)
+  return Math.min(home.cups.some(cup => !cup.finished) ? 5000 : 60000, ...next)
 }
 
 export function ArenaPage() {
@@ -42,16 +49,20 @@ export function ArenaPage() {
     }
   }
   const data = home.data
+  const live = data?.cups.find(c => c.matches.some(m => m.live))
   return <div className="social-page-body arena-page">
+    <header className="ar-mast arena-line">
+      <h2><Icon name="combat" size={21} />{t('social.arena.arenaTitle')}</h2>
+      {live && <button type="button" className="ar-live" onClick={() => { setCupKey(live.key); setTab('schedule') }}>
+        {t('social.arena.toLive', { count: live.matches.filter(m => m.live).length })}</button>}
+      {data && <time>{startTime(data.nowMs)}</time>}
+      <button type="button" disabled={busy} onClick={() => { setError(''); home.refresh() }}>{t('social.arena.refresh')}</button>
+      <button type="button" onClick={() => setRules(true)}>{t('social.arena.rules')}</button>
+    </header>
     <nav className="market-tabs party-mode-tabs" aria-label={t('social.sub.arena')} role="tablist">
       {tabs.map(id => <button key={id} type="button" role="tab" aria-selected={id === tab} className={id === tab ? 'active' : ''}
         onClick={() => setTab(id)}>{t(`social.arena.${id}`)}</button>)}
     </nav>
-    <div className="arena-line">
-      {data && <time>{new Date(data.nowMs).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</time>}
-      <button type="button" disabled={busy} onClick={() => { setError(''); home.refresh() }}>{t('social.arena.refresh')}</button>
-      <button type="button" onClick={() => setRules(true)}>{t('social.arena.rules')}</button>
-    </div>
     {(home.error || error) && <div role="alert">{error || home.error}</div>}
     {!data && !home.error && <p>{t('social.arena.loading')}</p>}
     {data && tab === 'home' && <>
@@ -59,7 +70,8 @@ export function ArenaPage() {
         {data.entries.map(entry => <Registration key={`${entry.realm}:${entry.date}:${entry.presetId}:${entry.auto}:${entry.enrolled}`}
           entry={entry} busy={busy} now={data.nowMs} submit={submit} />)}
       </div>
-      <small>{t('social.arena.cutoffRule')}{t('social.arena.mirror')}</small>
+      <footer className="ar-foot"><span>{t('social.arena.entryTip')}</span><span>{t('social.arena.mirrorTip')}</span></footer>
+      {playerId && <Spotlight home={data} playerId={playerId} openSchedule={key => { setCupKey(key); setTab('schedule') }} />}
     </>}
     {data && tab !== 'home' && playerId && <ArenaResults key={tab} tab={tab} home={data} playerId={playerId} cupKey={cupKey}
       selectCup={setCupKey} navigate={next => { setTab(next); home.refresh() }} />}
@@ -74,38 +86,49 @@ function Registration({ entry, now, busy, submit }: {
   const t = useT()
   const [preset, setPreset] = useState(entry.presetId)
   const [auto, setAuto] = useState(entry.auto)
-  const open = canEnter(entry, now)
-  const changed = preset !== entry.presetId || auto !== entry.auto
-  return <section className="party-card">
-    <div className="arena-line">
-      <h3>{entry.realm ? t('social.arena.realm') : t('social.arena.world')}</h3>
-      <strong>{entry.enrolled ? t('social.arena.enrolled') : now >= entry.cutoffMs ? t('social.arena.ended') : open ? t('social.arena.skipped') : t('social.arena.closed')}</strong>
-      <span>{t('social.arena.count', { count: entry.count })}</span>
-    </div>
-    <small>{entry.realm ? t('social.arena.realmTime') : t('social.arena.worldTime')}</small>
+  const mode = entryMode(entry, now)
+  const open = mode === 'register'
+  const editable = open || mode === 'change'
+  const selected = editable ? preset : entry.presetId
+  const changed = selected !== entry.presetId || (open && auto !== entry.auto)
+  return <section className={`ar-entry ${entry.realm ? 'ar-jade' : 'ar-gold'}`}>
+    <header>
+      <span className="ar-seal" aria-hidden="true">{t(entry.realm ? 'social.arena.realmMark' : 'social.arena.grandMark')}</span>
+      <div><h3>{t(entry.realm ? 'social.arena.realm' : 'social.arena.grand')}</h3>
+        <small>{t(entry.realm ? 'social.arena.realmTime' : 'social.arena.worldTime')}</small></div>
+      <strong>{t('social.arena.count', { count: entry.count })}</strong>
+    </header>
     <div className="arena-line">
       <time>{t('social.arena.cutoff', { date: entry.date })}</time>
-      <label><input type="checkbox" checked={auto} disabled={busy || !open} onChange={e => setAuto(e.target.checked)} />{t('social.arena.auto')}</label>
+      <strong className={entry.enrolled ? 'ar-on' : ''}>{mode === 'locked' ? t('social.arena.frozen') : mode === 'change' ? t('social.arena.available') : entry.enrolled ? t('social.arena.enrolled') : now >= entry.cutoffMs ? t('social.arena.ended') : open ? t('social.arena.skipped') : t('social.arena.closed')}</strong>
+      {entry.growthLocked && <small><Icon name="lock" size={12} /> {t('social.arena.growth')}</small>}
+    </div>
+    <div className="ar-preview arena-line">
+      {selected !== entry.presetId ? <PresetPreview key={selected} preset={selected} realm={entry.realm} /> : entry.preview && <Preview fighter={entry.preview} />}
+      {(now < entry.cutoffMs || entry.canChange || entry.locked) &&
+        <ArenaProfileButton realm={entry.realm} presetId={selected} locked={entry.locked} />}
     </div>
     <div className="arena-line">
-      <ArenaPreset disabled={busy || !open} value={preset} onSelect={setPreset} />
-      <button className="confirm-primary" type="button" disabled={busy || !open || (entry.enrolled && !changed && !entry.error)}
-        onClick={() => submit(entry, preset, auto, true)}>{entry.enrolled ? t('social.arena.update') : t('social.arena.enroll')}</button>
-      {(entry.enrolled || entry.error) && <button type="button" disabled={busy || !open} onClick={() => submit(entry, preset, auto, false)}>{t('social.arena.cancel')}</button>}
-      {!entry.enrolled && entry.auto && changed && <button type="button" disabled={busy || !open} onClick={() => submit(entry, preset, auto, false)}>{t('social.arena.update')}</button>}
+      <ArenaPreset disabled={busy || !editable} value={selected} onSelect={setPreset} />
+      <label><input type="checkbox" checked={open ? auto : entry.auto} disabled={busy || !open} onChange={e => setAuto(e.target.checked)} />{t('social.arena.auto')}</label>
+    </div>
+    <div className="arena-line ar-submit">
+      <button className="confirm-primary" type="button" disabled={busy || !editable || (entry.enrolled && entry.growthLocked && !changed && !entry.error)}
+        onClick={() => submit(entry, selected, open ? auto : entry.auto, true)}>{mode === 'change' ? t('social.arena.change') : !entry.enrolled ? t('social.arena.enroll') : entry.growthLocked ? t('social.arena.update') : t('social.arena.confirm')}</button>
+      {open && (entry.enrolled || entry.error) && <button type="button" disabled={busy} onClick={() => submit(entry, preset, auto, false)}>{t('social.arena.cancel')}</button>}
+      {open && !entry.enrolled && entry.auto && changed && <button type="button" disabled={busy} onClick={() => submit(entry, preset, auto, false)}>{t('social.arena.update')}</button>}
     </div>
     {entry.error && <span role="alert">{entry.error}</span>}
-    {preset !== entry.presetId && <PresetPreview key={preset} preset={preset} />}
-    {entry.preview && preset === entry.presetId && <div className="arena-line">
-      <span>{t('social.arena.preview')}</span>{entry.preview.realm}<ValuationDisplay valuation={entry.preview.score} />
-    </div>}
   </section>
 }
 
-function PresetPreview({ preset }: { preset: string }) {
-  const { data, error } = useArenaQuery<Fighter>(`/preview?presetId=${encodeURIComponent(preset)}`)
+function Preview({ fighter }: { fighter: Fighter }) {
+  return <div className="ar-fighter arena-line"><CharacterAvatar actorId={resolvePlayerActorId(fighter.avatar)} name={fighter.name} />
+    <strong>{fighter.name}</strong><small>{fighter.realm}</small><ValuationDisplay valuation={fighter.score} /></div>
+}
+
+function PresetPreview({ preset, realm }: { preset: string; realm: boolean }) {
+  const { data, error } = useArenaQuery<Fighter>(`/preview?realm=${realm}&presetId=${encodeURIComponent(preset)}`)
   const t = useT()
-  return <div className="arena-line">{error || (data ? <>
-    <span>{t('social.arena.preview')}</span>{data.realm}<ValuationDisplay valuation={data.score} />
-  </> : t('social.arena.loading'))}</div>
+  return error ? <span role="alert">{error}</span> : data ? <Preview fighter={data} /> : <small>{t('social.arena.loading')}</small>
 }
