@@ -15,7 +15,7 @@ import { useT } from '../i18n'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { useCombatVfxStore, useDocumentVisible } from '../game/combatVfxStore'
 import { mountViewerFx } from './battleViewerFx'
-import { battleLog, battlePace, battleTimeline, toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
+import { battleLog, battlePace, battleTimeline, isBasicAttack, toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
 import type { ArenaEvent, ArenaGame, ArenaReplay, Fighter } from './types'
 import './battleViewer.css'
 
@@ -116,7 +116,10 @@ const LogLine = memo(function LogLine({ event: e, a, b }: { event: BattleLine; a
     <span className={`log-message ${e.fromA ? 'bv-from-left' : 'bv-from-right'}`}>
       {actor(e.fromA)}
       {!e.sync && (e.abilityId ? <BattleSource id={e.abilityId} />
-        : e.fromA !== e.toA && <span className="log-reference"><StatGlyph glyph="phys-atk" size={12} />普攻</span>)}
+        : isBasicAttack(e) && <span className="log-reference"><StatGlyph glyph="phys-atk" size={12} />普攻</span>)}
+      {e.reflected && <FloatingTooltip title={t('insight.combat.damageReflectTooltip')}>
+        <span className="log-reference"><StatGlyph glyph="damage-reflect" size={12} />{t('combat.stats.sourceReflect')}</span>
+      </FloatingTooltip>}
       {e.fromA !== e.toA && <>→{actor(e.toA)}</>}
       {e.burning && <><BuffReference buffId={e.burning.id} label={e.burning.name} />{t('combat.arena.buffStacks', { n: e.burning.stacks })}</>}
       {!e.sync && !e.hit ? <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id: 'dodge', label: '闪避' }} />

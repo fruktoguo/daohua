@@ -16,7 +16,23 @@ export type BattleSide = ReturnType<typeof initialSide>
 
 export type VisibleBuff = NonNullable<ArenaEvent['buffs']>[number]
 type BuffChange = { buff: VisibleBuff; delta: number; total: number }
-export type BattleLine = ArenaEvent & { changes?: BuffChange[]; burning?: VisibleBuff }
+export type BattleLine = ArenaEvent & { changes?: BuffChange[]; burning?: VisibleBuff; reflected?: boolean }
+
+export function isBasicAttack(e: ArenaEvent) {
+  return !e.sync && !e.abilityId && e.fromA !== e.toA && e.duration > 0
+}
+
+/** 反伤没有技能标识。按同刻已结算的反向命中核对，不要求紧邻（可能夹有汲取、装备反应）。 */
+function isReflectedHit(events: ArenaEvent[], index: number) {
+  const e = events[index]
+  if (e.sync || e.abilityId || e.duration !== 0 || e.fromA === e.toA || !e.hit || e.critical || e.damage <= 0) return false
+  for (let i = index - 1; i >= 0 && events[i].time === e.time; i--) {
+    const hit = events[i]
+    if (!hit.sync && hit.fromA === e.toA && hit.toA === e.fromA && hit.hit && hit.damage > 0
+      && (hit.abilityId || isBasicAttack(hit))) return true
+  }
+  return false
+}
 
 /** 状态是受影响一侧的全量快照。缺省表示未变，空数组才是清空；同刻只报告净变化。 */
 function buffChanges(before: VisibleBuff[], after: VisibleBuff[]) {
@@ -37,14 +53,15 @@ export function battleLog(events: ArenaEvent[]) {
   const sides: VisibleBuff[][] = [[], []]
   const lines: BattleLine[] = []
   const ends = [0]
-  for (const e of events) {
+  for (const [index, e] of events.entries()) {
     const target = e.toA ? 0 : 1
     const before = sides[target]
     const changes = e.buffs && buffChanges(before, e.buffs)
     if (e.buffs) sides[target] = e.buffs
     if (changes?.length || e.healing > 0 || (!e.sync && (e.abilityId || e.fromA !== e.toA || e.damage > 0))) {
       const burning = e.abilityId === 'trait.ranhun' && before.find(b => b.id === 'buff.ranhun')
-      lines.push({ ...e, ...(changes?.length && { changes }), ...(burning && { burning }) })
+      lines.push({ ...e, ...(changes?.length && { changes }), ...(burning && { burning }),
+        ...(isReflectedHit(events, index) && { reflected: true }) })
     }
     ends.push(lines.length)
   }

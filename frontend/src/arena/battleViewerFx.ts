@@ -2,7 +2,7 @@ import '../vfx/engine'
 import { combatHitDelayMilliseconds } from '../game/combatFeedback'
 import { stripPerCasterBuffSuffix } from '../game/entityNames'
 import { FORMATION_BUFF_TO_VFX, PILL_BUFF_TO_ITEM, groupCombatEventBatches, resolveRegisteredVfxId } from '../vfx/vfxRouting'
-import { toCombatEvent, type BattleSide } from './battleViewerTimeline'
+import { isBasicAttack, toCombatEvent, type BattleSide } from './battleViewerTimeline'
 import type { ArenaEvent } from './types'
 
 interface PixelStage {
@@ -90,7 +90,7 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
       const a = stage.measureEl(left), b = stage.measureEl(right)
       if (!a || !b) return
       const ally = { ...a, id: 'player' }, enemy = { ...b, id: 'enemy:0' }
-      const actions = events.filter(e => !e.sync && (e.abilityId || e.fromA !== e.toA)).map(toCombatEvent)
+      const actions = events.filter(e => !e.sync && (e.abilityId || isBasicAttack(e))).map(toCombatEvent)
       for (const batch of groupCombatEventBatches(actions)) {
         const fromA = batch.attackerId === ally.id
         const caster = fromA ? ally : enemy

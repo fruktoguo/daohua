@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { combatSourceKind } from '../game/duelRecordFormatter.ts'
-import { battleLog, battlePace, battleTimeline, toCombatEvent } from './battleViewerTimeline.ts'
+import { battleLog, battlePace, battleTimeline, isBasicAttack, toCombatEvent } from './battleViewerTimeline.ts'
 
 const a = { hp: 100, mp: 50 }, b = { hp: 80, mp: 40 }
 const attack = { time: 1, fromA: true, toA: false, damage: 10, healing: 0, hit: true, critical: true,
@@ -9,6 +9,17 @@ const attack = { time: 1, fromA: true, toA: false, damage: 10, healing: 0, hit: 
 const regen = { ...attack, sync: true, fromA: false, damage: 0, healing: 5, hp: 75,
   buffs: [{ id: 'b', name: '护体', stacks: 2, until: 4 }] }
 const game = { seconds: 5, winner: 'a', events: [attack, regen, { ...attack, time: 5, hp: 0, damage: 75 }] }
+
+test('掌心雷后的反伤不算普攻；同刻真实普攻、带名反击和无对应命中的衍生伤害不误标', () => {
+  const hit = { ...attack, abilityId: 'ability.palm-lightning', duration: 0.85, damage: 338348.9 }
+  const reflect = { ...attack, fromA: false, toA: true, abilityId: null, duration: 0, critical: false, damage: 77964.19 }
+  const basic = { ...reflect, duration: 1 }
+  const events = [hit, regen, reflect, basic, { ...reflect, abilityId: 'item.zhenyue-formation-disk' }, { ...reflect, time: 2 }]
+  const lines = battleLog(events)(events.length)
+  assert.deepEqual(lines.filter(e => e.reflected), [{ ...reflect, reflected: true }])
+  assert.deepEqual(lines.filter(isBasicAttack), [basic])
+  assert.equal(battleLog([basic, { ...reflect, fromA: true, toA: false }])(2)[1].reflected, true)
+})
 
 test('观战日志保留零伤害特质触发，并按实际来源区分特质、装备被动与功法', () => {
   const events = ['trait.ranhun', 'equipment.changhu-pendant', attack.abilityId]
