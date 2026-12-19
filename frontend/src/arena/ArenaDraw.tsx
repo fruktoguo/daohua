@@ -50,7 +50,10 @@ export function ArenaDraw({ cup, playerId, onWatch }: {
   useLayoutEffect(() => {
     const el = view.current
     if (!el) return
-    const observer = new ResizeObserver(() => setFit(Math.min(1, (el.clientWidth - 2) / width, (el.clientHeight - 2) / height)))
+    const observer = new ResizeObserver(() => {
+      // 展开瑞士轮积分时签表不占空间，保留上一次有效的缩放比例。
+      if (el.clientWidth > 2 && el.clientHeight > 2) setFit(Math.min(1, (el.clientWidth - 2) / width, (el.clientHeight - 2) / height))
+    })
     observer.observe(el)
     return () => observer.disconnect()
   }, [width, height])

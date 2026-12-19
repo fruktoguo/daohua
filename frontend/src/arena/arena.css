@@ -8,6 +8,14 @@
   min-width: 0; gap: 9px; padding: 6px 2px 14px; font-size: 13px; container-type: inline-size;
 }
 .arena-page > * { flex-shrink: 0; min-width: 0; }
+.arena-page.ar-full {
+  position: fixed; inset: 0; z-index: 60; background: var(--ar-ink);
+  padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+.ar-mast .ar-full-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+@container (max-width: 640px) {
+  .ar-full-toggle span { display: none; }
+}
 .arena-line, .arena-person, .arena-prize > span { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .arena-line { flex-wrap: wrap; overflow-wrap: anywhere; }
 .arena-line > button { min-height: 30px; padding: 5px 9px; font-size: 12px; }
@@ -116,7 +124,14 @@
 .ar-legend small:not(:last-child)::before { content: ''; display: inline-block; width: 20px; margin-right: 4px; border-top: 2px solid #cda759; vertical-align: middle; }
 .ar-legend small:nth-of-type(2):not(:last-child)::before { border-top: 2px dashed #d97768; }
 .ar-legend small:last-child { margin-left: auto; }
-.ar-viewport { overflow: auto; height: clamp(235px, 100dvh - 235px, 850px); cursor: grab; user-select: none; border: 1px solid var(--ar-line); background: radial-gradient(#99c3af1a 1px,transparent 1px) 0 0 / 18px 18px,#0e1519; }
+.arena-page:has(> .ar-viewport) { container-type: size; overflow: hidden; padding-block-end: max(4px, env(safe-area-inset-bottom)); }
+.arena-page > .ar-viewport { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; cursor: grab; user-select: none; border: 1px solid var(--ar-line); background: radial-gradient(#99c3af1a 1px,transparent 1px) 0 0 / 18px 18px,#0e1519; }
+@container (max-height: 420px) {
+  .arena-page .ar-mast { padding-block: 3px; }
+  .arena-page .market-tabs button { padding: 3px 5px; }
+  .ar-legend small, .ar-filters > small { display: none; }
+  .ar-legend, .ar-filters { gap: 3px; }
+}
 .ar-viewport:active { cursor: grabbing; }
 .ar-board { position: relative; background: transparent; border: 0; margin-inline: auto; }
 .ar-board > svg { position: absolute; inset: 0; fill: none; stroke: #b9985e; stroke-width: 1.6px; pointer-events: none; max-width: none; }
@@ -137,11 +152,14 @@
 .ar-node > footer button { min-height: 25px; font-size: 11px; padding: 2px 6px; cursor: pointer; }
 .ar-table { border-block: 1px solid var(--ar-line); }
 .ar-table summary { cursor: pointer; padding: 7px; color: var(--gold-bright); }
-.ar-table > div { max-height: 32dvh; overflow: auto; }
+/* 瑞士轮积分与淘汰图共用同一块空间，展开积分时不再嵌套第二个滚动区。 */
+.arena-page > .ar-table[open] { flex: 1 1 0; min-height: 0; overflow: auto; }
+.ar-table[open] > summary { position: sticky; top: 0; z-index: 1; background: var(--ar-ink); }
+.ar-table[open] ~ :is(.ar-legend, .ar-viewport) { display: none; }
 .ar-table table { width: 100%; text-align: right; border-collapse: collapse; font-size: 12px; }
 .ar-table :is(th,td) { padding: 5px; border-bottom: 1px solid var(--ar-line); }
 .ar-table :is(th,td):first-child { text-align: left; }
-.ar-table th { position: sticky; top: 0; background: var(--ar-ink); color: var(--ar-warm); }
+.ar-table th { background: var(--ar-ink); color: var(--ar-warm); }
 .ar-table tr.is-mine { background: #62dbb52b; }
 .ar-table tbody tr:nth-child(64) { border-bottom: 2px solid var(--jade); }
 

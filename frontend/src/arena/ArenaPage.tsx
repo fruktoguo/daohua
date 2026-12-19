@@ -6,6 +6,7 @@ import { requestJson } from '../network/apiClient'
 import { entryMode, startTime } from './arenaModel'
 import { ArenaProfileButton } from './ArenaProfile'
 import { Icon } from '../components/Icon'
+import { hasOpenEscPopover, hasOpenModalLayer, isImeComposingKeyEvent } from '../components/Modal'
 import { CharacterAvatar } from '../components/CharacterAvatar'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { arenaError, ArenaPreset, useArenaQuery } from './arenaShared'
@@ -26,6 +27,35 @@ export function ArenaPage() {
   const [tab, setTab] = useState<'home' | ResultTab>('home')
   const [cupKey, setCupKey] = useState('')
   const [rules, setRules] = useState(false)
+  const [full, setFull] = useState(false)
+  const ownsFullscreen = useRef(false)
+  useEffect(() => {
+    if (!full) return
+    function onChange() {
+      if (ownsFullscreen.current && document.fullscreenElement !== document.documentElement) setFull(false)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !isImeComposingKeyEvent(event)
+        && !hasOpenModalLayer() && !hasOpenEscPopover()) setFull(false)
+    }
+    document.addEventListener('fullscreenchange', onChange)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      window.removeEventListener('keydown', onKey)
+      if (ownsFullscreen.current && document.fullscreenElement === document.documentElement) {
+        void document.exitFullscreen().catch(() => setError(t('social.doudizhu.fullscreenUnavailable')))
+      }
+      ownsFullscreen.current = false
+    }
+  }, [full, t])
+  function toggleFull() {
+    setFull(!full)
+    // 弹窗和下拉框挂在 body，原生全屏需包含这些浮层；不支持时仍可铺满游戏视口。
+    if (full || !document.fullscreenEnabled || document.fullscreenElement) return
+    ownsFullscreen.current = true
+    void document.documentElement.requestFullscreen().catch(() => { ownsFullscreen.current = false })
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const home = useArenaQuery<ArenaHome>('', homeInterval, busy)
@@ -50,7 +80,7 @@ export function ArenaPage() {
   }
   const data = home.data
   const live = data?.cups.find(c => c.matches.some(m => m.live))
-  return <div className="social-page-body arena-page">
+  return <div className={`social-page-body arena-page${full ? ' ar-full' : ''}`}>
     <header className="ar-mast arena-line">
       <h2><Icon name="combat" size={21} />{t('social.arena.arenaTitle')}</h2>
       {live && <button type="button" className="ar-live" onClick={() => { setCupKey(live.key); setTab('schedule') }}>
@@ -58,6 +88,14 @@ export function ArenaPage() {
       {data && <time>{startTime(data.nowMs)}</time>}
       <button type="button" disabled={busy} onClick={() => { setError(''); home.refresh() }}>{t('social.arena.refresh')}</button>
       <button type="button" onClick={() => setRules(true)}>{t('social.arena.rules')}</button>
+      <button type="button" className="ar-full-toggle" aria-pressed={full} onClick={toggleFull}
+        aria-label={t(full ? 'social.doudizhu.exitFullscreen' : 'social.doudizhu.fullscreen')}
+        title={t(full ? 'social.doudizhu.exitFullscreen' : 'social.doudizhu.fullscreen')}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path d={full ? 'M8 3v5H3M16 3v5h5M8 21v-5H3m13 5v-5h5' : 'M3 8V3h5M21 8V3h-5M3 16v5h5m13-5v5h-5'} />
+        </svg>
+        <span>{t(full ? 'social.doudizhu.exitFullscreen' : 'social.doudizhu.fullscreen')}</span>
+      </button>
     </header>
     <nav className="market-tabs party-mode-tabs" aria-label={t('social.sub.arena')} role="tablist">
       {tabs.map(id => <button key={id} type="button" role="tab" aria-selected={id === tab} className={id === tab ? 'active' : ''}
