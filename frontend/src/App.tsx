@@ -1173,6 +1173,30 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
           <>
             <TiliBadge active={expanded} variant="topbar" />
             <TopbarCommunityLinks />
+            <FloatingTooltip placement="bottom" title={t('app.settings.idleModeEnterBtn')} tone="gold">
+              <button
+                aria-label={t('app.settings.idleModeEnterBtn')}
+                className="topbar-link-btn"
+                onClick={() => useUiStore.getState().setIdleModeOpen(true)}
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  fill="none"
+                  height="18"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.7"
+                  viewBox="0 0 24 24"
+                  width="18"
+                >
+                  <rect height="14" rx="2" width="18" x="3" y="5" />
+                  <path d="m7 10 3 2-3 2" />
+                  <path d="M12.5 14h4.5" />
+                </svg>
+              </button>
+            </FloatingTooltip>
             <TopbarMailButton />
             <TaijiToggle />
           </>
