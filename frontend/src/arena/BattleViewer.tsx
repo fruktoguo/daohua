@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArenaActionTrack, ArenaResource, ArenaShieldSquare } from '../components/CombatArena'
-import { AbilityReference, BuffReference, RichContentSegmentView, TraitReference } from '../components/EntityReference'
-import { FloatingTooltip } from '../components/FloatingPopover'
+import { ArenaActionTrack, ArenaBuffSquare, ArenaResource, ArenaShieldSquare } from '../components/CombatArena'
+import { AbilityReference, BuffCardDescription, BuffReference, RichContentSegmentView, TraitReference, useResolvedBuffCard } from '../components/EntityReference'
+import { FloatingInfoCard, FloatingTooltip } from '../components/FloatingPopover'
 import { StatGlyph } from '../components/StatGlyph'
 import { formatNumber } from '../game/format'
 import { CharacterAvatar } from '../components/CharacterAvatar'
@@ -9,13 +9,13 @@ import { DropdownSelect } from '../components/DropdownSelect'
 import { Modal } from '../components/Modal'
 import { UnitNumber } from '../components/UnitNumber'
 import { ItemIcon } from '../components/ItemIcon'
-import { resolveAssetName, stripPerCasterBuffSuffix } from '../game/entityNames'
+import { resolveAssetName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
 import { combatSourceKind } from '../game/duelRecordFormatter'
 import { useT } from '../i18n'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { useCombatVfxStore, useDocumentVisible } from '../game/combatVfxStore'
 import { mountViewerFx } from './battleViewerFx'
-import { battleLog, battlePace, battleTimeline, toCombatEvent, type BattleSide } from './battleViewerTimeline'
+import { battleLog, battlePace, battleTimeline, toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
 import type { ArenaEvent, ArenaGame, ArenaReplay, Fighter } from './types'
 import './battleViewer.css'
 
@@ -31,6 +31,19 @@ const speeds = [0.25, 0.5, 1, 1.5, 2, 4, 8].map(n => ({ id: String(n), label: `$
 function clock(time: number) {
   return `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`
 }
+
+const ReplayBuff = memo(function ReplayBuff({ buff, remaining }: { buff: BattleSide['buffs'][number]; remaining: number }) {
+  const t = useT()
+  const card = useResolvedBuffCard(buff.id)
+  const name = resolveLocalizedEntityName(t, 'buff', buff.id, buff.name, card?.title)
+  return <ArenaBuffSquare buff={{ buffId: buff.id, name, stacks: buff.stacks, effects: [],
+    expiresAtUnixSeconds: buff.until, frozenRemainingSeconds: remaining }}
+    replay={{ duration: buff.duration, tone: card?.tone, tooltip: <FloatingInfoCard
+      title={name} badgeTone={card?.tone} badge={t('combat.arena.buffStacks', { n: buff.stacks })}
+      subtitle={t('combat.arena.buffRemaining', { n: remaining })}
+      description={card && <BuffCardDescription card={card} />}
+      lines={card?.cardLines} footer={card?.subtitle} /> }} />
+})
 
 function Resources({ fighter, side, seconds, wins, won, role, events, count }: {
   fighter: Fighter; side: BattleSide; seconds: number; wins: number; won: boolean
@@ -62,11 +75,8 @@ function Resources({ fighter, side, seconds, wins, won, role, events, count }: {
     <div className="bv-buffs">
       {side.shield > 0 && <ArenaShieldSquare shield={side.shield} />}
       {seconds < side.itemUntil && <ItemIcon itemId={side.itemId} size={22} name={resolveAssetName(t, side.itemId)} />}
-      {side.buffs.filter(b => b.until > seconds).map(buff => <span className="arena-buff-square arena-buff-square--gold"
-        key={buff.id} title={`${buff.name} · ${Math.ceil(buff.until - seconds)}秒`}>
-        <span className="arena-buff-glyph">{buff.name.slice(0, 1)}</span>
-        {buff.stacks > 1 && <span className="arena-buff-stack">{buff.stacks}</span>}
-      </span>)}
+      {side.buffs.filter(b => b.until > seconds).map(buff => <ReplayBuff key={buff.id} buff={buff}
+        remaining={Math.ceil((buff.until - seconds) * 10) / 10} />)}
     </div>
   </div>
 }
@@ -97,7 +107,8 @@ function BattleSource({ id }: { id: string }) {
   }
 }
 
-const LogLine = memo(function LogLine({ event: e, a, b }: { event: ArenaEvent; a: string; b: string }) {
+const LogLine = memo(function LogLine({ event: e, a, b }: { event: BattleLine; a: string; b: string }) {
+  const t = useT()
   const actor = (left: boolean) => <RichContentSegmentView segment={{ type: 'reference', kind: 'character',
     id: left ? 'player' : 'enemy:0', label: left ? a : b }} />
   return <div className="bv-log-line">
@@ -107,12 +118,20 @@ const LogLine = memo(function LogLine({ event: e, a, b }: { event: ArenaEvent; a
       {!e.sync && (e.abilityId ? <BattleSource id={e.abilityId} />
         : e.fromA !== e.toA && <span className="log-reference"><StatGlyph glyph="phys-atk" size={12} />普攻</span>)}
       {e.fromA !== e.toA && <>→{actor(e.toA)}</>}
+      {e.burning && <><BuffReference buffId={e.burning.id} label={e.burning.name} />{t('combat.arena.buffStacks', { n: e.burning.stacks })}</>}
       {!e.sync && !e.hit ? <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id: 'dodge', label: '闪避' }} />
         : e.damage > 0 && <>
           {e.critical && <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id: 'crit', label: '暴击' }} />}
           <RichContentSegmentView segment={{ type: 'text', value: `-${formatNumber(e.damage)}` }} />
         </>}
       {e.healing > 0 && <RichContentSegmentView segment={{ type: 'text', value: `治疗 +${formatNumber(e.healing)}` }} />}
+      {e.changes?.map(({ buff, delta, total }) => <span className="bv-change" key={buff.id}>
+        <BuffReference buffId={buff.id} label={buff.name} />
+        <strong className={delta < 0 ? 'bv-loss' : 'bv-gain'}>{delta
+          ? `${delta > 0 ? '+' : ''}${delta} ${t('combat.trigger.buffStackUnit')}`
+          : t('combat.stats.duelRecordRefresh')}</strong>
+        {delta !== total && <span> · {t('combat.arena.buffStacks', { n: total })}</span>}
+      </span>)}
     </span>
   </div>
 })
@@ -122,7 +141,8 @@ const BattleLog = memo(function BattleLog({ game, count, seek, a, b, winner }: {
 }) {
   const box = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  const lines = useMemo(() => battleLog(game.events, count), [game.events, count])
+  const logAt = useMemo(() => battleLog(game.events), [game.events])
+  const lines = useMemo(() => logAt(count), [logAt, count])
   useLayoutEffect(() => { follow.current = true }, [seek])
   useLayoutEffect(() => {
     const el = box.current!

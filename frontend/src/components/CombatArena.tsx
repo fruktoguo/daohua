@@ -895,7 +895,10 @@ import { combatBuffToBuff, isHarmfulBuffEffect, playerDisplayBuffs as mergePlaye
  *
  * 具备圆形 SVG 环形倒计时动画遮罩与悬浮详细属性气泡卡片。
  */
-function ArenaBuffSquare({ buff, hidden: hiddenProp }: { buff: ArenaBuff; hidden?: boolean }): React.JSX.Element {
+export function ArenaBuffSquare({ buff, hidden: hiddenProp, replay }: {
+  buff: ArenaBuff; hidden?: boolean
+  replay?: { tooltip: ReactNode; tone?: string; duration?: number }
+}): React.JSX.Element {
   const t = useT()
   const documentVisible = useDocumentVisible()
   const arenaHidden = useContext(ArenaHiddenContext)
@@ -914,7 +917,7 @@ function ArenaBuffSquare({ buff, hidden: hiddenProp }: { buff: ArenaBuff; hidden
     const syncedRemaining = buff.expiresAtUnixSeconds - useGameStore.getState().serverTimeUnixSeconds
     setBaseDuration(Math.max(10, Math.max(0, syncedRemaining)))
   }, [buff.expiresAtUnixSeconds, buff.frozenRemainingSeconds])
-  const total = baseDuration
+  const total = replay?.duration || baseDuration
 
   // 效果说明与单字图标：效果行经通道注册表解析；色调按结算语义粗分，字形取 Buff 名首字。
   const hasChannel = (channel: BuffEffectChannel) =>
@@ -972,13 +975,13 @@ function ArenaBuffSquare({ buff, hidden: hiddenProp }: { buff: ArenaBuff; hidden
 
   return (
     <FloatingPopover
-      content={<ArenaBuffTooltipCard buff={buff} displayName={displayName} tone={tone} />}
+      content={replay?.tooltip ?? <ArenaBuffTooltipCard buff={buff} displayName={displayName} tone={tone} />}
       interactive={false}
       openDelay={60}
       placement="bottom"
       size="small"
     >
-      <div className={`arena-buff-square arena-buff-square--${tone}`}>
+      <div className={`arena-buff-square arena-buff-square--${replay?.tone ?? tone}`}>
         <span className="arena-buff-glyph">{glyph}</span>
         <svg className="arena-buff-cd-svg" viewBox="0 0 24 24">
           <circle className="arena-buff-cd-bg" cx="12" cy="12" r={radius} />

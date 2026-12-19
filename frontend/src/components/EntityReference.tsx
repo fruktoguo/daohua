@@ -956,7 +956,29 @@ export function resolveBuffCard(
   return null
 }
 
-/** 行内状态 Buff 引用组件：自动回查特质、功法、物品与行动中的状态数值效果通道。 */
+/** 行内引用与观战状态栏按同一目录解析状态说明。 */
+export function useResolvedBuffCard(buffId: string) {
+  const t = useT()
+  const abilities = useGameStore(state => state.abilities)
+  const items = useGameStore(state => state.items)
+  const actions = useGameStore(state => state.actions)
+  const equipment = useGameStore(state => state.equipment)
+
+  return useMemo(
+    () => resolveBuffCard(buffId, abilities, items, actions, t, equipment),
+    [abilities, actions, buffId, equipment, items, t],
+  )
+}
+
+export function BuffCardDescription({ card }: { card: ResolvedBuffCard }) {
+  return <div>
+    {card.content}
+    {card.description && <div className="codex-effect-text" style={{ marginTop: card.content ? 6 : 0 }}>
+      <ValueText className="effect-value-capsule" text={card.description} />
+    </div>}
+  </div>
+}
+
 export const BuffReference = memo(function BuffReference({
   buffId,
   label,
@@ -967,15 +989,7 @@ export const BuffReference = memo(function BuffReference({
   className?: string
 }): React.JSX.Element {
   const t = useT()
-  const abilities = useGameStore(state => state.abilities)
-  const items = useGameStore(state => state.items)
-  const actions = useGameStore(state => state.actions)
-  const equipment = useGameStore(state => state.equipment)
-
-  const resolved = useMemo(
-    () => resolveBuffCard(buffId, abilities, items, actions, t, equipment),
-    [abilities, actions, buffId, equipment, items, t],
-  )
+  const resolved = useResolvedBuffCard(buffId)
   const fallbackName = resolveTriggerBuffName(buffId)
   const displayLabel = resolveLocalizedEntityName(t, 'buff', buffId, label, resolved?.title, fallbackName)
 
@@ -994,16 +1008,7 @@ export const BuffReference = memo(function BuffReference({
         <FloatingInfoCard
           badge={resolved.badge}
           badgeTone={resolved.tone}
-          description={
-            <div>
-              {resolved.content}
-              {resolved.description && (
-                <div className="codex-effect-text" style={{ marginTop: resolved.content ? 6 : 0 }}>
-                  <ValueText className="effect-value-capsule" text={resolved.description} />
-                </div>
-              )}
-            </div>
-          }
+          description={<BuffCardDescription card={resolved} />}
           lines={[
             ...(resolved.cardLines ?? []),
             ...(resolved.durationSeconds && resolved.durationSeconds > 0

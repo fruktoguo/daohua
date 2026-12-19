@@ -84,6 +84,10 @@
   user-select: text;
 }
 .bv-log-line { display: flex; align-items: baseline; }
+.bv-change { display: inline; margin-inline-end: 5px; }
+.bv-change strong { white-space: nowrap; }
+.bv-change .bv-gain { color: #84dbbd; }
+.bv-change .bv-loss { color: #fa9993; }
 .bv-log time { color: var(--gold-dim); margin-right: 6px; font-size: 11px; flex: none; }
 .bv-log .log-reference--character { max-width: 100%; overflow: hidden; }
 .bv-log .bv-from-left .log-reference--character:first-child,

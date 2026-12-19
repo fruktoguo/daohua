@@ -13,15 +13,39 @@ const game = { seconds: 5, winner: 'a', events: [attack, regen, { ...attack, tim
 test('观战日志保留零伤害特质触发，并按实际来源区分特质、装备被动与功法', () => {
   const events = ['trait.ranhun', 'equipment.changhu-pendant', attack.abilityId]
     .map(abilityId => ({ ...attack, abilityId, damage: 0, critical: false }))
-  assert.deepEqual(battleLog(events, events.length).map(e => combatSourceKind(e.abilityId)), ['trait', 'item', 'ability'])
+  assert.deepEqual(battleLog(events)(events.length).map(e => combatSourceKind(e.abilityId)), ['trait', 'item', 'ability'])
 })
 
-test('文字战报只呈现当前时间前的动作和回血，跳过纯读条同步，回拖不留未来记录', () => {
-  const events = [{ ...regen, healing: 0, time: 0, castEnd: 1 }, ...game.events]
+test('文字战报显示动作和带状态的回血，跳过纯读条同步，回拖不留未来记录', () => {
+  const events = [{ ...regen, healing: 0, buffs: null, time: 0, castEnd: 1 }, ...game.events]
   const frame = battleTimeline(a, b, { ...game, events })
-  assert.deepEqual(battleLog(events, frame(5).count), game.events)
-  assert.deepEqual(battleLog(events, frame(1).count), [attack, regen])
-  assert.deepEqual(battleLog(events, frame(0).count), [])
+  const log = battleLog(events)
+  const healed = { ...regen, changes: [{ buff: regen.buffs[0], delta: 2, total: 2 }] }
+  assert.deepEqual(log(frame(5).count), [attack, healed, game.events[2]])
+  assert.deepEqual(log(frame(1).count), [attack, healed])
+  assert.deepEqual(log(frame(0).count), [])
+})
+
+test('燃烧分侧叠加、跳伤、刷新与狱火转换按快照净变化记账，回拖不泄露后续层数', () => {
+  const burn = { id: 'buff.ranhun', name: '燃烧', stacks: 20, until: 6 }
+  const sync = (time, toA, buffs) => ({ ...regen, time, fromA: toA, toA, buffs, healing: 0 })
+  const events = [sync(1, false, [burn]), sync(1, true, [burn]), sync(2, false, [{ ...burn, stacks: 32 }]),
+    { ...attack, time: 3, abilityId: 'trait.ranhun' }, sync(3, false, undefined),
+    sync(3, false, [{ ...burn, stacks: 32, until: 8 }]),
+    { ...attack, time: 4, toA: true, abilityId: 'ability.yuhuo-zhiwang', damage: 0 },
+    sync(4, true, [{ id: 'buff.yuhuo', name: '狱火', stacks: 61, until: 24 }]), sync(4, false, [])]
+  const frame = battleTimeline(a, b, { ...game, events })
+  const log = battleLog(events)
+  const lines = log(frame(4).count)
+  assert.deepEqual(lines.flatMap(e => e.changes?.map(c => [e.toA, c.buff.id, c.delta, c.total]) ?? []), [
+    [false, burn.id, 20, 20], [true, burn.id, 20, 20], [false, burn.id, 12, 32], [false, burn.id, 0, 32],
+    [true, 'buff.yuhuo', 61, 61], [true, burn.id, -20, 0], [false, burn.id, -32, 0],
+  ])
+  assert.equal(lines[3].burning.stacks, 32)
+  assert.equal(frame(4).b.buffs.length, 0)
+  assert.equal(log(frame(2).count).length, 3)
+  assert.equal(frame(2).b.buffs[0].duration, 5)
+  assert.equal(frame(3).b.buffs[0].until, 8)
 })
 
 test('首帧和回拖不泄露后续胜负；同刻同步资源按下发顺序生效，不重复累计出招', () => {
@@ -38,7 +62,7 @@ test('首帧和回拖不泄露后续胜负；同刻同步资源按下发顺序�
   assert.equal(mid.a.mp, 20)
   assert.equal(mid.b.hp, 75)
   assert.equal(mid.b.healing, 5)
-  assert.deepEqual(mid.b.buffs, regen.buffs)
+  assert.deepEqual(mid.b.buffs, [{ ...regen.buffs[0], duration: 3 }])
   assert.equal(frame(-1).b.hp, 80)
   assert.equal(frame(0).a.damage, 0)
   assert.deepEqual(frame(1), mid)

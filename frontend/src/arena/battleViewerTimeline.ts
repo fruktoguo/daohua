@@ -8,15 +8,47 @@ export function battlePace(seconds: number) {
 }
 
 function initialSide({ hp, mp }: Fighter) {
-  return { hp, mp, shield: 0, damage: 0, healing: 0, critical: 0, dodged: 0, buffs: [] as NonNullable<ArenaEvent['buffs']>,
+  return { hp, mp, shield: 0, damage: 0, healing: 0, critical: 0, dodged: 0, buffs: [] as (VisibleBuff & { duration: number })[],
     castEnd: 0, castStart: 0, castingId: '', itemId: '', itemUntil: 0 }
 }
 
 export type BattleSide = ReturnType<typeof initialSide>
 
-/** 资源同步中只有实际回血形成日志，避免把读条、面板或计分刷新误报为普攻。 */
-export function battleLog(events: ArenaEvent[], count: number) {
-  return events.slice(0, count).filter(e => e.healing > 0 || (!e.sync && (e.abilityId || e.fromA !== e.toA || e.damage > 0)))
+export type VisibleBuff = NonNullable<ArenaEvent['buffs']>[number]
+type BuffChange = { buff: VisibleBuff; delta: number; total: number }
+export type BattleLine = ArenaEvent & { changes?: BuffChange[]; burning?: VisibleBuff }
+
+/** 状态是受影响一侧的全量快照。缺省表示未变，空数组才是清空；同刻只报告净变化。 */
+function buffChanges(before: VisibleBuff[], after: VisibleBuff[]) {
+  const changes: BuffChange[] = []
+  const previous = new Map(before.map(buff => [buff.id, buff]))
+  for (const buff of after) {
+    const old = previous.get(buff.id)
+    previous.delete(buff.id)
+    const delta = buff.stacks - (old?.stacks ?? 0)
+    if (delta || (old && buff.until > old.until)) changes.push({ buff, delta, total: buff.stacks })
+  }
+  for (const buff of previous.values()) changes.push({ buff, delta: -buff.stacks, total: 0 })
+  return changes
+}
+
+/** 按事件下标截取已公开的日志，回拖不重新计算层数，也不把读条、计分同步误报为普攻。 */
+export function battleLog(events: ArenaEvent[]) {
+  const sides: VisibleBuff[][] = [[], []]
+  const lines: BattleLine[] = []
+  const ends = [0]
+  for (const e of events) {
+    const target = e.toA ? 0 : 1
+    const before = sides[target]
+    const changes = e.buffs && buffChanges(before, e.buffs)
+    if (e.buffs) sides[target] = e.buffs
+    if (changes?.length || e.healing > 0 || (!e.sync && (e.abilityId || e.fromA !== e.toA || e.damage > 0))) {
+      const burning = e.abilityId === 'trait.ranhun' && before.find(b => b.id === 'buff.ranhun')
+      lines.push({ ...e, ...(changes?.length && { changes }), ...(burning && { burning }) })
+    }
+    ends.push(lines.length)
+  }
+  return (count: number) => lines.slice(0, ends[count] ?? 0)
 }
 
 /** 同刻事件沿用服务端顺序。每次轮询仅建一次索引，回拖时不逆推资源或重复累加伤害。 */
@@ -30,7 +62,10 @@ export function battleTimeline(a: Fighter, b: Fighter, game: ArenaGame) {
     source.mp = event.sourceMp
     source.shield = event.sourceShield
     source.healing += event.healing
-    if (event.buffs) target.buffs = event.buffs
+    if (event.buffs) target.buffs = event.buffs.map(buff => {
+      const previous = target.buffs.find(old => old.id === buff.id && old.until === buff.until)
+      return { ...buff, duration: previous?.duration ?? buff.until - event.time }
+    })
     if (!event.sync && source !== target) {
       source.damage += event.damage
       if (event.critical) source.critical++

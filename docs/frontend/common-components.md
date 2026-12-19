@@ -15,7 +15,7 @@
 竞技场、历史战斗与名片模拟切磋共用战斗画面和实时文字日志：[BattleViewer](../../frontend/src/arena/BattleViewer.tsx)、[时间轴](../../frontend/src/arena/battleViewerTimeline.ts)、[观战特效](../../frontend/src/arena/battleViewerFx.ts)、[样式](../../frontend/src/arena/battleViewer.css)。聊天与榜单展示冠军使用 [ArenaTitle](../../frontend/src/arena/ArenaTitle.tsx)。
 
 报名预览与本人历史参赛卡共用 [ArenaProfileButton](../../frontend/src/arena/ArenaProfile.tsx)、[角色卡样式](../../frontend/src/arena/ArenaProfile.css) 和 [PNG 导出](../../frontend/src/arena/ArenaProfileImage.ts)。赛事晋级图与瑞士积分使用 [ArenaDraw](../../frontend/src/arena/ArenaDraw.tsx) 和 [签表布局](../../frontend/src/arena/arenaBracket.ts)。
-战斗详情与独立观战的血蓝条、护盾与行动条轨道统一用 [ArenaResource、ArenaShieldSquare、ArenaActionTrack](../../frontend/src/components/CombatArena.tsx)；战斗日志分段用 [RichContentSegmentView](../../frontend/src/components/EntityReference.tsx)。
+战斗详情与独立观战的血蓝条、护盾、状态方块与行动条轨道统一用 [ArenaResource、ArenaShieldSquare、ArenaBuffSquare、ArenaActionTrack](../../frontend/src/components/CombatArena.tsx)；战斗日志分段与状态详情用 [RichContentSegmentView、BuffReference、useResolvedBuffCard](../../frontend/src/components/EntityReference.tsx)。
 
 ## 1. 悬浮提示、信息卡片与浮层菜单 (Hover / Click Floating Popovers)
 
