@@ -274,7 +274,7 @@ function renderFloatBadgeIcon(badge: 'break' | 'parry' | 'crit' | 'break-crit'):
   }
 }
 
-function ArenaResource({
+export function ArenaResource({
   actorKey,
   value,
   max,
@@ -836,20 +836,23 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
   return <span className="arena-action-badge" ref={badgeRef} style={{ display: 'none' }} />
 })
 
-/**
- * 角色行动条组合容器 (ArenaActionBar)
- */
+/** 详情按服务端时钟插值，观战由播放游标驱动；两者共用轨道与徽章布局。 */
+export function ArenaActionTrack({ role, kind, fill, badge }: {
+  role: 'player' | 'enemy'; kind: CombatActionState['kind']; fill: ReactNode; badge: ReactNode
+}) {
+  return <div className={`arena-action-bar arena-action-bar--${role} arena-action-bar--${kind}`}>
+    <div className="arena-action-track"><i>{fill}</i>{badge}</div>
+  </div>
+}
+
 function ArenaActionBar({ action, role }: { action?: CombatActionState | null; role: 'player' | 'enemy' }): React.JSX.Element {
   // 复活读条与复活等待条件都只属于己方：敌方永不渲染这两态。
   const isRevivalAction = action?.kind === 'respawn' || action?.kind === 'respawn-wait'
   const effectiveAction = role === 'enemy' && isRevivalAction ? null : action
   return (
-    <div className={`arena-action-bar arena-action-bar--${role} arena-action-bar--${effectiveAction?.kind ?? 'wait'}`}>
-      <div className="arena-action-track">
-        <i><SmoothActionFill action={effectiveAction} /></i>
-        <ActionCountdownBadge action={effectiveAction} role={role} />
-      </div>
-    </div>
+    <ArenaActionTrack role={role} kind={effectiveAction?.kind ?? 'wait'}
+      fill={<SmoothActionFill action={effectiveAction} />}
+      badge={<ActionCountdownBadge action={effectiveAction} role={role} />} />
   )
 }
 
@@ -999,7 +1002,7 @@ function ArenaBuffSquare({ buff, hidden: hiddenProp }: { buff: ArenaBuff; hidden
  * 护盾与其他 Buff 同形态展示：单字字形 + 常驻满环（护盾无自然倒计时，持续至被消耗或波末清空），
  * 右下角角标为当前剩余护盾值；悬浮卡片给出精确数值与抵扣语义。
  */
-function ArenaShieldSquare({ shield }: { shield: number }): React.JSX.Element {
+export function ArenaShieldSquare({ shield }: { shield: number }): React.JSX.Element {
   const t = useT()
   const displayShield = Math.max(0, shield)
   const formatted = formatInteger(displayShield)

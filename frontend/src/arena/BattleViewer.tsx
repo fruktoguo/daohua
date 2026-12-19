@@ -1,4 +1,9 @@
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArenaActionTrack, ArenaResource, ArenaShieldSquare } from '../components/CombatArena'
+import { RichContentSegmentView } from '../components/EntityReference'
+import { FloatingTooltip } from '../components/FloatingPopover'
+import { StatGlyph } from '../components/StatGlyph'
+import { formatNumber } from '../game/format'
 import { CharacterAvatar } from '../components/CharacterAvatar'
 import { DropdownSelect } from '../components/DropdownSelect'
 import { Modal } from '../components/Modal'
@@ -9,7 +14,7 @@ import { useT } from '../i18n'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { useCombatVfxStore, useDocumentVisible } from '../game/combatVfxStore'
 import { mountViewerFx } from './battleViewerFx'
-import { battleLog, battlePace, battleTimeline, type BattleSide } from './battleViewerTimeline'
+import { battleLog, battlePace, battleTimeline, toCombatEvent, type BattleSide } from './battleViewerTimeline'
 import type { ArenaEvent, ArenaGame, ArenaReplay, Fighter } from './types'
 import './battleViewer.css'
 
@@ -26,26 +31,35 @@ function clock(time: number) {
   return `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`
 }
 
-function Resources({ fighter, side, seconds, wins, won }: {
+function Resources({ fighter, side, seconds, wins, won, role, events, count }: {
   fighter: Fighter; side: BattleSide; seconds: number; wins: number; won: boolean
+  role: 'player' | 'enemy'; events: ArenaEvent[]; count: number
 }) {
   const t = useT()
+  const visible = useDocumentVisible()
+  const enabled = useCombatVfxStore(state => state.vfxEnabled)
+  const actorKey = role === 'player' ? 'player' : 'enemy:0'
+  // 切局或拖动时从当前帧重新挂载，只让详情组件消费此后新到的受击事件。
+  const [start] = useState(count)
+  const recentEvents = useMemo(() => events.slice(Math.max(start, count - 48), count)
+    .filter(e => !e.sync && e.toA === (role === 'player') && (!e.hit || e.damage > 0))
+    .map((e, i) => toCombatEvent(e, i).event), [events, count, start, role])
   const active = seconds < side.castEnd
+  const progress = active ? (seconds - side.castStart) / (side.castEnd - side.castStart) : 0
   return <div className="bv-side">
     <div className="bv-name"><strong>{fighter.name}</strong><span>{won ? '本局胜' : fighter.realm} · {wins}胜</span></div>
-    {(['hp', 'mp', 'shield'] as const).map(kind => {
-      const max = kind === 'mp' ? fighter.mp : fighter.hp
-      return <div className={`bv-bar bv-${kind}`} key={kind}>
-        <i style={{ width: `${max > 0 ? Math.min(100, side[kind] / max * 100) : 0}%` }} />
-        <span>{kind === 'hp' ? '血' : kind === 'mp' ? '蓝' : '盾'} <UnitNumber value={side[kind]} disableTooltip />
-          {kind !== 'shield' && <> / <UnitNumber value={max} disableTooltip /></>}</span>
-      </div>
-    })}
-    <div className="bv-bar bv-cast">
-      {active && <i style={{ width: `${100 * (seconds - side.castStart) / (side.castEnd - side.castStart)}%` }} />}
-      <span>{active ? side.castingId ? <><ItemIcon itemId={side.castingId} size={14} />{resolveAssetName(t, side.castingId)}</> : '普攻' : '—'}</span>
+    <div className="arena-vitals">
+      <ArenaResource actorKey={actorKey} tone="hp" value={side.hp} max={fighter.hp} recentEvents={recentEvents} isVisible={visible} vfxEnabled={enabled} />
+      <ArenaResource actorKey={actorKey} tone="mp" value={side.mp} max={fighter.mp} frozen={side.hp <= 0} isVisible={visible} vfxEnabled={enabled} />
+      <ArenaActionTrack role={role} kind={!active ? 'wait' : side.castingId ? 'cast' : 'attack'}
+        fill={<b style={{ transform: `scaleX(${progress})` }} />}
+        badge={active && <span className="arena-action-badge">
+          {side.castingId ? <><ItemIcon itemId={side.castingId} size={14} />{resolveAssetName(t, side.castingId)}</> : '普攻'}
+          {(side.castEnd - seconds).toFixed(1)}s
+        </span>} />
     </div>
     <div className="bv-buffs">
+      {side.shield > 0 && <ArenaShieldSquare shield={side.shield} />}
       {seconds < side.itemUntil && <ItemIcon itemId={side.itemId} size={22} name={resolveAssetName(t, side.itemId)} />}
       {side.buffs.filter(b => b.until > seconds).map(buff => <span className="arena-buff-square arena-buff-square--gold"
         key={buff.id} title={`${buff.name} · ${Math.ceil(buff.until - seconds)}秒`}>
@@ -56,24 +70,40 @@ function Resources({ fighter, side, seconds, wins, won }: {
   </div>
 }
 
+const metrics = [
+  ['damage', '伤害', 'phys-atk'], ['healing', '治疗', 'hp-regen'],
+  ['critical', '暴击', 'crit'], ['dodged', '闪避', 'evasion'],
+] as const
+
 function Stats({ side }: { side: BattleSide }) {
   return <div className="bv-stats">
-    <span>伤害 <UnitNumber value={side.damage} /></span><span>治疗 <UnitNumber value={side.healing} /></span>
-    <span>暴击 {side.critical}</span><span>闪避 {side.dodged}</span>
+    {metrics.map(([key, label, glyph]) => <FloatingTooltip key={key} title={`${label} · ${formatNumber(side[key])}`}>
+      <span className={`bv-stat bv-stat--${key}`} aria-label={`${label} ${side[key]}`}>
+        <StatGlyph glyph={glyph} size={15} /><UnitNumber value={side[key]} disableTooltip />
+      </span>
+    </FloatingTooltip>)}
   </div>
 }
 
 const LogLine = memo(function LogLine({ event: e, a, b }: { event: ArenaEvent; a: string; b: string }) {
   const t = useT()
-  const source = e.fromA ? a : b
-  const target = e.toA ? a : b
-  return <div>
+  const actor = (left: boolean) => <RichContentSegmentView segment={{ type: 'reference', kind: 'character',
+    id: left ? 'player' : 'enemy:0', label: left ? a : b }} />
+  return <div className="bv-log-line">
     <time>{clock(e.time)}</time>
-    <b className={e.fromA ? 'bv-left' : 'bv-right'}>{source}</b>
-    {!e.sync && (e.abilityId ? <> 使用 <ItemIcon itemId={e.abilityId} size={14} />{resolveAssetName(t, e.abilityId)}</> : e.fromA !== e.toA && ' 普攻')}
-    {e.fromA !== e.toA && <> → <b className={e.toA ? 'bv-left' : 'bv-right'}>{target}</b></>}
-    {!e.sync && !e.hit ? ' 闪避' : e.damage > 0 && <strong className="bv-loss"> {e.critical && '暴击 '}−<UnitNumber value={e.damage} disableTooltip /></strong>}
-    {e.healing > 0 && <strong className="bv-gain"> 治疗 +<UnitNumber value={e.healing} disableTooltip /></strong>}
+    <span className={`log-message ${e.fromA ? 'bv-from-left' : 'bv-from-right'}`}>
+      {actor(e.fromA)}
+      {!e.sync && (e.abilityId ? <RichContentSegmentView segment={{ type: 'reference',
+        kind: e.abilityId.startsWith('item.') ? 'item' : 'ability', id: e.abilityId, label: resolveAssetName(t, e.abilityId) }} />
+        : e.fromA !== e.toA && <span className="log-reference"><StatGlyph glyph="phys-atk" size={12} />普攻</span>)}
+      {e.fromA !== e.toA && <>→{actor(e.toA)}</>}
+      {!e.sync && !e.hit ? <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id: 'dodge', label: '闪避' }} />
+        : e.damage > 0 && <>
+          {e.critical && <RichContentSegmentView segment={{ type: 'reference', kind: 'mechanic', id: 'crit', label: '暴击' }} />}
+          <RichContentSegmentView segment={{ type: 'text', value: `-${formatNumber(e.damage)}` }} />
+        </>}
+      {e.healing > 0 && <RichContentSegmentView segment={{ type: 'text', value: `治疗 +${formatNumber(e.healing)}` }} />}
+    </span>
   </div>
 })
 
@@ -106,7 +136,6 @@ function Stage({ replay, game, count, seek, a, b, seconds }: {
   const fx = useRef<ReturnType<typeof mountViewerFx> | null>(null)
   const visible = useDocumentVisible()
   const enabled = useCombatVfxStore(state => state.vfxEnabled)
-  const [floats, setFloats] = useState<{ event: ArenaEvent; id: number }[]>([])
   const cursor = useRef({ count: game.events[count - 1]?.time === 0 ? 0 : count, seek, visible })
 
   useEffect(() => {
@@ -122,16 +151,12 @@ function Stage({ replay, game, count, seek, a, b, seconds }: {
     // 拖动、后台恢复及直播首帧只重建画面，不补演整段历史。
     if (seek !== prev.seek || !visible || !prev.visible || count < prev.count) {
       fx.current?.clear()
-      setFloats([])
       return
     }
     if (count === prev.count) return
     const start = Math.max(prev.count, count - 48)
     const events = game.events.slice(start, count)
     fx.current?.play(events)
-    const added = events.map((event, i) => ({ event, id: start + i }))
-      .filter(({ event }) => event.healing > 0 || event.damage > 0 || (!event.sync && !event.hit))
-    if (added.length) setFloats(old => [...old, ...added].slice(-24))
   }, [game, count, seek, visible])
 
   useEffect(() => {
@@ -145,16 +170,6 @@ function Stage({ replay, game, count, seek, a, b, seconds }: {
         <div className="arena-avatar-stage"><div className="arena-avatar">
           <CharacterAvatar actorId={resolvePlayerActorId(fighter.avatar)} name={fighter.name} isFlipped={!!i} isDead={(i ? b : a).hp <= 0} />
         </div></div>
-      </div>
-      <div className="arena-resource-floats">
-        {floats.filter(({ event }) => event.toA === (i === 0)).map(({ event, id }) => {
-          const heal = event.healing > 0
-          const lane = ((id % 3) - 1) * 26
-          return <em key={id} className={heal ? 'is-positive' : !event.hit ? 'is-dodge' : event.critical ? 'is-crit' : 'is-negative'}
-            style={{ '--float-drift': `${lane}px`, '--float-drift-start': `${lane / 2}px`, '--float-spread-y': `${id % 4 * 8}px` } as CSSProperties}>
-            <span className="arena-float-text">{heal ? `+${Math.ceil(event.healing)}` : !event.hit ? '闪避' : `${event.critical ? '暴击 ' : ''}−${Math.max(1, Math.round(event.damage))}`}</span>
-          </em>
-        })}
       </div>
     </div>)}
     <div className="vfx-stage-overlay" ref={sky} />
@@ -214,9 +229,9 @@ function Playback({ replay }: { replay: ArenaReplay }) {
       <button type="button" aria-pressed={showLog} onClick={() => setShowLog(v => !v)}>战斗日志</button>
       <span>战速 ×{Number(pace.speed.toFixed(2))} · 增伤 +{pace.bonus}%</span>
     </div>
-    <div className="bv-pair">
-      <Resources fighter={a} side={frame.a} seconds={frame.seconds} wins={score(a.id)} won={frame.winner === a.id} />
-      <Resources fighter={b} side={frame.b} seconds={frame.seconds} wins={score(b.id)} won={frame.winner === b.id} />
+    <div className="bv-pair" key={`resources:${index}:${seek}`}>
+      <Resources role="player" events={game.events} count={frame.count} fighter={a} side={frame.a} seconds={frame.seconds} wins={score(a.id)} won={frame.winner === a.id} />
+      <Resources role="enemy" events={game.events} count={frame.count} fighter={b} side={frame.b} seconds={frame.seconds} wins={score(b.id)} won={frame.winner === b.id} />
     </div>
     <Stage key={index} replay={replay} game={game} count={frame.count} seek={seek} a={frame.a} b={frame.b} seconds={frame.seconds} />
     <div className="bv-pair"><Stats side={frame.a} /><Stats side={frame.b} /></div>

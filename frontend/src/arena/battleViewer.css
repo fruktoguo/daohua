@@ -34,26 +34,14 @@
 .bv-name { display: flex; align-items: center; gap: 4px; }
 .bv-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bv-name span { margin-left: auto; flex-shrink: 0; color: var(--gold-bright); font-size: 12px; }
-.bv-bar {
-  position: relative;
-  text-align: center;
-  background: #141c23;
-  border-radius: 3px;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 17px;
-  margin-top: 2px;
-  color: #fff;
-  text-shadow: 0 1px 2px #000;
-}
-.bv-bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #873335, #bc5343); }
-.bv-bar span { position: relative; color: inherit; }
-.bv-mp i { background: linear-gradient(90deg, #1f4782, #217b98); }
-.bv-shield i { background: linear-gradient(90deg, #716031, #ac843f); }
-.bv-cast i { background: linear-gradient(90deg, #234d45, #357562); }
-.bv-cast span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 17px; }
-.bv-side:last-child i { left: auto; right: 0; }
-.bv-buffs { display: flex; height: 26px; gap: 3px; align-items: center; overflow-x: auto; scrollbar-width: thin; }
+.bv-side { min-width: 0; padding-inline: 3px; }
+.bv-side .arena-vitals { margin-block: 8px; gap: 8px; }
+.bv-side .arena-resource-track, .bv-side .arena-action-track { height: 10px; }
+.bv-side .arena-action-badge { gap: 4px; transform: translate(-50%, -50%) skewX(20deg); }
+.bv-side .arena-resource-badge, .bv-side .arena-action-badge { font-size: 12px; }
+.bv-side .arena-resource-floats { inset-inline: 15%; transform: translateY(calc(96px + 12dvh)); z-index: 10; }
+.bv-side .arena-resource-floats em { font-size: clamp(16px, 2vw, 22px); }
+.bv-buffs { display: flex; height: 28px; gap: 3px; align-items: center; overflow-x: auto; scrollbar-width: thin; }
 .bv-buffs .arena-buff-square { flex: none; }
 .battle-viewer .bv-field {
   position: relative;
@@ -84,29 +72,29 @@
   width: 100%; height: 100%; min-width: 0; min-height: 0; max-width: none; max-height: none;
 }
 .bv-log {
-  height: clamp(78px, 14dvh, 150px);
+  height: clamp(92px, 16dvh, 160px);
   padding: 4px 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   border-radius: 5px;
-  background: #101821;
-  color: #d5d9d9;
-  line-height: 1.65;
+  background: rgb(0 0 0 / 16%);
+  line-height: 1.9;
   overflow-wrap: anywhere;
   user-select: text;
 }
-.bv-log time { color: #96a8b7; margin-right: 10px; }
-.bv-log .bv-left { color: #86c9ee; }
-.bv-log .bv-right { color: #eac184; }
-.bv-log strong { white-space: nowrap; }
-.bv-log .bv-loss { color: #ff958a; }
-.bv-log .bv-gain { color: #89dbae; }
-.bv-log img { vertical-align: middle; }
-.bv-position .arena-resource-floats { inset: 0 10% 45%; z-index: 9; }
-.bv-position .arena-resource-floats em { font-size: clamp(16px, 2vw, 22px); }
-.bv-stats { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; }
-.bv-stats > span { white-space: nowrap; }
+.bv-log-line { display: flex; align-items: baseline; }
+.bv-log time { color: var(--gold-dim); margin-right: 6px; font-size: 11px; flex: none; }
+.bv-log .log-reference--character { max-width: 100%; overflow: hidden; }
+.bv-log .bv-from-left .log-reference--character:first-child,
+.bv-log .bv-from-right .log-reference--character:not(:first-child) { color: #8bcbe8; border-color: #8bcbe866; }
+.bv-log .log-reference { gap: 2px; }
+.bv-stats { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-evenly; gap: 2px 5px; }
+.bv-stat { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.bv-stat--damage .stat-glyph { color: #ed8571; }
+.bv-stat--healing .stat-glyph { color: var(--jade); }
+.bv-stat--critical .stat-glyph { color: var(--gold-bright); }
+.bv-stat--dodged .stat-glyph { color: #69b9db; }
 .bv-track { display: flex; align-items: center; gap: 8px; }
 .battle-viewer .bv-track input { flex: 1; min-width: 0; height: 24px; padding: 0; cursor: pointer; accent-color: var(--gold-bright); }
 .bv-controls { justify-content: center; }
@@ -117,17 +105,21 @@
   .battle-viewer .bv-row button { padding: 2px 5px; }
   .bv-pair { gap: 8px; }
   .bv-name span { font-size: 11px; }
-  .bv-bar { font-size: 11px; }
+  .bv-side .arena-resource-badge, .bv-side .arena-action-badge { font-size: 11px; }
   .bv-stats { justify-content: center; }
+  .bv-log { padding-inline: 5px; font-size: 11px; }
+  .bv-log .log-reference { margin-inline: 1px; padding-inline: 4px; }
 }
 @media (max-height: 540px) and (orientation: landscape) {
+  .modal-shell.battle-viewer:not(.bv-full) { max-height: calc(100dvh - 12px); }
   .modal-shell.battle-viewer:has(.bv-log) { display: grid; grid-template-columns: minmax(0, 1fr) 31%; grid-template-rows: auto auto auto 1fr auto auto auto; }
   .battle-viewer:has(.bv-log) > header { grid-column: 1 / -1; }
   .battle-viewer .bv-log { grid-column: 2; grid-row: 2 / -1; height: 0; min-height: 100%; padding: 4px 6px; font-size: 11px; }
-  .battle-viewer .bv-field { height: 32dvh; min-height: 92px; }
-  .bv-side { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; }
-  .bv-name { grid-column: 1 / -1; }
-  .bv-buffs { height: 20px; }
+  .battle-viewer .bv-field { height: clamp(68px, 100dvh - 265px, 38dvh); }
+  .bv-side .arena-vitals { margin-block: 5px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .bv-side .arena-action-bar { grid-column: 1 / -1; }
+  .bv-side .arena-resource-floats { transform: translateY(95px); }
+  .bv-buffs { height: 26px; }
   .battle-viewer .bv-rounds { min-height: 26px; }
   .battle-viewer .bv-row button { min-height: 24px; }
 }
