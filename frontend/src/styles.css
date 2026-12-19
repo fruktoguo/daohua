@@ -676,6 +676,48 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
+.topbar .player-line {
+  gap: 6px;
+}
+
+.topbar .player-line > .daohua-floating-trigger {
+  flex-shrink: 0;
+}
+
+.topbar .player-name {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.topbar .insight-realm-master-frame {
+  gap: 4px;
+  padding: 1px 5px;
+}
+
+.topbar .insight-realm-major-box {
+  padding: 1px 4px;
+}
+
+.topbar .insight-realm-major-text,
+.topbar .insight-realm-minor-text {
+  font-size: 11px;
+}
+
+.topbar .insight-realm-diamond-container {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.topbar .insight-realm-diamond-badge {
+  width: 13px;
+  height: 13px;
+}
+
+.topbar .insight-realm-minor-box {
+  padding: 1px 5px;
+}
+
 .player-name {
   max-width: 130px;
   overflow: hidden;
@@ -725,6 +767,7 @@ input[type="checkbox"] {
 /* 连接圆点 + 在线/挂机合计小数字的行内容器 */
 .connection-dot-wrap {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 4px;
 }
