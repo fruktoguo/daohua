@@ -1312,7 +1312,7 @@ public sealed class ActionParticipationSessionTests
     }
 
     /// <summary>
-    /// 组队雷击符打击吃符箓伤害增幅（抗性穿甲前 Linear 乘区，总纲 §20.1.3），且不受阵法伤害增幅影响。
+    /// 组队雷击符打击吃符箓伤害增幅（抗性减伤前 Linear 乘区，总纲 §20.1.3），且不受阵法伤害增幅影响。
     /// </summary>
     [Fact]
     public void LeijiTalismanStrikeScalesWithTalismanDamageBonusPointsInParty()
@@ -1360,8 +1360,7 @@ public sealed class ActionParticipationSessionTests
         var boostedDamage = baselineHp - RunEnemyRemainingHitpoints(50, 0);
         var formationOnlyDamage = baselineHp - RunEnemyRemainingHitpoints(0, 50);
         Assert.True(baseDamage > 0, "组队雷击符应造成有效伤害。");
-        Assert.True(boostedDamage >= baseDamage * 1.5 - 1e-6,
-            $"符箓伤害 +50% 在抗性穿甲前生效，期望不低于 1.5× 实伤，实际 base={baseDamage}, boosted={boostedDamage}");
+        Assert.Equal(baseDamage * 1.5, boostedDamage, 6);
         Assert.Equal(baseDamage, formationOnlyDamage, 9);
     }
 }

@@ -514,7 +514,8 @@ public sealed class CombatBuildTraitsTests
         {
             Traits = [trait, CombatTraitRules.XuyiTraitId], AttackIntervalSeconds = 1, Defense = 100,
             EquipmentPassives = EquipmentPassives.Jianjue, PhysicalDamageReductionPoints = 100, DamageAbsorptionPoints = 100,
-            FixedPhysicalDamageReduction = 0.1, FixedDamageReduction = 0.1
+            // 旧怒附伤经护甲与两重减伤后为 0.025，保留两项固定减伤且不抵消整段。
+            FixedPhysicalDamageReduction = 0.01, FixedDamageReduction = 0.01
         });
         var battle = CombatEncounterState.CreateSymmetric("qingtian", seed, [attackerTemplate], [targetTemplate]);
         var attacker = battle.SideA[0];
@@ -537,7 +538,7 @@ public sealed class CombatBuildTraitsTests
 
         var hit = Assert.Single(DeterministicCombatEngine.AdvanceTo(battle, 1).Events, e => e.AbilityId == trait);
         Assert.Equal(attacker.Id, hit.AttackerId);
-        Assert.Equal((Mitigated(15, 149) / 4 - 0.2) * 0.25, hit.Damage, 8);
+        Assert.Equal((Mitigated(15, 149) / 4 - 0.02) * 0.25, hit.Damage, 8);
         Assert.Equal(2, attacker.BuffStacks(rage));
         Assert.Equal(1, target.BuffStacks(rage));
         Assert.Equal(1, target.BuffStacks(CombatEquipmentRules.JianjueBuffId));
@@ -759,5 +760,5 @@ public sealed class CombatBuildTraitsTests
         """);
 
     private static double Mitigated(double power, double resistance = 0) =>
-        power * (power / (power + Math.Max(resistance + 1, 2 * Math.Sqrt(power * (resistance + 1)))));
+        CombatResistanceTestMath.Damage(power, resistance);
 }

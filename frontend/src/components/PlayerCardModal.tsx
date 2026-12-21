@@ -422,6 +422,7 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
             <CombatAttributePanel
               activeGroup={activeTab}
               attributes={card.attributes}
+              referenceLevel={card.realmLevel}
               hideTabs
             />
           ) : (

@@ -527,7 +527,8 @@ public sealed class CombatPartyExpeditionTests
         var statsA = CombatantStats.Create(50_000, 10, 10, 1.0);
         var statsB = CombatantStats.Create(5_000, 100, 10, 5.0) with { ThreatBonusPoints = 10_000 };
         var allies = new[] { new CombatantTemplate(statsA), new CombatantTemplate(statsB) };
-        var killer = CombatantStats.Create(5, 50_000, 0, 0.5);
+        // 手工单位 K=1，穿过 10 点护甲后造成 6,000 伤害，只够击倒 B。
+        var killer = CombatantStats.Create(5, 66_000, 0, 0.5);
 
         var encounterDef = catalog.CombatEncounters["encounter.qi-beast"] with { PlayerRespawnSeconds = 2 };
         var respawnSeconds = encounterDef.PlayerRespawnSeconds;

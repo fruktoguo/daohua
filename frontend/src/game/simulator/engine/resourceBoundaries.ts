@@ -1261,7 +1261,7 @@ export function activateInstantConsumables(
   pendingSpends: ReadonlyMap<string, number> | null = null,
   wakeDelta: CombatFactDelta | null = null,
 ): AssetDeltaEntry[] {
-  if (player.actions.length === 0 || player.state.hitpoints <= 0) return []
+  if (player.actions.length === 0) return []
   const head = player.actions[0]
   if (head.participation !== null) return []
 
@@ -1299,6 +1299,8 @@ export function activateInstantConsumables(
     const entry = live.tryReuse(head, head.expedition)
     if (entry) liveBattle = entry.battle
   }
+  // 同一窗口内倒地或复活后，行动快照的气血可能滞后；战内按实时存活状态判定。
+  if (liveBattle ? !liveBattle.player.isAlive || liveBattle.player.isTimeFrozen : player.state.hitpoints <= 0) return []
   const actionBarId = getHeadActionBarId(player, catalog)
   const deltas: AssetDeltaEntry[] = []
   const now = ticksToUnixSeconds(atTicks)

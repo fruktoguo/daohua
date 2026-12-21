@@ -337,7 +337,7 @@ public sealed class CombatMechanicTraitTests
         Assert.Equal(original.Enemies[0].Hitpoints, restored.Enemies[0].Hitpoints);
         Assert.Equal(5, early.Events.Count + actual.Events.Count);
         Assert.Empty(restored.Enemies[0].Buffs);
-        // 两层威力 2，零抗性重击阻尼减伤后再受 -100 点增伤折半；不会自叠层。
+        // 两层威力 2，零抗性下仅受 -100 点增伤折半；不会自叠层。
         Assert.All(early.Events.Concat(actual.Events), e => Assert.Equal(CombatResistanceTestMath.Damage(2, 0) / 2, e.Damage, 8));
     }
 
@@ -741,18 +741,18 @@ public sealed class CombatMechanicTraitTests
         Assert.Equal(2, castEvents.Count);
         foreach (var e in battle.Enemies)
         {
-            // 火焰风暴 (35 层) + 特质燃魂（重击阻尼后实伤不足 200，floor(actual × 0.02) = 3 层）= 38 层，到期 3.0 + 5.0 = 8.0s
+            // 火焰风暴 (35 层) + 特质燃魂（零法抗实伤 204，floor(204 × 0.02) = 4 层）= 39 层，到期 3.0 + 5.0 = 8.0s
             var ranhun = Assert.Single(e.Buffs, b => b.BuffId == CombatTraitRules.RanhunBuffId);
             Assert.Equal("燃烧", ranhun.Name);
-            Assert.Equal(38, ranhun.Stacks);
+            Assert.Equal(39, ranhun.Stacks);
             Assert.Equal(8.0, ranhun.ExpiresAtSeconds, 8);
             Assert.Equal("player", ranhun.SourceUnitId);
         }
-        // 推进到 4.0s 验证 38 层燃魂每秒火法 DoT 正常生效（含重击阻尼抗性减伤）
+        // 推进到 4.0s 验证 39 层燃魂每秒火法 DoT 正常生效（含大类抗性减伤）
         var tickResult = CombatEventAdvanceSystem.AdvanceTo(battle, 4.1);
         var dots = tickResult.Events.Where(e => e.AbilityId == CombatTraitRules.RanhunTraitId).ToArray();
         Assert.Equal(2, dots.Length);
-        Assert.All(dots, d => Assert.Equal(CombatResistanceTestMath.Damage(38, 0), d.Damage, 8));
+        Assert.All(dots, d => Assert.Equal(CombatResistanceTestMath.Damage(39, 0), d.Damage, 8));
 
         // 2. 隔离 ECS 宿主与显式 YuoFiberManager ECS World 在「跃迁 + 斩玉(踏云) + 火焰风暴 + 剑与心」复杂战斗下的逐帧一致性
         CombatEncounterState CreateParityEncounter() => CombatEventAdvanceSystem.Start("yixing-ecs-parity", 19,
@@ -819,7 +819,7 @@ public sealed class CombatMechanicTraitTests
             new CombatantTemplate(huoshenBasicStats),
             [new CombatantTemplate(armoredAndFireReducedEnemy)]);
         var basicHit = Assert.Single(CombatEventAdvanceSystem.AdvanceTo(basicBattle, 1.1).Events);
-        // 物理 100 经 100 物甲重击阻尼减伤，转火后 ×(1+0.10) ÷(1+1.00)；燃魂向下取整 >= 1 层
+        // 物理 100 经 100 护甲减伤，转火后 ×(1+0.10) ÷(1+1.00)；燃魂向下取整 >= 1 层
         var expectedBasic = CombatResistanceTestMath.Damage(100, 100) * 1.1 / 2.0;
         Assert.Equal(CombatDamageKind.Physical, basicHit.DamageKind);
         Assert.Equal(expectedBasic, basicHit.Damage, 8);
@@ -845,7 +845,7 @@ public sealed class CombatMechanicTraitTests
             new CombatantTemplate(casterBase, [new SkillSlot(palmLightning, Triggers: [])]),
             [new CombatantTemplate(spellEnemy)]);
         var noHuoshenSpellHit = Assert.Single(CombatEventAdvanceSystem.AdvanceTo(noHuoshenSpell, 2.1).Events);
-        // 掌心雷 raw = 100*0.7 + 40 = 110，法抗 100 -> 重击阻尼减伤；木系不触发燃魂也不吃火增伤
+        // 掌心雷 raw = 100*0.7 + 40 = 110，法抗 100 -> 抗性减伤；木系不触发燃魂也不吃火增伤
         var expectedWoodSpell = CombatResistanceTestMath.Damage(110, 100);
         Assert.Equal(CombatDamageKind.Spell, noHuoshenSpellHit.DamageKind);
         Assert.Equal(expectedWoodSpell, noHuoshenSpellHit.Damage, 8);
@@ -901,14 +901,14 @@ public sealed class CombatMechanicTraitTests
         }
         var tianleiHit = diskEvents.First(e => e.AbilityId == "item.tianlei-formation-disk");
         var xueshaHit = diskEvents.First(e => e.AbilityId == "item.xuesha-formation-disk");
-        // 天雷/血煞：先走重击阻尼减伤，再吃 +10% 火伤
+        // 天雷/血煞：先走抗性减伤，再吃 +10% 火伤
         Assert.Equal(CombatDamageKind.Spell, tianleiHit.DamageKind);
         Assert.Equal(CombatResistanceTestMath.Damage(60, 0) * 1.1, tianleiHit.Damage, 8);
         Assert.Equal(CombatDamageKind.Physical, xueshaHit.DamageKind);
         Assert.Equal(CombatResistanceTestMath.Damage(200, 0) * 1.1, xueshaHit.Damage, 8);
         Assert.True(diskEncounter.Enemies[0].BuffStacks(CombatTraitRules.RanhunBuffId) > 0);
 
-        // 5. 蓄意爆发：主目标真实伤害跳过火增减伤（固定 200），副目标物理溅射转为火系物理并受火增减伤（重击阻尼减伤后 ×1.1 / 2.0）
+        // 5. 蓄意爆发：主目标真实伤害跳过火增减伤（固定 200），副目标物理溅射转为火系物理并受火增减伤（抗性减伤后 ×1.1 / 2.0）
         var xuyiEnemy = CombatantStats.Create(10_000, 10, 0, 100) with
         {
             MagicResistance = 0,

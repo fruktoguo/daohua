@@ -1,6 +1,6 @@
 import type { CombatMonsterDefinition, GameDataCatalog } from './catalog.ts'
 import { baseBuffId, isDebuff, type CombatantState, type CombatBuffState, type CombatEncounterState } from './combatModels.ts'
-import { accumulateTraitModifiers, BuffEffectChannel as Channel, BuffIds, CombatDamageKind, CombatElement, CombatMonsterRank, createCombatantStats, CRITICAL_DAMAGE_BASE_POINTS, JINDAN_MAX_GRADE, JINDAN_PATH_MAP, resistanceScaleForTier, TraitIds, type BuffEffect } from './rules.ts'
+import { accumulateTraitModifiers, BuffEffectChannel as Channel, BuffIds, CombatDamageKind, CombatElement, CombatMonsterRank, createCombatantStats, CRITICAL_DAMAGE_BASE_POINTS, JINDAN_MAX_GRADE, JINDAN_PATH_MAP, TraitIds, type BuffEffect } from './rules.ts'
 
 export interface JindanTrial {
   pathId: string
@@ -51,7 +51,7 @@ export function buildCloud(catalog: GameDataCatalog, level: number, wave: number
     CombatDamageKind.Spell, {
       spellAttack: a.ap * attack * ratio('spellAttack'), maxManapoints: a.mp * cloud.scale * ratio('maxManapoints'),
       magicResistance: a.mr * k * (path === 'jindan.taixu' ? 1.25 : 1) * ratio('spellResistance'),
-      resistanceScale: resistanceScaleForTier(catalog.baseAttributes.tierAt(level)),
+      resistanceBase: a.armor,
       critical: a.crit * k * ratio('criticalChance'), criticalResistance: a.cavoid * k * .5 * ratio('criticalAvoidance'),
       criticalDamagePoints: CRITICAL_DAMAGE_BASE_POINTS + point('criticalDamageBonusPoints'),
       breakPower: a.breakPt * k * ratio('break'), parryResolve: a.parry * k * ratio('parry'), element: CombatElement.Wood,

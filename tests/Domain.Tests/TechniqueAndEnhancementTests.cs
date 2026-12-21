@@ -22,13 +22,11 @@ public sealed class TechniqueAndEnhancementTests
 
     private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
 
-    /// <summary>第一层重击阻尼平方减伤闭式期望（K=1 靶桩专用，总纲 §7.7.1）。</summary>
+    /// <summary>第一层境界基准减伤闭式期望（K=1 靶桩专用，总纲 §7.7.1）。</summary>
     private static double ExpectedCategoryResistanceDamage(double rawDamage, double resistance)
     {
         if (rawDamage <= 0) return 0;
-        var baseResistance = resistance + 1;
-        var effectiveResistance = Math.Max(baseResistance, 2.0 * Math.Sqrt(rawDamage) * Math.Sqrt(baseResistance));
-        return rawDamage * (rawDamage / (rawDamage + effectiveResistance));
+        return rawDamage / (1 + resistance);
     }
 
     /// <summary>秘法物品规则：化灵按回收价三倍结算，装备分解按每种原料 70% 向下取整，残卷概率边界固定。</summary>
@@ -911,7 +909,7 @@ public sealed class TechniqueAndEnhancementTests
         var enemyState = player.Actions[0].Expedition?.Enemies?[0].State;
         Assert.NotNull(enemyState);
         // 兜底面板：MaxManapoints=100、SpellAttack=0 → 打击基数 0.2×100=20；
-        // 妖兽法抗 0 → 重击阻尼减伤后全额雷击入账；敌人另承受玩家普攻，HP 不得高于该水位。
+        // 妖兽法抗 0 → 抗性减伤后全额雷击入账；敌人另承受玩家普攻，HP 不得高于该水位。
         var expectedStrike = ExpectedCategoryResistanceDamage(20, 0);
         Assert.True(enemyState!.Hitpoints <= 100_000 - expectedStrike + 1e-6,
             $"雷击全额应已入账，实际 HP={enemyState.Hitpoints}");
@@ -921,7 +919,7 @@ public sealed class TechniqueAndEnhancementTests
     /// <summary>
     /// 雷击符打击不吃技能增幅（总纲 §7.7.1 技能增幅作用域、§20.2 打击公式）：
     /// 物品打击非玩家自身技能，穿戴 100 点技能增幅装备与裸身相比，敌人承伤必须完全一致。
-    /// 修复前技能增幅误入原始威力乘位（20→40），穿甲后差异约 19 点，本对照必现。
+    /// 修复前技能增幅误入原始威力乘位（20→40），零抗性差异 20 点，本对照必现。
     /// </summary>
     [Fact]
     public void StrikeTalismanIgnoresSkillBonusPoints()
@@ -1931,7 +1929,7 @@ public sealed class TechniqueAndEnhancementTests
     }
 
     /// <summary>
-    /// 符箓技艺每级 +1% 符箓伤害（第一层抗性穿甲前并入原始威力，总纲 §7.7.1 / §20.1.3 / §20.2）：
+    /// 符箓技艺每级 +1% 符箓伤害（第一层抗性减伤前并入原始威力，总纲 §7.7.1 / §20.1.3 / §20.2）：
     /// 1) 雷击符（单人 PVE 与 PVP 斗法）原始威力按 (1 + 符箓等级/100) 放大并同步提升抗性穿透；
     /// 2) 阵法技艺等级不影响雷击符伤害；符箓技艺等级不影响普攻伤害。
     /// </summary>
@@ -1942,7 +1940,7 @@ public sealed class TechniqueAndEnhancementTests
         var progression = embedded.RealmProgression!;
         double CumulativeTechExp(int targetLevel) => progression.DiscountedExpToNext.Take(targetLevel).Sum();
 
-        // 1) 单人 PVE：怪物带 200 法抗、玩家普攻归零，仅雷击符生效，逐位校验重击阻尼抗性减伤闭式公式。
+        // 1) 单人 PVE：怪物带 200 法抗、玩家普攻归零，仅雷击符生效，逐位校验大类抗性减伤闭式公式。
         var talismanId = new ItemId("item.leiji-talisman");
         var actions = new ActionCatalog([
             new ActionDefinition(new ActionId("combat.test-talisman"), "测试符击", ActionKind.Combat, 0,
@@ -1950,7 +1948,7 @@ public sealed class TechniqueAndEnhancementTests
                 ExecutionKind: ActionExecutionKind.CombatEncounter, CombatEncounterId: "encounter.test-talisman")
         ]);
         var monster = new CombatMonsterDefinition("enemy.test-talisman", "法抗靶桩", 1, 1, CombatMonsterRank.Minion,
-            CombatantStats.Create(100_000, 0, 0, 100) with { MagicResistance = 200, ResistanceScale = 1 }, [], []);
+            CombatantStats.Create(100_000, 0, 0, 100) with { MagicResistance = 200, ResistanceBase = 1 }, [], []);
         var encounter = new CombatEncounterDefinition("encounter.test-talisman", "靶桩遭遇", 1, 1, 1, 1, 1, 180,
             [new CombatSpawnDefinition("enemy.test-talisman", 1, 1)], [], [], 0);
         var catalog = new GameDataCatalog("test-talisman", "test-fp", actions,
@@ -1984,17 +1982,17 @@ public sealed class TechniqueAndEnhancementTests
         var dmgFormation50Only = RunSoloStrikeDamage(0, 50);
 
         // 基准原始威力 = 0.2×100 + 2.0×50 = 120；50 级符箓放大至 180；
-        // 对 200 法抗（K=1）：R=201，raw>0.25R，走 2√(raw×R) 重击阻尼分支。
+        // 对 200 法抗（K=1）：承伤比例为 1/201。
         var expectedLv0 = ExpectedCategoryResistanceDamage(120, 200);
         var expectedLv50 = ExpectedCategoryResistanceDamage(180, 200);
         Assert.Equal(expectedLv0, dmgLv0, 6);
         Assert.Equal(expectedLv50, dmgTalisman50, 6);
-        Assert.True(dmgTalisman50 / dmgLv0 > 1.5, "抗性穿甲前并入原始威力应带来高于 1.5× 的实伤提升（天然穿甲）");
+        Assert.Equal(1.5, dmgTalisman50 / dmgLv0, 9);
         Assert.Equal(dmgLv0, dmgFormation50Only, 9);
 
         // 2) PVP 斗法同口径校验 + 普攻不受符箓伤害增幅影响。
         var duelBase = CombatantStats.Create(10_000, 100, 0, 10, accuracy: 100) with { MaxManapoints = 100, SpellAttack = 50 };
-        var duelTarget = CombatantStats.Create(10_000, 0, 0, 100) with { MagicResistance = 200, ResistanceScale = 1 };
+        var duelTarget = CombatantStats.Create(10_000, 0, 0, 100) with { MagicResistance = 200, ResistanceBase = 1 };
         var duelSlot = new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupGeneral, talismanId.Value, 0, 0);
         DuelScript ResolveDuel(double talismanBonusPoints)
         {
@@ -2021,7 +2019,7 @@ public sealed class TechniqueAndEnhancementTests
     }
 
     /// <summary>
-    /// 阵法技艺每级 +1% 阵法伤害（第一层抗性穿甲前并入原始威力，总纲 §7.7.1 / §20.1.3）：
+    /// 阵法技艺每级 +1% 阵法伤害（第一层抗性减伤前并入原始威力，总纲 §7.7.1 / §20.1.3）：
     /// 1) 精确提升天雷阵（木系术法）与血煞阵（无属性物理）反击伤害，且血煞吸血随实伤自然联动；
     /// 2) 符箓技艺增幅不影响阵盘反击伤害；
     /// 3) 天雷阵耗蓝、血煞阵每秒自损气血（维系代价）、聚灵阵回蓝与迷踪阵闪避均不受阵法伤害增幅影响。
@@ -2044,7 +2042,7 @@ public sealed class TechniqueAndEnhancementTests
             var enemyStats = CombatantStats.Create(500_000, 0, 100, 100) with
             {
                 MagicResistance = 100,
-                ResistanceScale = 1,
+                ResistanceBase = 1,
             };
             var encounter = DeterministicCombatEngine.Start("formation-tech-test", 12345, playerStats, enemyStats);
             encounter.Player.Hitpoints = 5_000; // 留出掉血空间以便检验血煞吸血与自损
@@ -2053,7 +2051,7 @@ public sealed class TechniqueAndEnhancementTests
             return (encounter, result);
         }
 
-        // 1) 天雷阵：基础原始威力 = 100×0.5 + 10 = 60；+50% 放大至 90；对 100 法抗（K=1）走重击阻尼减伤。
+        // 1) 天雷阵：基础原始威力 = 100×0.5 + 10 = 60；+50% 放大至 90；对 100 法抗（K=1）走抗性减伤。
         var tianlei0 = RunFormationBattle("formation.tianlei", 0, 0);
         var tianleiForm50 = RunFormationBattle("formation.tianlei", 50, 0);
         var tianleiTalisman50 = RunFormationBattle("formation.tianlei", 0, 50);
@@ -2068,7 +2066,7 @@ public sealed class TechniqueAndEnhancementTests
         // 天雷阵耗蓝（每秒维系 2% + 触发 1%）严格不变：完全同种子同触发次数下剩余灵力逐位一致。
         Assert.Equal(tianlei0.Encounter.Player.Manapoints, tianleiForm50.Encounter.Player.Manapoints, 9);
 
-        // 2) 血煞阵：基础原始威力 = 10000×0.10 = 1000；+50% 放大至 1500；对 100 护甲（K=1）走重击阻尼减伤。
+        // 2) 血煞阵：基础原始威力 = 10000×0.10 = 1000；+50% 放大至 1500；对 100 护甲（K=1）走抗性减伤。
         var xuesha0 = RunFormationBattle("formation.xuesha", 0, 0);
         var xueshaForm50 = RunFormationBattle("formation.xuesha", 50, 0);
         var xueshaTalisman50 = RunFormationBattle("formation.xuesha", 0, 50);

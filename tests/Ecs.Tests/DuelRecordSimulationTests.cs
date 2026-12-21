@@ -395,7 +395,8 @@ public sealed class DuelRecordSimulationTests
             .Single(a => a.Actor == 0 && a.Kind == DuelRecordActionKind.Skill && a.DefIndex == suigangDefIdx)
             .Effects!
             .Single(e => e.Kind == DuelRecordEffectKind.BuffGrant && e.DefIndex == gangfengDefIdx);
-        Assert.Equal(71d, suigangGrant.Value);
+        // 零护甲承受 1,500 威力，斗法折算 25% 后损失 375 气血，每 5 点派生一层。
+        Assert.Equal(75d, suigangGrant.Value);
 
         // 4. 同刻波次致死时，不应对已阵亡尸体录入幽灵 BuffGrant。
         var lethalDebuffSkill = JsonDocument.Parse($$"""

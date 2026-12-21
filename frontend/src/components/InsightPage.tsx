@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, memo } from 'react'
+import { resistanceTooltip } from '../game/resistancePreview'
 import { RealmBadge } from './RealmBadge'
 import { PillStatLabel, PillBonusLabel, type PillTone } from './PillLabel'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
@@ -1136,14 +1137,14 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                     label={t('insight.base.armor')}
                     value={Math.floor(basePool.baseArmor)}
                     tone="bronze"
-                    tooltip={t('insight.combat.armorTooltip')}
+                    tooltip={resistanceTooltip(t, realmLevel, 'armor', basePool.baseArmor)}
                   />
                   <PillStatLabel
                     icon={<StatGlyph glyph="magic-res" />}
                     label={t('insight.base.magicRes')}
                     value={Math.floor(basePool.baseMagicRes)}
                     tone="violet"
-                    tooltip={t('insight.combat.magicResTooltip')}
+                    tooltip={resistanceTooltip(t, realmLevel, 'magicRes', basePool.baseMagicRes)}
                   />
                 </div>
 
@@ -1235,6 +1236,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
           <div className="insight-panel insight-panel--combat">
             {attributes && (
               <CombatAttributePanel
+                referenceLevel={realmLevel}
                 attributes={attributes}
                 buffs={buffs}
                 loadout={{

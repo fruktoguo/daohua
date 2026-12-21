@@ -210,16 +210,10 @@ public static class DeterministicCombatEngine
 
 
     /// <summary>
-    /// 第一层大类抗性重击阻尼平方减伤（总纲 §7.7.1，A1 k=4）：
-    /// 常规段 D ≤ 0.25R 走基础平方减伤，高额段以 R_eff = 2√(D×R) 阻尼抑制极端数值穿透。
+    /// 第一层抗性减伤（总纲 §7.7.1）：攻击者等级决定基数，每份基准抗性增加一倍等效生命。
     /// </summary>
-    internal static double ApplyCategoryResistance(double rawDamage, double resistance, double resistanceScale)
-    {
-        if (rawDamage <= 0) return 0;
-        var baseResistance = resistance * resistanceScale + 1;
-        var effectiveResistance = Math.Max(baseResistance, 2.0 * Math.Sqrt(rawDamage) * Math.Sqrt(baseResistance));
-        return rawDamage * (rawDamage / (rawDamage + effectiveResistance));
-    }
+    internal static double ApplyCategoryResistance(double rawDamage, double resistance, double resistanceBase)
+        => rawDamage <= 0 ? 0 : rawDamage * (resistanceBase / (resistanceBase + resistance));
 
     /// <summary>
     /// 闪避 vs 命中根号慢尾对抗概率（总纲 §7.7.3 第 1 条）：
@@ -291,8 +285,8 @@ public static class DeterministicCombatEngine
             : context.FinalSkillPower ? attack.AttackPower
                 : attack.AttackPower + context.Attacker.BuffTotal(BuffEffectChannel.AttackPower);
         context.RawDamage = rawDamage;
-        // 第一层：大类抗性重击阻尼平方减伤，先除后乘避免平方中间值溢出。
-        var damage = hit ? ApplyCategoryResistance(rawDamage, resistance, defense.ResistanceScale) : 0;
+        // 第一层：大类抗性减伤，使用出手方的境界基数。
+        var damage = hit ? ApplyCategoryResistance(rawDamage, resistance, attack.ResistanceBase) : 0;
         // 第二层：攻方分类增伤（Linear 点数逐项乘算）：大类增伤 × 五行增伤 × 总增伤。
         damage *= PercentValue.Multiplier(
             attack.DamageKind == CombatDamageKind.Physical ? attack.PhysicalDamageBonusPoints : attack.SpellDamageBonusPoints,
@@ -383,7 +377,7 @@ public static class DeterministicCombatEngine
     }
 
     /// <summary>
-    /// 计算即时打击消耗品的抗性穿甲前原始威力（总纲 §7.7.1 / §20.1.3 / §20.2）：
+    /// 计算即时打击消耗品的抗性减伤前原始威力（总纲 §7.7.1 / §20.1.3 / §20.2）：
     /// 物品打击非玩家自身技能，不吃技能增幅；归属符箓（<c>talisman</c>）的打击额外乘入
     /// <see cref="CombatantStats.TalismanDamageBonusPoints"/>（Linear 曲线，符箓技艺每级 +1 点）。
     /// </summary>
@@ -538,7 +532,7 @@ public static class DeterministicCombatEngine
     /// <summary>
     /// 雷击符/血剑符/阵盘类打击伤害（总纲 §20.2）：本方法本身无命中/破招/格挡掷点
     /// （直伤符箓调用前需先经 <see cref="RollTalismanHit"/> 完成命中/闪避检定；天雷/血煞阵盘反击与装备被动直接调用）；
-    /// 携带「符法·破阵」触发暴击时乘入暴伤乘区；固定走重击阻尼抗性减伤 → 攻方 Linear 增伤 → 守方 NonLinear 减伤 → 暴击 → 免伤收口。
+    /// 携带「符法·破阵」触发暴击时乘入暴伤乘区；固定走大类抗性减伤 → 攻方 Linear 增伤 → 守方 NonLinear 减伤 → 暴击 → 免伤收口。
     /// </summary>
     internal static double ResolveStrikeDamage(
         CombatantStats attack, CombatantState target, bool critical = false, bool isTalismanOrFormation = false,
@@ -560,8 +554,8 @@ public static class DeterministicCombatEngine
             resistance *= Math.Max(0, 1.0 - penTrial.EnemyDefensePenetrationRatio);
         }
         var rawDamage = attack.AttackPower;
-        // 第一层：大类抗性重击阻尼平方减伤（与 ResolveHit 同一辅助入口）。
-        var damage = ApplyCategoryResistance(rawDamage, resistance, defense.ResistanceScale);
+        // 第一层：大类抗性境界基准减伤（与 ResolveHit 同一辅助入口）。
+        var damage = ApplyCategoryResistance(rawDamage, resistance, attack.ResistanceBase);
         // 第二层：攻方分类增伤（Linear）：大类 × 五行 × 总增伤。
         damage *= PercentValue.Multiplier(
             attack.DamageKind == CombatDamageKind.Physical ? attack.PhysicalDamageBonusPoints : attack.SpellDamageBonusPoints,

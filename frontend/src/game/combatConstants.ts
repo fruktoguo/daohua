@@ -14,16 +14,6 @@ import { isExternalLocaleActive, resolveLocalizedEntityName } from './entityName
 export { getAbilityCumulativeExpForLevel, earlyUpgradeDiscountRatio, REALM_EARLY_DISCOUNT_LEVELS }
 
 // =========================================================================
-// 1. 伤害与抗性减伤公式（权威实现在服务端，前端不重复实现）
-// =========================================================================
-
-// 抗性减伤由服务端 src/Ecs/Combat/DeterministicCombatEngine.cs 的 ResolveHit 结算：
-//   R = 有效抗性 × K + 1，R_eff = max(R, 2 × √(原始伤害 × R))
-//   实际伤害 = 原始伤害 × (原始伤害 / (原始伤害 + R_eff))
-// K = 守方等阶的平方（Tier²，Tier = BaseAttributeCatalog.TierAt(level)，T1=1、T2=4 … T12=144），不是固定常数 5。
-// 前端只渲染数值与公式说明（见 insight.combat.armorTooltip / magicResTooltip），不得再引入固定减伤系数。
-
-// =========================================================================
 // 3. 对抗概率计算公式常量 (命中vs闪避, 暴击vs免爆, 破招vs化解)
 // =========================================================================
 

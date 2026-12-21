@@ -16,7 +16,6 @@ import {
   linggenIsEmpty,
   linggenOf,
   parseBuffEffects,
-  resistanceScaleForTier,
   resolveEarthCriticalAvoidanceRatio,
   resolveEarthDefenseRatio,
   resolveEarthFixedDamageReduction,
@@ -488,7 +487,6 @@ export function resolveAttributesCore(
   const hpRegenLadder = hitpointRegenLadderMultiplier(level);
   const hpRegen = (stat('hitpointRegen', a.hpRegen) * hpRegenLadder + hpRegenFlat) * (1 + hpRegenPost);
   const mpRegen = (stat('manapointRegen', a.mpRegen) + mpRegenFlat) * (1 + mpRegenPost);
-  const tier = catalog.baseAttributes.tierAt(level);
   addPoint('criticalDamageBonusPoints', CRITICAL_DAMAGE_BASE_POINTS);
 
   const physical = stat('physicalAttack', a.ad);
@@ -559,7 +557,7 @@ export function resolveAttributesCore(
     dropBonusPoints: P('dropBonusPoints'),
     cultivationExpBonusPoints: P('cultivationExpBonusPoints'),
     combatExpBonusPoints: P('combatExpBonusPoints'),
-    resistanceScale: resistanceScaleForTier(tier),
+    resistanceBase: catalog.expectedAttributes.at(level).armor,
     effects,
     traits,
     traitLevels: traitLevels ?? null,
@@ -593,7 +591,7 @@ export function playerAttributesToCombatantStats(
       criticalDamagePoints: attrs.criticalDamagePoints,
       breakPower: attrs.breakPower,
       parryResolve: attrs.parry,
-      resistanceScale: attrs.resistanceScale,
+      resistanceBase: attrs.resistanceBase,
       physicalDamageBonusPoints: attrs.physicalDamageBonusPoints,
       spellDamageBonusPoints: attrs.spellDamageBonusPoints,
       metalDamageBonusPoints: attrs.metalDamageBonusPoints,

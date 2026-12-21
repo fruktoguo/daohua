@@ -70,12 +70,9 @@ const parityCases = JSON.parse(
 
 const catalog = buildGameDataCatalog(catalogJson)
 
-// 第一层重击阻尼平方减伤测试期望（K=1，总纲 §7.7.1），与 C# 服务端同一运算顺序。
+// 手工单位未指定攻方基数时 K=1（总纲 §7.7.1）。
 function categoryResistanceDamage(rawDamage, resistance) {
-  if (rawDamage <= 0) return 0
-  const baseResistance = resistance + 1
-  const effectiveResistance = Math.max(baseResistance, 2.0 * Math.sqrt(rawDamage) * Math.sqrt(baseResistance))
-  return rawDamage * (rawDamage / (rawDamage + effectiveResistance))
+  return rawDamage * (1 / (1 + resistance))
 }
 
 test('玩家双抗分来源缩放：境界和六维只翻固定值，装备目录已翻倍一次', async () => {
@@ -756,10 +753,11 @@ test('移形位移体系、剑与心特质与三新技能模拟行为正确', ()
   )
   decideInitialActions(fireEnc)
   advanceCombatTo(fireEnc, 3.1)
-  assert.equal(fireEnc.enemies[0].buffStacks('buff.ranhun'), 38)
+  // 技能附加 35 层，零法抗目标承受 204 点直伤，特质再叠 4 层。
+  assert.equal(fireEnc.enemies[0].buffStacks('buff.ranhun'), 39)
   const tickRes = advanceCombatTo(fireEnc, 4.1)
   const dot = tickRes.events.find(e => e.abilityId === 'trait.ranhun')
-  assert.ok(dot && Math.abs(dot.damage - categoryResistanceDamage(38, 0)) <= 1e-6)
+  assert.ok(dot && Math.abs(dot.damage - categoryResistanceDamage(39, 0)) <= 1e-6)
 })
 
 test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等级缩放、衍生阵盘与符箓均按火属性结算', async () => {
@@ -1442,7 +1440,7 @@ test('符箓与阵法技艺每级独立 +1% 伤害增幅在 TS 模拟器与服�
     })
     const eStats = createCombatantStats(500_000, 0, 100, 100, 1, 0, CombatDamageKind.Physical, {
       magicResistance: 100,
-      resistanceScale: 1,
+      resistanceBase: 100,
     })
     const enc = CombatEncounterState.create('ts-formation-tech', 12345n, { stats: pStats, skills: [] }, [{ stats: eStats, skills: [] }])
     enc.player.hitpoints = 5_000
@@ -1498,11 +1496,12 @@ test('双抗反伤固定为无五行物理伤害，不随原攻击类型，未�
   function runReflect(attack, evasion) {
     const reflector = createCombatantStats(1000, 10, 160, 100, 0, evasion, CombatDamageKind.Physical, {
       magicResistance: 240,
+      resistanceBase: 100,
       critical: 1_000_000_000,
       traits: ['trait.huoshen', 'trait.ranhun'],
       effects: { hpDrainPoints: 0, mpDrainPoints: 0, damageReflectPoints: 25, healingBonusPoints: 0, threatOnTakenPoints: 0 },
     })
-    const attacker = createCombatantStats(1000, attack, 399, 1, 0, 1_000_000_000, CombatDamageKind.Spell, {
+    const attacker = createCombatantStats(1000, attack, 400, 1, 0, 1_000_000_000, CombatDamageKind.Spell, {
       element: CombatElement.Fire,
       physicalDamageReductionPoints: 100,
     })
@@ -1739,9 +1738,9 @@ test('新流派机制模拟：护盾卖血与迸裂、天罡断岳独立受击�
   assert.equal(ssbEnc.player.buffStacks('buff.yixing'), 2)
 
   // 6. 符法·天命 + 符法·疾 + 符法·破阵 + 符法·天罡 + 五种新符箓（单人与组队 runSimulation）
-  const nodes = listCombatNodeIds(liveCatalog)
-  assert.ok(nodes.length > 0)
-  const nodeId = nodes[0]
+  // 固定能持续交战并跨过符箓冷却的地点，不依赖首个节点的排序与难度。
+  const nodeId = 'node.cloud-gate'
+  assert.ok(listCombatNodeIds(liveCatalog).includes(nodeId))
   const makeTalismanMage = (name) => {
     const p = createDefaultProfile(liveCatalog)
     p.displayName = name
@@ -2157,6 +2156,11 @@ test('直伤符箓接入纯命中闪避检定：与服务端通道26同构、不
   wallet.apply('item.leiji-talisman', 1)
   wallet.apply('item.dingshen-talisman', 1)
   const eventTail = new SimEventTail()
+  // 窗口内倒地时快照仍有气血，复活时快照仍为零；两次均须以实时战斗态为准。
+  battle.player.hitpoints = 0
+  assert.deepEqual(activateInstantConsumables(player, liveCatalog, wallet, atTicks, eventTail, null, battle), [])
+  battle.player.hitpoints = casterStats.maxHitpoints
+  player.state.hitpoints = 0
   const deltas = activateInstantConsumables(player, liveCatalog, wallet, atTicks, eventTail, null, battle)
   assert.equal(deltas.length, 2)
   assert.equal(battle.enemies[0].hitpoints, 20_000)
@@ -3940,7 +3944,7 @@ test('GA-FIX-20261212-59: 单人 PVE 条件型持续战斗消耗品（阵盘）�
         0,
         0,
         CombatDamageKind.True,
-        { attackIntervalSeconds: 10.0, critChancePoints: -10_000 },
+        { attackIntervalSeconds: 10.0, critChancePoints: -10_000, resistanceBase: liveCatalog.expectedAttributes.at(25).armor },
       ),
     })
     // 起始气血设为 75%（高于 60% 阈值，进窗瞬间不触发）；t=1.6s 受击后跌破 60% 立即唤醒条件阵盘
@@ -5044,7 +5048,7 @@ test('TASK-20261215-03：前端模拟器全通用净化、天罡护体单次挡�
   applyCombatDamage(xjEnc, xjCaster, xjFoeB, 400)
   assert.equal(xjCaster.buffStacks(BuffIds.Xueji), 1_000)
   assert.equal(xjEnc.derivedEvents, null)
-  // 敌 A 掉 100 -> 1100 > 1000 -> 清零并打击绝对生命最高者 xjFoeB（1500 > 400），原始威力 1650 经重击阻尼结算约为 1572.5719，且不自充能
+  // 敌 A 掉 100 -> 1100 > 1000 -> 清零并打击绝对生命最高者 xjFoeB（1500 > 400），原始威力 1650 对零抗目标全额生效，且不自充能
   applyCombatDamage(xjEnc, xjCaster, xjFoeA, 100)
   assert.equal(xjCaster.buffStacks(BuffIds.Xueji), 0)
   assert.equal(xjFoeA.hitpoints, 400)
@@ -5052,7 +5056,7 @@ test('TASK-20261215-03：前端模拟器全通用净化、天罡护体单次挡�
   assert.equal(xjEnc.derivedEvents?.length, 1)
   assert.equal(xjEnc.derivedEvents?.[0].abilityId, 'item.xueji-formation-disk')
   assert.equal(xjEnc.derivedEvents?.[0].targetId, xjFoeB.id)
-  const expectedBurst = 1650 * (1650 / (1650 + 2 * Math.sqrt(1650)))
+  const expectedBurst = 1650
   assert.ok(Math.abs((xjEnc.derivedEvents?.[0].damage ?? 0) - expectedBurst) < 1e-9)
   // 单场战斗（波次）结束后自动清空层数（resetOnWave = true，不带入下一波或下一场战斗）
   xjFoeA.hitpoints = 500

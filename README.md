@@ -76,7 +76,7 @@ Storage__EnableSchemaBootstrap=true \
 dotnet run --project src/Server/Server.csproj
 ```
 
-默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v100**，八分段载荷标签为 **v69**，客户端最低读者为 **v66**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
+默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v101**，八分段载荷标签为 **v70**，客户端最低读者为 **v66**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
 
 玩家快照 `stats` 新增 `jindanHasStarted`（是否已开过金丹渡劫）和 `jindanFailureStacks`（金丹各道途共享的累计失败层数）。
 

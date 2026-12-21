@@ -681,7 +681,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
       {subTab === 'attributes' && (
         <div className="sim-attributes-panel">
           {resolvedAttributes ? (
-            <CombatAttributePanel attributes={resolvedAttributes} />
+            <CombatAttributePanel attributes={resolvedAttributes} referenceLevel={member.realmLevel} />
           ) : (
             <div className="sim-results-empty">
               {resolvingPreview

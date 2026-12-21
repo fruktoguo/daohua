@@ -35,8 +35,7 @@ const buff = (buffId, channel, value, sourceUnitId = null) => ({
 const close = (actual, expected) => assert.ok(
   Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)), `${actual} ≠ ${expected}`,
 )
-const mitigated = (power, resistance = 0) =>
-  power * (power / (power + Math.max(resistance + 1, 2 * Math.sqrt(power * (resistance + 1)))))
+const mitigated = (power, resistance = 0, base = 1) => power * (base / (base + resistance))
 
 test('生机绽放保留原有直接治疗、按额定治疗叠层并在整秒消耗爆发（吃术法增伤与火神转火，不暴击不吃技能增幅）', () => {
   const id = TraitIds.Shengjizhanfang
@@ -331,7 +330,7 @@ test('身化五岳技能保留固定伤害，不再追加基础物攻或战斗�
 test('适应装甲仅转换受击侧：双抗增益各一次，群攻和持续伤害逐目标分账，五行不变', () => {
   const spell = { id: 'ability.test-spell', category: 'spell', targetType: 'allEnemies', damageRatio: 1,
     castMilliseconds: 1000, cooldownMilliseconds: 60000 }
-  const caster = fixture({ spellAttack: 1000, spellDamageBonusPoints: 50, physicalDamageBonusPoints: 500,
+  const caster = fixture({ spellAttack: 1000, resistanceBase: 120, spellDamageBonusPoints: 50, physicalDamageBonusPoints: 500,
     fixedSpellDamageBonus: 7, fixedPhysicalDamageBonus: 777, traits: [TraitIds.Huoshen] }, [slot(spell)])
   const defenses = { defense: 100, magicResistance: 20, physicalDamageReductionPoints: 25,
     spellDamageReductionPoints: 75, fixedPhysicalDamageReduction: 10, fixedSpellDamageReduction: 5 }
@@ -358,8 +357,8 @@ test('适应装甲仅转换受击侧：双抗增益各一次，群攻和持续�
   }
   decideInitialActions(battle)
   const hits = advanceCombatTo(battle, 1).events.filter(e => e.abilityId === spell.id || e.abilityId === TraitIds.Ranhun)
-  const physical = mitigated(1000, 120) * 1.5 / 2 + 7 - 15
-  const magical = mitigated(1000, 20) * 1.5 / 1.75 + 7 - 5
+  const physical = mitigated(1000, 120, 120) * 1.5 / 2 + 7 - 15
+  const magical = mitigated(1000, 20, 120) * 1.5 / 1.75 + 7 - 5
   for (const [unit, kind, damage] of [[armored, CombatDamageKind.Physical, physical], [plain, CombatDamageKind.Spell, magical]]) {
     const received = hits.filter(e => e.targetId === unit.id)
     assert.equal(received.length, 2)
@@ -485,7 +484,7 @@ test('擎天只认敌方实损，旧怒与原双抗决定同刻附伤，主附�
 
   for (const seed of [2n, 3n]) {
     const same = CombatEncounterState.createSymmetric('qingtian-beat', seed,
-      [fixture({ ...p.stats, attackIntervalSeconds: 1, basicAttackBonusPoints: 100 })],
+      [fixture({ ...p.stats, resistanceBase: 149, attackIntervalSeconds: 1, basicAttackBonusPoints: 100 })],
       [fixture({
         traits: [trait, TraitIds.Xuyi], attackIntervalSeconds: 1, defense: 100,
         equipmentPassives: EquipmentPassives.Jianjue,
@@ -499,7 +498,7 @@ test('擎天只认敌方实损，旧怒与原双抗决定同刻附伤，主附�
     const hits = advanceCombatTo(same, 1).events.filter(e => e.abilityId === trait)
     assert.equal(hits.length, 1)
     assert.equal(hits[0].attackerId, attacker.id)
-    close(hits[0].damage, mitigated(15, 149) / 4 - 0.2)
+    close(hits[0].damage, mitigated(15, 149, 149) / 4 - 0.2)
     assert.equal(attacker.buffStacks(BuffIds.QingtianRage), 2)
     assert.equal(target.buffStacks(BuffIds.QingtianRage), 1, '波初未开启的怒不能被同拍普攻递增')
     assert.equal(target.buffStacks(BuffIds.Jianjue), 1)

@@ -104,8 +104,8 @@ public sealed record CombatantStats(
     public double MaxManapoints { get; init; }
     /// <summary>法术抗性点数（Spell 伤害的主抗性池）。</summary>
     public double MagicResistance { get; init; }
-    /// <summary>抗性缩放倍率（等于等阶的平方 Tier²，放大全部抗性点数的效果）。</summary>
-    public double ResistanceScale { get; init; } = 1;
+    /// <summary>攻击时的减伤基数：本单位等级对应的期望玩家护甲，物理和术法共用。</summary>
+    public double ResistanceBase { get; init; } = 1;
     /// <summary>暴击点数（与目标暴击抗性对抗决定暴击概率）。</summary>
     public double Critical { get; init; }
     /// <summary>暴击抗性点数（降低被暴击概率）。</summary>
@@ -140,9 +140,9 @@ public sealed record CombatantStats(
     public double BasicAttackBonusPoints { get; init; }
     /// <summary>技能增幅点数（Linear：不带「普通攻击」tag 技能的增伤修饰）。</summary>
     public double SkillBonusPoints { get; init; }
-    /// <summary>符箓伤害增幅点数（Linear：仅作用于造成直接伤害的符箓打击，抗性穿甲前并入原始威力）。</summary>
+    /// <summary>符箓伤害增幅点数（Linear：仅作用于造成直接伤害的符箓打击，抗性减伤前并入原始威力）。</summary>
     public double TalismanDamageBonusPoints { get; init; }
-    /// <summary>阵法伤害增幅点数（Linear：仅作用于造成直接伤害的阵盘效果，抗性穿甲前并入原始威力）。</summary>
+    /// <summary>阵法伤害增幅点数（Linear：仅作用于造成直接伤害的阵盘效果，抗性减伤前并入原始威力）。</summary>
     public double FormationDamageBonusPoints { get; init; }
     /// <summary>物理减伤点数（NonLinear：守方承受物理伤害的收敛减伤）。</summary>
     public double PhysicalDamageReductionPoints { get; init; }
@@ -225,7 +225,7 @@ public sealed record CombatantStats(
             || finite.Any(value => !double.IsFinite(value))
             || !double.IsFinite(MaxHitpoints) || MaxHitpoints <= 0
             || !double.IsFinite(AttackIntervalSeconds) || AttackIntervalSeconds <= 0
-            || !double.IsFinite(ResistanceScale) || ResistanceScale <= 0
+            || !double.IsFinite(ResistanceBase) || ResistanceBase <= 0
             || !double.IsFinite(CriticalDamagePoints) || CriticalDamagePoints < 0
             || !Enum.IsDefined(Element) || !Enum.IsDefined(DamageKind)
             || (EquipmentPassives & ~EquipmentPassives.AllMask) != 0

@@ -395,39 +395,19 @@ public sealed class PlayerAttributeMultiplierTests
     }
 
     [Fact]
-    public void ResistanceScale_EqualsSquaredTier_ForPlayersAndMonsters()
+    public void ResistanceBaseUsesExpectedArmorAtActualLevelForPlayersAndMonsters()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var player = CreatePlayer(catalog);
-        var tierAnchors = new (int Level, int Tier, double ExpectedScale)[]
+        foreach (var level in new[] { 1, 17, 18, 29, 30, 41, 42, 66, 126, 127 })
         {
-            (1, 1, 1),
-            (17, 1, 1),
-            (18, 2, 4),
-            (29, 2, 4),
-            (30, 3, 9),
-            (42, 4, 16),
-            (66, 6, 36),
-            (126, 11, 121),
-            (127, 12, 144),
-        };
-
-        foreach (var (level, tier, expectedScale) in tierAnchors)
-        {
-            Assert.Equal(tier, catalog.BaseAttributes!.TierAt(level));
-            Assert.Equal(expectedScale, CombatGrowthCurve.ResistanceScaleForTier(tier));
             player.Progression.RealmLevel = level;
             var resolved = PlayerAttributeResolver.Resolve(player, catalog);
-            Assert.Equal(expectedScale, resolved.ResistanceScale);
-            Assert.Equal(expectedScale, resolved.ToCombatant(0).ResistanceScale);
+            Assert.Equal(catalog.ExpectedAttributes!.At(level).Armor, resolved.ToCombatant(0).ResistanceBase);
         }
 
-        // 怪物全量校验：每只怪物的抗性缩放倍率同样严格等于其等阶的平方。
         Assert.NotEmpty(catalog.CombatMonsters);
         foreach (var monster in catalog.CombatMonsters.Values)
-        {
-            var monsterTier = catalog.BaseAttributes!.TierAt(monster.Level);
-            Assert.Equal((double)monsterTier * monsterTier, monster.Stats.ResistanceScale);
-        }
+            Assert.Equal(catalog.ExpectedAttributes!.At(monster.Level).Armor, monster.Stats.ResistanceBase);
     }
 }

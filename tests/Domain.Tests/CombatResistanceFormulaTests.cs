@@ -1,23 +1,23 @@
 namespace Domain.Tests;
 
-/// <summary>
-/// 第一层大类抗性重击阻尼平方减伤边界门禁（总纲 §7.7.1，A1 k=4）：
-/// 常规段与原平方公式逐位一致，高额段走 2√(D×R) 有效抗性。
-/// </summary>
+/// <summary>第一层只比较攻击者等级基数与守方对应抗性，单发威力不影响减伤比例。</summary>
 public sealed class CombatResistanceFormulaTests
 {
     [Theory]
-    [InlineData(0, 0)]
-    [InlineData(62.5, 12.5)]
-    [InlineData(1000, 500)]
-    public void StrikeDamageUsesHeavyHitDampingBoundary(double rawDamage, double expected)
+    [InlineData(0, 100, 0)]
+    [InlineData(50, 0, 50)]
+    [InlineData(50, 100, 25)]
+    [InlineData(1000, 100, 500)]
+    [InlineData(1200, 200, 400)]
+    public void StrikeUsesAttackerBaseForBothDamageKinds(double power, double resistance, double expected)
     {
-        // R = 249 × 1 + 1 = 250；D=62.5 正好为 0.25R，D=1000 时 R_eff=2√(1000×250)=1000。
-        var attack = CombatantStats.Create(1_000, rawDamage, 0, 1);
-        var target = new CombatantState("enemy:0", CombatantStats.Create(1_000, 0, 249, 1));
-
-        var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target);
-
-        Assert.Equal(expected, damage, 12);
+        var attack = CombatantStats.Create(1_000, power, 0, 1) with { ResistanceBase = 100 };
+        var target = new CombatantState("enemy:0", CombatantStats.Create(1_000, 0, resistance, 1) with
+        {
+            ResistanceBase = 200, MagicResistance = resistance
+        });
+        Assert.Equal(expected, DeterministicCombatEngine.ResolveStrikeDamage(attack, target), 12);
+        Assert.Equal(expected, DeterministicCombatEngine.ResolveStrikeDamage(
+            attack with { DamageKind = CombatDamageKind.Spell }, target), 12);
     }
 }

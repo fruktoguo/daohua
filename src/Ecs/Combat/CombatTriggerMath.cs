@@ -83,7 +83,7 @@ public static class CombatTriggerMath
         if (!CombatDamageSettlement.IsTargetAlive(context.Encounter, context.Attacker)) return;
         var rawDamage = (reflectorStats.Defense + reflectorStats.MagicResistance) * points / 100;
         var attackerStats = context.Attacker.EffectiveStats;
-        var damage = DeterministicCombatEngine.ApplyCategoryResistance(rawDamage, attackerStats.Defense, attackerStats.ResistanceScale)
+        var damage = DeterministicCombatEngine.ApplyCategoryResistance(rawDamage, attackerStats.Defense, reflectorStats.ResistanceBase)
             * PercentValue.Multiplier(attackerStats.PhysicalDamageReductionPoints, PercentCurveMode.NonLinear);
         if (context.Encounter.TribulationTrial is { } trial && context.Attacker.Side == CombatSide.SideB)
         {
@@ -176,7 +176,7 @@ public static class CombatTriggerMath
             else ally.Manapoints = Math.Max(0, ally.Manapoints - manaCost);
             ally.LastTianleiTriggerAtSeconds = context.AtSeconds;
 
-            // 阵法伤害增幅在抗性穿甲前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大耗蓝代价。
+            // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大耗蓝代价。
             var rawDamage = (ally.EffectiveStats.SpellAttack * 0.5 + 10)
                 * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
             var strikeElement = CombatTraitRules.ResolveDamageElement(ally.Stats.Traits, CombatElement.Wood);
@@ -231,7 +231,7 @@ public static class CombatTriggerMath
         {
             ally.LastXueshaTriggerAtSeconds = context.AtSeconds;
 
-            // 阵法伤害增幅在抗性穿甲前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大自损气血代价，吸血按最终实伤自然联动。
+            // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大自损气血代价，吸血按最终实伤自然联动。
             var rawDamage = (ally.Stats.MaxHitpoints * 0.10)
                 * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
             var strikeElement = CombatTraitRules.ResolveDamageElement(ally.Stats.Traits, CombatElement.None);

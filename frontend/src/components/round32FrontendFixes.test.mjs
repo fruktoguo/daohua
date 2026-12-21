@@ -130,6 +130,7 @@ test('TS 战斗引擎：同拍排招前 FoldFacts、SyncDerivedStacks 归零、T
     ...baseParticipant,
     stats: {
       ...createCombatantStats(100_000, 60, 0, 1.0),
+      resistanceBase: baseParticipant.stats.resistanceBase,
       maxManapoints: 2_000,
       accuracy: 10_000,
       critical: 0,

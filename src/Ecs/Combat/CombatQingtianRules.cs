@@ -61,13 +61,13 @@ internal static class CombatQingtianRules
             CombatBuffTags.Commit(encounter, new(CombatBuffWriteKind.Remove, unit, CombatTraitRules.QingtianRageBuffId));
     }
 
-    /// <summary>以本次普攻视角的旧怒层与双抗计算独立物理威力，不能合并进非线性的主段威力。</summary>
+    /// <summary>以本次普攻视角的旧怒层与双抗计算独立物理威力，独立应用物理减伤与固定减伤。</summary>
     internal static (double Raw, double Mitigated) RageDamage(CombatantState attacker, CombatantState target, double rage)
     {
         var source = attacker.EffectiveStats;
         var defense = target.EffectiveStats;
         var raw = (source.Defense + source.MagicResistance) * 0.10 * rage;
-        var mitigated = DeterministicCombatEngine.ApplyCategoryResistance(raw, defense.Defense, defense.ResistanceScale)
+        var mitigated = DeterministicCombatEngine.ApplyCategoryResistance(raw, defense.Defense, source.ResistanceBase)
             * PercentValue.Multiplier(defense.PhysicalDamageReductionPoints, PercentCurveMode.NonLinear)
             * PercentValue.Multiplier(defense.DamageAbsorptionPoints + target.BonusAbsorptionPoints
                 + target.BuffTotal(BuffEffectChannel.DamageAbsorptionPoints), PercentCurveMode.NonLinear);

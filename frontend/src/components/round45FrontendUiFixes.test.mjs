@@ -38,7 +38,7 @@ function createTestStats(overrides = {}) {
     attackIntervalSeconds: 2.0,
     defense: 50,
     magicResistance: 50,
-    resistanceScale: 100,
+    resistanceBase: 100,
     accuracy: 1000,
     evasion: 0,
     critical: 0,

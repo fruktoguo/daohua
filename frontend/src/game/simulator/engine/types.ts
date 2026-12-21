@@ -399,7 +399,7 @@ export interface PlayerAttributes {
   dropBonusPoints: number;
   cultivationExpBonusPoints: number;
   combatExpBonusPoints: number;
-  resistanceScale: number;
+  resistanceBase: number;
   effects: CombatEffectProfile;
   traits: string[] | null;
   traitLevels: Record<string, number> | null;

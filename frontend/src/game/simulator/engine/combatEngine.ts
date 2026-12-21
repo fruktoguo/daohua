@@ -342,14 +342,9 @@ export function applyCombatExperienceContest(
   return [accuracy * Math.max(0.5, 1 - (s - 1) / 16), evasion * Math.min(2, 1 + (s - 1) / 8)]
 }
 
-function applyCategoryResistance(rawDamage: number, resistance: number, resistanceScale: number): number {
+function applyCategoryResistance(rawDamage: number, resistance: number, resistanceBase: number): number {
   if (rawDamage <= 0) return 0
-  const baseResistance = resistance * resistanceScale + 1
-  const effectiveResistance = Math.max(
-    baseResistance,
-    2.0 * Math.sqrt(rawDamage) * Math.sqrt(baseResistance),
-  )
-  return rawDamage * (rawDamage / (rawDamage + effectiveResistance))
+  return rawDamage * (resistanceBase / (resistanceBase + resistance))
 }
 
 /**
@@ -429,7 +424,7 @@ export function resolveHit(context: CombatHitContext): void {
   context.rawDamage = rawDamage
 
   let damage = hit
-    ? applyCategoryResistance(rawDamage, resistance, defense.resistanceScale)
+    ? applyCategoryResistance(rawDamage, resistance, attack.resistanceBase)
     : 0
   damage *= percentMultiplier(
     attack.damageKind === CombatDamageKind.Physical
@@ -681,7 +676,7 @@ export function resolveStrikeDamage(
   const resistance = target.trial?.path === 'jindan.buxiu' && target === target.trial.player
     ? 0 : physicalHit ? defense.defense : defense.magicResistance
   const rawDamage = attack.attackPower
-  let damage = applyCategoryResistance(rawDamage, resistance, defense.resistanceScale)
+  let damage = applyCategoryResistance(rawDamage, resistance, attack.resistanceBase)
   damage *= percentMultiplier(
     attack.damageKind === CombatDamageKind.Physical
       ? attack.physicalDamageBonusPoints
@@ -1560,7 +1555,7 @@ function triggerDamageReflect(
   if (!isTargetAlive(context.encounter, context.attacker)) return
   const rawDamage = ((reflectorStats.defense + reflectorStats.magicResistance) * points) / 100
   const attackerStats = context.attacker.effectiveStats
-  const damage = applyCategoryResistance(rawDamage, attackerStats.defense, attackerStats.resistanceScale)
+  const damage = applyCategoryResistance(rawDamage, attackerStats.defense, reflectorStats.resistanceBase)
     * percentMultiplier(attackerStats.physicalDamageReductionPoints, PercentCurveMode.NonLinear)
     * (context.attacker.trial?.cloud === context.attacker ? context.attacker.trial.multiplier(context.attacker, false, false) : 1)
   if (damage <= 0) return
@@ -2333,9 +2328,9 @@ function qingtianRagePower(attacker: CombatantState, stacks: number): number {
   return (defense + magicResistance) * 0.1 * stacks
 }
 
-function calculateQingtianRageDamage(power: number, target: CombatantState): number {
+function calculateQingtianRageDamage(power: number, resistanceBase: number, target: CombatantState): number {
   const stats = target.effectiveStats
-  const damage = applyCategoryResistance(power, stats.defense, stats.resistanceScale) *
+  const damage = applyCategoryResistance(power, stats.defense, resistanceBase) *
     percentMultiplier(stats.physicalDamageReductionPoints, PercentCurveMode.NonLinear) *
     percentMultiplier(
       stats.damageAbsorptionPoints + target.bonusAbsorptionPoints +
@@ -2406,7 +2401,7 @@ function resolveAttack(
   const oldRage = abilityId === null ? attacker.buffStacks(BuffIds.QingtianRage) : 0
   // 主段伤害可以改变双抗叠层。附伤的两方数值必须在主段落账前读取。
   const ragePower = oldRage > 0 && context.hit ? qingtianRagePower(attacker, oldRage) : 0
-  const rageDamage = ragePower > 0 ? calculateQingtianRageDamage(ragePower, target) : 0
+  const rageDamage = ragePower > 0 ? calculateQingtianRageDamage(ragePower, attackStats.resistanceBase, target) : 0
   const linkedHit = rageDamage > 0 ? { counted: false } : null
   const settled = applyCombatDamage(encounter, attacker, target, context.damage, true, false,
     linkedHit ? { qingtianHit: linkedHit, rage: false } : null, true, true,

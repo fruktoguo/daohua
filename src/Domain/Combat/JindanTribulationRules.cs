@@ -377,7 +377,6 @@ public static class JindanTribulationRules
         var baseline = catalog.ExpectedAttributes ?? catalog.BaseAttributes
             ?? throw new DomainException(DomainErrorCode.InvariantViolation, "缺少期望基准属性目录，无法构造天劫劫云。");
         var anchor = baseline.At(level);
-        var tier = catalog.BaseAttributes?.TierAt(level) ?? 4;
 
         var hp = anchor.Hp * cloud.HpMultiplier;
         var mp = anchor.Mp * cloud.StatMultiplier;
@@ -490,7 +489,7 @@ public static class JindanTribulationRules
             SpellAttack = ap,
             MaxManapoints = mp,
             MagicResistance = mr,
-            ResistanceScale = CombatGrowthCurve.ResistanceScaleForTier(tier),
+            ResistanceBase = anchor.Armor,
             Critical = crit,
             CriticalResistance = cavoid,
             CriticalDamagePoints = CombatGrowthCurve.CriticalDamageBasePoints + traitPoints.GetValueOrDefault("criticalDamageBonusPoints"),

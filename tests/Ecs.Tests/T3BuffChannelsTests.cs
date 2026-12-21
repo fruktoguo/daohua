@@ -89,6 +89,7 @@ public sealed class T3BuffChannelsTests
             var reflector = FlatStats(hp: 100, attack: 10, interval: 100) with
             {
                 Defense = 80,
+                ResistanceBase = 100,
                 MagicResistance = 300,
                 Critical = 1_000_000_000
             };
@@ -96,8 +97,8 @@ public sealed class T3BuffChannelsTests
             {
                 DamageKind = CombatDamageKind.Spell,
                 Element = CombatElement.Fire,
-                Defense = 199.5,
-                ResistanceScale = 2,
+                Defense = 400,
+                ResistanceBase = 300,
                 Evasion = 1_000_000_000,
                 PhysicalDamageReductionPoints = 100,
                 SpellDamageReductionPoints = 300,

@@ -17,7 +17,7 @@ public sealed class CombatPartyWipeTests
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var stats = PlayerAttributeResolver.Resolve(CreatePlayer(catalog), catalog).ToCombatant(0)
-            with { MaxManapoints = 1000, MpRegen = 2 };
+            with { MaxManapoints = 1000, MpRegen = 2, Defense = 0 };
         var ability = catalog.Abilities["ability.heavy-slash"];
         var playerTemplate = new CombatantTemplate(stats, [new SkillSlot(ability, 1)]);
         var enemy = CombatantStats.Create(100_000, 1_000, 0, 2);
@@ -61,7 +61,7 @@ public sealed class CombatPartyWipeTests
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var stats = PlayerAttributeResolver.Resolve(CreatePlayer(catalog), catalog).ToCombatant(0)
-            with { MaxManapoints = 1000 };
+            with { MaxManapoints = 1000, Defense = 0 };
         var ability = catalog.Abilities["ability.heavy-slash"];
         var playerTemplate = new CombatantTemplate(stats, [new SkillSlot(ability, 1)]);
         // 敌方双单位：A 以 0.4s 普攻周期击杀玩家；B 吟唱长技能（1s ×(1−(−900)/100) = 10s）未及释放。

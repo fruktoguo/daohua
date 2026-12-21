@@ -451,7 +451,8 @@ public sealed class SymmetricDuelSymmetryTests
     [Fact]
     public void DuelScriptEngine_MirrorMatchAcross200Seeds_IsStatisticallyUnbiased()
     {
-        var stats = CombatantStats.Create(800, 55, 10, 1.0) with
+        // 手工面板 K=1，护甲后每击 30，再按斗法比例折算，确保时限内能分出胜负。
+        var stats = CombatantStats.Create(800, 330, 10, 1.0) with
         {
             Accuracy = 100,
             Evasion = 45,

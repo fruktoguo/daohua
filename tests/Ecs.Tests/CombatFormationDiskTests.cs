@@ -65,7 +65,7 @@ public sealed class CombatFormationDiskTests
         // 2. 扣除 1% 最大法力值 (200 * 0.01 = 2)
         Assert.Equal(198, player.Manapoints);
 
-        // 3. 伤害：使用者 50% * 100 + 10 = 60 点木系法伤，经 0 法抗重击阻尼减伤收口
+        // 3. 伤害：使用者 50% * 100 + 10 = 60 点木系法伤，零法抗全额生效
         var expectedDamage = CombatResistanceTestMath.Damage(60, 0);
         Assert.Equal(expectedDamage, derived.Damage, 5);
         Assert.Equal(1000 - expectedDamage, enemy.Hitpoints, 5);
@@ -146,7 +146,7 @@ public sealed class CombatFormationDiskTests
         Assert.Equal(enemy.Id, strike.TargetId);
         Assert.Equal(0, strike.Healing, 5);
 
-        // 伤害：使用者 10% * 800 = 80 点物理伤害（无五行），经 0 物防重击阻尼减伤收口
+        // 伤害：使用者 10% * 800 = 80 点物理伤害（无五行），零护甲全额生效
         var expectedDamage = CombatResistanceTestMath.Damage(80, 0);
         Assert.Equal(expectedDamage, strike.Damage, 5);
         Assert.Equal(1000 - expectedDamage, enemy.Hitpoints, 5);

@@ -122,8 +122,8 @@ function Card({ profile, warning, status }: Result & { status: string }) {
       <div className="ap-roots">{roots.map(root => <div key={root.label}>{root.label}<b>{root.value}</b></div>)}</div>
       <h3>{t('social.card.combatAttributes')}</h3>
       <div className="ap-stats" ref={stats}>
-        <CombatAttributePanel attributes={attributes} activeGroup="base" hideTabs />
-        <CombatAttributePanel attributes={attributes} activeGroup="special" hideTabs />
+        <CombatAttributePanel attributes={attributes} referenceLevel={profile.realmLevel} activeGroup="base" hideTabs />
+        <CombatAttributePanel attributes={attributes} referenceLevel={profile.realmLevel} activeGroup="special" hideTabs />
       </div>
       {sections.map(section => <section key={section.title}>
         <h3>{section.title}</h3>

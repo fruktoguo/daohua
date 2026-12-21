@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { resistanceTooltip } from '../game/resistancePreview'
 import { PillStatLabel, type PillTone } from './PillLabel'
 import { hasUnknownStaticTrait, resolveCatalogEquippedTraitViews } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
@@ -100,7 +101,7 @@ const DEFAULT_EPSILON = 1e-9
  * 斗法战斗属性统一面板 (CombatAttributePanel)
  *
  * 内视「斗法」Tab 与战场单位详情弹窗（角色/敌怪/斗法镜像）共用：
- * 只渲染服务端下发的 CombatAttributes 终值，不做任何本地估算或配表反查；
+ * 属性读取 CombatAttributes 终值，双抗悬停按假想敌等级预览第一层减免；
  * 「基础」「特殊」两组以 Tab 切换，增减伤十六项整组收在「特殊」最下面，
  * 全部条目按默认值隐藏（点数 0 / 数值 0 不显示，暴击伤害恒显）。
  * 以及可选的增益（Buff）分区：条目平铺「名称×层数」，悬浮气泡展示具体效果行。
@@ -110,6 +111,7 @@ const DEFAULT_EPSILON = 1e-9
  */
 export const CombatAttributePanel = memo(function CombatAttributePanel({
   attributes,
+  referenceLevel,
   buffs = [],
   shield = 0,
   drops,
@@ -120,6 +122,8 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
 }: {
   /** 服务端权威战斗属性终值（玩家 combat.attributes / 敌怪 attributes / 斗法镜像 opponentAttributes 同一形状） */
   attributes: CombatAttributes
+  /** 假想敌等级：角色面板取角色自身等级，战场详情以查看者等级为参照。 */
+  referenceLevel: number
   buffs?: readonly Buff[]
   /** 点击时刻固化的剩余护盾值（达标时增益组首位以同形态护盾条目展示；内视等非战斗场景恒为 0） */
   shield?: number
@@ -272,6 +276,13 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
     earthBoostReduce: 'element-earth',
   }
 
+  const pillTooltip = (key: string) => {
+    if (key === 'armor') return resistanceTooltip(t, referenceLevel, key, attributes.armor)
+    if (key === 'magicRes') {
+      return resistanceTooltip(t, referenceLevel, key, armorConversion ? attributes.armor : attributes.magicResistance, armorConversion)
+    }
+    return t(`insight.combat.${key}Tooltip`)
+  }
   const renderPill = (p: AttrPill) => (
     <PillStatLabel
       key={p.key}
@@ -279,7 +290,7 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
       label={t(`insight.combat.${p.key}`)}
       value={p.value}
       tone={p.tone}
-      tooltip={t(`insight.combat.${p.key}Tooltip`)}
+      tooltip={pillTooltip(p.key)}
     />
   )
   const renderRows = (rows: AttrPill[][], rowClass: string) =>

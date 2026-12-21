@@ -17,6 +17,7 @@ internal static class DuelTagFixture
     {
         var normal = CombatantStats.Create(1_300, 115, 15, 1, accuracy: 1_000_000) with
         {
+            ResistanceBase = 58,
             MaxManapoints = 100,
             HpRegen = 15,
             MpRegen = 10,
@@ -47,6 +48,7 @@ internal static class DuelTagFixture
             // 双冠在 10s 同刻落账；低伤高频的两侧实击使坚决满层，且必须在波末才生效。
             var sturdy = CombatantStats.Create(50_000, 85, 120, 0.20, accuracy: 1_000_000) with
             {
+                ResistanceBase = 72,
                 MagicResistance = 180,
                 SpellAttack = 80,
                 Critical = 1_000_000,

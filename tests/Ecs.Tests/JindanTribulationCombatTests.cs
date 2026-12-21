@@ -858,7 +858,7 @@ public sealed class JindanTribulationCombatTests
 
         // 2c. 再让敌 A 掉 100 血 -> 总层数 1100 > 1000（严格超过 MaxHP）
         // 立刻触发爆发：清空 buff.xueji，打当前绝对血量最高的 foeB（1500 > foeA 的 400），
-        // 原始威力 = 1100 * 1.5 = 1650 术法伤（经抗性重击阻尼结算约为 1572.572）-> foeB 1500 -> 0 阵亡；且爆发造成的 1500 掉血绝不回充 buff.xueji！
+        // 原始威力 = 1100 * 1.5 = 1650 术法伤（零抗性全额结算）-> foeB 1500 -> 0 阵亡；且爆发造成的 1500 掉血绝不回充 buff.xueji！
         var expectedBurstDamage = DeterministicCombatEngine.ResolveStrikeDamage(
             caster.EffectiveStats with { AttackPower = 1_650, DamageKind = CombatDamageKind.Spell, Element = CombatElement.None },
             foeB, isTalismanOrFormation: true, encounter: enc);

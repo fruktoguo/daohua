@@ -274,11 +274,6 @@ export function growthSkillBonusPoints(tier: number): number {
   return 30 * (tier - 1)
 }
 
-/** 动态抗性缩放倍率（总纲 §7.7.1）：等于等阶的平方 Tier²（T1=1、T2=4 …… T12=144）。 */
-export function resistanceScaleForTier(tier: number): number {
-  return tier * tier
-}
-
 export function growthCriticalDamagePoints(level: number): number {
   return CRITICAL_DAMAGE_BASE_POINTS + 350 * growthProgress(level)
 }
@@ -490,7 +485,8 @@ export interface CombatantStats {
   spellAttack: number
   maxManapoints: number
   magicResistance: number
-  resistanceScale: number
+  /** 出手方等级对应的期望护甲，物法共用，不受战内双抗增减影响。 */
+  resistanceBase: number
   critical: number
   criticalResistance: number
   criticalDamagePoints: number
@@ -557,7 +553,7 @@ export function createCombatantStats(
     spellAttack: 0,
     maxManapoints: 0,
     magicResistance: 0,
-    resistanceScale: 1,
+    resistanceBase: 1,
     critical: 0,
     criticalResistance: 0,
     criticalDamagePoints: CRITICAL_DAMAGE_BASE_POINTS,

@@ -1628,7 +1628,7 @@ public sealed class GameDataCatalog
             SpellAttack = ap,
             MaxManapoints = anchor.Mp * attrMultiplier * Weight("mp") * capScale,
             MagicResistance = anchor.Mr * attrMultiplier * Weight("mres"),
-            ResistanceScale = CombatGrowthCurve.ResistanceScaleForTier(tier),
+            ResistanceBase = anchor.Armor,
             Critical = anchor.Crit * attrMultiplier * Weight("crit"),
             CriticalResistance = anchor.Cavoid * attrMultiplier * Weight("cavoid") * 0.5,
             // 暴击伤害 = 基础 50 点 + 境界成长 + 配表加点，与玩家同池（倍率 = 1+点数/100）。

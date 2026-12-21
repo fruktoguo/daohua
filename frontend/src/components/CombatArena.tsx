@@ -2271,6 +2271,7 @@ const EMPTY_INSPECT_BUFFS: readonly Buff[] = []
  * 数值统一来自服务端下发的 CombatAttributes 终值，前端不做任何派生估算。
  */
 const CharacterAttributeModal = memo(function CharacterAttributeModal({
+  referenceLevel,
   actorId,
   attributes,
   loadout,
@@ -2285,6 +2286,7 @@ const CharacterAttributeModal = memo(function CharacterAttributeModal({
   title,
 }: {
   actorId?: string | null
+  referenceLevel: number
   /** 服务端权威战斗属性终值（缺省时面板不渲染数值区） */
   attributes: CombatAttributes | null
   /** 单位装配（功法槽 + 已穿戴装备）；null/undefined 时属性面板不渲染「装配」Tab */
@@ -2327,7 +2329,7 @@ const CharacterAttributeModal = memo(function CharacterAttributeModal({
         </div>
       </header>
       {attributes
-        ? <CombatAttributePanel attributes={attributes} buffs={buffs} drops={drops} loadout={loadout} shield={shield} />
+        ? <CombatAttributePanel referenceLevel={referenceLevel} attributes={attributes} buffs={buffs} drops={drops} loadout={loadout} shield={shield} />
         : <p className="nearby-empty">{t('insight.combat.attributesLoading')}</p>}
     </Modal>
   )
@@ -3904,6 +3906,7 @@ export const CombatArena = memo(function CombatArena({
         <CombatStatsPanel />
       </Modal>
       <CharacterAttributeModal
+        referenceLevel={realmLevel}
         actorId={inspectedSnapshot?.actorId}
         attributes={inspectedSnapshot?.attributes ?? null}
         buffs={inspectedSnapshot?.buffs ?? EMPTY_INSPECT_BUFFS}

@@ -49,10 +49,12 @@ public sealed class Round32FixesRegressionTests
         PlayerAttributeResolver.Apply(player, catalog);
 
         // 首刀普攻在 t=1.0s 削减一名敌方气血至 <95% 且不击杀，必须在同一自然边界立即唤醒 <95% 技能排入下一拍。
-        var frozen = player.CaptureActionParticipantSnapshot(catalog) with
+        var snapshot = player.CaptureActionParticipantSnapshot(catalog);
+        var frozen = snapshot with
         {
             Stats = CombatantStats.Create(100_000, 60, 0, 1.0) with
             {
+                ResistanceBase = snapshot.Stats.ResistanceBase,
                 MaxManapoints = 2_000,
                 Accuracy = 10_000,
                 Critical = 0,

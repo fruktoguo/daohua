@@ -166,8 +166,8 @@ public sealed class Round45EcsFixesTests
         var reflectWith200Absorption = RunReflectOnce(qinghuaTrial, 200);
         var reflectWith900Absorption = RunReflectOnce(qinghuaTrial, 900);
 
-        // 反伤全局仅吃大类物理抗性阻尼（defense=0 仍有 baseResistance=1，R_eff=2√1000），无视通用全减伤。
-        var expected = 1000d * (1000d / (1000d + 2d * Math.Sqrt(1000d)));
+        // 反伤面对零护甲时全额通过第一层，无视通用全减伤。
+        var expected = 1000d;
         Assert.Equal(expected, reflectWithZeroAbsorption, 6);
         Assert.Equal(expected, reflectWith200Absorption, 6);
         Assert.Equal(expected, reflectWith900Absorption, 6);

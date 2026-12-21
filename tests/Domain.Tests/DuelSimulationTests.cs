@@ -747,7 +747,8 @@ public sealed class DuelSimulationTests
         };
         var defenderMirror = defender.BuildDuelMirror(catalog, nowUnixSeconds: matchUnix) with
         {
-            Stats = CombatantStats.Create(3_000, 20, 0, 0.5, accuracy: 10) with { MaxManapoints = 500 }
+            // 留出第三轮用药窗口，避免零护甲全额受击时被第三张雷击符提前击倒。
+            Stats = CombatantStats.Create(3_400, 20, 0, 0.5, accuracy: 10) with { MaxManapoints = 500 }
         };
 
         var script = DuelScriptEngine.Resolve(initiatorMirror, defenderMirror, 42, catalog.Duel, catalog);

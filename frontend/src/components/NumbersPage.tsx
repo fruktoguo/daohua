@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import config from '../../../config/game-data/expected-attributes.json'
+import { baseAttributes as base, expectedAttributes as expected } from '../game/resistancePreview'
 import {
   calculateRealmInfo, getAbilityCumulativeExpForLevel, MAX_REALM_LEVEL,
   REALM_LEVEL_CUMULATIVE_EXP, ROOT_CUMULATIVE_EXP, TECHNIQUE_EXP_TO_NEXT,
 } from '../game/combatConstants'
-import { BaseAttributeCatalog } from '../game/simulator/engine/catalog'
 import { useT } from '../i18n'
 import { OptionToggle } from './OptionToggle'
 import '../styles/numbers.css'
@@ -17,8 +16,6 @@ const formulas = [
 ]
 const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 const levels = Array.from({ length: MAX_REALM_LEVEL }, (_, index) => index + 1)
-const base = BaseAttributeCatalog.parse(config.baseAttributeAnchors)
-const expected = BaseAttributeCatalog.parseBaselineModel(base, config.baselineModel)
 const attributes = {
   hp: 'hp', mp: 'mp', ad: 'physAtk', ap: 'spellAtk', armor: 'armor', mr: 'magicRes',
   acc: 'accuracy', eva: 'evasion', crit: 'crit', cavoid: 'critAvoid', breakPt: 'parryBreak', parry: 'parryResolve',
