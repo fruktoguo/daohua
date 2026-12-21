@@ -9,7 +9,7 @@ export const insightZh = {
     nextExp: '突破所需',
     totalSpirit: '总修为',
     breakthroughBtn: '破境突破',
-    breakthroughCappedTooltip: '金丹境界暂未开放突破，境界暂止于半步金丹',
+    breakthroughCappedTooltip: '境界暂止于半步元婴，无法突破至元婴一层。',
     breakthroughModal: {
       title: '破境突破',
       confirmBtn: '确认破境',
@@ -70,7 +70,7 @@ export const insightZh = {
       condenseImmediateEffectLabel: '立即生效道果',
       condenseNineGradeNoteTitle: '九品无上金丹 · 凝成即触发全服传音贺道！',
       condensePartialNoteTitle: '当前已渡 {wave}/{total} 重，凝丹后仍可继续补劫冲九品',
-      condenseBetaGateBody: '当前版本境界暂止于半步金丹（Lv.42），确认后将先正式凝成此金丹并立即生效全部道果加成，后续可在金丹面板补劫冲九品或开辟其余道途；待金丹一层开放后即可直接破境。',
+      condenseBreakthroughBody: '凝丹后道果立即生效。修为满层后，可在内视突破至金丹一层。',
       condenseFollowupBody: '确认后将把该道途已渡重数正式落入已证金丹列表，随时可免渡劫切换生效。',
       condenseConfirmBtn: '确认突破凝丹',
       blockedChooseInTribulation: '天劫正在进行中，不可更换备劫道途。',

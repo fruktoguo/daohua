@@ -543,7 +543,7 @@ export const JindanCondenseConfirmModal = memo(function JindanCondenseConfirmMod
               </strong>
               <p>
                 {!hasAnyGrade && realmLevel === JINDAN_REALM_LEVEL
-                  ? t('insight.jindan.condenseBetaGateBody')
+                  ? t('insight.jindan.condenseBreakthroughBody')
                   : t('insight.jindan.condenseFollowupBody')}
               </p>
             </div>

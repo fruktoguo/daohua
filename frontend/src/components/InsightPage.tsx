@@ -6,7 +6,7 @@ import { FloatingTooltip } from './FloatingPopover'
 import { UnitNumber } from './UnitNumber'
 import {
   DEFAULT_ROOT_ATTRIBUTE_POINTS,
-  HALF_STEP_JINDAN_REALM_LEVEL,
+  HALF_STEP_YUANYING_REALM_LEVEL,
   MAX_REALM_LEVEL,
   REALM_LEVEL_UPGRADE_EXP_TO_NEXT,
   TECHNIQUE_IDS,
@@ -254,8 +254,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const authoritativeExpToNext = realmProgress.expToNext ?? 0
   // 叩天门满修但尚未入天门：突破按钮语义改为「开天门」，且服务端会阻断直接突破。
   const realmLevel = rawRealmLevel ?? 1
-  // 内测内容闸门：半步金丹（Lv.42）暂不开放突破至金丹一层（未结丹时仍显示「凝成金丹」入口，已结丹后突破按钮置灰提示），服务端同口径拦截。
-  const breakthroughCapped = realmLevel >= HALF_STEP_JINDAN_REALM_LEVEL
+  const breakthroughCapped = realmLevel >= HALF_STEP_YUANYING_REALM_LEVEL
   const expFull = isPendingBreakthrough || realmProgress.progressPercentage >= 99.99
   const hasAnyJindan = Boolean(jindanPathGrades && Object.keys(jindanPathGrades).length > 0)
   // 开劫已扣修为，不能再用当前修为决定能否择道和凝丹。

@@ -1588,10 +1588,8 @@ public sealed partial class PlayerAggregate
     {
         if (Progression.RealmLevel < 1)
             throw new DomainException(DomainErrorCode.InvariantViolation, "当前境界状态无效。");
-        // 内测内容闸门：半步金丹（Lv.42）暂不开放突破至金丹一层（可先在 Lv.42 渡劫凝丹并享受金丹道果）；
-        // 待金丹期后续地图/装备就绪后将闸门顺延至 HalfStepYuanyingRealmLevel（Lv.54）即可恢复突破。
-        if (Progression.RealmLevel >= HalfStepJindanRealmLevel)
-            throw new DomainException(DomainErrorCode.Conflict, "金丹境界暂未开放突破，境界暂止于半步金丹。");
+        if (Progression.RealmLevel >= HalfStepYuanyingRealmLevel)
+            throw new DomainException(DomainErrorCode.Conflict, "境界暂止于半步元婴，无法突破至元婴一层。");
         if (realm is not null)
         {
             // 灵根破镜乘区（总纲 §7.7.5.1）：入天门后每多一条有效灵根，本层修为瓶颈 +50%，

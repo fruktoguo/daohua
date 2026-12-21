@@ -4,6 +4,7 @@ import {
   calculateRealmProgress,
   calculateTechniqueProgress,
   HALF_STEP_JINDAN_REALM_LEVEL,
+  HALF_STEP_YUANYING_REALM_LEVEL,
   serverExpToNextCap,
   TECHNIQUE_IDS,
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
@@ -907,7 +908,8 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
         <section className="term-idle-pane term-idle-pane--role" aria-label={pane01Title}>
           <div className="term-idle-pane-header">
             <span>{pane01Title}</span>
-            {isPendingBreakthrough && realmProgress.level < HALF_STEP_JINDAN_REALM_LEVEL ? (
+            {isPendingBreakthrough && realmProgress.level < HALF_STEP_YUANYING_REALM_LEVEL
+              && (realmProgress.level !== HALF_STEP_JINDAN_REALM_LEVEL || (stats.jindanMaxGrade ?? 0) > 0) ? (
               <span className="term-badge term-badge--warn">
                 {isEn ? '[BREAKTHROUGH]' : t('app.idleTerminal.breakthroughReady')}
               </span>

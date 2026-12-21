@@ -179,26 +179,36 @@ public sealed class JindanRulesTests
     }
 
     [Fact]
-    public void Breakthrough_RemainsCappedAtLv42HalfStepJindan_EvenAfterFormingJindan()
+    public void Breakthrough_RequiresFormedJindanAndFullCultivation_StopsAtHalfStepYuanying()
     {
         var realm = Catalog.RealmProgression!;
         var player = CreateLevel42Player("半步金丹守门人");
         var cap42 = HeavenGateRules.ResolveExpCapWithLinggen(42, player.Progression.HeavenGate.EffectiveValues, true, realm);
         player.Progression.Experience = cap42;
 
-        // 未结丹时 Lv.42 突破被内测半步金丹闸门拦截
+        player.RecordJindanPendingWave(JindanRules.PathWuji, 1);
         var blockedBefore = Assert.Throws<DomainException>(() => player.Breakthrough(realm));
         Assert.Equal(DomainErrorCode.Conflict, blockedBefore.Code);
-        Assert.Contains("半步金丹", blockedBefore.Message);
+        Assert.Contains("丹道未成", blockedBefore.Message);
         Assert.Equal(42, player.Progression.RealmLevel);
 
-        // 在 Lv.42 证得金丹（一品乃至九品）均可正常落盘与激活，但境界上限仍暂止于 Lv.42 半步金丹
-        player.RecordJindanTribulationClear(JindanRules.PathWuji, 9);
-        Assert.Equal(9, player.Progression.Jindan.GradeOf(JindanRules.PathWuji));
+        player.CondenseJindan(JindanRules.PathWuji);
+        player.Progression.Experience = cap42 / 2;
+        Assert.Contains("修为未满", Assert.Throws<DomainException>(() => player.Breakthrough(realm)).Message);
+        for (var level = 42; level < 54; level++)
+        {
+            player.Progression.Experience = HeavenGateRules.ResolveExpCapWithLinggen(level, player.Progression.HeavenGate.EffectiveValues, true, realm);
+            player.Breakthrough(realm, Catalog.Actions);
+            Assert.Equal(level + 1, player.Progression.RealmLevel);
+            Assert.Equal(0, player.Progression.Experience);
+        }
+        var cap54 = HeavenGateRules.ResolveExpCapWithLinggen(54, player.Progression.HeavenGate.EffectiveValues, true, realm);
+        player.Progression.Experience = cap54;
         var blockedAfter = Assert.Throws<DomainException>(() => player.Breakthrough(realm));
         Assert.Equal(DomainErrorCode.Conflict, blockedAfter.Code);
-        Assert.Contains("半步金丹", blockedAfter.Message);
-        Assert.Equal(42, player.Progression.RealmLevel);
+        Assert.Contains("半步元婴", blockedAfter.Message);
+        Assert.Equal(54, player.Progression.RealmLevel);
+        Assert.Equal(cap54, player.Progression.Experience);
     }
 
     [Fact]

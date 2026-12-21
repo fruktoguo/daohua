@@ -230,12 +230,12 @@ public sealed class GenjiRulesTests
     }
 
     /// <summary>
-    /// 半步金丹内容闸门（<see cref="PlayerAggregate.HalfStepJindanRealmLevel"/> = Lv.42）：
-    /// Lv.41 满修为可正常突破至 Lv.42；Lv.42 再次突破抛出 <see cref="DomainErrorCode.Conflict"/>；
+    /// 半步金丹凝丹前置（<see cref="PlayerAggregate.HalfStepJindanRealmLevel"/> = Lv.42）：
+    /// Lv.41 满修为可正常突破至 Lv.42；Lv.42 未凝丹时再次突破抛出 <see cref="DomainErrorCode.Conflict"/>；
     /// 驻留 Lv.42 期间根基常驻凝练仍按本层上限（106 点）正常运作。
     /// </summary>
     [Fact]
-    public void HalfStepJindanGate_Allows41To42BlocksAt42AndPermitsGenjiCondense()
+    public void HalfStepJindan_RequiresJindanAndPermitsGenjiCondense()
     {
         var realm = Catalog.RealmProgression!;
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "半步金丹试炼", DateTimeOffset.UtcNow, Catalog.Fingerprint);

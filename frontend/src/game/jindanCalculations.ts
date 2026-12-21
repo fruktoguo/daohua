@@ -4,9 +4,6 @@ import { getT, useI18nStore } from '../i18n'
 /** 开启金丹渡劫与突破前置的境界等级：Lv.42 半步金丹 */
 export const JINDAN_REALM_LEVEL = 42
 
-/** 内测内容闸门顺延目标：Lv.54 半步元婴（元婴篇章开放前暂止于此） */
-export const HALF_STEP_YUANYING_REALM_LEVEL = 54
-
 /** 金丹最高品阶（九品封顶，对应九重劫云） */
 export const JINDAN_MAX_GRADE = 9
 
