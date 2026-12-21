@@ -90,7 +90,7 @@
 
 ## 4.1 主导航结构（桌面侧边栏 & 竖屏底部两级导航）
 
-- **桌面端（横屏）左侧栏 (`Sidebar`)**：一级导航与可折叠二级分组（`.nav-group` + `.nav-sub-menu`）并行——直达入口（内视/历练/地图/详情）、折叠分组（坊市[坊市/商店]、技艺[炼丹/炼器/符箓/阵法/秘法]、同道[队伍/对弈/宗门/攻略/邀请]、其他[图鉴/签到/排行榜/更新日志/帮助]），底部 `.sidebar-footer` 吸底保留「记录 / 设置」。「坊市」与「其他」折叠状态常驻 `useUiStore`（`marketNavExpanded`、`otherNavExpanded`），展开切换与子项渲染共用可折叠分组样式。
+- **桌面端（横屏）左侧栏 (`Sidebar`)**：一级导航与可折叠二级分组（`.nav-group` + `.nav-sub-menu`）并行——直达入口（内视/历练/地图/详情）、折叠分组（坊市[坊市/商店]、技艺[炼丹/炼器/符箓/阵法/秘法]、同道[队伍/对弈/宗门/攻略/邀请]、其他[图鉴/数值表/签到/排行榜/更新日志/帮助]），底部 `.sidebar-footer` 吸底保留「记录 / 设置」。「坊市」与「其他」折叠状态常驻 `useUiStore`（`marketNavExpanded`、`otherNavExpanded`），展开切换与子项渲染共用可折叠分组样式。
 - **竖屏（≤960px）底部主导航 (`BottomNav`)**：一级 7 个分组（内视/坊市/历练/详情/技艺/背包/更多），点击分组在其上方浮现组内子行完成二次选择；单页签分组不渲染子行。桌面端侧边栏的通用二级菜单在竖屏全部收拢至底部导航：`CraftingModeTabs` 承载「技艺」组子行（炼丹/炼器/符箓/阵法/强化），`SocialSubTabs` 在激活「同道」页签时于「更多」子行之上承载「同道」通用二级（队伍/对弈/宗门/攻略/邀请），`SocialPage` 顶部不再渲染重复切换栏。每日可签到红点上提至「其他 / 更多」与「签到」子项。
 - **分组真源**：`frontend/src/mobileNav.ts`（`MOBILE_NAV_GROUPS` / `MOBILE_NAV_GROUP_DEFS` / `GROUP_OF_TAB` / `TAB_ICON`）。新增页签必须同时登记 `GROUP_OF_TAB`，否则 `satisfies Record<TabId, …>` 编译失败——这是竖屏可达性的编译期兜底。
 - **组件**：`BottomNav`（`frontend/src/App.tsx`）负责渲染与点击编排，`CraftingModeTabs` 与 `SocialSubTabs` 分别承载技艺与同道通用二级子行；点击语义与落点记忆规则见 [总纲 §13.1.2](../../docs/design/总纲/13-前端UI设计系统与修仙交互规范.md)。
@@ -101,6 +101,8 @@
 ---
 
 ## 5. 面板二级导航与子选项卡 (Panel Sub-Tabs Navigation)
+
+- 「其他 / 更多 → 数值表」：战斗公式、等级经验与基准属性查询复用 `.insight-sub-tabs`，见 `frontend/src/components/NumbersPage.tsx`、`frontend/src/styles/numbers.css`。
 
 - **特质配置**：内视、配装和模拟器统一使用 [`TraitConfigButton`](../../frontend/src/components/TraitConfigButton.tsx) 打开独立弹窗，搜索与筛选特质、预览装配及加成，保存时一次提交完整选择；样式见 [`trait-config.css`](../../frontend/src/styles/trait-config.css)。
 - **配装预设与行动选择**：[`LoadoutPresetPanel.tsx`](../../frontend/src/components/LoadoutPresetPanel.tsx) 沿用战场装配分组、实体瓦片、功法／物品网格；个人行动及队伍本人就绪使用 [`ActionLoadoutSelect.tsx`](../../frontend/src/components/ActionLoadoutSelect.tsx)，配装耗材栏域和队伍表单复用 [`DropdownSelect.tsx`](../../frontend/src/components/DropdownSelect.tsx)。

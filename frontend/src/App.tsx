@@ -105,6 +105,7 @@ const SocialPage = lazy(() => import('./components/SocialPage').then(module => (
 const SettingsPage = lazy(() => import('./components/SettingsPage').then(module => ({ default: module.SettingsPage })))
 const CodexPage = lazy(() => import('./components/CodexPage').then(module => ({ default: module.CodexPage })))
 const LeaderboardPage = lazy(() => import('./components/LeaderboardPage').then(module => ({ default: module.LeaderboardPage })))
+const NumbersPage = lazy(() => import('./components/NumbersPage'))
 const ChangelogPage = lazy(() => import('./components/ChangelogPage').then(module => ({ default: module.ChangelogPage })))
 const ChangelogNoticeModal = lazy(() => import('./components/ChangelogNoticeModal').then(module => ({ default: module.ChangelogNoticeModal })))
 const HelpModal = lazy(() => import('./components/HelpModal').then(module => ({ default: module.HelpModal })))
@@ -1230,7 +1231,7 @@ const CRAFTING_FLOATING_TONE_MAP: Record<string, FloatingTone> = {
 const SIDEBAR_MARKET_TABS: readonly TabId[] = ['market', 'shop']
 
 /** 桌面端侧边栏「其他」分组子页签 */
-const SIDEBAR_OTHER_TABS: readonly TabId[] = ['codex', 'checkin', 'leaderboard', 'changelog', 'help']
+const SIDEBAR_OTHER_TABS: readonly TabId[] = ['codex', 'numbers', 'checkin', 'leaderboard', 'changelog', 'help']
 
 interface SidebarTabGroupProps {
   activeTab: TabId | null
@@ -4598,6 +4599,7 @@ export default function App(): React.JSX.Element {
               </Suspense>
               <Suspense fallback={null}>
                 {activeTab === 'codex' && <CodexPage />}
+                {activeTab === 'numbers' && <NumbersPage />}
               </Suspense>
               <Suspense fallback={null}>
                 {activeTab === 'leaderboard' && <LeaderboardPage />}

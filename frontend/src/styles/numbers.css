@@ -1,0 +1,28 @@
+.numbers-page {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  padding: clamp(8px, 1.4vw, 18px);
+  overflow: hidden;
+}
+.numbers-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; color: var(--text-dim); }
+.numbers-page > .option-toggle-group { align-self: flex-start; }
+.numbers-scroll { overflow: auto; margin: 0; font-size: var(--text-base); font-variant-numeric: tabular-nums; }
+.numbers-formulas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 8px; }
+.numbers-formulas > div { padding: 10px 12px; border: 1px solid var(--gold-faint); border-radius: 8px; }
+.numbers-formulas dt { color: var(--gold); font-weight: 600; }
+.numbers-formulas dd { margin: 4px 0 0; white-space: pre-line; line-height: 1.65; overflow-wrap: anywhere; }
+.numbers-page table { width: 100%; border-spacing: 0; white-space: nowrap; text-align: right; }
+.numbers-page :is(th, td) { padding: 7px 10px; border-bottom: 1px solid var(--gold-faint); }
+.numbers-page th { position: sticky; background: var(--panel); color: var(--gold); }
+.numbers-page thead th { top: 0; z-index: 2; }
+.numbers-page th:first-child { left: 0; text-align: left; }
+.numbers-page thead th:first-child { z-index: 3; }
+.numbers-page tbody tr:hover { background: var(--gold-faint); }
+@media (max-width: 720px) {
+  .numbers-page :is(th, td) { padding: 7px 5px; font-size: var(--text-sm); }
+}

@@ -19,6 +19,7 @@ import { MOBILE_NAV_GROUP_DEFS, MOBILE_NAV_GROUP_ORDER, mobileNavGroupIdOf, type
  * - 'social': 同道（队伍、宗门与邀请）
  * - 'codex': 图鉴
  * - 'leaderboard': 排行榜
+ * - 'numbers': 数值表
  * - 'changelog': 更新日志
  * - 'checkin': 每日签到（独立居中弹窗，不替换底层主视区）
  * - 'help': 帮助教程
@@ -27,7 +28,7 @@ import { MOBILE_NAV_GROUP_DEFS, MOBILE_NAV_GROUP_ORDER, mobileNavGroupIdOf, type
  * - 'records': 记录（离线挂机 / 今日统计 / 近期战报历史）
  * - 'settings': 个人与系统设置
  */
-export type TabId = 'insight' | 'market' | 'shop' | 'exploration' | 'crafting' | 'alchemy' | 'map' | 'combat' | 'social' | 'codex' | 'leaderboard' | 'changelog' | 'checkin' | 'help' | 'inventory' | 'log' | 'records' | 'settings'
+export type TabId = 'insight' | 'market' | 'shop' | 'exploration' | 'crafting' | 'alchemy' | 'map' | 'combat' | 'social' | 'codex' | 'numbers' | 'leaderboard' | 'changelog' | 'checkin' | 'help' | 'inventory' | 'log' | 'records' | 'settings'
 
 /** 帮助中心快捷跳转目标（支持直达一级页签与嵌套子选项卡） */
 export type HelpJumpTarget =

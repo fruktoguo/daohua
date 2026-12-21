@@ -48,6 +48,7 @@ test('移动端导航：坊市/商店同组、历练/地图同组、日志、帮
   assert.equal(mobileNavGroupIdOf('exploration'), mobileNavGroupIdOf('map'))
   assert.equal(mobileNavGroupIdOf('log'), 'more')
   assert.equal(mobileNavGroupIdOf('help'), 'more')
+  assert.equal(mobileNavGroupIdOf('numbers'), 'more')
   assert.equal(mobileNavGroupIdOf('social'), 'more')
   assert.equal(mobileNavGroupIdOf('records'), 'more')
   // 详情是行动结算后的自动落点，必须保留一级直达

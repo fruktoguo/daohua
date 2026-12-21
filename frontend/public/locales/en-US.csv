@@ -1143,6 +1143,8 @@ app.nav.marketGroup,坊市,Market
 app.nav.marketHint,坊市通商，交易灵材,Trade spirit materials in the Market
 app.nav.mobileNavAria,移动端导航,Mobile navigation
 app.nav.more,更多,More
+app.nav.numbers,数值表,Stats
+app.nav.numbersHint,查阅战斗公式、升级经验与属性基准,"View combat formulas, level requirements and baseline stats"
 app.nav.other,其他,Other
 app.nav.records,记录,Records
 app.nav.settings,设置,Settings
@@ -1151,6 +1153,25 @@ app.nav.shopHint,官价直售，灵石补给,Official direct sales and Spirit St
 app.nav.sidebarAria,行动导航,Action navigation
 app.nav.social,同道,Fellows
 app.nav.socialHint,寻道结队，共赴征程,Seek fellow Daoists and form parties
+app.numbers.ability,功法,Abilities
+app.numbers.base,基础属性,Base stats
+app.numbers.baseline,基准属性,Baselines
+app.numbers.combat,战斗公式,Combat formulas
+app.numbers.cumulative,累计经验,Total XP
+app.numbers.damage,常规直伤,Direct damage
+app.numbers.damageTooltip,"抗性减伤后，依次乘大类、五行与总增伤，再乘大类、五行减伤、暴击倍率与总减伤。无对应效果时倍率为 1。
+每项增伤倍率 = 1 + 点数 / 100；每项非负减伤倍率 = 100 / (100 + 点数)。","After resistance, multiply by type, element and overall damage bonuses, then type and elemental reductions, critical multiplier and overall reduction. Absent effects use 1.
+Each bonus = 1 + points / 100; each nonnegative reduction = 100 / (100 + points)."
+app.numbers.expected,标准期望,Standard build
+app.numbers.experience,等级经验,Level XP
+app.numbers.level,等级,Level
+app.numbers.next,升级所需,To next
+app.numbers.points,点数,Points
+app.numbers.realm,境界,Realm
+app.numbers.realmNote,已计入前期折扣，不含灵根修正。,Early discounts included. Excludes spiritual root modifiers.
+app.numbers.root,六维,Aspects
+app.numbers.technique,技艺,Techniques
+app.numbers.tier,等阶,Tier
 app.partyLoadout.confirmDescription,可为下次调整装备、功法、特质、用品与触发条件。本次行动的后续波次和斗法不受影响。,"Adjust equipment, abilities, traits, consumables and triggers for next time. Later waves and duels in this action are unaffected."
 app.partyLoadout.confirmTitle,解锁战斗配装？,Unlock combat loadout?
 app.partyLoadout.locked,战斗配装已锁定,Combat loadout locked
