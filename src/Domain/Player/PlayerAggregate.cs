@@ -345,7 +345,8 @@ public sealed class PlayerProgression
         HeavenGate.RestoreVersion(heavenGateVersion);
         Genji.Apply(state.GenjiPoints, state.GenjiUnlocked);
         Genji.RestoreVersion(genjiVersion);
-        Jindan.Apply(state.JindanActivePathId, state.JindanPathGrades, state.JindanSelectedPathId, state.JindanPendingWaves);
+        Jindan.Apply(state.JindanActivePathId, state.JindanPathGrades, state.JindanSelectedPathId, state.JindanPendingWaves,
+            state.JindanHasStarted, state.JindanFailureStacks);
         Jindan.RestoreVersion(jindanVersion);
         TiliValue = state.TiliValue;
         TiliUpdatedAtUnixSeconds = state.TiliUpdatedAtUnixSeconds;
@@ -1715,7 +1716,7 @@ public sealed partial class PlayerAggregate
 
     /// <summary>
     /// 首次正式凝丹前择定或重选备劫金丹道途（总纲 §3.2.5）：
-    /// 要求角色已达 Lv.42 且修为满层（尚未结丹），切换后不清空任何道途的待凝丹已渡重数。
+    /// 要求角色已达 Lv.42（首次引劫前须满修，尚未结丹），切换后不清空任何道途的待凝丹已渡重数。
     /// </summary>
     public bool ChooseJindanPath(string pathId, Domain.GameData.RealmProgressionCatalog? realm)
     {
@@ -1723,7 +1724,7 @@ public sealed partial class PlayerAggregate
             throw new DomainException(DomainErrorCode.InvalidArgument, $"未知金丹道途：{pathId}。");
         if (Progression.Jindan.HasAnyGrade)
             throw new DomainException(DomainErrorCode.Conflict, "已正式凝成金丹，请前往内视金丹面板补劫或开辟其他道途。");
-        if (realm is not null)
+        if (realm is not null && !Progression.Jindan.HasStarted)
         {
             var expCap = GenjiRules.ResolveEffectiveExpCap(
                 Progression.RealmLevel,

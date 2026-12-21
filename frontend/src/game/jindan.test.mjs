@@ -72,7 +72,12 @@ test('金丹天劫严格隐藏于历练与战斗快捷列表，且半步金丹�
 
   assert.match(arenaSrc, /const availableActions = useMemo\(\(\) => actions\.filter\(action => \([\s\S]*?!action\.hiddenFromCatalog[\s\S]*?action\.executionKind !== 'tribulation'/)
   assert.match(appSrc, /const visibleActions = useMemo\(\(\) => actions\.filter\(action => \([\s\S]*?!action\.hiddenFromCatalog[\s\S]*?action\.executionKind !== 'tribulation'/)
-  assert.match(insightSrc, /const showJindanSubTab = hasAnyJindan \|\| \(realmLevel >= JINDAN_REALM_LEVEL && expFull\)/)
+  // 已开过劫但扣费后修为不足时，仍须保留重选与凝丹入口，只有开劫受限。
+  assert.match(insightSrc, /const showJindanSubTab = realmLevel >= JINDAN_REALM_LEVEL && \(jindanHasStarted \|\| jindanCanTribulate\)/)
+  assert.match(insightSrc, /const showCondenseJindanBtn = !showOpenGateBtn\s+&& showJindanSubTab && realmLevel === JINDAN_REALM_LEVEL && !hasAnyJindan/)
+  assert.match(insightSrc, /const jindanExpCost = authoritativeExpToNext \* JINDAN_EXP_COST_RATIO/)
+  assert.match(panelSrc, /state\.stats\.jindanCanTribulate === true[\s\S]*?blockedNeedHalfExp/)
+  assert.equal(panelSrc.match(/<TribulationMetrics expCost=\{expCost\}/g)?.length, 2, '金丹页和开劫确认均须展示费用与增益')
   assert.match(insightSrc, /showCondenseJindanBtn && !jindanSelectedPathId/)
   assert.match(insightSrc, /insight\.jindan\.chooseBtn/)
   assert.match(insightSrc, /insight\.jindan\.reselectBtn[\s\S]*?insight\.jindan\.tribulateBtn[\s\S]*?jindanSelectedPendingWave >= 1[\s\S]*?insight\.breakthroughBtn/)

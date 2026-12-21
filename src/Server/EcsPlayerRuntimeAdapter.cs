@@ -2258,9 +2258,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             tribProg.HeavenGateConfirmed ?? LinggenValues.Empty,
                             tribProg.HeavenGateEntered,
                             gameData.RealmProgression);
-                        var hasAnyGrade = tribProg.JindanPathGrades is { Count: > 0 };
-                        if (!JindanRules.CanInitiateTribulation(tribProg.RealmLevel, hasAnyGrade, tribProg.Experience, tribExpCap))
-                            return new PlayerCommandResult(false, "CONFLICT", "尚未满足渡劫条件：需达半步金丹且修为满层。", before);
+                        if (!JindanRules.CanInitiateTribulation(tribProg.RealmLevel, tribProg.JindanHasStarted, tribProg.Experience, tribExpCap))
+                            return new PlayerCommandResult(false, "CONFLICT", JindanRules.TribulationRequirement, before);
                         var existingGrade = tribProg.JindanPathGrades is not null
                             && tribProg.JindanPathGrades.TryGetValue(pathId!, out var g) ? g : 0;
                         var existingPending = tribProg.JindanPendingWaves is not null

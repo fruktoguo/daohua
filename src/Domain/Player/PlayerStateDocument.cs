@@ -77,7 +77,9 @@ public sealed record PlayerProgressionState(
     /// <summary>首次凝丹前通过「选择道途」选定的备劫道途标识（未选或已成丹收尾后为 null；可缺省解码）。</summary>
     string? JindanSelectedPathId = null,
     /// <summary>尚未正式凝丹的各金丹道途已渡重数映射（道途 ID → 1..9；重选道途独立保留；可缺省解码）。</summary>
-    IReadOnlyDictionary<string, int>? JindanPendingWaves = null);
+    IReadOnlyDictionary<string, int>? JindanPendingWaves = null,
+    bool JindanHasStarted = false,
+    double JindanFailureStacks = 0);
 
 /// <summary>世界地理坐标与探索种子快照 DTO</summary>
 public sealed record PlayerWorldStateDocument(
@@ -289,7 +291,9 @@ public sealed partial class PlayerAggregate
                 Progression.Jindan.ActivePathId,
                 Progression.Jindan.ExportGrades(),
                 Progression.Jindan.SelectedPathId,
-                Progression.Jindan.ExportPendingWaves()),
+                Progression.Jindan.ExportPendingWaves(),
+                Progression.Jindan.HasStarted,
+                Progression.Jindan.FailureStacks),
             new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress, World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray(),
                 World.TeleportAnchors.Count > 0 ? World.TeleportAnchors.ToArray() : null,
                 World.MingshiTeleportCooldownUntilUnixSeconds,
@@ -502,6 +506,7 @@ public sealed partial class PlayerAggregate
             !double.IsFinite(state.Progression.NormalKills) || state.Progression.NormalKills < 0 ||
             !double.IsFinite(state.Progression.EliteKills) || state.Progression.EliteKills < 0 ||
             !double.IsFinite(state.Progression.BossKills) || state.Progression.BossKills < 0 ||
+            !double.IsInteger(state.Progression.JindanFailureStacks) || state.Progression.JindanFailureStacks < 0 ||
             !double.IsFinite(state.Progression.TotalDefeats) || state.Progression.TotalDefeats < 0 ||
             !double.IsFinite(state.Progression.DuelWins) || state.Progression.DuelWins < 0 ||
             !double.IsFinite(state.Progression.DuelLosses) || state.Progression.DuelLosses < 0 ||
@@ -581,7 +586,9 @@ public sealed partial class PlayerAggregate
             state.Progression.JindanActivePathId,
             state.Progression.JindanPathGrades,
             state.Progression.JindanSelectedPathId,
-            state.Progression.JindanPendingWaves);
+            state.Progression.JindanPendingWaves,
+            state.Progression.JindanHasStarted,
+            state.Progression.JindanFailureStacks);
         aggregate.Progression.TiliValue = state.Progression.TiliValue;
         aggregate.Progression.TiliUpdatedAtUnixSeconds = state.Progression.TiliUpdatedAtUnixSeconds;
         if (state.Progression.TraitIds is { Count: > 0 } traitIds)
@@ -736,9 +743,10 @@ public sealed partial class PlayerAggregate
                 && slot.Group is AutoUseSlotState.SlotGroupGeneral or AutoUseSlotState.SlotGroupPotion
                 && (slot.Group != AutoUseSlotState.SlotGroupPotion || slot.ActionType == Domain.GameData.AutoUseBar.Combat))
                 aggregate.Settings.AutoUseSlots.Add(slot);
-        // 参与引用只占队首独立槽位，个人行动仍受 256 项上限约束。
-        if (state.Actions.Count > MaxActionQueueLength + (hasParticipationReference ? 1 : 0))
-            throw new DomainException(DomainErrorCode.InvalidArgument, $"个人行动队列最多只能包含 {MaxActionQueueLength} 项，并允许一个参与引用。");
+        // 组队参与引用或单人天劫可临时多占一格；天劫入队后仍可重排行动。
+        if (state.Actions.Count > MaxActionQueueLength + 1)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "行动队列超出上限。");
+        var hasTribulation = false;
         var actionIds = new HashSet<Guid>();
         for (var actionIndex = 0; actionIndex < state.Actions.Count; actionIndex++)
         {
@@ -773,6 +781,14 @@ public sealed partial class PlayerAggregate
                     || (expedition.Phase is CombatExpeditionPhase.InitialSearch or CombatExpeditionPhase.Search
                         && Math.Abs(actionState.ProgressSeconds - expedition.PhaseElapsedSeconds) > 1e-9)))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "战斗行动进度与远征阶段不一致。");
+            if (intent.ActionId.Value == JindanTribulationRules.TribulationActionId)
+            {
+                if (hasTribulation || !JindanRules.IsKnownPath(intent.TargetItemId))
+                    throw new DomainException(DomainErrorCode.InvalidArgument, "金丹渡劫行动重复或道途无效。");
+                hasTribulation = true;
+                if (actionState.Expedition?.TribulationPathId is not null)
+                    aggregate.Progression.Jindan.MarkStarted();
+            }
             var action = new QueuedAction(actionState.Id, intent, actionState.EnqueuedAt)
             {
                 Status = actionState.Status,
@@ -788,6 +804,8 @@ public sealed partial class PlayerAggregate
             };
             aggregate._actions.Add(action);
         }
+        if (state.Actions.Count > MaxActionQueueLength && !hasParticipationReference && !hasTribulation)
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"个人行动队列最多只能包含 {MaxActionQueueLength} 项。");
         // 恢复出的聚合视为持久化基线：待刷盘脏集合与触及流水号一并清零，不携带恢复过程的标脏痕迹。
         aggregate._dirtySections.Clear();
         aggregate._dirtyMarks.Clear();
@@ -839,7 +857,9 @@ public sealed partial class PlayerAggregate
             restored.Progression.Jindan.ActivePathId,
             restored.Progression.Jindan.ExportGrades(),
             restored.Progression.Jindan.SelectedPathId,
-            restored.Progression.Jindan.ExportPendingWaves());
+            restored.Progression.Jindan.ExportPendingWaves(),
+            restored.Progression.Jindan.HasStarted,
+            restored.Progression.Jindan.FailureStacks);
         Progression.TiliValue = restored.Progression.TiliValue;
         Progression.TiliUpdatedAtUnixSeconds = restored.Progression.TiliUpdatedAtUnixSeconds;
         Progression.UnlockedTraits.Clear();
@@ -1088,7 +1108,9 @@ public sealed partial class PlayerAggregate
                 Progression.Jindan.ActivePathId,
                 Progression.Jindan.ExportGrades(),
                 Progression.Jindan.SelectedPathId,
-                Progression.Jindan.ExportPendingWaves()),
+                Progression.Jindan.ExportPendingWaves(),
+                Progression.Jindan.HasStarted,
+                Progression.Jindan.FailureStacks),
             Progression.RealmLevelVersion,
             Progression.TraitIds.Version,
             Progression.DefeatedMonsterIds.Version,

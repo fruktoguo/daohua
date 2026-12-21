@@ -1,3 +1,4 @@
+import { refreshDebuffs, trialBuff } from './jindanTrial.ts'
 // 确定性战斗推进、出手决策、伤害结算、特质与触发器引擎
 // 严格对应 DaoHua.Ecs.Combat.DeterministicCombatEngine / CombatActSystem / CombatPhaseSystems / CombatEventAdvanceSystem / CombatTriggerMath
 
@@ -398,7 +399,7 @@ export function resolveHit(context: CombatHitContext): void {
     defense.combatExperience,
   )
 
-  const hit =
+  const hit = abilityId === 'ability.tribulation-jimie' ||
     roll(encounter.seed, side, context.count, 1n) >= calculateEvadeChance(evasion, accuracy)
   if (context.zeroDirectDamage) {
     context.hit = hit
@@ -416,6 +417,7 @@ export function resolveHit(context: CombatHitContext): void {
       criticalPoints / (criticalPoints + defense.criticalResistance + 100)
   let resistance = physicalHit ? defense.defense : defense.magicResistance
   resistance *= parried ? 2 : 1
+  if (target.trial?.path === 'jindan.buxiu' && target === target.trial.player) resistance = 0
 
   const rawDamage =
     abilityId === null
@@ -484,6 +486,7 @@ export function resolveHit(context: CombatHitContext): void {
     }
   }
   if (hit) {
+    if (target.trial) damage *= target.trial.multiplier(target, critical, abilityId !== null)
     const fixedBonus =
       attack.fixedDamageBonus +
       (attack.damageKind === CombatDamageKind.Physical
@@ -675,7 +678,8 @@ export function resolveStrikeDamage(
 ): number {
   const defense = target.effectiveStats
   const physicalHit = target.incomingDamageKind(attack.damageKind) === CombatDamageKind.Physical
-  const resistance = physicalHit ? defense.defense : defense.magicResistance
+  const resistance = target.trial?.path === 'jindan.buxiu' && target === target.trial.player
+    ? 0 : physicalHit ? defense.defense : defense.magicResistance
   const rawDamage = attack.attackPower
   let damage = applyCategoryResistance(rawDamage, resistance, defense.resistanceScale)
   damage *= percentMultiplier(
@@ -724,6 +728,7 @@ export function resolveStrikeDamage(
       damage *= percentMultiplier(takenBonus, PercentCurveMode.Linear)
     }
   }
+  if (target.trial) damage *= target.trial.multiplier(target, critical, false, isTalismanOrFormation)
   const fixedBonus =
     attack.fixedDamageBonus +
     (attack.damageKind === CombatDamageKind.Physical
@@ -747,6 +752,7 @@ export function applyCombatDamage(
   basicHit: BasicHitDamageSegment | null = null,
   isDirectHit = true,
   accumulateXueji = true,
+  shieldMultiplier = 1,
 ): { damage: number; actual: number } {
   const wave = getActiveWave(encounter)
   if (wave) {
@@ -776,9 +782,9 @@ export function applyCombatDamage(
   }
   let shieldAbsorbed = 0
   if (!bypassShield && target.shield > 0 && remaining > 0) {
-    shieldAbsorbed = Math.min(target.shield, remaining)
+    shieldAbsorbed = Math.min(target.shield, remaining * shieldMultiplier)
     target.shield = Math.max(0, target.shield - shieldAbsorbed)
-    remaining -= shieldAbsorbed
+    remaining = Math.max(0, remaining - shieldAbsorbed / shieldMultiplier)
   }
   const hpDamage = remaining > 0 ? limitDamageForHaste(attacker, target.hitpoints, remaining) : 0
   const before = target.hitpoints
@@ -1556,6 +1562,7 @@ function triggerDamageReflect(
   const attackerStats = context.attacker.effectiveStats
   const damage = applyCategoryResistance(rawDamage, attackerStats.defense, attackerStats.resistanceScale)
     * percentMultiplier(attackerStats.physicalDamageReductionPoints, PercentCurveMode.NonLinear)
+    * (context.attacker.trial?.cloud === context.attacker ? context.attacker.trial.multiplier(context.attacker, false, false) : 1)
   if (damage <= 0) return
   const reflected = applyCombatDamage(context.encounter, context.target, context.attacker, damage).damage
   const wave = getActiveWave(context.encounter)
@@ -2362,6 +2369,7 @@ function resolveAttack(
   levelGrowth = 1,
   postFinalDamageMultiplier = 1.0,
   friendlyFire = false,
+  ability?: AbilityJson,
 ): boolean {
   if (!attacker.isAlive || !isTargetAlive(encounter, target)) return false
   const wave = getActiveWave(encounter)
@@ -2401,7 +2409,8 @@ function resolveAttack(
   const rageDamage = ragePower > 0 ? calculateQingtianRageDamage(ragePower, target) : 0
   const linkedHit = rageDamage > 0 ? { counted: false } : null
   const settled = applyCombatDamage(encounter, attacker, target, context.damage, true, false,
-    linkedHit ? { qingtianHit: linkedHit, rage: false } : null)
+    linkedHit ? { qingtianHit: linkedHit, rage: false } : null, true, true,
+    ability ? Math.max(1, abilityNumber(ability, 'shieldDamageMultiplier')) : 1)
   context.damage = settled.damage
   context.actualDamage = settled.actual
   let dealtDirectDamage = context.hit && context.damage > 0
@@ -2524,6 +2533,19 @@ function resolveAttack(
       grantAbilityBuff(onHitBuffs[i], attacker, target, at, levelGrowth, abilityId ?? '', encounter)
     }
   }
+  if (context.hit && ability && target.isAlive) {
+    const burn = abilityNumber(ability, 'burnCurrentManaRatio') * target.manapoints
+    if (burn > 1e-9) {
+      target.manapoints -= burn
+      const extra = applyCombatDamage(encounter, attacker, target, burn, true, false, null, false)
+      trialDamageEvent(encounter, attacker, target, extra.damage, abilityId!, at, events)
+    }
+    if (target.isAlive && abilityFlag(ability, 'extendAllDebuffs')) refreshDebuffs(target, at)
+  }
+  if (dealtDirectDamage && !abilityId && target.trial?.path === 'jindan.qianren' && target === target.trial.cloud && target.isAlive) {
+    target.setBuff(trialBuff(BuffIds.Suiyun, '碎云', Math.min(50, target.buffStacks(BuffIds.Suiyun) + 1),
+      [{ channel: BuffEffectChannel.BasicAttackDamageTakenBonusPoints, value: 2 }]))
+  }
   return dealtDirectDamage
 }
 
@@ -2587,6 +2609,17 @@ function castSkill(
 ): void {
   const wave = getActiveWave(encounter)
   const ability = slot.ability
+  const karma = abilityFlag(ability, 'channelKarmaPerDebuffKind')
+  if (karma && target) {
+    const kinds = target.countDebuffs()
+    if (kinds) caster.setBuff(trialBuff(BuffIds.Yinguo, '因果', caster.buffStacks(BuffIds.Yinguo) + kinds, [
+      { channel: BuffEffectChannel.AttackPowerPostRatio, value: .1 },
+      { channel: BuffEffectChannel.SpellAttackPostRatio, value: .1 },
+      { channel: BuffEffectChannel.CriticalDamagePoints, value: 10 },
+    ], encounter.elapsedSeconds + 60))
+    const channel = abilityChannel(ability)
+    if (channel && abilityFlag(ability, 'channelStrikeOnFinalTickOnly') && caster.buffStacks(channel.buffId) > 1) return
+  }
   const spell = abilityText(ability, 'category') === 'spell'
   const attackBase = spell
     ? caster.effectiveStats.spellAttack
@@ -2866,8 +2899,11 @@ function castSkill(
       zeroDirectDamage,
       onHitBuffSpecs,
       levelGrowth,
-      friendly ? postFinalDamageMultiplier * friendlyDamageRatio : postFinalDamageMultiplier,
+      postFinalDamageMultiplier * (friendly ? friendlyDamageRatio : 1) * (karma ? 1 +
+        abilityNumber(ability, 'extraDamagePerTribulationDebuffStack') *
+        (foe.buffStacks(BuffIds.Mabi) + foe.buffStacks(BuffIds.Yehuo) + foe.buffStacks(BuffIds.Leiyin)) : 1),
       friendly,
+      ability,
     )
     if (dealt) dealtAnyDirectDamage = true
     if (wasAlive && !isTargetAlive(encounter, foe)) killedAnyTarget = true
@@ -2922,6 +2958,7 @@ function castSkill(
       strike(single, count)
     }
   }
+  if (karma) caster.removeBuffsWhere(b => b.buffId === BuffIds.Yinguo)
   for (let i = 0; i < attackedTargets.length; i++) {
     notifyUnitAttacked(encounter, caster, attackedTargets[i], encounter.elapsedSeconds)
   }
@@ -3156,7 +3193,8 @@ function startChannel(unit: CombatantState, channel: { ticks: number; buffId: st
 }
 
 function actionSpeedFor(unit: CombatantState, baseCooldownMilliseconds = 0): number {
-  return resolveBattleActionSpeed(unit.effectiveStats.actionSpeedPoints, unit.traits, unit.traitLevels, baseCooldownMilliseconds)
+  const phaseSpeed = unit.trial?.cloud === unit ? unit.trial.phase?.[2] ?? 0 : 0
+  return resolveBattleActionSpeed(unit.effectiveStats.actionSpeedPoints + phaseSpeed, unit.traits, unit.traitLevels, baseCooldownMilliseconds)
 }
 
 function activeSkillCooldownSpeed(unit: CombatantState, baseCooldownMilliseconds: number): number {
@@ -3198,6 +3236,7 @@ export function decideNextAction(
   // 引导中（引导状态仍有剩余跳数）不再评估任何技能或普攻，直接续排下一跳（总纲 §7.8.4）。
   if (skills.length > 0 && unit.buffs.length > 0 && continueChannel(encounter, unit)) return
   if (skills.length > 0) {
+    const phaseSkill = unit.trial?.cloud === unit ? unit.trial.nextSkill() : null
     let cooldowns = unit.skillCooldownUntil
     if (!cooldowns) {
       cooldowns = new Array<number>(skills.length).fill(0)
@@ -3228,7 +3267,7 @@ export function decideNextAction(
       encounter.wakeTracking && !containsTrait(unit.stats.traits, TraitIds.Cangfeng)
     for (let i = 0; i < skills.length; i++) {
       const slot = skills[i]
-      if (cooldowns[i] > encounter.elapsedSeconds + 1e-12) continue
+      if (phaseSkill !== null ? i !== phaseSkill : cooldowns[i] > encounter.elapsedSeconds + 1e-12) continue
       if (abilityAttackConversion(slot.ability) && hasActiveAttackConversion(unit)) continue
       const triggers = slot.triggers
       if (triggers && triggers.length > 0) {
@@ -3892,6 +3931,58 @@ function expireUnitBuffs(unit: CombatantState, effectAt: number, events: CombatE
   }
 }
 
+function trialDamageEvent(encounter: CombatEncounterState, source: CombatantState, target: CombatantState,
+  damage: number, abilityId: string, atSeconds: number, events: CombatEvent[]) {
+  encounter.statsBook?.recordHitUnit(source, target, CombatDamageKind.True, damage, 0, CombatElement.None, abilityId)
+  events.push({ atSeconds, attackerId: source.id, targetId: target.id, damage, abilityId,
+    damageKind: CombatDamageKind.True, hit: true, critical: false, break: false, parried: false, healing: 0,
+    targetHitpointsAfter: target.hitpoints, attackerManapointsAfter: source.manapoints, targetManapointsAfter: target.manapoints,
+    attackerShieldAfter: source.shield, targetShieldAfter: target.shield })
+}
+
+function tickTrial(encounter: CombatEncounterState, at: number, regen: boolean, events: CombatEvent[]) {
+  const { player, cloud, path, pulseDamage } = encounter.player.trial!
+  if (!cloud.isAlive) return
+  if (path === 'jindan.liuguang' && Math.round(at) % 10 === 0) {
+    cloud.setBuff(trialBuff(BuffIds.Jilei, '疾雷', Math.min(99, cloud.buffStacks(BuffIds.Jilei) + 1),
+      [{ channel: BuffEffectChannel.ActionSpeedPoints, value: 10 }]))
+  }
+  if (!player.isAlive) return
+  if (path === 'jindan.cangming') {
+    if (cloud.manapoints > 1e-9) {
+      const drain = player.manapoints * .1
+      player.manapoints -= drain
+      cloud.manapoints = Math.max(0, cloud.manapoints - drain)
+    }
+    if (cloud.manapoints <= 1e-9) player.removeBuffsWhere(b => b.buffId === BuffIds.ShilingLeiyu)
+  } else if (path === 'jindan.qinghua') {
+    const amount = player.hitpoints * .1
+    for (const target of [player, cloud]) {
+      if (!target.isAlive) continue
+      const loss = Math.min(amount, target.hitpoints)
+      target.hitpoints -= loss
+      if (!target.isAlive) {
+        target.shield = 0
+        encounter.notifyAliveCountsChanged()
+      }
+      target.syncDerivedStacks()
+      trialDamageEvent(encounter, target === player ? cloud : player, target, loss, BuffIds.KurongJieqi, at, events)
+      onUnitHpLost(encounter, target, loss, at, true, events)
+    }
+  } else if (path === 'jindan.changsheng' && regen) {
+    for (const target of [player, cloud]) {
+      if (!target.isAlive) continue
+      const source = target === player ? cloud : player
+      const hit = applyCombatDamage(encounter, source, target, pulseDamage, false, true, null, false)
+      trialDamageEvent(encounter, source, target, hit.damage, path, at, events)
+      if (target === player && player.isAlive && hit.actual > 1e-9) {
+        player.setBuff(trialBuff(BuffIds.ChangshengReturn + ':' + Math.round(at), '长生返元', 1,
+          [{ channel: BuffEffectChannel.DelayedFlatHealOnExpire, value: hit.actual }], at + 2))
+      }
+    }
+  }
+}
+
 function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, events: CombatEvent[]): void {
   const regenTick =
     effectAt > 1e-9 && Math.abs(effectAt / BUFF_TICK_SECONDS - Math.round(effectAt / BUFF_TICK_SECONDS)) <= 1e-9
@@ -3924,6 +4015,7 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
       advanceSide(firstSide)
       advanceSide(secondSide)
       if (secondTick) {
+        if (encounter.player.trial) tickTrial(encounter, effectAt, regenTick, events)
         for (let i = 0; i < firstSide.length; i++) {
           if (firstSide[i].buffs.length > 0 && !firstSide[i].isTimeFrozen) {
             firstSide[i].decayBuffStacksPerSecond()

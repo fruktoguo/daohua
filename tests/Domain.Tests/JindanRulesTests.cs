@@ -314,6 +314,7 @@ public sealed class JindanRulesTests
         restored.EnqueuePriority(
             new ActionIntent(new ActionId(JindanTribulationRules.TribulationActionId), RepeatCount: 1, TargetItemId: JindanRules.PathTianzhu),
             BaseTime, Catalog.Actions);
+        restored = PlayerAggregate.Restore(restored.ExportState());
         Assert.Equal(PlayerAggregate.MaxActionQueueLength + 1, restored.Actions.Count);
         Assert.Equal(JindanTribulationRules.TribulationActionId, restored.Actions[0].Intent.ActionId.Value);
 

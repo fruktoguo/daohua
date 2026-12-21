@@ -74,6 +74,23 @@ public sealed class PlayerJindanState
     /// <summary>尚未正式凝丹的各道途已渡天劫重数映射（key = 道途 ID，value = 1..9；重选道途时各道途进度独立保留）。</summary>
     public IReadOnlyDictionary<string, int> PendingWaves => _pendingWavesView;
 
+    private bool _hasStarted;
+    public bool HasStarted => _hasStarted || FailureStacks > 0 || HasAnyGrade || _pendingWaves.Count > 0;
+    public double FailureStacks { get; private set; }
+
+    public void MarkStarted()
+    {
+        if (HasStarted) return;
+        _hasStarted = true;
+        Version++;
+    }
+
+    public void RecordFailure()
+    {
+        FailureStacks++;
+        Version++;
+    }
+
     /// <summary>本地状态版本号：任意写入递增，供属性解析缓存失效检测。</summary>
     public long Version { get; private set; }
 
@@ -111,8 +128,12 @@ public sealed class PlayerJindanState
         string? activePathId,
         IReadOnlyDictionary<string, int>? pathGrades,
         string? selectedPathId = null,
-        IReadOnlyDictionary<string, int>? pendingWaves = null)
+        IReadOnlyDictionary<string, int>? pendingWaves = null,
+        bool hasStarted = false,
+        double failureStacks = 0)
     {
+        _hasStarted = hasStarted;
+        FailureStacks = failureStacks;
         _pathGrades.Clear();
         if (pathGrades is not null)
         {
@@ -372,17 +393,14 @@ public static class JindanRules
     /// <summary>是否已抵达可接触金丹渡劫的境界（Lv.42 及以上）。</summary>
     public static bool IsJindanRealm(int realmLevel) => realmLevel >= JindanRealmLevel;
 
-    /// <summary>
-    /// 判定角色当前是否允许开启金丹渡劫：
-    /// 1. 境界达到 Lv.43（金丹一层）及以上随时可补劫或开辟新道途；
-    /// 2. 处于 Lv.42（半步金丹）时，已证任一道途或当前层修为触及瓶颈即可开启。
-    /// </summary>
-    public static bool CanInitiateTribulation(int realmLevel, bool hasAnyGrade, double currentExp, double expCapWithLinggen)
-    {
-        if (realmLevel < JindanRealmLevel) return false;
-        if (realmLevel > JindanRealmLevel || hasAnyGrade) return true;
-        return expCapWithLinggen > 0 && currentExp >= expCapWithLinggen - 1e-9;
-    }
+    public static double TribulationCost(double expCapWithLinggen) => expCapWithLinggen * 0.5;
+
+    /// <summary>首次引劫须满修，此后不论道途只检查本次费用。</summary>
+    public static bool CanInitiateTribulation(int realmLevel, bool hasStarted, double currentExp, double expCapWithLinggen)
+        => realmLevel >= JindanRealmLevel && expCapWithLinggen > 0
+            && currentExp >= (hasStarted ? TribulationCost(expCapWithLinggen) : expCapWithLinggen - 1e-9);
+
+    public const string TribulationRequirement = "需达半步金丹，首次渡劫须满修，此后需半层修为。";
 
     /// <summary>
     /// 计算当前激活金丹提供的额外特质点数上限（仅「鸿钧」生效）：

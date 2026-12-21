@@ -148,25 +148,11 @@ export function resolveJindanExtraTraitCapacityByGrade(
   return g >= JINDAN_MAX_GRADE ? 20 : g * 2
 }
 
-/** 判定当前是否允许发起金丹渡劫（与服务端 JindanRules.CanInitiateTribulation 同口径） */
-export function canInitiateJindanTribulation(
-  realmLevel: number,
-  hasAnyGrade: boolean,
-  expFull: boolean,
-): boolean {
-  if (realmLevel < JINDAN_REALM_LEVEL) return false
-  if (realmLevel > JINDAN_REALM_LEVEL || hasAnyGrade) return true
-  return expFull
-}
+/** 开劫费用按含灵根乘区的当级瓶颈计算，开劫资格以服务端为准。 */
+export const JINDAN_EXP_COST_RATIO = 0.5
 
-/** 判定 Lv.42 半步金丹满修为时是否应把突破按钮切换为「凝成金丹」引导按钮 */
-export function shouldShowCondenseJindanForBreakthrough(
-  realmLevel: number,
-  hasAnyGrade: boolean,
-  expFull: boolean,
-): boolean {
-  return realmLevel === JINDAN_REALM_LEVEL && !hasAnyGrade && expFull
-}
+/** 仅金丹渡劫生效，每层通用增伤与减伤各加 25 点。 */
+export { JINDAN_FAILURE_POINTS_PER_STACK } from './jindanConstants.ts'
 
 /** 获取指定重数对应的劫云名称（1..9） */
 export function getTribulationCloudName(waveNumber: number): string {

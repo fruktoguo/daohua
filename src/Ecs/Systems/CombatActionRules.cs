@@ -147,6 +147,13 @@ internal static class CombatActionRules
             var pathId = JindanTribulationRules.ResolvePathIdFromIntent(action.Intent);
             var startWave = Math.Clamp(player.Progression.Jindan.EffectiveWaveOf(pathId) + 1, 1, JindanTribulationRules.TotalWaves);
             var realmLevel = Math.Max(JindanRules.JindanRealmLevel, player.Progression.RealmLevel);
+            // 仅新建远征时扣费；连渡和恢复均沿用已存在的远征。
+            var cap = GenjiRules.ResolveEffectiveExpCap(player.Progression.RealmLevel,
+                player.Progression.HeavenGate.EffectiveValues, player.Progression.HeavenGate.Entered, gameData.RealmProgression);
+            var cost = JindanRules.TribulationCost(cap);
+            player.Progression.Experience -= cost;
+            player.Progression.Jindan.MarkStarted();
+            player.MarkDirty(PlayerSectionKind.Progression);
             var tribEncounter = JindanTribulationRules.CreateEncounterShell(pathId);
             var pathName = JindanRules.TryGetPath(pathId, out var pathDef) ? pathDef.Name : pathId;
             action.Expedition = CreateSearchState(player, action, tribEncounter, CombatExpeditionPhase.InitialSearch, gameData, waveNumber: startWave) with
@@ -157,7 +164,7 @@ internal static class CombatActionRules
                 IsPinned = true
             };
             mutations.AddEvent(new SimulationEvent(at, "jindan.tribulation.started",
-                $"引动金丹九重天劫（{pathName}道途，自第 {startWave} 重起）！", definition.Id));
+                $"消耗 {cost} 修为，引动金丹九重天劫（{pathName}道途，自第 {startWave} 重起）！", definition.Id));
             return;
         }
         if (action.Participation?.Spec is { } spec)
@@ -638,6 +645,7 @@ internal static class CombatActionRules
             player.RecordStats(action.Id, finishAtUnix, new PlayerStatsDelta { Deaths = 1 });
             if (isTribulation)
             {
+                player.Progression.Jindan.RecordFailure();
                 if (player.Resources.Hitpoints <= 0)
                 {
                     player.Resources.Hitpoints = 1;
@@ -653,7 +661,7 @@ internal static class CombatActionRules
                         ? $"「{pathName}」已渡第 {currentPending} 重进度完整保留，可继续渡劫或点击突破凝丹。"
                         : "尚未击破首重天劫，可整备后再启天劫。";
                 AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.failed",
-                    $"未能抵御第 {updatedBattle.WaveNumber}/{JindanTribulationRules.TotalWaves} 重天劫（{cloudDef.Name}），渡劫中止。{gradeNote}",
+                    $"未能抵御第 {updatedBattle.WaveNumber}/{JindanTribulationRules.TotalWaves} 重天劫（{cloudDef.Name}），渡劫中止。历劫增至 {player.Progression.Jindan.FailureStacks} 层。{gradeNote}",
                     definition.Id);
                 action.RemainingRepeats = 0;
                 player.FinishActionRound(action.Id, loopable: false, finishAtUnix);
@@ -1585,6 +1593,8 @@ internal static class CombatActionRules
         if (tribulationTrial is not null)
         {
             battle.TribulationTrial = tribulationTrial;
+            if (player.Progression.Jindan.FailureStacks > 0)
+                CombatBuffTags.Set(battle, battle.Player, JindanTribulationRules.CreateFailureBuff(player.Progression.Jindan.FailureStacks), entryOwner);
             // 劫云开战自带「劫气消散」（常规 1%/s，须弥 2%/s）；青华/沧溟按道途为玩家挂天象环境状态。
             if (battle.Enemies.Count > 0)
                 CombatBuffTags.Set(battle, battle.Enemies[0], JindanTribulationRules.CreateCloudSelfDecayBuff(tribulationTrial.CloudSelfDecayRatioPerSecond), entryOwner);

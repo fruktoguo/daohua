@@ -59,7 +59,7 @@ import {
   getTribulationCloudName,
   resolveJindanDisplayTitle,
   resolveJindanExtraTraitCapacity,
-  shouldShowCondenseJindanForBreakthrough,
+  JINDAN_EXP_COST_RATIO,
 } from '../game/jindanCalculations'
 import {
   JindanChoosePathModal,
@@ -124,6 +124,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const rawGenjiCap = useGameStore(state => state.stats.genjiCap)
   const rawGenjiUnlocked = useGameStore(state => state.stats.genjiUnlocked)
   const rawGenjiNextCost = useGameStore(state => state.stats.genjiNextCost)
+  const jindanHasStarted = useGameStore(state => state.stats.jindanHasStarted === true)
+  const jindanCanTribulate = useGameStore(state => state.stats.jindanCanTribulate === true)
   const jindanActivePathId = useGameStore(state => state.stats.jindanActivePathId ?? null)
   const jindanPathGrades = useGameStore(state => state.stats.jindanPathGrades ?? null)
   const jindanSelectedPathId = useGameStore(state => state.stats.jindanSelectedPathId ?? null)
@@ -256,10 +258,12 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const breakthroughCapped = realmLevel >= HALF_STEP_JINDAN_REALM_LEVEL
   const expFull = isPendingBreakthrough || realmProgress.progressPercentage >= 99.99
   const hasAnyJindan = Boolean(jindanPathGrades && Object.keys(jindanPathGrades).length > 0)
-  const showJindanSubTab = hasAnyJindan || (realmLevel >= JINDAN_REALM_LEVEL && expFull)
+  // 开劫已扣修为，不能再用当前修为决定能否择道和凝丹。
+  const showJindanSubTab = realmLevel >= JINDAN_REALM_LEVEL && (jindanHasStarted || jindanCanTribulate)
+  const jindanExpCost = authoritativeExpToNext * JINDAN_EXP_COST_RATIO
   const showOpenGateBtn = shouldShowOpenHeavenGate(realmLevel, heavenGateEntered, expFull)
   const showCondenseJindanBtn = !showOpenGateBtn
-    && shouldShowCondenseJindanForBreakthrough(realmLevel, hasAnyJindan, expFull)
+    && showJindanSubTab && realmLevel === JINDAN_REALM_LEVEL && !hasAnyJindan
   const jindanSelectedPendingWave = jindanSelectedPathId ? (jindanPendingWaves?.[jindanSelectedPathId] ?? 0) : 0
   const jindanSelectedPathName = jindanSelectedPathId ? getJindanPathName(jindanSelectedPathId) : ''
   const jindanSelectedMaxed = jindanSelectedPendingWave >= JINDAN_MAX_GRADE
@@ -1077,7 +1081,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 </div>
               </div>
             ) : rootsSubTab === 'jindan' && realmLevel >= JINDAN_REALM_LEVEL ? (
-              <JindanPanel expFull={expFull} />
+              <JindanPanel expCost={jindanExpCost} />
             ) : (
               <div className="insight-base-layout">
                 {/* 第 1 排：血蓝与自然回复 */}
@@ -1447,20 +1451,20 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         }}
         onClose={() => setIsBreakthroughModalOpen(false)}
       />
-      {/* 半步金丹满修为：选择 / 重新选择金丹道途弹窗（含二次确认） */}
+      {/* 半步金丹：选择 / 重新选择金丹道途弹窗（含二次确认） */}
       <JindanChoosePathModal
         isReselect={Boolean(jindanSelectedPathId)}
         onClose={() => setIsJindanChooseModalOpen(false)}
         open={isJindanChooseModalOpen}
       />
-      {/* 半步金丹满修为：渡劫二次确认弹窗（确认后置顶加入队列并切入战场） */}
+      {/* 半步金丹：渡劫二次确认弹窗（确认后置顶加入队列并切入战场） */}
       <JindanTribulationConfirmModal
-        expFull={expFull}
+        expCost={jindanExpCost}
         initialPathId={jindanSelectedPathId}
         onClose={() => setIsJindanTribulationModalOpen(false)}
         open={isJindanTribulationModalOpen}
       />
-      {/* 半步金丹满修为：击破至少 1 重后解锁的突破凝丹二次确认弹窗 */}
+      {/* 半步金丹：击破至少 1 重后解锁的突破凝丹二次确认弹窗 */}
       <JindanCondenseConfirmModal
         onClose={() => setIsJindanCondenseModalOpen(false)}
         open={isJindanCondenseModalOpen}

@@ -1,5 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isImeComposingKeyEvent, Modal } from '../Modal'
+import { DropdownSelect } from '../DropdownSelect'
+import { UnitNumber } from '../UnitNumber'
+import { getJindanPathName, getTribulationCloudName, JINDAN_FAILURE_POINTS_PER_STACK, JINDAN_MAX_GRADE, JINDAN_PATH_METAS, resolveJindanEffectiveWave } from '../../game/jindanCalculations'
+import { validTrial, type JindanTrial } from '../../game/simulator/engine/jindanTrial'
 import { Icon } from '../Icon'
 import {
   FloatingInfoCard,
@@ -480,6 +484,16 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const setDungeonCatalog = useSimulatorStore(s => s.setDungeonCatalog)
   const simMode = useSimulatorStore(s => s.simMode)
   const setSimMode = useSimulatorStore(s => s.setSimMode)
+  const configuredTrial = useSimulatorStore(s => s.trial)
+  const setTrial = useSimulatorStore(s => s.setTrial)
+  const path = useGameStore(s => s.stats.jindanSelectedPathId || s.stats.jindanActivePathId || JINDAN_PATH_METAS[0].id)
+  const grades = useGameStore(s => s.stats.jindanPathGrades)
+  const pending = useGameStore(s => s.stats.jindanPendingWaves)
+  const stacks = useGameStore(s => s.stats.jindanFailureStacks ?? 0)
+  const nextWave = useCallback((id: string) => Math.min(JINDAN_MAX_GRADE, resolveJindanEffectiveWave(id, grades, pending) + 1), [grades, pending])
+  const trial = useMemo(() => configuredTrial ?? { pathId: path, startWave: nextWave(path), failureStacks: stacks },
+    [configuredTrial, path, nextWave, stacks])
+  const trialNode = environment?.nodes.find(n => n.nodeId === worldNodeId)?.nodeId ?? environment?.nodes[0]?.nodeId ?? ''
   const activeTab = useSimulatorStore(s => s.activeTab)
   const setActiveTab = useSimulatorStore(s => s.setActiveTab)
   const mobileConfigPane = useSimulatorStore(s => s.mobileConfigPane)
@@ -697,10 +711,11 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       return normalizeRosterRespawnTargets([profile, ...prev])
     })
     if (rejectedFull) return
+    setTrial(null)
     setError(null)
     setLoadError(null)
     setConfigDirty(v => v + 1)
-  }, [playerId, nextImport, importOk, setConfigDirty, setMembers, setSelectedMemberIndex, t])
+  }, [playerId, nextImport, importOk, setConfigDirty, setMembers, setSelectedMemberIndex, setTrial, t])
 
   const triggerImportSelf = useCallback((presetId?: string) => {
     configEpochRef.current += 1
@@ -886,6 +901,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     const payload = {
       formatVersion: SIMULATOR_FORMAT_VERSION,
       simMode,
+      trial: simMode === 'jindan' ? trial : undefined,
       members,
       environment,
       selectedNodeIds,
@@ -914,6 +930,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     selectedDungeonIds,
     selectedNodeIds,
     simMode,
+    trial,
   ])
 
   const importConfig = useCallback(async (file: File) => {
@@ -942,7 +959,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       const fingerprint = typeof env.gameDataFingerprint === 'string' ? env.gameDataFingerprint : ''
       if (!payload.members.every(m => validateProfileShape(m)))
         return fail('combat.simulator.error.members')
-      const importedMode: SimulatorMode = payload.simMode === 'dungeon' ? 'dungeon' : 'combat'
+      const importedMode: SimulatorMode = payload.simMode === 'jindan' ? 'jindan' : payload.simMode === 'dungeon' ? 'dungeon' : 'combat'
       let activeDungeonMap: ReadonlyMap<string, SimulatorDungeonCatalogEntryDto> = dungeonEntryMap
       if (importedMode === 'dungeon' && activeDungeonMap.size === 0) {
         const parsed = JSON.parse(await bridge().listDungeons()) as unknown
@@ -954,7 +971,9 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         }
       }
       const envNodeIds = new Set((env.nodes as { nodeId: string }[]).map(n => n.nodeId))
-      if (importedMode === 'combat') {
+      if (importedMode === 'jindan') {
+        if (payload.members.length !== 1 || !payload.trial || !validTrial(payload.trial as JindanTrial)) return fail('combat.simulator.trialInvalid')
+      } else if (importedMode === 'combat') {
         if (!Array.isArray(payload.selectedNodeIds) || payload.selectedNodeIds.length === 0
           || !payload.selectedNodeIds.every(id => typeof id === 'string'
             && envNodeIds.has(id)))
@@ -995,7 +1014,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         ? rawEnv
         : { ...rawEnv, gameDataFingerprint: targetFp }
       const fallbackNodeId = (env.nodes as { nodeId: string }[])[0]?.nodeId ?? ''
-      const verifyNodeId = importedMode === 'dungeon'
+      const verifyNodeId = importedMode === 'jindan' ? fallbackNodeId : importedMode === 'dungeon'
         ? (activeDungeonMap.get((payload.selectedDungeonIds as string[])[0])?.nodeId ?? fallbackNodeId)
         : (payload.selectedNodeIds as string[])[0]
       const verifyReq: SimulatorResolveRequestDto = {
@@ -1003,6 +1022,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       }
       await bridge().resolveProfiles(JSON.stringify(verifyReq))
       if (!ownsConfig()) return
+      setTrial(importedMode === 'jindan' ? payload.trial as JindanTrial : null)
       setSimMode(importedMode)
       setMembers(membersIn)
       setSelectedMemberIndex(0)
@@ -1033,7 +1053,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     } catch (err) {
       if (ownsConfig() && !isAbortError(err)) setError(formatSimulatorWorkerError(err, t))
     }
-  }, [abortAllImports, alive, bridge, dungeonEntryMap, setConfigDirty, setDifficulties, setDungeonCatalog, setDungeonDifficulties, setDungeonRepeatCount, setDurationSeconds, setEnvironment, setMembers, setSeed, setSelectedDungeonIds, setSelectedMemberIndex, setSelectedNodeIds, setSimMode, t])
+  }, [abortAllImports, alive, bridge, dungeonEntryMap, setConfigDirty, setDifficulties, setDungeonCatalog, setDungeonDifficulties, setDungeonRepeatCount, setDurationSeconds, setEnvironment, setMembers, setSeed, setSelectedDungeonIds, setSelectedMemberIndex, setSelectedNodeIds, setSimMode, setTrial, t])
 
   useEffect(() => {
     if (!running) {
@@ -1054,6 +1074,10 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const disabledReason = useMemo(() => {
     if (!environment) return t('combat.simulator.hintLoadingEnv')
     if (members.length === 0) return t('combat.simulator.hintNeedMembers')
+    if (simMode === 'jindan') {
+      if (members.length !== 1) return t('combat.simulator.trialSolo')
+      return validTrial(trial) && trialNode ? null : t('combat.simulator.trialInvalid')
+    }
     if (simMode === 'dungeon') {
       if (selectedDungeonIds.length === 0) return t('combat.simulator.hintNeedDungeons')
       if (dungeonDifficulties.length === 0) return t('combat.simulator.hintNeedDifficulties')
@@ -1062,7 +1086,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     if (selectedNodeIds.length === 0) return t('combat.simulator.hintNeedNodes')
     if (difficulties.length === 0) return t('combat.simulator.hintNeedDifficulties')
     return null
-  }, [difficulties.length, dungeonDifficulties.length, environment, members.length, selectedDungeonIds.length, selectedNodeIds.length, simMode, t])
+  }, [difficulties.length, dungeonDifficulties.length, environment, members.length, selectedDungeonIds.length, selectedNodeIds.length, simMode, trial, trialNode, t])
 
   const formatDungeonDiffLabel = useCallback((difficulty: number) => {
     const meta = getDungeonDifficultyMeta(difficulty)
@@ -1076,7 +1100,10 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     if (!environment || members.length === 0 || running) return
     if (!parseSeed(seed)) { setError(t('combat.simulator.error.seed')); return }
     const isDungeon = simMode === 'dungeon'
-    if (isDungeon) {
+    const isTrial = simMode === 'jindan'
+    if (isTrial) {
+      if (disabledReason) return
+    } else if (isDungeon) {
       if (selectedDungeonIds.length === 0 || dungeonDifficulties.length === 0) return
       if (!Number.isFinite(dungeonRepeatCount) || dungeonRepeatCount < 1 || dungeonRepeatCount > 200) {
         setError(t('combat.simulator.error.repeatCount')); return
@@ -1094,7 +1121,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       dungeonId?: string
       targetLabel: string
       difficulty: number
-    }> = isDungeon
+    }> = isTrial ? [{ nodeId: trialNode, targetLabel: getJindanPathName(trial.pathId), difficulty: 0 }] : isDungeon
       ? selectedDungeonIds.flatMap(dungeonId => {
           const d = dungeonEntryMap.get(dungeonId)
           if (!d) return []
@@ -1122,7 +1149,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     setProgress(t('combat.simulator.initializingKernel'))
     const frozenEnv = JSON.parse(JSON.stringify(environment)) as SimulatorEnvironmentDto
     const frozenMembers = withSimulatedConsumableStock(JSON.parse(JSON.stringify(members)) as SimulatorProfileDto[])
-    const comboLabel = (combo: (typeof combos)[number]) => isDungeon
+    const comboLabel = (combo: (typeof combos)[number]) => isTrial ? combo.targetLabel : isDungeon
       ? `${combo.targetLabel} ${formatDungeonDiffLabel(combo.difficulty)}`
       : `${combo.targetLabel} ${combo.difficulty === 0 ? t('combat.simulator.difficultyDefault') : `T${combo.difficulty}`}`
     const slots: Array<SimulatorRunResultDto | undefined> = new Array(combos.length)
@@ -1169,6 +1196,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
               nodeId: combo.nodeId,
               difficulty: combo.difficulty,
               durationSeconds,
+              trial: isTrial ? trial : undefined,
               seed,
               members: frozenMembers,
               environment: frozenEnv,
@@ -1243,6 +1271,9 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     setResults,
     setRunStamp,
     simMode,
+    disabledReason,
+    trial,
+    trialNode,
     t,
   ])
 
@@ -1270,6 +1301,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const staleResults = runStamp !== null && runStamp.dirty !== configDirty
 
   const previewNodeId = useMemo(() => {
+    if (simMode === 'jindan') return trialNode
     if (simMode === 'dungeon') {
       for (const id of selectedDungeonIds) {
         const d = dungeonEntryMap.get(id)
@@ -1278,7 +1310,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       return dungeonEntries[0]?.nodeId ?? selectedNodeIds[0] ?? environment?.nodes[0]?.nodeId ?? ''
     }
     return selectedNodeIds[0] ?? ''
-  }, [dungeonEntries, dungeonEntryMap, environment?.nodes, selectedDungeonIds, selectedNodeIds, simMode])
+  }, [dungeonEntries, dungeonEntryMap, environment?.nodes, selectedDungeonIds, selectedNodeIds, simMode, trialNode])
 
   useEffect(() => {
     if (!environment || members.length === 0 || !previewNodeId) {
@@ -1352,6 +1384,9 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   [members, party?.members, playerId])
 
   const mobileRunSummary = useMemo(() => {
+    if (simMode === 'jindan') return getJindanPathName(trial.pathId) + ' · ' + t('combat.simulator.trialWave', {
+      wave: trial.startWave, cloud: getTribulationCloudName(trial.startWave),
+    })
     if (simMode === 'dungeon') {
       return t('combat.simulator.mobileSummaryDungeon', {
         dungeons: selectedDungeonIds.length,
@@ -1376,6 +1411,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     durationSeconds,
     selectedDungeonIds.length,
     selectedNodeIds.length,
+    trial,
     simMode,
     t,
   ])
@@ -1788,11 +1824,44 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                       >
                         {t('combat.simulator.modeDungeon')}
                       </button>
+                      <button type="button" role="tab" aria-selected={simMode === 'jindan'} disabled={running}
+                        className={`sim-mode-pill ${simMode === 'jindan' ? 'is-active' : ''}`}
+                        onClick={() => { if (simMode !== 'jindan') { setSimMode('jindan'); setConfigDirty(v => v + 1) } }}>
+                        {t('combat.simulator.modeJindan')}
+                      </button>
                     </div>
                   </div>
                 </div>
 
-                {simMode === 'combat' ? (
+                {simMode === 'jindan' ? (
+                  <div className="sim-config-section sim-config-section--inline">
+                    <div className="sim-inline-section-row">
+                      <span className="sim-inline-label">{t('insight.jindan.choosePreviewPathLabel')}</span>
+                      <DropdownSelect label={t('insight.jindan.choosePreviewPathLabel')} disabled={running} value={trial.pathId}
+                        options={JINDAN_PATH_METAS.map(({ id }) => ({ id, label: getJindanPathName(id) }))}
+                        onSelect={pathId => { setTrial({ ...trial, pathId, startWave: nextWave(pathId) }); setConfigDirty(v => v + 1) }} />
+                      <span className="sim-inline-label">{t('combat.simulator.trialStart')}</span>
+                      <DropdownSelect label={t('combat.simulator.trialStart')} disabled={running} value={String(trial.startWave)}
+                        options={Array.from({ length: JINDAN_MAX_GRADE }, (_, i) => ({ id: String(i + 1),
+                          label: t('combat.simulator.trialWave', { wave: i + 1, cloud: getTribulationCloudName(i + 1) }) }))}
+                        onSelect={id => { setTrial({ ...trial, startWave: Number(id) }); setConfigDirty(v => v + 1) }} />
+                    </div>
+                    <div className="sim-difficulty-hint">{t(`insight.jindan.trialShort.${trial.pathId.slice(7)}`)}</div>
+                    <div className="sim-inline-section-row">
+                      <span className="sim-inline-label">{t('combat.simulator.trialStacks')}</span>
+                      <input className="sim-input sim-input--compact" type="number" min={0} step={1} disabled={running}
+                        aria-label={t('combat.simulator.trialStacks')} value={trial.failureStacks}
+                        onChange={e => {
+                          const failureStacks = Number(e.target.value)
+                          if (Number.isSafeInteger(failureStacks) && failureStacks >= 0) {
+                            setTrial({ ...trial, failureStacks }); setConfigDirty(v => v + 1)
+                          }
+                        }} />
+                      <span className="sim-seconds-hint">{t('insight.jindan.failurePoints')} <UnitNumber prefix="+" tone="gold" value={trial.failureStacks * JINDAN_FAILURE_POINTS_PER_STACK} /></span>
+                    </div>
+                    <div className="sim-difficulty-hint">{t('combat.simulator.trialHint')}</div>
+                  </div>
+                ) : simMode === 'combat' ? (
                   <>
                     <div className="sim-config-section sim-config-section--targets">
                       <div className="sim-inline-header-bar">
@@ -2163,7 +2232,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                 )}
 
                 <div className="sim-config-section sim-config-section--inline">
-                  {simMode === 'combat' ? (
+                  {simMode === 'jindan' ? null : simMode === 'combat' ? (
                     <div className="sim-inline-section-row">
                       <span className="sim-inline-label">{t('combat.simulator.durationTitle')}</span>
                       <div className="sim-duration-inline-presets">

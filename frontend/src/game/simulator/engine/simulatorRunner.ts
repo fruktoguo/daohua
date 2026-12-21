@@ -1,5 +1,7 @@
 // 战斗预演总入口（严格对应 DaoHua.Simulator.SimulatorRunner）
 
+import { buildCloud, validTrial } from './jindanTrial.ts'
+import { JINDAN_MAX_GRADE, JINDAN_PATH_MAP, PartyWipeRule } from './rules.ts'
 import {
   createDefaultProfile,
   resolvePlayerAttributesFromState,
@@ -288,7 +290,7 @@ function runSolo(
   catalog: GameDataCatalog,
   startTicks: bigint,
   targetTicks: bigint,
-): SimulatorMemberResultDto {
+): { member: SimulatorMemberResultDto; elapsed: number } {
   const state = restoreToState(
     profile,
     0,
@@ -325,9 +327,11 @@ function runSolo(
     catalog,
     queued.completedRepeats,
     seed,
+    request.trial?.startWave,
   )
 
-  const result = advanceSimulationTo(player, targetTicks, catalog, wallet)
+  const result = advanceSimulationTo(player, targetTicks, catalog, wallet, ConsumableScheduleMode.EventDriven, !!request.trial)
+  if (request.trial && player.actions.length) throw new SimulatorValidationError('渡劫未能在推演时限内结束。')
   const finalState = player.state
   const report = player.report
   const expedition = queued.expedition
@@ -343,7 +347,7 @@ function runSolo(
       }
     : { stamina: 0, meridians: 0, attack: 0, bone: 0, agility: 0, consciousness: 0 }
 
-  return {
+  const member = {
     memberIndex: 0,
     playerId: player.playerId,
     displayName: finalState.displayName,
@@ -378,6 +382,7 @@ function runSolo(
     events: result.events.map(simEventToDto),
     droppedEventCount: result.droppedEventCount,
   }
+  return { member, elapsed: result.elapsedSeconds }
 }
 
 function runParty(
@@ -925,6 +930,37 @@ export function runSimulation(
       ? request.dungeonId.trim()
       : null
 
+  if (request.trial) {
+    const trial = request.trial
+    if (dungeonId || request.members?.length !== 1 || !validTrial(trial)) {
+      throw new SimulatorValidationError('金丹渡劫仅限单人，请检查道途、起始重数与历劫层数。')
+    }
+    validateCommon(request.formatVersion, request.environment, request.members, request.nodeId, catalog, true)
+    const node = requireEnvironmentNode(request.environment, request.nodeId)
+    const start = ticksFromUnixSeconds(request.environment.capturedAtUnixSeconds)
+    const encounter: CombatEncounterDefinition = {
+      trial, id: 'tribulation.' + trial.pathId, name: '九重天劫·' + JINDAN_PATH_MAP.get(trial.pathId)!.name,
+      minBudget: 1, maxBudget: 1, maxTotalStrength: 1, searchSeconds: 1, respawnSeconds: 10,
+      playerRespawnSeconds: 0, randomSpawns: [], eliteEnemyIds: [], bossEnemyIds: [],
+      battlesPerBoss: JINDAN_MAX_GRADE, battlesPerElite: 3, onPartyWipe: PartyWipeRule.Abort,
+    }
+    const action = { id: 'combat.jindan-tribulation', name: encounter.name, durationSeconds: 1,
+      combatEncounterId: encounter.id, allowedNodeIds: null, excludedNodeIds: null }
+    // 劫云随境界与道途变化，单次请求私有，不能污染 Worker 复用的目录。
+    const monsters = new Map(catalog.monsters)
+    for (let wave = trial.startWave; wave <= JINDAN_MAX_GRADE; wave++) {
+      const cloud = buildCloud(catalog, request.members[0].realmLevel, wave, trial.pathId)
+      monsters.set(cloud.id, cloud)
+    }
+    const encounters = new Map(catalog.encounters).set(encounter.id, encounter)
+    const local = { ...catalog, monsters, combatMonsters: monsters, encounters, combatEncounters: encounters,
+      actions: new Map(catalog.actions).set(action.id, action) }
+    const solo = runSolo(request.members[0], { ...request, difficulty: 0 }, node, action, encounter,
+      parseInt64Seed(request.seed), local, start, addDurationTruncTicks(start, MAX_DURATION_SECONDS))
+    return { formatVersion: SIMULATOR_FORMAT_VERSION, trial, nodeId: request.nodeId, difficulty: 0, seed: request.seed,
+      requestedDurationSeconds: solo.elapsed, simulatedSeconds: solo.elapsed, members: [solo.member] }
+  }
+
   if (dungeonId !== null) {
     const dungeon = catalog.dungeons.get(dungeonId)
     if (!dungeon) {
@@ -1048,7 +1084,7 @@ export function runSimulation(
             catalog,
             startTicks,
             targetTicks,
-          ),
+          ).member,
         ]
       : runParty(
           request,

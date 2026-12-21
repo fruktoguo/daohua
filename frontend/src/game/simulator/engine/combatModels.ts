@@ -248,6 +248,7 @@ const CHANNEL_COUNT = BUFF_CHANNELS.length
 const CHANNEL_INFO_LIST = BUFF_CHANNELS.map((c) => BUFF_CHANNEL_BY_KEY.get(c.configKey)!)
 
 export class CombatantState {
+  trial?: import('./jindanTrial.ts').TrialBattle
   readonly id: string
   readonly side: CombatSide
   sideIndex = 0

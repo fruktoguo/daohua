@@ -555,6 +555,15 @@ public static class JindanTribulationRules
         return null;
     }
 
+    /// <summary>每重重新注入，离开本重即清除，不进入战外增益。</summary>
+    public static CombatBuffState CreateFailureBuff(double stacks) => new(
+        "buff.jindan.lijie", 1_000_000, stacks, "历劫", ResetOnWave: true,
+        Effects:
+        [
+            new BuffEffect(BuffEffectChannel.DamageBonusPoints, 25),
+            new BuffEffect(BuffEffectChannel.DamageAbsorptionPoints, 25)
+        ]);
+
     /// <summary>构造长生道途「长生返元」延迟返还气血环境状态（2.0s 到期瞬间直接返还等额气血）。</summary>
     public static CombatBuffState CreateChangshengReturnBuff(double healAmount, double expiresAtSeconds, int sequence) => new(
         $"{CombatDebuffRules.ChangshengReturnBuffId}:{sequence}",

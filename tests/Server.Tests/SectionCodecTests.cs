@@ -188,6 +188,49 @@ public sealed class SectionCodecTests
             new string('a', 64),
             now).Validate());
     }
+    /// <summary>首重未过也必须单独保存开劫记录与层数，不能依赖品阶或待凝丹进度。</summary>
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(3d)]
+    public void JindanWithoutClearedWaves_RoundTripsStartAndFailureStacks(double stacks)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var state = PlayerAggregate.Create(new PlayerId(Guid.NewGuid()), new AccountId(Guid.NewGuid()), "渡劫", now, "fp").ExportState();
+        var player = PlayerAggregate.Restore(state with
+        {
+            Progression = state.Progression with { JindanHasStarted = true, JindanFailureStacks = stacks }
+        });
+
+        var decoded = DecodeBundleAggregate(player, now).Progression;
+        Assert.True(decoded.JindanHasStarted);
+        Assert.Equal(stacks, decoded.JindanFailureStacks);
+    }
+
+    /// <summary>迁移仅推进标签，无在途远征时，品阶或待凝丹记录能证明已开劫。</summary>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void JindanMissingFields_RestoresStartFromProgressOnly(bool graded, bool pending, bool started)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var state = PlayerAggregate.Create(new PlayerId(Guid.NewGuid()), new AccountId(Guid.NewGuid()), "择道", now, "fp").ExportState();
+        var progress = new Dictionary<string, int> { [JindanRules.PathTianzhu] = 1 };
+        var fields = JsonSerializer.SerializeToElement(state.Progression with
+        {
+            JindanSelectedPathId = graded ? null : JindanRules.PathTianzhu,
+            JindanPathGrades = graded ? progress : null,
+            JindanPendingWaves = pending ? progress : null
+        }, PersistenceJson.Options).EnumerateObject()
+            .Where(p => p.Name is not ("jindanHasStarted" or "jindanFailureStacks"))
+            .ToDictionary(p => p.Name, p => p.Value);
+        var write = CleanSectionCodec.Encode(state.PlayerId.Value, PlayerSectionKinds.Progression, state.StateVersion, fields, now);
+        var loaded = CleanSectionCodec.DecodeProgression(ToStored(write));
+        var restored = PlayerAggregate.Restore(state with { Progression = loaded }).ExportState().Progression;
+        Assert.Equal(started, restored.JindanHasStarted);
+        Assert.Equal(0d, restored.JindanFailureStacks);
+    }
+
     /// <summary>settings 分段离线锚点：在线（null）与离线（有值）两种形态整包往返一致。</summary>
     [Fact]
     public void SettingsOfflineSinceAt_RoundTripsNullAndValue()

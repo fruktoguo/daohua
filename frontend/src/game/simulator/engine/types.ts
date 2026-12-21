@@ -211,6 +211,7 @@ export interface SimulatorDungeonSummaryDto {
 }
 
 export interface SimulatorRunRequestDto {
+  trial?: import('./jindanTrial.ts').JindanTrial;
   formatVersion: number;
   nodeId: string;
   difficulty: number;
@@ -329,6 +330,7 @@ export interface SimulatorMemberResultDto {
 }
 
 export interface SimulatorRunResultDto {
+  trial?: import('./jindanTrial.ts').JindanTrial;
   formatVersion: number;
   nodeId: string;
   difficulty: number;

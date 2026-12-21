@@ -2406,6 +2406,7 @@ combat.simulator.mobileTabRun,推演,Simulate
 combat.simulator.modalTitle,战斗模拟器,Combat Simulator
 combat.simulator.modeCombat,野外讨伐,Field Crusade
 combat.simulator.modeDungeon,追忆副本,Memory Dungeon
+combat.simulator.modeJindan,金丹渡劫,Golden Core Tribulation
 combat.simulator.modeLabel,推演模式,Mode
 combat.simulator.monsterKillsTitle,妖兽击杀明细,Monster Kill Breakdown
 combat.simulator.mp,灵力,MP
@@ -2559,6 +2560,15 @@ combat.simulator.totalKills,斩妖,Kills
 combat.simulator.traitLevelLabel,等级,Lv.
 combat.simulator.traits,特质,Traits
 combat.simulator.traitsCount,全部特质（{count}）,All Traits ({count})
+combat.simulator.trialCleared,九重圆满,All nine waves cleared
+combat.simulator.trialFailed,止步第 {wave} 重,Defeated on wave {wave}
+combat.simulator.trialHint,单人连渡至战败或九重圆满，不消耗修为。,Fight solo until defeat or all nine waves are cleared. No cultivation is spent.
+combat.simulator.trialInvalid,请检查渡劫道途、重数与历劫层数,Check the path and starting wave and stack count.
+combat.simulator.trialSolo,渡劫仅限单人，请只保留一名成员,Tribulation is solo. Keep only one member.
+combat.simulator.trialStacks,历劫层数,Tribulation stacks
+combat.simulator.trialStart,起始重数,Starting wave
+combat.simulator.trialTime,渡劫用时,Tribulation time
+combat.simulator.trialWave,第 {wave} 重 · {cloud},Wave {wave} · {cloud}
 combat.simulator.triggerConditionLabel,触发条件,Trigger Condition
 combat.simulator.triggerCustom,自定义,Custom
 combat.simulator.triggerDefault,默认,Default
@@ -6213,10 +6223,11 @@ insight.jindan.blockedInDuel,斗法进行中，不可引动金丹天劫。,Canno
 insight.jindan.blockedInParty,组队状态下不可引动金丹天劫，请先离队。,Cannot invoke Golden Core Tribulation while in a party. Please leave the party first.
 insight.jindan.blockedInTribulation,当前已在渡劫之中。,Already undergoing Heavenly Tribulation.
 insight.jindan.blockedNeedFullExp,需达半步金丹（Lv.42）且修为满层后方可首次引动天劫。,Requires Half-Step Golden Core (Lv.42) with full experience to invoke your first tribulation.
+insight.jindan.blockedNeedHalfExp,修为不足，开劫需当级所需修为的 50%。,Insufficient cultivation. You need 50% of the amount required for this level.
 insight.jindan.blockedNeedWaveOne,请先至少击破第一重天劫，方可突破凝丹。,Clear at least Wave 1 of Heavenly Tribulation before forming your Golden Core.
 insight.jindan.chooseBackBtn,返回重选,Back to Selection
 insight.jindan.chooseBtn,选择道途,Choose Path
-insight.jindan.chooseBtnTooltip,半步金丹修为已圆满，点击从十五条金丹道途中择定本次渡劫道途,Half-Step Golden Core cultivation is full. Click to choose one of the 15 Golden Core paths for tribulation.
+insight.jindan.chooseBtnTooltip,从十五条金丹道途中择定本次渡劫道途，择道不消耗修为,Choose one of 15 Golden Core paths at no cultivation cost.
 insight.jindan.chooseConfirmBtn,确认选定,Confirm Path
 insight.jindan.chooseConfirmInfoBody,选定道途后将显示「重新选择道途」与「渡劫」按钮；点击「渡劫」时还会再次确认并置顶加入行动队列，未突破凝丹前可随时更换道途。,"After confirming, Reselect Path and Tribulation buttons will appear. Invoking tribulation requires a second confirmation and inserts at the top of your queue. You may switch paths freely before forming your Golden Core."
 insight.jindan.chooseConfirmInfoTitle,择道说明（各道途已渡重数独立保留）,Path Selection Notes (Cleared Waves Kept Per Path)
@@ -6252,7 +6263,7 @@ insight.jindan.confirmQueuePreserveBody,确认后九重天劫将置顶排入队�
 insight.jindan.confirmQueuePreserveTitle,置顶加入当前行动队列，原有队列完整保留,Inserts at Queue Front — Existing Queue Preserved
 insight.jindan.confirmRule1,无需门票，连续迎战至多九重天劫，波间固定凝聚 10 秒，不产出掉落与常规修为。,"No entry fee. Face up to 9 consecutive Heavenly Tribulations with 10s intervals, no item drops or regular cultivation EXP."
 insight.jindan.confirmRule2,每重天劫自带专属主题特质，每秒自动消散 1% 最大生命（须弥 2%/s，可致死判胜），按血线轮转释放五阶 0 冷却天雷。,"Each tribulation carries themed combat traits, loses 1% Max HP per second (2%/s for Xumi, lethal), and cycles 0-CD Tier I-V thunders by HP phase."
-insight.jindan.confirmRule3Formed,每击破一重天劫立即落盘保存品阶；若败北将保留 1 点气血自动出队并接续原队列，已破重数永久保留。,Each cleared wave saves your grade immediately; defeat exits with 1 HP and resumes your prior queue while keeping all cleared grades.
+insight.jindan.confirmRule3Formed,每击破一重天劫立即提升品阶；若败北将保留 1 点气血自动出队并接续原队列，已破重数永久保留。,Each wave raises your grade immediately. Defeat leaves you with 1 HP and resumes your previous queue. Cleared waves are permanent.
 insight.jindan.confirmRule3Pending,首次凝丹前每破一重仅保存该道途待凝丹重数（不立即生效），击破首重后即可点击「突破」正式凝丹；败北留 1 点气血自动出队接续原队列，已破重数完整保留。,"Before your first Core formation, each cleared wave records pending progress without immediately activating bonuses—click Breakthrough after Wave 1 to formally condense. Defeat exits with 1 HP and resumes your prior queue while keeping cleared waves."
 insight.jindan.confirmSelectPathLabel,择定本次渡劫的金丹道途,Choose Your Golden Core Path
 insight.jindan.confirmStartBtn,确认引动天劫,Invoke Tribulation
@@ -6261,9 +6272,14 @@ insight.jindan.confirmTrialLabel,专属天劫磨炼,Exclusive Path Tempering
 insight.jindan.confirmWaveLabel,本次渡劫起止,Tribulation Span
 insight.jindan.confirmWaveValue,第 {start} 重（{cloud}）→ 第 {total} 重,Wave {start} ({cloud}) -> Wave {total}
 insight.jindan.continueTribulationBtn,补劫第 {wave} 重,Challenge Wave {wave}
+insight.jindan.costRule,首次须满修，每次开劫消耗当级所需修为的 50%。自动连渡不再扣费；中止不退修为，重开照扣。,Full cultivation is required the first time. Each attempt costs 50% of the cultivation needed for this level. Consecutive waves cost nothing extra. Stopping gives no refund and restarting costs another 50%.
 insight.jindan.currentEffectPrefix,当前生效：,Active:
 insight.jindan.currentSelectedShort,已选,Selected
 insight.jindan.encounterTitleFormat,九重天劫·{name},Ninefold Tribulation · {name}
+insight.jindan.expCost,开劫修为,Cultivation cost
+insight.jindan.failurePoints,增伤、减伤各,Damage dealt and reduction each
+insight.jindan.failureRule,战败永久加一层，中止不加层。下次起每层通用增伤、减伤各 +25 点，仅金丹渡劫生效，所有道途共享。,Each defeat grants one permanent stack. Stopping grants none. From the next attempt each stack adds 25 points each to damage and damage reduction across all Golden Core paths only.
+insight.jindan.failureStacks,败劫增益 {stacks} 层,Tribulation bonus: {stacks} stacks
 insight.jindan.gradeLabel.g1,一品,Grade 1
 insight.jindan.gradeLabel.g2,二品,Grade 2
 insight.jindan.gradeLabel.g3,三品,Grade 3

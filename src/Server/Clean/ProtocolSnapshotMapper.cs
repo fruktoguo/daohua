@@ -387,6 +387,8 @@ public static class ProtocolSnapshotMapper
             jindanPathGrades = state.Progression.JindanPathGrades,
             jindanSelectedPathId = state.Progression.JindanSelectedPathId,
             jindanPendingWaves = state.Progression.JindanPendingWaves,
+            jindanHasStarted = state.Progression.JindanHasStarted,
+            jindanFailureStacks = state.Progression.JindanFailureStacks,
             jindanActiveGrade = Domain.Player.JindanRules.ResolveActiveGrade(
                 state.Progression.JindanActivePathId, state.Progression.JindanPathGrades),
             jindanTitle = Domain.Player.JindanRules.FormatTitle(
@@ -397,7 +399,7 @@ public static class ProtocolSnapshotMapper
                 ? grades.Values.Max() : 0,
             jindanCanTribulate = Domain.Player.JindanRules.CanInitiateTribulation(
                 state.Progression.RealmLevel,
-                state.Progression.JindanPathGrades is { Count: > 0 },
+                state.Progression.JindanHasStarted,
                 state.Progression.Experience,
                 effectiveExpCap),
             jindanExtraTraitCapacity = Domain.Player.JindanRules.ResolveExtraTraitCapacity(

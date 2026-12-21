@@ -544,6 +544,7 @@ public sealed class JindanTribulationCombatTests
     public void FullTribulationAction_ClearsAll9Waves_PersistsGrades_AndEmitsFirstNineGradeEventOnlyOnce()
     {
         var player = CreateTribulationChallenger(realmLevel: 42, ultraStrong: true);
+        var cap = player.Progression.Experience;
         player.EnqueuePriority(
             new ActionIntent(new ActionId(JindanTribulationRules.TribulationActionId), RepeatCount: 1, TargetItemId: JindanRules.PathWuji),
             BaseTime,
@@ -571,6 +572,7 @@ public sealed class JindanTribulationCombatTests
         }
 
         Assert.Empty(player.Actions);
+        Assert.Equal(cap / 2, player.Progression.Experience);
         Assert.True(sawInterWave10s, "波间应存在固定 10 秒劫云凝聚间隔");
         // 首次正式凝丹前：9 重通关记录在 PendingWaves，不立刻成丹也不在战斗中提前触发全服贺道
         Assert.True(player.Progression.Jindan.PendingWaveOf(JindanRules.PathWuji) == 9,
@@ -600,6 +602,7 @@ public sealed class JindanTribulationCombatTests
             secondNineEvents += res.Events.Count(e => e.Code == "jindan.nine_grade");
             if (player.Actions.Count == 0) break;
         }
+        Assert.Equal(0, player.Progression.Experience);
         Assert.Equal(9, player.Progression.Jindan.GradeOf(JindanRules.PathQisha));
         Assert.Equal(0, secondNineEvents);
     }
@@ -674,6 +677,51 @@ public sealed class JindanTribulationCombatTests
         Assert.Empty(player.Actions);
         Assert.Equal(1d, player.Resources.Hitpoints, 3);
         Assert.Equal(1, player.Progression.Jindan.GradeOf(JindanRules.PathWuji));
+        Assert.Equal(1, player.Progression.Jindan.FailureStacks);
+        Assert.DoesNotContain(player.Buffs.Active, b => b.BuffId == "buff.jindan.lijie");
+
+        // 切换道途后仍保留历劫层数；以剩余半层直接开第二轮。
+        player.EnqueuePriority(new ActionIntent(new ActionId(JindanTribulationRules.TribulationActionId),
+            RepeatCount: 1, TargetItemId: JindanRules.PathQisha), now, Catalog.Actions);
+        SimulationEngine.AdvanceTo(player, now.AddSeconds(1.1), Catalog);
+        Assert.Equal(0, player.Progression.Experience);
+        var buff = Assert.Single(player.Actions[0].Expedition!.PlayerState!.Buffs!, b => b.BuffId == "buff.jindan.lijie");
+        Assert.Equal(1, buff.Stacks);
+        Assert.True(buff.ResetOnWave);
+        Assert.Contains(buff.Effects!, e => e.Channel == BuffEffectChannel.DamageBonusPoints && e.Value == 25);
+        Assert.Contains(buff.Effects!, e => e.Channel == BuffEffectChannel.DamageAbsorptionPoints && e.Value == 25);
+        SimulationEngine.AdvanceTo(player, now.AddMinutes(1), Catalog);
+        Assert.Equal(2, player.Progression.Jindan.FailureStacks);
+        Assert.DoesNotContain(player.Buffs.Active, b => b.BuffId == "buff.jindan.lijie");
+    }
+
+    [Fact]
+    public void InterruptedTribulation_ReopeningChargesAgainWithoutFailure()
+    {
+        var player = CreateTribulationChallenger(ultraStrong: false);
+        var cap = player.Progression.Experience;
+        var intent = new ActionIntent(new ActionId(JindanTribulationRules.TribulationActionId), RepeatCount: 1, TargetItemId: JindanRules.PathWuji);
+        Assert.False(JindanRules.CanInitiateTribulation(42, false, cap / 2, cap));
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            player.EnqueuePriority(intent, player.LastSimulatedAt, Catalog.Actions);
+            SimulationEngine.AdvanceTo(player, player.LastSimulatedAt.AddSeconds(0.5), Catalog);
+            Assert.True(player.Progression.Jindan.HasStarted);
+            Assert.Equal(cap - attempt * cap / 2, player.Progression.Experience);
+            var snapshot = player.ExportState();
+            // 即使首重尚无进度记录，恢复中的远征本身也证明已开劫。
+            player = PlayerAggregate.Restore(snapshot with { Progression = snapshot.Progression with { JindanHasStarted = false } });
+            Assert.True(player.Progression.Jindan.HasStarted);
+            SimulationEngine.AdvanceTo(player, player.LastSimulatedAt.AddSeconds(0.25), Catalog);
+            Assert.Equal(cap - attempt * cap / 2, player.Progression.Experience);
+            Assert.True(player.RemoveAction(player.Actions[0].Id));
+            Assert.Equal(0, player.Progression.Jindan.FailureStacks);
+        }
+        player.ChooseJindanPath(JindanRules.PathQisha, Catalog.RealmProgression);
+        player.EnqueuePriority(intent, player.LastSimulatedAt, Catalog.Actions);
+        SimulationEngine.AdvanceTo(player, player.LastSimulatedAt.AddSeconds(1), Catalog);
+        Assert.Equal(0, player.Progression.Experience);
+        Assert.DoesNotContain(player.Actions, a => a.Expedition is not null);
     }
 
     [Fact]

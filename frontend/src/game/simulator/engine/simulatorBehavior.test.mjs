@@ -5106,3 +5106,55 @@ test('单人和组队寻怪：阵盘按回复通道计时、同刻回复后耗�
     }
   }
 })
+
+test('金丹渡劫：单人从指定重数连渡，战败立即停止，历劫不污染角色与后续模拟', async () => {
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const { JINDAN_PATHS } = await import('./rules.ts')
+  const live = buildGameDataCatalog(buildSimulatorCatalogPayload())
+  const nodeId = listCombatNodeIds(live)[0]
+  const member = createDefaultProfile(live)
+  member.jindanActivePathId = 'jindan.qisha'
+  member.jindanPathGrades = { 'jindan.qisha': 1 }
+  const request = {
+    formatVersion: 1, nodeId, difficulty: 0, seed: '341', durationSeconds: 1, members: [member],
+    environment: {
+      formatVersion: 1, gameDataFingerprint: live.fingerprint, capturedAtUnixSeconds: 1_700_000_000,
+      nodes: [{ nodeId, buildings: [], usages: [], effects: {
+        combatHitpointRegen: 0, combatManapointRegen: 0, combatDamageReductionRatio: 0, monsterWeakenRatio: 0,
+      } }],
+    },
+  }
+  const initial = structuredClone(request)
+  const ordinary = runSimulation(request, live)
+  const trial = { pathId: 'jindan.qisha', startWave: 2, failureStacks: 0 }
+  assert.throws(() => runSimulation({ ...request, members: [member, member], trial }, live), /仅限单人/)
+  for (const invalid of [{ pathId: 'jindan.unknown' }, { startWave: 10 }, { failureStacks: -1 }, { failureStacks: .5 }]) {
+    assert.throws(() => runSimulation({ ...request, trial: { ...trial, ...invalid } }, live), /检查道途/)
+  }
+  const failed = runSimulation({ ...request, trial }, live)
+  assert.equal(failed.members[0].waveNumber, 2)
+  assert.equal(failed.members[0].deaths, 1)
+  assert.equal(failed.members[0].encounters, 1)
+  assert.equal(failed.members[0].events.at(-1).code, 'jindan.tribulation.failed')
+  assert.equal(failed.simulatedSeconds, failed.members[0].events.at(-1).atUnixSeconds - request.environment.capturedAtUnixSeconds)
+  const boosted = runSimulation({ ...request, trial: { ...trial, failureStacks: 4 } }, live)
+  assert.ok(boosted.simulatedSeconds > failed.simulatedSeconds)
+  assert.equal(JINDAN_PATHS.length, 15)
+  for (const { id } of JINDAN_PATHS) {
+    const result = runSimulation({ ...request, trial: { ...trial, pathId: id, failureStacks: 1_000_000 } }, live)
+    const [self] = result.members
+    assert.equal(self.completedRepeats, 1, id)
+    assert.equal(self.bossKills, 8, id)
+    assert.equal(self.waveNumber, 9, id)
+    assert.equal(self.experience, 0)
+    assert.deepEqual(self.assetDeltas, [])
+    const starts = self.events.filter(e => e.code === 'combat.started')
+    const ends = self.events.filter(e => e.code === 'jindan.tribulation.wave_cleared')
+    assert.equal(starts[0].atUnixSeconds - request.environment.capturedAtUnixSeconds, 1)
+    assert.equal(starts.length, 8)
+    for (let i = 1; i < starts.length; i++) assert.equal(starts[i].atUnixSeconds - ends[i - 1].atUnixSeconds, 10)
+  }
+  assert.deepEqual(request, initial)
+  assert.deepEqual(runSimulation(request, live), ordinary)
+  assert.deepEqual(runSimulation({ ...request, trial }, live), failed)
+})

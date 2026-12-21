@@ -1590,6 +1590,8 @@ export interface Stats {
   jindanSelectedPathId?: string | null
   /** 尚未正式凝丹的各金丹道途已渡重数（key = 道途 ID，value = 1..9；重选道途独立保留） */
   jindanPendingWaves?: Record<string, number> | null
+  jindanHasStarted?: boolean
+  jindanFailureStacks?: number
   /** 当前激活金丹品阶（0 表示未结丹） */
   jindanActiveGrade?: number
   /** 当前激活金丹标准称号（如「丹成九品·天诛」） */

@@ -140,8 +140,9 @@ public static class PostgresSchema
     /// v97：行动队列和组队检查点新增可选战斗冻结与讨伐分场配装数据；玩家分段升至 v67，无 DDL 变更。
     /// v98：双极单层方向状态离线转为一级层数（阴 150、阳 50）；玩家分段升至 v68，无 DDL 变更。
     /// v99：竞技场逐场开赛锁定，回放独立保存本人角色卡。
+    /// v100：金丹开劫标记与失败层数，玩家载荷标签升至 v69。
     /// </summary>
-    public const int Version = 99;
+    public const int Version = 100;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -1363,7 +1364,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now()), (94, now()), (95, now()), (96, now()), (97, now()), (98, now()), (99, now())
+        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now()), (94, now()), (95, now()), (96, now()), (97, now()), (98, now()), (99, now()), (100, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

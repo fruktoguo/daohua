@@ -1,3 +1,4 @@
+import { getJindanPathName, getTribulationCloudName } from '../../game/jindanCalculations'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
@@ -502,6 +503,7 @@ export const SimulatorResults = memo(function SimulatorResults({
     results.length > 0 && results.every(isDungeonResult), [results])
 
   const targetTitle = useCallback((result: SimulatorRunResultDto) => {
+    if (result.trial) return t('combat.simulator.modeJindan') + ' · ' + getJindanPathName(result.trial.pathId)
     if (result.dungeonId) {
       const catalogDungeon = dungeons.find(d => d.dungeonId === result.dungeonId)
       return resolveLocalizedEntityName(t, 'dungeon', result.dungeonId, catalogDungeon?.name, result.dungeonSummary?.dungeonName)
@@ -511,6 +513,8 @@ export const SimulatorResults = memo(function SimulatorResults({
   }, [dungeons, nodeName, t])
 
   const resultDiffLabel = useCallback((result: SimulatorRunResultDto) => {
+    if (result.trial) return result.members[0].completedRepeats > 0 ? t('combat.simulator.trialCleared')
+      : t('combat.simulator.trialFailed', { wave: result.members[0].waveNumber })
     if (isDungeonResult(result)) {
       const meta = getDungeonDifficultyMeta(result.difficulty)
       return t('combat.dungeon.fullDifficultyLabel', {
@@ -537,7 +541,7 @@ export const SimulatorResults = memo(function SimulatorResults({
 
   const renderTargetHoverCard = useCallback((result: SimulatorRunResultDto) => {
     const dungeonMode = isDungeonResult(result)
-    const lines = nodeBonusLines(result.nodeId, dungeonMode)
+    const lines = nodeBonusLines(result.nodeId, dungeonMode || !!result.trial)
     const displayLines = lines.length > 0 ? [...lines] : [t('combat.simulator.noBuildingBonus')]
     if (dungeonMode && result.dungeonSummary) {
       displayLines.unshift(t('combat.simulator.dungeonEnergyPerRunLine', { cost: result.dungeonSummary.energyPerRun }))
@@ -546,7 +550,7 @@ export const SimulatorResults = memo(function SimulatorResults({
       }
     }
     const mapName = nodeMapNameMap.get(result.nodeId)
-    const subtitle = dungeonMode
+    const subtitle = dungeonMode || result.trial
       ? (mapName ? `${nodeName(result.nodeId)} · ${mapName}` : nodeName(result.nodeId))
       : mapName
     return (
@@ -782,7 +786,7 @@ export const SimulatorResults = memo(function SimulatorResults({
   return (
     <div className="sim-results-view">
       {/* 顶部视图双组切换：简要对比 vs 详细剖析 */}
-      <div className="sim-result-group-switcher">
+      {!current.trial && <div className="sim-result-group-switcher">
         <button
           type="button"
           className={`sim-group-tab ${groupView === 'comparison' ? 'is-active' : ''}`}
@@ -797,9 +801,9 @@ export const SimulatorResults = memo(function SimulatorResults({
         >
           {t('combat.simulator.resultTabDetails')}
         </button>
-      </div>
+      </div>}
 
-      {groupView === 'comparison' ? (
+      {!current.trial && groupView === 'comparison' ? (
         <div className="sim-tab-content sim-tab-content--dense">
           {champions && (
             isDungeonBatch ? (
@@ -1355,7 +1359,20 @@ export const SimulatorResults = memo(function SimulatorResults({
                   </span>
                 </div>
                 <div className="sim-kpi-grid sim-kpi-grid--dense">
-                  {current.dungeonSummary ? (
+                  {current.trial ? <>
+                    <div className="sim-kpi-row-item">
+                      <span className="sim-kpi-label">{t('combat.simulator.trialStart')}</span>
+                      <span className="sim-kpi-val-inline">{t('combat.simulator.trialWave', { wave: current.trial.startWave, cloud: getTribulationCloudName(current.trial.startWave) })}</span>
+                    </div>
+                    <div className="sim-kpi-row-item">
+                      <span className="sim-kpi-label">{t('combat.simulator.trialStacks')}</span>
+                      <span className="sim-kpi-val-inline"><UnitNumber value={current.trial.failureStacks} showDecimals={false} /></span>
+                    </div>
+                    <div className="sim-kpi-row-item">
+                      <span className="sim-kpi-label">{t('combat.simulator.trialTime')}</span>
+                      <span className="sim-kpi-val-inline"><UnitNumber value={current.simulatedSeconds} maxDecimals={2} suffix={t('combat.simulator.secondsUnit')} /></span>
+                    </div>
+                  </> : current.dungeonSummary ? (
                     <>
                       <div className="sim-kpi-row-item">
                         <span className="sim-kpi-label">{t('combat.simulator.dungeonKpiClearRate')}</span>
@@ -1456,7 +1473,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                       <UnitNumber value={currentMember.deaths} showDecimals={false} disableTooltip />
                     </span>
                   </div>
-                  <div className="sim-kpi-row-item">
+                  {!current.trial && <div className="sim-kpi-row-item">
                     <span className="sim-kpi-label">{t('combat.simulator.result.combatExp')}</span>
                     <span className="sim-kpi-val-inline">
                       <UnitNumber value={currentMember.combatExperience} maxDecimals={1} tooltipLabel={t('combat.simulator.result.combatExp')} />
@@ -1466,7 +1483,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                           : '—'}
                       </small>
                     </span>
-                  </div>
+                  </div>}
                   <div className="sim-kpi-row-item">
                     <span className="sim-kpi-label">{t('combat.simulator.hp')} / {t('combat.simulator.mp')}</span>
                     <span className="sim-kpi-val-inline">
@@ -1476,7 +1493,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                       </small>
                     </span>
                   </div>
-                  <div className="sim-kpi-row-item">
+                  {!current.trial && <div className="sim-kpi-row-item">
                     <span className="sim-kpi-label">{t('combat.simulator.result.sixDimTotal')}</span>
                     <span className="sim-kpi-val-inline text-emerald">
                       <UnitNumber value={totalRootExp(currentMember)} maxDecimals={1} tooltipLabel={t('combat.simulator.result.sixDimTotal')} />
@@ -1486,7 +1503,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                           : '—'}
                       </small>
                     </span>
-                  </div>
+                  </div>}
                 </div>
 
                 {current.dungeonSummary && Object.keys(current.dungeonSummary.failedWaves).length > 0 && (
@@ -1502,7 +1519,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                   </div>
                 )}
 
-                <div className="sim-inline-strip-section">
+                {!current.trial && <div className="sim-inline-strip-section">
                   <span className="wasm-sim-strip-label">{t('combat.simulator.result.rootExp')}</span>
                   <div className="wasm-sim-root-values">
                     {ROOT_KEYS.map(k => (
@@ -1512,7 +1529,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                       </span>
                     ))}
                   </div>
-                </div>
+                </div>}
               </div>
 
               {(currentMember.combatBuffCarry.length > 0 || (currentMember.combatSkills?.cooldowns ?? []).length > 0 || currentMember.combatAutoUseSlots.length > 0) && (

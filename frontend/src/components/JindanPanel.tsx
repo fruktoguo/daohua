@@ -10,7 +10,7 @@ import {
   JINDAN_PATH_METAS,
   JINDAN_REALM_LEVEL,
   JINDAN_VALUATION_PER_MAX_GRADE,
-  canInitiateJindanTribulation,
+  JINDAN_FAILURE_POINTS_PER_STACK,
   formatJindanGradeZh,
   formatJindanTitle,
   getJindanPathMeta,
@@ -30,6 +30,7 @@ import { FloatingTooltip } from './FloatingPopover'
 import { Modal } from './Modal'
 import { OptionToggle } from './OptionToggle'
 import { Icon } from './Icon'
+import { UnitNumber } from './UnitNumber'
 
 type PulseFilter = 'all' | JindanPulseId
 
@@ -294,28 +295,11 @@ export const JindanChoosePathModal = memo(function JindanChoosePathModal({
   )
 })
 
-/**
- * 金丹渡劫二次确认弹窗（顶部「渡劫」按钮 & 金丹道途卡片共用）
- *
- * 告知目标道途、起打重数与劫云、九品圆满加成、专属磨炼及「置顶插队不清空原队列」规则；
- * 确认后下发 `progression.jindan.tribulation` 并立即切入战斗舞台迎接天劫。
- */
-export const JindanTribulationConfirmModal = memo(function JindanTribulationConfirmModal({
-  open,
-  initialPathId = null,
-  expFull,
-  onClose,
-}: {
-  open: boolean
-  initialPathId?: string | null
-  expFull: boolean
-  onClose: () => void
-}): React.JSX.Element {
+/** 面板与确认弹窗共用开劫限制，不影响择道和凝丹。 */
+function useTribulationStatus() {
   const t = useT()
-  const realmLevel = useGameStore(state => state.stats.realmLevel ?? 1)
-  const pathGrades = useGameStore(state => state.stats.jindanPathGrades ?? null)
-  const pendingWaves = useGameStore(state => state.stats.jindanPendingWaves ?? null)
-  const serverCanTribulate = useGameStore(state => state.stats.jindanCanTribulate)
+  const canTribulate = useGameStore(state => state.stats.jindanCanTribulate === true)
+  const hasStarted = useGameStore(state => state.stats.jindanHasStarted === true)
   const inDuel = useGameStore(state => {
     if (state.duel.activeDuelId) return true
     const headPhase = state.queue.entries[0]?.expedition?.phase
@@ -325,31 +309,63 @@ export const JindanTribulationConfirmModal = memo(function JindanTribulationConf
     state.queue.entries.some(entry => entry.executionKind === 'tribulation'),
   )
   const inParty = useSocialStore(state => state.party !== null)
+  const tribulationBlockReason = inParty
+    ? t('insight.jindan.blockedInParty')
+    : inDuel
+      ? t('insight.jindan.blockedInDuel')
+      : inTribulation
+        ? t('insight.jindan.blockedInTribulation')
+        : canTribulate
+          ? null
+          : t(hasStarted ? 'insight.jindan.blockedNeedHalfExp' : 'insight.jindan.blockedNeedFullExp')
+  return { inTribulation, tribulationBlockReason }
+}
+
+function TribulationMetrics({ expCost }: { expCost: number }) {
+  const t = useT()
+  const stacks = useGameStore(state => state.stats.jindanFailureStacks ?? 0)
+  return (
+    <div className="jindan-tribulation-metrics">
+      <span><Icon name="cultivation" size={14} />{t('insight.jindan.expCost')} <UnitNumber tone="gold" value={expCost} /></span>
+      <span><Icon name="bolt" size={14} />{t('insight.jindan.failureStacks', { stacks })}</span>
+      <span>{t('insight.jindan.failurePoints')} <UnitNumber prefix="+" tone="gold" value={stacks * JINDAN_FAILURE_POINTS_PER_STACK} /></span>
+    </div>
+  )
+}
+
+/**
+ * 金丹渡劫二次确认弹窗（顶部「渡劫」按钮 & 金丹道途卡片共用）
+ *
+ * 告知目标道途、起打重数与劫云、九品圆满加成、专属磨炼及「置顶插队不清空原队列」规则；
+ * 确认后下发 `progression.jindan.tribulation` 并立即切入战斗舞台迎接天劫。
+ */
+export const JindanTribulationConfirmModal = memo(function JindanTribulationConfirmModal({
+  open,
+  initialPathId = null,
+  expCost,
+  onClose,
+}: {
+  open: boolean
+  initialPathId?: string | null
+  expCost: number
+  onClose: () => void
+}): React.JSX.Element {
+  const t = useT()
+  const pathGrades = useGameStore(state => state.stats.jindanPathGrades ?? null)
+  const pendingWaves = useGameStore(state => state.stats.jindanPendingWaves ?? null)
+  const { tribulationBlockReason } = useTribulationStatus()
 
   const hasAnyGrade = useMemo(
     () => Boolean(pathGrades && Object.keys(pathGrades).length > 0),
     [pathGrades],
   )
-  const canTribulateBase = serverCanTribulate !== undefined
-    ? serverCanTribulate
-    : canInitiateJindanTribulation(realmLevel, hasAnyGrade, expFull)
 
   const confirmMeta = getJindanPathMeta(initialPathId)
   const confirmEffectiveWave = resolveJindanEffectiveWave(initialPathId, pathGrades, pendingWaves)
   const isTargetMaxed = confirmEffectiveWave >= JINDAN_MAX_GRADE
   const confirmStartWave = Math.min(JINDAN_MAX_GRADE, confirmEffectiveWave + 1)
 
-  const blockReason: string | null = inParty
-    ? t('insight.jindan.blockedInParty')
-    : inDuel
-      ? t('insight.jindan.blockedInDuel')
-      : inTribulation
-        ? t('insight.jindan.blockedInTribulation')
-        : isTargetMaxed
-          ? t('insight.jindan.maxedStatus')
-          : !canTribulateBase
-            ? t('insight.jindan.blockedNeedFullExp')
-            : null
+  const blockReason = isTargetMaxed ? t('insight.jindan.maxedStatus') : tribulationBlockReason
 
   const handleConfirm = () => {
     if (!confirmMeta || blockReason !== null) return
@@ -377,6 +393,7 @@ export const JindanTribulationConfirmModal = memo(function JindanTribulationConf
           </div>
 
           <div className="jindan-confirm-summary">
+            <TribulationMetrics expCost={expCost} />
             <div className="jindan-confirm-row">
               <span>{t('insight.jindan.confirmWaveLabel')}</span>
               <strong className="tone-gold">
@@ -409,6 +426,8 @@ export const JindanTribulationConfirmModal = memo(function JindanTribulationConf
           )}
 
           <ul className="jindan-confirm-rules">
+            <li>{t('insight.jindan.costRule')}</li>
+            <li>{t('insight.jindan.failureRule')}</li>
             <li>{t('insight.jindan.confirmRule1')}</li>
             <li>{t('insight.jindan.confirmRule2')}</li>
             <li>{hasAnyGrade ? t('insight.jindan.confirmRule3Formed') : t('insight.jindan.confirmRule3Pending')}</li>
@@ -559,9 +578,9 @@ export const JindanCondenseConfirmModal = memo(function JindanCondenseConfirmMod
  * 4. 渡劫二次确认弹窗 & 凝丹确认弹窗：均走置顶插队不清空原队列语义。
  */
 export const JindanPanel = memo(function JindanPanel({
-  expFull,
+  expCost,
 }: {
-  expFull: boolean
+  expCost: number
 }): React.JSX.Element {
   const t = useT()
   const [pulseFilter, setPulseFilter] = useState<PulseFilter>('all')
@@ -575,17 +594,8 @@ export const JindanPanel = memo(function JindanPanel({
   const pendingWaves = useGameStore(state => state.stats.jindanPendingWaves ?? null)
   const serverActiveGrade = useGameStore(state => state.stats.jindanActiveGrade ?? 0)
   const serverTitle = useGameStore(state => state.stats.jindanTitle ?? '')
-  const serverCanTribulate = useGameStore(state => state.stats.jindanCanTribulate)
   const traitIds = useGameStore(state => state.stats.traitIds ?? null)
-  const inDuel = useGameStore(state => {
-    if (state.duel.activeDuelId) return true
-    const headPhase = state.queue.entries[0]?.expedition?.phase
-    return headPhase === 'duel' || headPhase === 'duel-pending'
-  })
-  const inTribulation = useGameStore(state =>
-    state.queue.entries.some(entry => entry.executionKind === 'tribulation'),
-  )
-  const inParty = useSocialStore(state => state.party !== null)
+  const { inTribulation, tribulationBlockReason } = useTribulationStatus()
   const traitCatalog = useTraitCatalogValue(true)
 
   const hasAnyGrade = useMemo(
@@ -602,10 +612,6 @@ export const JindanPanel = memo(function JindanPanel({
   const activeMeta = getJindanPathMeta(activePathId)
   const selectedMeta = !hasAnyGrade ? getJindanPathMeta(selectedPathId) : null
   const selectedPendingWave = selectedMeta ? (pendingWaves?.[selectedMeta.id] ?? 0) : 0
-
-  const canTribulateBase = serverCanTribulate !== undefined
-    ? serverCanTribulate
-    : canInitiateJindanTribulation(realmLevel, hasAnyGrade, expFull)
 
   const equippedTraitCost = useMemo(() => {
     if (!traitIds || traitIds.length === 0) return 0
@@ -650,16 +656,6 @@ export const JindanPanel = memo(function JindanPanel({
     return null
   }
 
-  const getTribulationBlockReason = (): string | null => {
-    if (inParty) return t('insight.jindan.blockedInParty')
-    if (inDuel) return t('insight.jindan.blockedInDuel')
-    if (inTribulation) return t('insight.jindan.blockedInTribulation')
-    if (!canTribulateBase) return t('insight.jindan.blockedNeedFullExp')
-    return null
-  }
-
-  const tribulationBlockReason = getTribulationBlockReason()
-
   const handleSelectPath = (pathId: string) => {
     gameClient.sendCommand('progression.jindan.select', { pathId })
   }
@@ -694,7 +690,7 @@ export const JindanPanel = memo(function JindanPanel({
             )}
             <FloatingTooltip
               placement="top"
-              title={<div style={{ whiteSpace: 'pre-line' }}>{t('insight.jindan.rulesTooltip')}</div>}
+              title={<div style={{ whiteSpace: 'pre-line' }}>{[t('insight.jindan.costRule'), t('insight.jindan.failureRule'), t('insight.jindan.rulesTooltip')].join('\n')}</div>}
               tone="gold"
             >
               <span className="jindan-rules-hint enhancement-term" tabIndex={0}>
@@ -702,6 +698,7 @@ export const JindanPanel = memo(function JindanPanel({
               </span>
             </FloatingTooltip>
           </div>
+          <TribulationMetrics expCost={expCost} />
           <p className="jindan-hero-desc">
             {activeMeta && activeGrade > 0
               ? t('insight.jindan.activeEffectSummary', {
@@ -901,7 +898,7 @@ export const JindanPanel = memo(function JindanPanel({
 
       {/* 引动天劫二次确认弹窗 */}
       <JindanTribulationConfirmModal
-        expFull={expFull}
+        expCost={expCost}
         initialPathId={confirmPathId}
         onClose={() => setConfirmPathId(null)}
         open={confirmPathId !== null}

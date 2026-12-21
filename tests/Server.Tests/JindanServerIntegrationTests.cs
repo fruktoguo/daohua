@@ -122,11 +122,16 @@ public sealed class JindanServerIntegrationTests
         player.Progression.Experience = cap42;
         player.ChooseJindanPath(JindanRules.PathTianzhu, Catalog.RealmProgression);
         player.RecordJindanPendingWave(JindanRules.PathTianzhu, 4);
+        player.Progression.Jindan.RecordFailure();
+        player.Progression.Experience = cap42 / 2;
 
         var dto = ProtocolSnapshotMapper.ToSnapshot(ToRuntimeSnapshot(player), "test-account", Catalog);
         var progJson = JsonSerializer.SerializeToElement(
             Assert.Single(dto.Sections, s => s.Section == "progression").Data, Protocol.ProtocolJson.Options);
         Assert.True(!progJson.TryGetProperty("jindanActivePathId", out var activeEl) || activeEl.ValueKind == JsonValueKind.Null);
+        Assert.True(progJson.GetProperty("jindanHasStarted").GetBoolean());
+        Assert.True(progJson.GetProperty("jindanCanTribulate").GetBoolean());
+        Assert.Equal(1, progJson.GetProperty("jindanFailureStacks").GetDouble());
         Assert.Equal(JindanRules.PathTianzhu, progJson.GetProperty("jindanSelectedPathId").GetString());
         Assert.Equal(4, progJson.GetProperty("jindanPendingWaves").GetProperty(JindanRules.PathTianzhu).GetInt32());
         Assert.Equal(0, progJson.GetProperty("jindanActiveGrade").GetInt32());

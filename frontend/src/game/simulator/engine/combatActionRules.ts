@@ -1,6 +1,8 @@
 // 战斗准备、入场、恢复、收尾结算、奖励分配与持续消耗品规则
 // 严格对应 DaoHua.Ecs.Systems.CombatActionRules
 
+import { TrialBattle, trialBuff } from './jindanTrial.ts'
+import { JINDAN_FAILURE_POINTS_PER_STACK } from '../../jindanConstants.ts'
 import { PreparationRegen, recoveryBuffs, usesWallClock } from './consumableClock.ts'
 import {
   resolveDungeonClearRewards,
@@ -40,6 +42,7 @@ import {
 } from './resourceBoundaries.ts'
 import {
   ALL_TRAITS,
+  BuffEffectChannel, JINDAN_MAX_GRADE,
   BUFF_CHANNELS,
   BuffOutOfCombatPanel,
   CombatMonsterRank,
@@ -426,7 +429,7 @@ export function createCombatSearchState(
     : phase === CombatExpeditionPhase.InitialSearch
       ? encounter.searchSeconds
       : encounter.respawnSeconds *
-        percentMultiplier(searchSpeedPoints, PercentCurveMode.NonLinear)
+        percentMultiplier(encounter.trial ? 0 : searchSpeedPoints, PercentCurveMode.NonLinear)
   const seed = explicitSeed ?? spec?.seed ?? createSeed(encounter.id, completedRepeats)
   let selfIndex = 0
   if (spec) {
@@ -453,7 +456,7 @@ export function createCombatSearchState(
     playerState: null,
     ...(soloConversionCarry?.length ? { soloConversionCarry } : {}),
     originNodeId: dungeon ? dungeon.nodeId : spec ? spec.nodeId : player.state.worldNodeId,
-    isPinned: dungeon !== null || spec !== null,
+    isPinned: !!encounter.trial || dungeon !== null || spec !== null,
     selfIndex,
     allies:
       spec === null || spec.members.length === 1
@@ -890,7 +893,9 @@ export function prepareCombatEntry(
     })
   }
   let wave: CombatMonsterDefinition[]
-  if (dungeon) {
+  if (encounter.trial) {
+    wave = [catalog.monsters.get('tribulation.cloud-' + completedSearch.waveNumber)!]
+  } else if (dungeon) {
     const maxPartyRealmLevel =
       spec && spec.members.length > 0
         ? Math.max(...spec.members.map((m) => m.realmLevel))
@@ -914,7 +919,7 @@ export function prepareCombatEntry(
   const soloStats = spec === null ? player.resolveAttributesForCombat(catalog) : null
   const trueFightPoints = trueFightBonusPoints(!player.isParticipationSessionContainer, soloStats)
   const enemyTemplates: CombatantTemplate[] = wave.map((monster) => {
-    const stats = scaleWaveMonsterStats(monster.stats, difficulty, dungeon !== null, weaken, trueFightPoints)
+    const stats = encounter.trial ? monster.stats : scaleWaveMonsterStats(monster.stats, difficulty, dungeon !== null, weaken, trueFightPoints)
     return {
       stats,
       skills: monster.skills,
@@ -1134,6 +1139,15 @@ export function prepareCombatEntry(
     rechargeCombatSustainedSlots(player, catalog, wallet, atUnix, battle, assetDeltas, events)
     injectSustainedCombatBuffs(player, catalog, battle)
   }
+  if (encounter.trial) {
+    new TrialBattle(battle, encounter.trial.pathId, completedSearch.waveNumber,
+      catalog.expectedAttributes.at(player.state.realmLevel).hp)
+    const stacks = encounter.trial.failureStacks
+    if (stacks > 0) battle.player.setBuff(trialBuff('buff.jindan.lijie', '历劫', stacks, [
+      { channel: BuffEffectChannel.DamageBonusPoints, value: JINDAN_FAILURE_POINTS_PER_STACK },
+      { channel: BuffEffectChannel.DamageAbsorptionPoints, value: JINDAN_FAILURE_POINTS_PER_STACK },
+    ]))
+  }
   battle.initializeTraitListeners()
   decideInitialActions(battle)
   if (spec === null) {
@@ -1161,7 +1175,7 @@ export function prepareCombatEntry(
   events.add({
     atTicks: entryAtTicks,
     code: 'combat.started',
-    message: dungeon
+    message: encounter.trial ? '第 ' + completedSearch.waveNumber + ' 重天劫：' + waveNames : dungeon
       ? `追忆第 ${completedSearch.waveNumber}/${dungeon.totalWaves} 波：遭遇 ${waveNames}。`
       : `遭遇妖兽：${waveNames}。`,
     actionId: def.id,
@@ -1193,7 +1207,7 @@ export function restoreCombatBattle(
     const monster = dungeon
       ? resolveDungeonMonster(catalog, dungeon, enemy.enemyId, difficulty, restoreMaxRealmLevel)
       : catalog.monsters.get(enemy.enemyId)!
-    const stats = scaleWaveMonsterStats(monster.stats, difficulty, dungeon !== null, weaken, trueFightPoints)
+    const stats = encounter.trial ? monster.stats : scaleWaveMonsterStats(monster.stats, difficulty, dungeon !== null, weaken, trueFightPoints)
     return {
       stats,
       skills: monster.skills,
@@ -1464,6 +1478,11 @@ function abilityDisplayName(catalog: GameDataCatalog, abilityId: string): string
   const eq = catalog.rawEquipments.get(abilityId)
   if (eq && typeof eq.name === 'string' && eq.name.length > 0) return eq.name
   if (abilityId === 'buff.cantian-jueyi') return '参天决意'
+  if (abilityId === 'buff.jieyun-decay') return '劫气消散'
+  if (abilityId === 'buff.kurong-jieqi') return '枯荣劫气'
+  if (abilityId === 'buff.changsheng-return') return '长生返元'
+  if (abilityId === 'jindan.changsheng') return '长生劫'
+  if (abilityId === 'buff.yehuo') return '业火'
   return abilityId
 }
 
@@ -2189,6 +2208,35 @@ export function completeCombatAdvanceCore(
     : 0
   const finishAtTicks = addSecondsExactTicks(fromTicks, totalSec - stateRef.remainingSeconds)
   const finishAtUnix = ticksToUnixSeconds(finishAtTicks)
+
+  if (encounter.trial) {
+    const { pathId } = encounter.trial
+    const wave = updatedBattle.waveNumber
+    const won = combatResult.outcome === CombatOutcome.PlayerWon
+    player.addCombatEvent(events, fromTicks, targetTicks, stateRef.remainingSeconds,
+      won ? 'jindan.tribulation.wave_cleared' : 'jindan.tribulation.failed',
+      (won ? '度过' : '未能抵御') + '第 ' + wave + ' 重天劫。', def.id)
+    if (won) {
+      // 首次凝丹前仅积蓄劫力；已成丹才在下一重即时享受激活道途的新等级。
+      const grades = player.state.jindanPathGrades
+      if (grades && Object.values(grades).some(g => g > 0) && wave > (grades[pathId] ?? 0)) {
+        grades[pathId] = wave
+        player.markDirty(PlayerSectionKind.Progression)
+      }
+      player.recordStats(finishAtUnix, { bossKills: 1, cycles: wave === JINDAN_MAX_GRADE ? 1 : 0 })
+      if (wave < JINDAN_MAX_GRADE) {
+        action.expedition = createCombatSearchState(player, encounter, CombatExpeditionPhase.Search,
+          catalog, 0, nextSeed(updatedBattle.seed), wave + 1, null, null, soloConversionCarry)
+        return
+      }
+      action.completedRepeats++
+      stateRef.completedRepeats++
+    } else player.recordStats(finishAtUnix, { deaths: 1 })
+    action.remainingRepeats = 0
+    stateRef.completedActions++
+    removeSoloCombatActionOnCompletion(player, action)
+    return
+  }
 
   if (combatResult.outcome !== CombatOutcome.PlayerWon) {
     if (battleState.playerRespawnSeconds <= 0) {

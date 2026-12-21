@@ -199,6 +199,8 @@ public static class PlayerActionQueueRules
                 var hasParticipation = false;
                 for (var i = 0; i < actions.Count; i++)
                 {
+                    if (actionDef?.ExecutionKind == ActionExecutionKind.Tribulation && actions[i].Intent.ActionId == intent.ActionId)
+                        throw new DomainException(DomainErrorCode.Conflict, "天劫正在进行中，不可重复引动。");
                     if (actions[i].Participation is not null) hasParticipation = true;
                     else personalActionCount++;
                 }

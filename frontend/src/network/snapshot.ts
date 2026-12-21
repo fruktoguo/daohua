@@ -914,6 +914,8 @@ function mapStats(value: unknown): Stats {
     jindanActiveGrade: Math.max(0, Math.min(9, Math.trunc(numberValue(row.jindanActiveGrade)))),
     jindanTitle: typeof row.jindanTitle === 'string' ? row.jindanTitle : '',
     jindanMaxGrade: Math.max(0, Math.min(9, Math.trunc(numberValue(row.jindanMaxGrade)))),
+    jindanHasStarted: row.jindanHasStarted === true,
+    jindanFailureStacks: Math.max(0, Math.trunc(numberValue(row.jindanFailureStacks))),
     jindanCanTribulate: row.jindanCanTribulate === true,
     jindanExtraTraitCapacity: Math.max(0, Math.trunc(numberValue(row.jindanExtraTraitCapacity))),
     completedActions: numberValue(row.completedActions),

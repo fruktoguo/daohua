@@ -56,6 +56,8 @@ export interface SimulatorSessionState {
   environment: SimulatorEnvironmentDto | null
   combatNodeIds: string[] | null
   dungeonCatalog: SimulatorDungeonCatalogEntryDto[] | null
+  trial: import('./engine/jindanTrial').JindanTrial | null
+  setTrial: (trial: SimulatorSessionState['trial']) => void
   simMode: SimulatorMode
   selectedMapId: string
   selectedNodeIds: string[]
@@ -112,6 +114,8 @@ export const useSimulatorStore = create<SimulatorSessionState>((set) => ({
   environment: null,
   combatNodeIds: null,
   dungeonCatalog: null,
+  trial: null,
+  setTrial: trial => set({ trial }),
   simMode: 'combat',
   selectedMapId: 'all',
   selectedNodeIds: [],
@@ -160,6 +164,7 @@ export const useSimulatorStore = create<SimulatorSessionState>((set) => ({
       environment: null,
       combatNodeIds: null,
       dungeonCatalog: null,
+      trial: null,
       simMode: 'combat',
       selectedMapId: 'all',
       selectedNodeIds: [],

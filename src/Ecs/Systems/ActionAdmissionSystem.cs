@@ -128,21 +128,21 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 tribulationReady = false;
                 tribulationBlockedReason = "该金丹道途已渡过九重圆满，无需再次渡劫。";
             }
-            else if (gameData?.RealmProgression is not null)
+            else
             {
                 var expCap = GenjiRules.ResolveEffectiveExpCap(
                     player.Progression.RealmLevel,
                     player.Progression.HeavenGate.EffectiveValues,
                     player.Progression.HeavenGate.Entered,
-                    gameData.RealmProgression);
+                    gameData?.RealmProgression);
                 if (!JindanRules.CanInitiateTribulation(
                         player.Progression.RealmLevel,
-                        player.Progression.Jindan.HasAnyGrade,
+                        player.Progression.Jindan.HasStarted,
                         player.Progression.Experience,
                         expCap))
                 {
                     tribulationReady = false;
-                    tribulationBlockedReason = "尚未满足渡劫条件：需达半步金丹且修为满层。";
+                    tribulationBlockedReason = JindanRules.TribulationRequirement;
                 }
             }
         }

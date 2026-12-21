@@ -407,6 +407,7 @@ export interface CombatSpawnDefinition {
 }
 
 export interface CombatEncounterDefinition {
+  trial?: import('./jindanTrial.ts').JindanTrial;
   id: string;
   name: string;
   minBudget: number;
