@@ -53,8 +53,8 @@ public sealed class HeavenGateCombatExpCapTests
             $"30 分钟狩猎未产生击杀（kills={progression.NormalKills}/{progression.EliteKills}/{progression.BossKills}）");
         Assert.True(progression.Experience > bareCap,
             $"入天门后修为被裸瓶颈截断：experience={progression.Experience} 未超过裸瓶颈 {bareCap}");
-        Assert.True(progression.Experience <= bareCap * HeavenGateRules.ResolveCultivationMultiplier(
-                new LinggenValues(60, 60, 60, 60, 60), true) + 1,
+        Assert.True(progression.Experience <= HeavenGateRules.ResolveExpCapWithLinggen(
+                HeavenGateRules.HeavenGateRealmLevel, new LinggenValues(60, 60, 60, 60, 60), true, realm),
             $"修为越过了乘区后瓶颈：experience={progression.Experience}");
     }
 
@@ -68,8 +68,7 @@ public sealed class HeavenGateCombatExpCapTests
         var catalog = GameDataCatalog.LoadEmbedded();
         var realm = catalog.RealmProgression ?? throw new InvalidOperationException("配表缺少境界进度定义。");
         var linggen = new LinggenValues(60, 60, 60, 60, 60);
-        var capWithLinggen = realm.UpgradeExpCapFor(HeavenGateRules.HeavenGateRealmLevel)
-            * HeavenGateRules.ResolveCultivationMultiplier(linggen, true);
+        var capWithLinggen = HeavenGateRules.ResolveExpCapWithLinggen(HeavenGateRules.HeavenGateRealmLevel, linggen, true, realm);
 
         var created = PlayerAggregate.Create(new PlayerId(PlayerIdValue), new AccountId(AccountIdValue),
             "天门突破", SeedTime, catalog.Fingerprint).ExportState();

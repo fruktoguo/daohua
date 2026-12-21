@@ -402,7 +402,7 @@ public sealed class CombatMechanicTraitTests
         // 基线种子 4 的下次决策命中低血目标；错误复用当前出手随机通道时会选满血盟友。
         Assert.Equal(0, foe.PendingSkillIndex);
         Assert.Equal(2, foe.NextAttackAtSeconds, 8);
-        Assert.Equal(Assert.IsType<double>(strike.AttackerManapointsAfter) - 15, foe.Manapoints, 8);
+        Assert.Equal(Assert.IsType<double>(strike.AttackerManapointsAfter) - 16, foe.Manapoints, 8);
     }
 
     [Fact]

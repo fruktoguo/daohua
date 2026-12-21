@@ -126,21 +126,23 @@ public sealed class DuelSimulationTests
     }
 
     /// <summary>
-    /// 回归：AbilityExpCurve.LevelFor 在全部 1..127 级的整数立方阈值 100*(L-1)^3 及其前后 1 ULP 邻域必须精确一致，
-    /// 防止不同架构（x86_64/arm64/V8）对 Math.Cbrt 的 1 ULP 误差造成跳级偏差。
+    /// 功法由逐段取整后的累计门槛反推，覆盖全部等级及门槛两侧 1 ULP。
     /// </summary>
     [Fact]
-    public void AbilityExpCurveExactIntegerCubeThresholdsAreExactAcrossAllLevels()
+    public void AbilityExpCurveUsesRoundedSegmentsAcrossAllLevels()
     {
         Assert.Equal(1d, AbilityExpCurve.LevelFor(double.NaN));
         Assert.Equal(1d, AbilityExpCurve.LevelFor(double.PositiveInfinity));
         Assert.Equal(1d, AbilityExpCurve.LevelFor(0d));
         Assert.Equal(1d, AbilityExpCurve.LevelFor(-100d));
 
+        Assert.Equal(30d, AbilityExpCurve.LevelFor(2_700_000));
+        Assert.Equal(31d, AbilityExpCurve.LevelFor(2_701_200));
+        var threshold = 0d;
         for (var level = 1; level <= (int)AbilityExpCurve.MaxLevel; level++)
         {
             var k = (double)(level - 1);
-            var threshold = 100d * k * k * k;
+            if (k > 0) threshold += GameNumber.Round(100d * (3 * k * k - 3 * k + 1));
             Assert.Equal((double)level, AbilityExpCurve.LevelFor(threshold));
             Assert.Equal((double)level, AbilityExpCurve.LevelFor(Math.BitIncrement(threshold)));
             if (level > 1)

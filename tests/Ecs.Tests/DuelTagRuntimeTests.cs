@@ -17,10 +17,10 @@ namespace Ecs.Tests;
 public sealed class DuelTagRuntimeTests
 {
     // PVP 最终伤害与回血均乘 0.25 后的逐事件结算基线，含吸血后重斩决策和消耗品时序。
-    [InlineData("wave-odd", "44EB0CE74CF31EEA9A4385BCCE5D94D8CB5AC5D7F1873A173511DEB2A12D0433")]
-    [InlineData("wave-even", "AD372103883E46C7369FAD611CB3373DB017EA01AF64E6B20B238983A266960E")]
+    [InlineData("wave-odd", "A7418C2E5B2A114E5AAB3FD477B93F56720D903904D97B6B320CC989FE8D7D45")]
+    [InlineData("wave-even", "F8A96829E5091ABB9EBC5232F3C1B0FCAD25B2677D890A611BBEBDAD4B112B2B")]
     [InlineData("lethal", "96E0B1E940586B30FAC37621CA7444DEFAAE14D241F9F8870B2CA344DF3FB8AB")]
-    [InlineData("consumable", "CC3931429452FE7DCA813EAA7A84D237C072A2FA928F17A6FABAD0AC5FA17144")]
+    [InlineData("consumable", "70FD32C811EE35BFBD0B13ED9D3A168F581EE555380A004DC61EEB54781D8126")]
     [InlineData("consumable-lethal", "3DED619DC747DDB2142266A18C56BF9A2096D49058E7B7AD2D2F3531918709B0")]
     [InlineData("remembrance-odd", "8643650450ED03EE161A46BBEDD3F2BE3B03E2ACC7F07CEF936E1695A5F2FFE2")]
     [InlineData("remembrance-even", "9D5031B4FADDB4F185B48DFDBC5227E81B3C3220524735480507DC91ACFC5034")]
@@ -75,7 +75,7 @@ public sealed class DuelTagRuntimeTests
         Assert.Equal(committed.Shield, decided.Shield);
         Assert.Equal(-1, committed.PendingSkills[2]);
         Assert.Equal(0, decided.PendingSkills[2]); // 吸血后超过重斩触发阈值，确实基于波后实账决策。
-        Assert.Equal(committed.Mana[2] - 15, decided.Mana[2]);
+        Assert.Equal(committed.Mana[2] - 16, decided.Mana[2]);
         Assert.All(atOne, entry => Assert.Same(fiber, entry.Fiber));
 
         var single = trace.Where(entry => entry.At == 1.5 && !entry.Phase.StartsWith("hit:")).ToArray();

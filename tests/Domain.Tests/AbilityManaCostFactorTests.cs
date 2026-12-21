@@ -13,25 +13,23 @@ public sealed class AbilityManaCostFactorTests
     [InlineData(-5, 0)]
     [InlineData(0, 0)]
     [InlineData(3.78, 4)]
-    [InlineData(4.49, 4)]
-    [InlineData(5.0, 5)]
-    [InlineData(8.8, 10)]
-    [InlineData(71.4, 70)]
-    [InlineData(82.6, 85)]
-    [InlineData(184.1, 185)]
-    [InlineData(556.4, 555)]
-    [InlineData(765.1, 765)]
-    [InlineData(997.4, 995)]
+    [InlineData(4.5, 5)]
+    [InlineData(8.8, 9)]
+    [InlineData(184.1, 184)]
+    [InlineData(556.4, 556)]
+    [InlineData(999.5, 1000)]
     [InlineData(1000, 1000)]
-    [InlineData(1191.1, 1200)]
-    [InlineData(2537.8, 2500)]
-    [InlineData(12688.9, 13000)]
-    [InlineData(47875.9, 48000)]
-    [InlineData(211033.5, 210000)]
-    [InlineData(1055167.5, 1100000)]
-    public void RoundManaCost_MatchesPrettyRules(double raw, double expected)
+    [InlineData(1005, 1010)]
+    [InlineData(1191.1, 1190)]
+    [InlineData(2537.8, 2540)]
+    [InlineData(12688.9, 12700)]
+    [InlineData(47875.9, 47900)]
+    [InlineData(211033.5, 211000)]
+    [InlineData(1055167.5, 1060000)]
+    [InlineData(5970315790000d, 5970000000000d)]
+    public void GameNumber_RoundsToThreeSignificantDigitsOrUnits(double raw, double expected)
     {
-        Assert.Equal(expected, GameDataCatalog.RoundManaCost(raw), 9);
+        Assert.Equal(expected, GameNumber.Round(raw), 9);
     }
 
     [Fact]
@@ -42,40 +40,40 @@ public sealed class AbilityManaCostFactorTests
         var expected = new Dictionary<string, (double Factor, double ManaCost)>
         {
             // 按模块化期望基准（baselineModel）的 2% × manaCostFactor 动态推导并美化取整
-            ["ability.palm-lightning"] = (1.5, 5),
-            ["ability.heavy-slash"] = (4.0, 15),
-            ["ability.ganlu"] = (8.0, 30),
-            ["ability.blazing-blast"] = (3.0, 15),
-            ["ability.taunt"] = (3.5, 35),
-            ["ability.chain-strike"] = (1.0, 15),
-            ["ability.gangqi-huti"] = (4.5, 105),
-            ["ability.tide"] = (0.8, 20),
+            ["ability.palm-lightning"] = (1.5, 6),
+            ["ability.heavy-slash"] = (4.0, 16),
+            ["ability.ganlu"] = (8.0, 31),
+            ["ability.blazing-blast"] = (3.0, 17),
+            ["ability.taunt"] = (3.5, 34),
+            ["ability.chain-strike"] = (1.0, 17),
+            ["ability.gangqi-huti"] = (4.5, 106),
+            ["ability.tide"] = (0.8, 22),
             ["ability.sui-gang"] = (0.0, 0),
-            ["ability.lightning-attraction"] = (1.0, 50),
+            ["ability.lightning-attraction"] = (1.0, 48),
             ["ability.benglie"] = (0.0, 0),
-            ["ability.qingping-melody"] = (1.0, 70),
-            ["ability.pozhen-melody"] = (2.0, 140),
+            ["ability.qingping-melody"] = (1.0, 71),
+            ["ability.pozhen-melody"] = (2.0, 142),
             ["ability.heavy-clouds"] = (0.5, 55),
             ["ability.star-piercer"] = (1.25, 260),
-            ["ability.zhuoxin"] = (0.5, 120),
-            ["ability.huoyan-fengbao"] = (1.0, 305),
-            ["ability.pojun"] = (0.75, 230),
-            ["ability.tianlei-po"] = (0.5, 170),
-            ["ability.yueqian"] = (1.25, 425),
-            ["ability.shangui-yao"] = (1.75, 600),
+            ["ability.zhuoxin"] = (0.5, 119),
+            ["ability.huoyan-fengbao"] = (1.0, 304),
+            ["ability.pojun"] = (0.75, 228),
+            ["ability.tianlei-po"] = (0.5, 171),
+            ["ability.yueqian"] = (1.25, 428),
+            ["ability.shangui-yao"] = (1.75, 599),
             ["ability.tiangang-duanyue"] = (2.5, 855),
-            ["ability.zhanyu"] = (0.25, 125),
-            ["ability.shunshan"] = (0.75, 370),
-            ["ability.zhuiyue"] = (1.25, 1200),
-            ["ability.jinghong"] = (0.5, 530),
-            ["ability.huanxisha"] = (1.5, 1800),
-            ["ability.fuyue"] = (0.75, 1100),
-            ["ability.guixu"] = (0.75, 1300),
+            ["ability.zhanyu"] = (0.25, 123),
+            ["ability.shunshan"] = (0.75, 369),
+            ["ability.zhuiyue"] = (1.25, 1170),
+            ["ability.jinghong"] = (0.5, 528),
+            ["ability.huanxisha"] = (1.5, 1780),
+            ["ability.fuyue"] = (0.75, 1140),
+            ["ability.guixu"] = (0.75, 1270),
             ["ability.jingzhe"] = (0.5, 845),
-            ["ability.leijie"] = (5.0, 14000),
+            ["ability.leijie"] = (5.0, 13800),
             ["ability.yuhuo-zhiwang"] = (2.5, 6900),
-            ["ability.shuangji-yin"] = (0.5, 1400),
-            ["ability.shuangji-yang"] = (0.5, 1400),
+            ["ability.shuangji-yin"] = (0.5, 1380),
+            ["ability.shuangji-yang"] = (0.5, 1380),
         };
 
         var activeCount = 0;
@@ -104,7 +102,7 @@ public sealed class AbilityManaCostFactorTests
     [Fact]
     public void DynamicDerivation_FollowsExpectedManaBaselineChanges()
     {
-        // 当期望灵力锚点调整时，同一 manaCostFactor 自动动态重算并保留两位有效数字（>=1000）
+        // 当期望灵力锚点调整时，同一 manaCostFactor 自动动态重算并保留三位有效数字（>=1000）
         var expectedAttrs = new BaseAttributeCatalog([
             new BaseAttributeAnchor(1, 100, 1000, 10, 10, 10, 10, 1, 1, 1, 1, 1, 1, 0, 0),
             new BaseAttributeAnchor(42, 20000, 100000, 100, 100, 100, 100, 10, 10, 10, 10, 10, 10, 0, 0),

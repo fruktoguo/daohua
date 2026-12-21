@@ -69,7 +69,7 @@ public sealed class ExpectedBaselineResolverTests
             Assert.Equal(actual.Ad, fromCatalog.Ad, 9);
             Assert.Equal(actual.Ap, fromCatalog.Ap, 9);
 
-            // 与 JSON 快照（保留 4 位小数）误差在 1e-3 以内
+            // 与配表同步派生的取整快照逐项对齐
             Assert.InRange(Math.Abs(actual.Hp - fe.GetProperty("maxHitpoints").GetDouble()), 0, 1e-3);
             Assert.InRange(Math.Abs(actual.Mp - fe.GetProperty("maxManapoints").GetDouble()), 0, 1e-3);
             Assert.InRange(Math.Abs(actual.Ad - fe.GetProperty("physicalAttack").GetDouble()), 0, 1e-3);
@@ -143,9 +143,9 @@ public sealed class ExpectedBaselineResolverTests
 
         if (channel == "independentMult")
         {
-            // 独立乘区按百分比点数生效，在满额等级（capLevel）恰好放大 (1 + maxVal / 100) 倍
-            var atCapBase = baseline.At(unlockLevel + 12);
-            var atCapExp = expanded.At(unlockLevel + 12);
+            // 目录读取取整前，独立乘区按百分比点数生效，在满额等级（capLevel）恰好放大 (1 + maxVal / 100) 倍
+            var atCapBase = baseline.Anchors[unlockLevel + 11];
+            var atCapExp = expanded.Anchors[unlockLevel + 11];
             Assert.Equal(atCapBase.Hp * (1.0 + maxVal / 100.0), atCapExp.Hp, 6);
             Assert.Equal(atCapBase.Ad * (1.0 + maxVal / 100.0), atCapExp.Ad, 6);
         }

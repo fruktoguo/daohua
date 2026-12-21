@@ -197,7 +197,8 @@ public sealed class BaseAttributeCatalog
             low = anchor;
         }
         var ratio = high.Level == low.Level ? 0 : Math.Clamp((level - low.Level) / (high.Level - low.Level), 0, 1);
-        double Mix(double a, double b) => a + (b - a) * ratio;
+        // 缩放锚点保留插值精度，仅对实际读取的属性取整。
+        double Mix(double a, double b) => GameNumber.Round(a + (b - a) * ratio);
         return new(level, Mix(low.Hp, high.Hp), Mix(low.Mp, high.Mp), Mix(low.Ad, high.Ad), Mix(low.Ap, high.Ap),
             Mix(low.Armor, high.Armor), Mix(low.Mr, high.Mr), Mix(low.Acc, high.Acc), Mix(low.Eva, high.Eva),
             Mix(low.Crit, high.Crit), Mix(low.Cavoid, high.Cavoid), Mix(low.BreakPt, high.BreakPt),
@@ -250,7 +251,7 @@ public sealed record RealmProgressionCatalog(IReadOnlyList<double> ExpToNext, IR
     /// <summary>削减后升级段表（懒构建缓存）：DiscountedExpToNext[i] = round(ExpToNext[i] × (1 − r(i+1)))，末段 0 封顶原样保留。</summary>
     private double[]? _discountedExpToNext;
 
-    /// <summary>削减后升级段表：前 30 段按 <see cref="EarlyUpgradeDiscountRatio"/> 下调并四舍五入取整，30 级以上与配表原值一致。</summary>
+    /// <summary>削减后升级段表：前 30 段按 <see cref="EarlyUpgradeDiscountRatio"/> 下调，全部段按通用规则取整。</summary>
     public IReadOnlyList<double> DiscountedExpToNext => _discountedExpToNext ??= BuildDiscountedExpToNext();
 
     private double[] BuildDiscountedExpToNext()
@@ -261,7 +262,7 @@ public sealed record RealmProgressionCatalog(IReadOnlyList<double> ExpToNext, IR
             var baseExp = ExpToNext[i];
             if (baseExp <= 0) { table[i] = baseExp; continue; }
             var ratio = EarlyUpgradeDiscountRatio(i + 1);
-            table[i] = ratio <= 0 ? baseExp : Math.Round(baseExp * (1 - ratio), MidpointRounding.AwayFromZero);
+            table[i] = GameNumber.Round(baseExp * (1 - ratio));
         }
         return table;
     }
@@ -297,7 +298,7 @@ public sealed record RealmProgressionCatalog(IReadOnlyList<double> ExpToNext, IR
     /// <summary>
     /// 由境界修为表展开六维点成本表（总纲 §3.2.2）：记 B[i] = d[max(0, i−1)]
     /// （跨入第 i+1 级消耗的那格削减后修为条 d，B[0] 取第一条），升至第 p 点成本 =
-    /// B 在 t=(p−1)/3 处的线性插值——一级境界摊三点，相邻档间平滑过渡；
+    /// B 在 t=(p−1)/3 处的线性插值取整后再累加——一级境界摊三点，相邻档间平滑过渡；
     /// 单维累计至 3Lv 点 ≈ 3×Σd[1..Lv−1]（前 30 段显著低于境界累计原值，Lv127 收敛 ~3.05 倍）。
     /// </summary>
     private (double[] PointCost, double[] Cumulative) BuildRootPointTable()
@@ -313,7 +314,7 @@ public sealed record RealmProgressionCatalog(IReadOnlyList<double> ExpToNext, IR
             var i1 = Math.Min(i0 + 1, segments.Count - 1);
             var b0 = segments[i0 <= 0 ? 0 : i0 - 1];
             var b1 = segments[i1 - 1];
-            cost[p] = b0 + (b1 - b0) * (t - i0);
+            cost[p] = GameNumber.Round(b0 + (b1 - b0) * (t - i0));
             cumulative[p] = cumulative[p - 1] + cost[p];
         }
         return (cost, cumulative);

@@ -291,14 +291,7 @@ export function abilityLevelGrowth(level: number): number {
   return 1 + (level - 1) * 0.02
 }
 
-export function abilityLevelForExp(exp: number): number {
-  if (!Number.isFinite(exp) || exp <= 0) return 1
-  const maxK = 126
-  let k = Math.max(0, Math.min(maxK, Math.floor(Math.cbrt(exp / 100))))
-  while (k < maxK && 100 * (k + 1) * (k + 1) * (k + 1) <= exp) k += 1
-  while (k > 0 && 100 * k * k * k > exp) k -= 1
-  return k + 1
-}
+export { abilityLevelForExp } from '../../experienceCurves.ts'
 
 export function clampDifficulty(difficulty: number): number {
   return Math.max(0, Math.min(5, Math.trunc(difficulty)))

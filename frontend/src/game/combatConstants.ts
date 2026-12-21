@@ -3,8 +3,15 @@
  * 集中管理技能消耗倍率、对抗概率系数、六维根基增益等全局配置。
  */
 
+import { roundGameNumber } from './gameNumber.ts'
+import {
+  abilityLevelForExp, getAbilityCumulativeExpForLevel, earlyUpgradeDiscountRatio,
+  REALM_EARLY_DISCOUNT_LEVELS, rootPointCost, upgradeSegmentCost,
+} from './experienceCurves'
 import { getT } from '../i18n'
 import { isExternalLocaleActive, resolveLocalizedEntityName } from './entityNames'
+
+export { getAbilityCumulativeExpForLevel, earlyUpgradeDiscountRatio, REALM_EARLY_DISCOUNT_LEVELS }
 
 // =========================================================================
 // 1. 伤害与抗性减伤公式（权威实现在服务端，前端不重复实现）
@@ -15,32 +22,6 @@ import { isExternalLocaleActive, resolveLocalizedEntityName } from './entityName
 //   实际伤害 = 原始伤害 × (原始伤害 / (原始伤害 + R_eff))
 // K = 守方等阶的平方（Tier²，Tier = BaseAttributeCatalog.TierAt(level)，T1=1、T2=4 … T12=144），不是固定常数 5。
 // 前端只渲染数值与公式说明（见 insight.combat.armorTooltip / magicResTooltip），不得再引入固定减伤系数。
-
-// =========================================================================
-// 2. 技能灵力消耗计算常量
-// =========================================================================
-
-/**
- * 功法技能灵力消耗换算倍率 (暂定为 10)
- * 
- * 【中文公式】：
- * 实际灵力消耗 = 基础消耗 * 消耗换算倍率
- * 
- * 示例：
- * - 基础消耗 2 -> 实际消耗 20 灵力
- * - 基础消耗 5 -> 实际消耗 50 灵力
- */
-export const MANA_COST_MULTIPLIER = 10
-
-/**
- * 计算技能实际灵力消耗的方法
- * @param baseCost 技能基础灵力消耗点数
- * @param multiplier 消耗换算倍率（默认为 MANA_COST_MULTIPLIER 即 10）
- * @returns 实际消耗的灵力数值（保底为 0）
- */
-export function calculateManaCost(baseCost: number, multiplier = MANA_COST_MULTIPLIER): number {
-  return Math.max(0, Math.round(baseCost * multiplier))
-}
 
 // =========================================================================
 // 3. 对抗概率计算公式常量 (命中vs闪避, 暴击vs免爆, 破招vs化解)
@@ -250,8 +231,8 @@ export const BASELINE_COMBAT_ATTRIBUTES = {
 
 /**
  * 功法参悟累计经验到等级换算（经验累加不清空，与服务端 AbilityExpCurve 同式）。
- * 保持 1 基（习得即 1 级，0 经验对应 1 级），升级经验曲线为 floor(cbrt(exp/100)) + 1。
- * 每级累计所需经验 = 100 * ((level - 1) ^ 3)。
+ * 保持 1 基（习得即 1 级，0 经验对应 1 级），按逐段取整后的累计门槛反推等级。
+ * 每级需求取原立方曲线的相邻差值，经通用取整后累加。
  * @param totalCumulativeExp 累计获得的总经验值
  * @returns 包含当前等级、本级当前进度经验、升至下一级所需经验的对象
  */
@@ -261,14 +242,7 @@ export function calculateAbilityLevelAndProgress(totalCumulativeExp: number): {
   levelRequirement: number
 } {
   const exp = Math.max(0.0, totalCumulativeExp)
-  let level = 1
-  if (Number.isFinite(exp) && exp > 0.0) {
-    const maxK = 126
-    let k = Math.max(0, Math.min(maxK, Math.floor(Math.cbrt(exp / 100.0))))
-    while (k < maxK && 100.0 * (k + 1) * (k + 1) * (k + 1) <= exp) k += 1
-    while (k > 0 && 100.0 * k * k * k > exp) k -= 1
-    level = k + 1
-  }
+  const level = abilityLevelForExp(exp)
 
   const currentLevelBaseExp = getAbilityCumulativeExpForLevel(level)
   const nextLevelBaseExp = getAbilityCumulativeExpForLevel(level + 1)
@@ -282,14 +256,6 @@ export function calculateAbilityLevelAndProgress(totalCumulativeExp: number): {
   }
 }
 
-/**
- * 功法参悟：升到指定等级所需的累计经验总和（立方曲线，1 级需 0 经验）
- * @param level 目标等级 (>= 1)
- */
-export function getAbilityCumulativeExpForLevel(level: number): number {
-  if (level <= 1.0) return 0.0
-  return 100.0 * Math.pow(level - 1.0, 3.0)
-}
 // 单位生命层次显示名走 i18n（combat.nearby.rankMonster/rankElite/rankBoss），此处仅保留数值倍率。
 /**
  * 非玩家单位生命层次量化定义（普通、精英、首领对应的全属性与生命倍率）
@@ -456,29 +422,12 @@ export const REALM_LEVEL_EXP_TO_NEXT: readonly number[] = [
   0, // Lv.127 飞升
 ]
 
-/** 升级需求线性削减覆盖的段目标等级数：段 1~30 按线性比例下调，30 级以上不削减（总纲 §3.2.2） */
-export const REALM_EARLY_DISCOUNT_LEVELS = 30
-
-/**
- * 升入指定段目标等级所需经验的削减比例（与服务端 RealmProgressionCatalog.EarlyUpgradeDiscountRatio 同式）：
- * 目标等级 1 → 95%，30 → 0%，中间 0.95 × (30 − L) / 29；超出 30 级或非法值返回 0。
- * 境界/六维/技艺三条升级曲线共用同一削减段表，产出端配表原值不变。
- */
-export function earlyUpgradeDiscountRatio(targetLevel: number): number {
-  if (!(targetLevel >= 1) || targetLevel > REALM_EARLY_DISCOUNT_LEVELS) return 0
-  return (0.95 * (REALM_EARLY_DISCOUNT_LEVELS - targetLevel)) / (REALM_EARLY_DISCOUNT_LEVELS - 1)
-}
-
 /**
  * 削减后升级段表（索引 = 段序，与服务端 RealmProgressionCatalog.DiscountedExpToNext 同源）：
- * d[i] = round(REALM_LEVEL_EXP_TO_NEXT[i] × (1 − r(i+1)))，前 30 段线性削减、30 级以上与配表原值一致。
+ * d[i] = round(REALM_LEVEL_EXP_TO_NEXT[i] × (1 − r(i+1)))，前 30 段线性削减、30 级以上只取整不削减。
  * 仅用于升级需求侧（境界瓶颈/六维点成本/技艺段值）；产出端基准经验仍读 REALM_LEVEL_EXP_TO_NEXT 原表。
  */
-export const REALM_LEVEL_UPGRADE_EXP_TO_NEXT: readonly number[] = REALM_LEVEL_EXP_TO_NEXT.map((value, index) => {
-  const ratio = earlyUpgradeDiscountRatio(index + 1)
-  if (value <= 0 || ratio <= 0) return value
-  return Math.round(value * (1 - ratio))
-})
+export const REALM_LEVEL_UPGRADE_EXP_TO_NEXT: readonly number[] = REALM_LEVEL_EXP_TO_NEXT.map(upgradeSegmentCost)
 
 /**
  * 境界等级累计所需修为查表缓存数组（索引即境界等级，按削减后升级需求累计）
@@ -506,13 +455,7 @@ export const ROOT_CUMULATIVE_EXP: readonly number[] = (() => {
   const cum = new Array<number>(ROOT_LEVEL_CAP + 1)
   cum[0] = 0
   for (let p = 1; p <= ROOT_LEVEL_CAP; p++) {
-    const t = (p - 1) / 3.0
-    const i0 = Math.floor(t)
-    const i1 = Math.min(i0 + 1, MAX_REALM_LEVEL - 1)
-    const b0 = REALM_LEVEL_UPGRADE_EXP_TO_NEXT[Math.max(0, i0 - 1)]
-    const b1 = REALM_LEVEL_UPGRADE_EXP_TO_NEXT[i1 - 1]
-    const stepCost = b0 + (b1 - b0) * (t - i0)
-    cum[p] = cum[p - 1] + stepCost
+    cum[p] = cum[p - 1] + rootPointCost(REALM_LEVEL_UPGRADE_EXP_TO_NEXT, p)
   }
   return cum
 })()
@@ -639,7 +582,7 @@ export function calculateRealmProgress(totalExperience = 0, explicitRealmLevel?:
 
 /**
  * 生活技艺体系（七技）：技艺升级消费与境界/六维共享的削减段表
- * （REALM_LEVEL_UPGRADE_EXP_TO_NEXT，段目标 1 级削减 95% → 段目标 30 级削减 0%，30 级以上与修为曲线完全一致），
+ * （REALM_LEVEL_UPGRADE_EXP_TO_NEXT，段目标 1 级削减 95% → 段目标 30 级削减 0%，30 级以上只取整不削减），
  * 技艺默认 0 级起步；削减只作用于升级需求侧，产出端配表原值不变。
  */
 
@@ -1142,23 +1085,23 @@ export function calculateBaseAttributes(experience = 0, explicitRealmLevel?: num
   const span = Math.max(1e-6, high.level - low.level)
   const t = lowIndex < BASE_FLAT_ANCHORS.length - 1 ? Math.min(1.0, Math.max(0.0, (level - low.level) / span)) : 0.0
 
-  const baseHp = Math.floor(low.hp + (high.hp - low.hp) * t)
-  const baseMp = Math.floor(low.mp + (high.mp - low.mp) * t)
-  const baseAd = Math.floor(low.ad + (high.ad - low.ad) * t)
-  const baseAp = Math.floor(low.ap + (high.ap - low.ap) * t)
-  const baseArmor = Math.floor((low.armor + (high.armor - low.armor) * t) * 2)
-  const baseMagicRes = Math.floor((low.mr + (high.mr - low.mr) * t) * 2)
-  const baseAccuracy = Math.floor(low.acc + (high.acc - low.acc) * t)
-  const baseEvasion = Math.floor(low.eva + (high.eva - low.eva) * t)
-  const baseCrit = Math.floor(low.crit + (high.crit - low.crit) * t)
-  const baseCritAvoid = Math.floor(low.cavoid + (high.cavoid - low.cavoid) * t)
-  const baseBreak = Math.floor(low.breakPt + (high.breakPt - low.breakPt) * t)
-  const baseParry = Math.floor(low.parry + (high.parry - low.parry) * t)
+  const baseHp = roundGameNumber(low.hp + (high.hp - low.hp) * t)
+  const baseMp = roundGameNumber(low.mp + (high.mp - low.mp) * t)
+  const baseAd = roundGameNumber(low.ad + (high.ad - low.ad) * t)
+  const baseAp = roundGameNumber(low.ap + (high.ap - low.ap) * t)
+  const baseArmor = roundGameNumber(low.armor + (high.armor - low.armor) * t) * 2
+  const baseMagicRes = roundGameNumber(low.mr + (high.mr - low.mr) * t) * 2
+  const baseAccuracy = roundGameNumber(low.acc + (high.acc - low.acc) * t)
+  const baseEvasion = roundGameNumber(low.eva + (high.eva - low.eva) * t)
+  const baseCrit = roundGameNumber(low.crit + (high.crit - low.crit) * t)
+  const baseCritAvoid = roundGameNumber(low.cavoid + (high.cavoid - low.cavoid) * t)
+  const baseBreak = roundGameNumber(low.breakPt + (high.breakPt - low.breakPt) * t)
+  const baseParry = roundGameNumber(low.parry + (high.parry - low.parry) * t)
 
   // 回复点数由目录提供；角色基础气血回复随整数境界等级乘中境界阶梯（总纲 §7.9.2），灵力回复不参与。
-  const baseHpRegen = (low.hpRegen + (high.hpRegen - low.hpRegen) * t)
+  const baseHpRegen = roundGameNumber(low.hpRegen + (high.hpRegen - low.hpRegen) * t)
     * hitpointRegenLadderMultiplier(progress.level)
-  const baseMpRegen = low.mpRegen + (high.mpRegen - low.mpRegen) * t
+  const baseMpRegen = roundGameNumber(low.mpRegen + (high.mpRegen - low.mpRegen) * t)
 
   return {
     level,

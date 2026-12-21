@@ -254,7 +254,7 @@ public sealed class HeavenGateTests
     }
 
     /// <summary>
-    /// 灵根破镜乘区真实接入突破瓶颈（总纲 §7.7.5.1）：入天门后瓶颈 = 配表值 × (1 + 0.5×(条数−1))，
+    /// 灵根破镜乘区真实接入突破瓶颈（总纲 §7.7.5.1）：入天门后瓶颈 = 通用取整(削减段值 × (1 + 0.5×(条数−1)))，
     /// 修为只到原瓶颈（未乘乘区）时不得突破；补足到乘区后瓶颈才放行；未入天门时瓶颈保持原值。
     /// </summary>
     [Fact]
@@ -262,9 +262,10 @@ public sealed class HeavenGateTests
     {
         const int gateLevel = HeavenGateRules.HeavenGateRealmLevel;
         const int nextLevel = gateLevel + 1;
-        var rawCap = Realm.ExpCapFor(gateLevel);
+        var rawCap = Realm.UpgradeExpCapFor(gateLevel);
+        Assert.Equal(486_000, rawCap);
 
-        // 场景 1：未入天门（仅有 confirmed 未 entered 也不放大），瓶颈恒为配表原值。
+        // 场景 1：未入天门（仅有 confirmed 未 entered 也不放大），瓶颈恒为削减段值。
         var player = CreatePlayerAt(gateLevel);
         player.Progression.HeavenGate.Apply(
             new LinggenValues(60, 60, 60, 60, 60),
@@ -275,7 +276,7 @@ public sealed class HeavenGateTests
         var gateBlock = Assert.Throws<DomainException>(() => player.Breakthrough(Realm));
         Assert.Contains("叩开天门", gateBlock.Message, StringComparison.Ordinal);
 
-        // 场景 2：入天门五系齐全 → 乘区 3.0，瓶颈 = 800000 × 3 = 2400000。
+        // 场景 2：入天门五系齐全 → 乘区 3.0，瓶颈 = 486000 × 3 取整为 1460000。
         // 修为仅到原瓶颈时必须被乘区挡下（这正是「破镜难度真实生效」的断言）。
         player.Progression.HeavenGate.Apply(
             new LinggenValues(60, 60, 60, 60, 60),
@@ -286,19 +287,21 @@ public sealed class HeavenGateTests
         var capped = Assert.Throws<DomainException>(() => player.Breakthrough(Realm));
         Assert.Contains("修为未满", capped.Message, StringComparison.Ordinal);
 
-        // 场景 3：补足到乘区后瓶颈（3× 原值）即可突破，突破清零本层修为。
+        // 场景 3：原乘积 1,458,000 仍不足，必须达到取整后的 1,460,000。
         player.Progression.Experience = rawCap * 3;
+        Assert.Throws<DomainException>(() => player.Breakthrough(Realm));
+        player.Progression.Experience = 1_460_000;
         player.Breakthrough(Realm);
         Assert.Equal(nextLevel, player.Progression.RealmLevel);
         Assert.Equal(0, player.Progression.Experience);
 
-        // 场景 4：下一层散功为单灵根（拖掉四轴）→ 乘区回落 1.0，瓶颈回到配表原值。
+        // 场景 4：下一层散功为单灵根（拖掉四轴）→ 乘区回落 1.0，瓶颈回到削减段值。
         player.Progression.HeavenGate.Apply(
             new LinggenValues(100, 0, 0, 0, 0),
             new LinggenValues(100, 0, 0, 0, 0),
             entered: true,
             rerollCount: 0);
-        player.Progression.Experience = Realm.ExpCapFor(nextLevel);
+        player.Progression.Experience = Realm.UpgradeExpCapFor(nextLevel);
         player.Breakthrough(Realm);
         Assert.Equal(nextLevel + 1, player.Progression.RealmLevel);
     }

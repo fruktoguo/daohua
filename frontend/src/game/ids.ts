@@ -428,7 +428,7 @@ export function resolveInventoryGroup(
 }
 
 /**
- * 功法已参悟等级：由功法经验表经立方曲线导出，与服务端 AbilityExpCurve 同式；
+ * 功法已参悟等级：由功法经验表按逐段取整后的累计门槛反推，与服务端 AbilityExpCurve 同式；
  * 未习得或无经验记录按 1 级计。
  */
 export function learnedAbilityLevel(

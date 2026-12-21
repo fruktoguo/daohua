@@ -242,6 +242,21 @@ public sealed class TechniqueAndEnhancementTests
         Assert.Equal(1000, longCurve.ExpCapFor(31));
     }
 
+    /// <summary>需求段逐段取整，六维插值后再取整，原修为表继续控制产出。</summary>
+    [Fact]
+    public void RoundedUpgradeSegmentsPreserveOriginalProductionCurve()
+    {
+        var realm = GameDataCatalog.LoadEmbedded().RealmProgression!;
+        Assert.Equal(12_631_000, realm.ExpCapFor(30));
+        Assert.Equal(12_600_000, realm.UpgradeExpCapFor(30));
+        Assert.Equal(29, TechniqueCatalog.LevelFor(55_074_732, realm));
+        Assert.Equal(30, TechniqueCatalog.LevelFor(55_074_733, realm));
+        Assert.Equal(664, realm.RootExpToNextFor(4));
+        Assert.Equal(2664, realm.RootCumulativeExpFor(5));
+        Assert.Equal(4, realm.RootLevelFor(2663));
+        Assert.Equal(5, realm.RootLevelFor(2664));
+    }
+
     /// <summary>技艺等级按 5%/级折减计时行动耗时；未配置技艺字段的行动不受影响。</summary>
     [Fact]
     public void TechniqueSpeedDiscountsTimedActionDuration()

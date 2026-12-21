@@ -10,12 +10,12 @@ namespace Domain.Tests;
 /// </summary>
 public sealed class CombatGanluBuffTests
 {
-    /// <summary>配表契约：甘露单次施放按新模块化期望基准（Lv.2, factor=8.0）动态推导消耗 30 点灵力。</summary>
+    /// <summary>配表契约：甘露单次施放按新模块化期望基准（Lv.2, factor=8.0）动态推导消耗 31 点灵力。</summary>
     [Fact]
     public void EmbeddedCatalogGanluCostsDerivedMana()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
-        Assert.Equal(30, JsonRead.Number(catalog.Abilities["ability.ganlu"], "manaCost"), 9);
+        Assert.Equal(31, JsonRead.Number(catalog.Abilities["ability.ganlu"], "manaCost"), 9);
     }
 
     /// <summary>

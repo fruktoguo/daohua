@@ -105,6 +105,27 @@ public sealed class LeaderboardAndPrivacyTests
         Assert.Equal(0d, decodedProgression.DuelLosses);
     }
 
+    /// <summary>离线名片和轻量估值应与登录恢复一致，不能沿用旧门槛派生的槽位等级。</summary>
+    [Fact]
+    public void DecodedAbilityLevelFollowsExperienceWithoutChangingBalance()
+    {
+        const string id = "ability.heavy-slash";
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "问道", Baseline, "fp");
+        var state = player.ExportState();
+        var loadout = state.Loadout with
+        {
+            AbilitySlots = [new(id, 31)],
+            AbilityExperiences = new Dictionary<string, double> { [id] = 2_700_000 }
+        };
+        var writes = SectionCodec.EncodeAggregateFull(state with { Loadout = loadout }, Baseline);
+        var bundle = ToBundle(player, writes, Baseline);
+        var decoded = SectionCodec.DecodeAggregate(bundle);
+        Assert.Equal(2_700_000, decoded.Loadout.AbilityExperiences![id]);
+        Assert.Equal(30, Assert.Single(decoded.Loadout.AbilitySlots).Level);
+        Assert.Equal(30, Assert.Single(SectionCodec.DecodeLoadout(bundle.Sections[PlayerSectionKinds.Loadout]).AbilitySlots).Level);
+        Assert.Equal(30, Assert.Single(PlayerAggregate.Restore(decoded).Loadout.AbilitySlots).Level);
+    }
+
     /// <summary>缺少有效 State 字段的合成 loadout 分段在轻量解码时必须抛出 InvalidDataException，禁止返回 null。</summary>
     [Fact]
     public void DecodeLoadout_ThrowsInvalidDataExceptionWhenStatePayloadMissing()

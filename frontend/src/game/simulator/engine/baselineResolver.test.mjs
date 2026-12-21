@@ -94,8 +94,8 @@ test('模块化期望基准（TS 求解器）：动态追加大境界模块支�
     if (channel === 'independentMult') {
       const capLv = unlockLevel + 12
       assert.ok(
-        Math.abs(expanded.at(capLv).hp - baseline.at(capLv).hp * (1 + maxVal / 100)) <= 1e-6,
-        'independentMult 满额等级应精确放大 (1 + maxVal / 100)',
+        Math.abs(expanded.anchors[capLv - 1].hp - baseline.anchors[capLv - 1].hp * (1 + maxVal / 100)) <= 1e-6,
+        '目录取整前 independentMult 满额等级应精确放大 (1 + maxVal / 100)',
       )
     }
   }

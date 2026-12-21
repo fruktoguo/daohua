@@ -107,7 +107,7 @@ public sealed record PlayerCoreAttributes(
     };
 }
 
-/// <summary>技能经验→等级曲线：独立立方曲线 floor(cbrt(exp/100))+1，保持 1 基（习得即 1 级），技能书/残卷按点数注入经验。</summary>
+/// <summary>技能经验→等级曲线：立方差逐段取整再累加，保持 1 基（习得即 1 级），技能书/残卷按点数注入经验。</summary>
 public static class AbilityExpCurve
 {
     /// <summary>参悟等级上限。</summary>
@@ -119,15 +119,26 @@ public static class AbilityExpCurve
     /// </summary>
     public const double MaxBulkExperience = 1e18;
 
-    /// <summary>经验换算技能等级（1~127 级）；对立方根初值做精确整数立方校准，消除跨架构 libm 1 ULP 边界漂移。</summary>
+    private static readonly double[] CumulativeExperience = BuildCumulativeExperience();
+
+    private static double[] BuildCumulativeExperience()
+    {
+        // 下标为已完成的升级段数；累计值不再取整。
+        var thresholds = new double[(int)MaxLevel];
+        for (var k = 1; k < thresholds.Length; k++)
+        {
+            var segment = 100d * (k * k * k - (k - 1) * (k - 1) * (k - 1));
+            thresholds[k] = thresholds[k - 1] + GameData.GameNumber.Round(segment);
+        }
+        return thresholds;
+    }
+
+    /// <summary>按累计门槛反推已完成段数，习得即 1 级。</summary>
     public static double LevelFor(double exp)
     {
         if (!double.IsFinite(exp) || exp <= 0) return 1;
-        const int maxK = (int)MaxLevel - 1;
-        var k = Math.Clamp((int)Math.Floor(Math.Cbrt(exp / 100d)), 0, maxK);
-        while (k < maxK && 100d * (k + 1) * (k + 1) * (k + 1) <= exp) k++;
-        while (k > 0 && 100d * k * k * k > exp) k--;
-        return k + 1;
+        var index = Array.BinarySearch(CumulativeExperience, exp);
+        return index >= 0 ? index + 1 : ~index;
     }
 }
 
@@ -144,7 +155,26 @@ public sealed record PlayerLoadoutDocument(
     IReadOnlyDictionary<string, double>? TechniqueExperiences = null,
     IReadOnlyDictionary<string, JsonElement[]>? AbilityTriggers = null,
     IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null,
-    IReadOnlyList<PlayerLoadoutPreset>? Presets = null);
+    IReadOnlyList<PlayerLoadoutPreset>? Presets = null)
+{
+    /// <summary>离线名片、竞技场等直接读取装配文档，不经过聚合恢复；槽位缓存须与当前经验表对齐。</summary>
+    internal PlayerLoadoutDocument WithCurrentAbilityLevels()
+    {
+        if (AbilityExperiences is not { Count: > 0 } || AbilitySlots is null) return this;
+        PlayerAbilitySlot[]? updated = null;
+        for (var i = 0; i < AbilitySlots.Count; i++)
+        {
+            var slot = AbilitySlots[i];
+            if (slot?.AbilityId is not { } id || !AbilityExperiences.TryGetValue(id, out var exp)
+                || !double.IsFinite(slot.Level) || slot.Level < 1) continue;
+            var level = AbilityExpCurve.LevelFor(exp);
+            if (level == slot.Level) continue;
+            updated ??= AbilitySlots.ToArray();
+            updated[i] = slot with { Level = level };
+        }
+        return updated is null ? this : this with { AbilitySlots = updated };
+    }
+}
 
 /// <summary>装配分段运行时状态（六维根骨、功法槽位、装备与技能经验）。</summary>
 public sealed partial class PlayerLoadoutState
@@ -388,7 +418,7 @@ public sealed partial class PlayerAggregate
         Touch(PlayerSectionKind.Loadout);
     }
 
-    /// <summary>已习得技能的参悟等级，由技能经验经立方曲线导出；未习得按 1 级计。</summary>
+    /// <summary>已习得技能的参悟等级，由技能经验经逐段取整经验表导出；未习得按 1 级计。</summary>
     public double AbilityLevelFor(AbilityId abilityId)
         => Loadout.AbilityExperiences.TryGetValue(abilityId, out var exp) ? AbilityExpCurve.LevelFor(exp) : 1;
 
@@ -408,7 +438,7 @@ public sealed partial class PlayerAggregate
 
     /// <summary>
     /// 批量研读的总量注入：与逐本调用等价，但全程只结算一次。
-    /// 等级只由累计经验经立方曲线派生，因此 `N × 单本经验` 与 N 次单本注入得到相同的经验总量与最终等级；
+    /// 等级只由累计经验经逐段取整经验表派生，因此 `N × 单本经验` 与 N 次单本注入得到相同的经验总量与最终等级；
     /// 唯一差异是日志账本由多条逐级跃迁折叠为一条 `起始等级 → 最终等级`。
     /// 复杂度 O(1)：批量数量由客户端提供，绝不允许进入循环或决定迭代规模。
     /// </summary>

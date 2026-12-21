@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildGameDataCatalog, roundManaCost } from './catalog.ts'
+import { roundGameNumber } from '../../gameNumber.ts'
+import { buildGameDataCatalog } from './catalog.ts'
 import {
   CombatEncounterState,
   CombatOutcome,
@@ -12,7 +13,7 @@ import {
   CombatUnitStatsBook,
   syncDerivedBuffStacks,
 } from './combatModels.ts'
-import { CombatExpeditionPhase } from './simulationState.ts'
+import { CombatExpeditionPhase, resolveExpCapWithLinggen } from './simulationState.ts'
 import {
   advanceCombatTo,
   applyCombatDamage,
@@ -54,6 +55,7 @@ import { useSimulatorStore } from '../simulatorStore.ts'
 const {
   ROOT_LEVEL_CAP,
   getRootCumulativeExpForLevel,
+  getAbilityCumulativeExpForLevel,
   getRootPointsForExp,
   calculateAbilityLevelAndProgress,
 } = await import('../../combatConstants.ts')
@@ -224,15 +226,29 @@ test('getRootPointsForExp 与引擎 RealmProgressionCatalog.rootLevelFor 在 0..
   }
 })
 
-test('calculateAbilityLevelAndProgress 与 abilityLevelForExp 在 1..127 全等级立方边界精确一致', () => {
+test('模拟器按个人灵根乘区取整最终瓶颈，产出仍用原表', () => {
+  const effectiveLinggen = { metal: 1, wood: 1, water: 1, fire: 1, earth: 1 }
+  assert.equal(resolveExpCapWithLinggen({ realmLevel: 18, heavenGateEntered: true, effectiveLinggen }, catalog), 1460000)
+  assert.equal(catalog.realmProgression.expCapFor(18), 800000)
+  assert.equal(catalog.realmProgression.techniqueLevelFor(1526732), 17)
+  assert.equal(catalog.realmProgression.techniqueLevelFor(1526733), 18)
+})
+
+test('功法逐段取整：界面与模拟器在 1..127 全等级累计边界精确一致', () => {
+  assert.equal(getAbilityCumulativeExpForLevel(31), 2701200)
+  assert.equal(abilityLevelForExp(2700000), 30)
   assert.equal(calculateAbilityLevelAndProgress(-5).level, 1)
   assert.equal(calculateAbilityLevelAndProgress(Number.NaN).level, 1)
   assert.equal(abilityLevelForExp(-5), 1)
   assert.equal(abilityLevelForExp(Number.NaN), 1)
 
+  let threshold = 0
   for (let level = 1; level <= 127; level += 1) {
-    const k = level - 1
-    const threshold = 100 * k * k * k
+    if (level > 1) {
+      const cost = 100 * ((level - 1) ** 3 - (level - 2) ** 3)
+      threshold += Number(cost.toPrecision(3))
+    }
+    assert.equal(getAbilityCumulativeExpForLevel(level), threshold)
     const info = calculateAbilityLevelAndProgress(threshold)
     assert.equal(info.level, level, `阈值 ${threshold} 处 calculateAbilityLevelAndProgress 等级应为 ${level}`)
     assert.equal(info.currentProgress, 0, `阈值 ${threshold} 处当前进度应严格为 0`)
@@ -2327,54 +2343,58 @@ test('模拟器 v77/v78 对齐：channelingAttackedBuffs 复数数组、纯比�
 })
 
 test('技能灵力消耗系数化：前后端动态推导与美化取整逐位一致（TASK-20261206-03）', () => {
-  assert.equal(roundManaCost(0), 0)
-  assert.equal(roundManaCost(3.78), 4)
-  assert.equal(roundManaCost(8.8), 10)
-  assert.equal(roundManaCost(184.1), 185)
-  assert.equal(roundManaCost(556.4), 555)
-  assert.equal(roundManaCost(1191.1), 1200)
-  assert.equal(roundManaCost(47875.9), 48000)
-  assert.equal(roundManaCost(211033.5), 210000)
+  assert.equal(roundGameNumber(0), 0)
+  assert.equal(roundGameNumber(3.78), 4)
+  assert.equal(roundGameNumber(4.5), 5)
+  assert.equal(roundGameNumber(8.8), 9)
+  assert.equal(roundGameNumber(184.1), 184)
+  assert.equal(roundGameNumber(556.4), 556)
+  assert.equal(roundGameNumber(999.5), 1000)
+  assert.equal(roundGameNumber(1005), 1010)
+  assert.equal(roundGameNumber(1191.1), 1190)
+  assert.equal(roundGameNumber(47875.9), 47900)
+  assert.equal(roundGameNumber(211033.5), 211000)
+  assert.equal(roundGameNumber(5970315790000), 5970000000000)
 
   const liveCatalogJson = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, '../data/simulatorCatalog.json'), 'utf8'),
   )
   const liveCatalog = buildGameDataCatalog(liveCatalogJson)
   const expectedCosts = {
-    'ability.palm-lightning': 5,
-    'ability.heavy-slash': 15,
-    'ability.ganlu': 30,
-    'ability.blazing-blast': 15,
-    'ability.taunt': 35,
-    'ability.chain-strike': 15,
-    'ability.gangqi-huti': 105,
-    'ability.tide': 20,
+    'ability.palm-lightning': 6,
+    'ability.heavy-slash': 16,
+    'ability.ganlu': 31,
+    'ability.blazing-blast': 17,
+    'ability.taunt': 34,
+    'ability.chain-strike': 17,
+    'ability.gangqi-huti': 106,
+    'ability.tide': 22,
     'ability.sui-gang': 0,
-    'ability.lightning-attraction': 50,
+    'ability.lightning-attraction': 48,
     'ability.benglie': 0,
-    'ability.qingping-melody': 70,
-    'ability.pozhen-melody': 140,
+    'ability.qingping-melody': 71,
+    'ability.pozhen-melody': 142,
     'ability.heavy-clouds': 55,
     'ability.star-piercer': 260,
-    'ability.zhuoxin': 120,
-    'ability.huoyan-fengbao': 305,
-    'ability.pojun': 230,
-    'ability.tianlei-po': 170,
-    'ability.yueqian': 425,
-    'ability.shangui-yao': 600,
+    'ability.zhuoxin': 119,
+    'ability.huoyan-fengbao': 304,
+    'ability.pojun': 228,
+    'ability.tianlei-po': 171,
+    'ability.yueqian': 428,
+    'ability.shangui-yao': 599,
     'ability.tiangang-duanyue': 855,
-    'ability.zhanyu': 125,
-    'ability.shunshan': 370,
-    'ability.zhuiyue': 1200,
-    'ability.jinghong': 530,
-    'ability.huanxisha': 1800,
-    'ability.fuyue': 1100,
-    'ability.guixu': 1300,
+    'ability.zhanyu': 123,
+    'ability.shunshan': 369,
+    'ability.zhuiyue': 1170,
+    'ability.jinghong': 528,
+    'ability.huanxisha': 1780,
+    'ability.fuyue': 1140,
+    'ability.guixu': 1270,
     'ability.jingzhe': 845,
-    'ability.leijie': 14000,
+    'ability.leijie': 13800,
     'ability.yuhuo-zhiwang': 6900,
-    'ability.shuangji-yin': 1400,
-    'ability.shuangji-yang': 1400,
+    'ability.shuangji-yin': 1380,
+    'ability.shuangji-yang': 1380,
   }
   for (const [id, cost] of Object.entries(expectedCosts)) {
     assert.equal(liveCatalog.abilities.get(id)?.manaCost, cost, `${id} 动态灵力消耗应为 ${cost}`)

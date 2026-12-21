@@ -328,7 +328,7 @@ public static class SectionCodec
                     ? settings.MonthlyCardExpiresAtUnixSeconds
                     : 0d),
             actions,
-            loadout.State,
+            loadout.CurrentState(),
             duel,
             loadout.EquippedItemIds);
     }
@@ -425,8 +425,7 @@ public static class SectionCodec
         ArgumentNullException.ThrowIfNull(section);
         if (section.SectionKind != PlayerSectionKinds.Loadout)
             throw new InvalidDataException($"section {section.SectionKind} 不是 loadout 分段。");
-        return Decode<LoadoutDocument>(section).State
-            ?? throw new InvalidDataException($"section {section.SectionKind} 缺少有效装配状态。");
+        return Decode<LoadoutDocument>(section).CurrentState();
     }
 
     /// <summary>解码 progression 分段的状态文档。
@@ -446,7 +445,11 @@ public static class SectionCodec
         IReadOnlyList<Domain.Common.InstanceId> EquippedInstances,
         IReadOnlyList<Domain.Common.ItemId> EquippedItemIds,
         IReadOnlyList<Domain.Common.AbilityId> LearnedAbilities,
-        PlayerLoadoutDocument State);
+        PlayerLoadoutDocument State)
+    {
+        public PlayerLoadoutDocument CurrentState() => State?.WithCurrentAbilityLevels()
+            ?? throw new InvalidDataException($"section {PlayerSectionKinds.Loadout} 缺少有效装配状态。");
+    }
     /// <summary>settings 分段的落盘文档形状：设置项与在线状态合并持久化。</summary>
     private sealed record SettingsDocument(
         string Locale,

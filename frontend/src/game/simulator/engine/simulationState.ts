@@ -1,3 +1,4 @@
+import { roundGameNumber } from '../../gameNumber.ts'
 // 单人/组队模拟共享的运行时聚合状态、资产钱包、事件尾窗与统计账本
 // 严格对应 Domain.Player.PlayerAggregate / AssetWallet / ActionReportBook / SimulationEventTail
 
@@ -769,7 +770,7 @@ export function resolveExpCapWithLinggen(
   const effective = state.effectiveLinggen
   if (linggenEffectiveCount(effective) <= 0) return baseCap
   const raw = baseCap * resolveLinggenCultivationMultiplier(effective, true)
-  return roundToEven(raw)
+  return roundGameNumber(raw)
 }
 
 /** 对应 `PlayerProgressionState.ComputeExperienceCredit`。 */

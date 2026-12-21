@@ -302,8 +302,8 @@ try {
   const anchor = { level: 1, hp: 100, mp: 50, ad: 10, ap: 5, armor: 10, mr: 0, acc: 1, eva: 1, crit: 1, cavoid: 1, breakPt: 1, parry: 1, hpRegen: 7.25, mpRegen: 0.125 }
   registerBaseAttributeAnchors([anchor, { ...anchor, level: 3, hp: 1000, hpRegen: 8.25 }])
   const pool = calculateBaseAttributes(0, 2)
-  assert.equal(pool.baseHpRegen, 7.75)
-  assert.equal(pool.baseMpRegen, 0.125)
+  assert.equal(pool.baseHpRegen, 8, "回复锚点插值 7.75 后取整")
+  assert.equal(pool.baseMpRegen, 0, "独立灵力回复 0.125 取整为零")
   const { resolveMarketInstrumentMetadata } = mod
   const { resolveItemMetadata: resolveItemMeta, withItemGrade: withGrade } = mod
   const t2Weapon = {

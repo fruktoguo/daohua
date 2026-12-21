@@ -1810,20 +1810,6 @@ public sealed class GameDataCatalog
     }
 
     /// <summary>
-    /// 技能动态灵力消耗美化取整（总纲 §7.7.2）：
-    /// 0 以下归 0；(0, 5) 四舍五入取整；[5, 1000) 取 5 的倍数（尾数恒为 0 或 5）；
-    /// 1000 及以上严格保留 2 位有效数字、后面全 0。正数半值统一远离零进位，与前端 JS Math.round 同口径。
-    /// </summary>
-    public static double RoundManaCost(double value)
-    {
-        if (!double.IsFinite(value) || value <= 0) return 0;
-        if (value < 5) return Math.Round(value, MidpointRounding.AwayFromZero);
-        if (value < 1000) return Math.Round(value / 5.0, MidpointRounding.AwayFromZero) * 5.0;
-        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(value)) - 1);
-        return Math.Round(value / magnitude, MidpointRounding.AwayFromZero) * magnitude;
-    }
-
-    /// <summary>
     /// 在目录装载期按消耗系数（<c>manaCostFactor</c>）动态推导主动技能的最终灵力消耗 <c>manaCost</c>（总纲 §7.7.2）：
     /// 唯一基准口径为对应等级的期望玩家参考灵力（<paramref name="expectedAttributes"/>），不消费基础灵力；
     /// 推导结果写入归一化后的技能 JSON 视图，使后端战斗引擎、怪物技能与静态目录导出共用同一动态结果。
@@ -1871,7 +1857,7 @@ public sealed class GameDataCatalog
                 var rawManaCost = expectedAttributes.At(level).Mp * 0.02 * factor;
                 if (!double.IsFinite(rawManaCost))
                     throw new DomainException(DomainErrorCode.InvalidArgument, $"功法 {abilityId} 的 manaCostFactor 超出有效计算范围。");
-                resolvedManaCost = RoundManaCost(rawManaCost);
+                resolvedManaCost = GameNumber.Round(rawManaCost);
                 if (!double.IsFinite(resolvedManaCost))
                     throw new DomainException(DomainErrorCode.InvalidArgument, $"功法 {abilityId} 的灵力消耗取整结果溢出。");
             }

@@ -1,4 +1,6 @@
-import { roundAwayFromZero, roundToEven } from './math.ts';
+import { roundGameNumber } from '../../gameNumber.ts';
+import { rootPointCost, upgradeSegmentCost } from '../../experienceCurves.ts';
+import { roundToEven } from './math.ts';
 import { resolveExpectedBaselineAnchors } from './baselineResolver.ts';
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts';
 import { canObserveCasting, CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
@@ -229,7 +231,7 @@ export class BaseAttributeCatalog {
     let ratio = high.level === low.level ? 0 : (level - low.level) / (high.level - low.level);
     if (ratio < 0) ratio = 0;
     else if (ratio > 1) ratio = 1;
-    const mix = (a: number, b: number) => a + (b - a) * ratio;
+    const mix = (a: number, b: number) => roundGameNumber(a + (b - a) * ratio);
     return {
       level,
       hp: mix(low.hp, high.hp),
@@ -269,22 +271,13 @@ export class RealmProgressionCatalog {
   constructor(expToNext: number[], lifespanYearsByTier: number[]) {
     this.expToNext = expToNext;
     this.lifespanYearsByTier = lifespanYearsByTier;
-    this.discountedExpToNext = expToNext.map((baseExp, i) => {
-      if (baseExp <= 0) return baseExp;
-      const ratio = RealmProgressionCatalog.earlyUpgradeDiscountRatio(i + 1);
-      return ratio <= 0 ? baseExp : roundAwayFromZero(baseExp * (1 - ratio));
-    });
+    this.discountedExpToNext = expToNext.map(upgradeSegmentCost);
     const cap = expToNext.length * 3;
     const cost = new Array<number>(cap + 1).fill(0);
     const cumulative = new Array<number>(cap + 1).fill(0);
     const segments = this.discountedExpToNext;
     for (let p = 1; p <= cap; p++) {
-      const t = (p - 1) / 3;
-      const i0 = Math.floor(t);
-      const i1 = Math.min(i0 + 1, segments.length - 1);
-      const b0 = segments[i0 <= 0 ? 0 : i0 - 1];
-      const b1 = segments[i1 - 1];
-      cost[p] = b0 + (b1 - b0) * (t - i0);
+      cost[p] = rootPointCost(segments, p);
       cumulative[p] = cumulative[p - 1] + cost[p];
     }
     this.rootPointCost = cost;
@@ -301,11 +294,6 @@ export class RealmProgressionCatalog {
 
   expCapFor(realmLevel: number): number {
     return realmLevel >= 1 && realmLevel <= this.expToNext.length ? this.expToNext[realmLevel - 1] : 0;
-  }
-
-  static earlyUpgradeDiscountRatio(targetLevel: number): number {
-    if (!(targetLevel >= 1) || targetLevel > 30) return 0;
-    return (0.95 * (30 - targetLevel)) / 29;
   }
 
   upgradeExpCapFor(realmLevel: number): number {
@@ -1166,18 +1154,6 @@ function deriveTriggerBuffIds(
   return buffs;
 }
 
-/**
- * 技能动态灵力消耗美化取整（总纲 §7.7.2，与服务端 GameDataCatalog.RoundManaCost 逐位同构）：
- * 0 以下归 0；(0, 5) 四舍五入取整；[5, 1000) 取 5 的倍数；1000 及以上严格保留 2 位有效数字、后面全 0。
- */
-export function roundManaCost(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  if (value < 5) return Math.round(value);
-  if (value < 1000) return Math.round(value / 5) * 5;
-  const magnitude = Math.pow(10, Math.floor(Math.log10(value)) - 1);
-  return Math.round(value / magnitude) * magnitude;
-}
-
 function resolveAbilityReferenceLevel(
   abilityId: string,
   ability: AbilityJson,
@@ -1224,7 +1200,7 @@ function normalizeAbilities(
     const manaCost =
       factor === 0
         ? 0
-        : roundManaCost(
+        : roundGameNumber(
             expectedAttributes.at(resolveAbilityReferenceLevel(abilityId, raw, rawItems, baseAttributes)).mp *
               0.02 *
               factor,
