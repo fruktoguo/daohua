@@ -1,0 +1,147 @@
+[
+  {
+    "id": "map.buye-yaodu",
+    "name": "不夜妖都",
+    "description": "悬海退潮，灯城显影。群妖拆金羽为灯芯，家家提灯入宫缴纳日税。",
+    "backgroundSeed": 175312,
+    "nodes": [
+      {
+        "id": "node.shiguang-tan",
+        "name": "拾光滩",
+        "description": "金色碎羽铺满滩涂，拾辉鼠在浅水中争夺最后一缕日光。",
+        "x": 201,
+        "y": -249,
+        "cultivationMultiplier": 1.55,
+        "availableActionIds": [
+          "explore.gather-rirong-cao",
+          "combat.sweep-buye-yaodu"
+        ],
+        "encounterIds": [
+          "encounter.shiguang-tan"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.qiandeng-shi",
+        "name": "千灯市",
+        "description": "狐商隔着灯幕裁剪日光，一寸正午换三更月色。",
+        "x": 241,
+        "y": -249,
+        "cultivationMultiplier": 1.6,
+        "availableActionIds": [
+          "explore.gather-dengxin-teng",
+          "combat.sweep-buye-yaodu"
+        ],
+        "encounterIds": [
+          "encounter.qiandeng-shi"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.xunye-changjie",
+        "name": "巡夜长街",
+        "description": "城楼挂满青铜面具，巡夜校尉率铜面獒护送灯油。",
+        "x": 241,
+        "y": -289,
+        "cultivationMultiplier": 1.65,
+        "availableActionIds": [
+          "explore.mine-ye-qingtong",
+          "combat.sweep-buye-yaodu"
+        ],
+        "encounterIds": [
+          "encounter.xunye-changjie"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.wuying-xiang",
+        "name": "无影巷",
+        "description": "巷口挂满人影，巷中却寻不见一盏灯。",
+        "x": 210,
+        "y": -274,
+        "cultivationMultiplier": 1.7,
+        "availableActionIds": [
+          "explore.gather-wuying-tai",
+          "combat.sweep-buye-yaodu"
+        ],
+        "encounterIds": [
+          "encounter.wuying-xiang"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.wangri-tai",
+        "name": "望日台",
+        "description": "铜镜铺成的长阶尽头，祭官正以血焚香候日。",
+        "x": 241,
+        "y": -329,
+        "cultivationMultiplier": 1.75,
+        "availableActionIds": [
+          "explore.mine-rijing-sha",
+          "combat.sweep-buye-yaodu"
+        ],
+        "encounterIds": [
+          "encounter.wangri-tai"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.xianri-gong",
+        "name": "衔日宫",
+        "description": "交日税的长队止于宫墙之外，墙内只有一座金乌巨巢。",
+        "x": 241,
+        "y": -371,
+        "cultivationMultiplier": 1.8,
+        "availableActionIds": [
+          "explore.gather-fusang-zhi",
+          "combat.sweep-buye-yaodu"
+        ],
+        "encounterIds": [
+          "encounter.xianri-gong"
+        ],
+        "dungeonIds": [
+          "dungeon.buye-wangting"
+        ],
+        "buildableTemplate": "all"
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge.daoxuan-jingting-shiguang-tan",
+        "fromNodeId": "node.daoxuan-jingting",
+        "toNodeId": "node.shiguang-tan",
+        "durationSeconds": 65
+      },
+      {
+        "id": "edge.shiguang-tan-qiandeng-shi",
+        "fromNodeId": "node.shiguang-tan",
+        "toNodeId": "node.qiandeng-shi",
+        "durationSeconds": 40
+      },
+      {
+        "id": "edge.qiandeng-shi-xunye-changjie",
+        "fromNodeId": "node.qiandeng-shi",
+        "toNodeId": "node.xunye-changjie",
+        "durationSeconds": 40
+      },
+      {
+        "id": "edge.qiandeng-shi-wuying-xiang",
+        "fromNodeId": "node.qiandeng-shi",
+        "toNodeId": "node.wuying-xiang",
+        "durationSeconds": 40
+      },
+      {
+        "id": "edge.xunye-changjie-wangri-tai",
+        "fromNodeId": "node.xunye-changjie",
+        "toNodeId": "node.wangri-tai",
+        "durationSeconds": 40
+      },
+      {
+        "id": "edge.wangri-tai-xianri-gong",
+        "fromNodeId": "node.wangri-tai",
+        "toNodeId": "node.xianri-gong",
+        "durationSeconds": 42
+      }
+    ]
+  }
+]

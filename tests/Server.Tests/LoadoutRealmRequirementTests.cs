@@ -18,6 +18,95 @@ namespace Server.Tests;
 /// </summary>
 public sealed class LoadoutRealmRequirementTests
 {
+    private const string Fabao = "item.fabao-zijinhulu";
+
+    [Fact]
+    public void FrozenFabao_ReservesOnePerKindAcrossSuspendedAndOwnPartyLoadouts()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "占用测试", DateTimeOffset.UnixEpoch, data.Fingerprint);
+        player.Progression.RealmLevel = 43;
+        var member = player.CaptureActionParticipantSnapshot(data);
+        var peer = member with { PlayerId = Guid.NewGuid().ToString(), FabaoItemId = "item.fabao-shixuefan" };
+        var self = member with { FabaoItemId = "item.fabao-bihuozhao",
+            BossLoadout = member with { FabaoItemId = "item.fabao-wanjianxia" },
+            DuelLoadout = member with { FabaoItemId = "item.fabao-fantianyin" } };
+        var spec = new ActionParticipationSpec("party", "encounter", "node", 1, 0, 0, [peer, self]);
+        var frozen = PlayerLoadoutPresets.Empty with { FabaoItemId = Fabao,
+            BossPreset = PlayerLoadoutPresets.Empty with { FabaoItemId = "item.fabao-xuanbingzhu" },
+            DuelPreset = PlayerLoadoutPresets.Empty with { FabaoItemId = "item.fabao-dangmoling" } };
+        var saved = PlayerLoadoutPresets.Empty with { FabaoItemId = "item.fabao-sanshengjing" };
+        player.Loadout.Presets.Add(new(Guid.NewGuid(), "仅保存", saved));
+        var action = new QueuedActionState(Guid.NewGuid(), new(new ActionId("combat.hunt-qi-beast")), DateTimeOffset.UnixEpoch,
+            ActionQueueStatus.Running, 0, 1, 0, Participation: new ActionParticipationBinding(spec));
+        var state = player.ExportState() with { Actions = [action,
+            action with { Id = Guid.NewGuid(), Participation = null, FrozenLoadout = frozen }] };
+        foreach (var id in new[] { Fabao, frozen.BossPreset.FabaoItemId, frozen.DuelPreset.FabaoItemId,
+            self.FabaoItemId, self.BossLoadout.FabaoItemId, self.DuelLoadout.FabaoItemId })
+            Assert.Equal(1, EnhancementRules.CountEquipped(state, id, 0));
+        Assert.Equal(0, EnhancementRules.CountEquipped(state, peer.FabaoItemId, 0));
+        Assert.Equal(0, EnhancementRules.CountEquipped(state, saved.FabaoItemId, 0));
+        Assert.Equal(1, EnhancementRules.CountEquipped(state with { Loadout = state.Loadout with { FabaoItemId = Fabao } }, Fabao, 0));
+        Assert.Throws<DomainException>(() => EnhancementRules.CountEquipped(state with
+            { Actions = [action with { Participation = new ActionParticipationBinding(spec.SessionId) }] }, Fabao, 0));
+    }
+
+    [Fact]
+    public async Task FrozenBossFabao_RejectsSellingLastCopyAfterReload_ButAllowsSurplus()
+    {
+        var id = Guid.NewGuid();
+        var frozen = PlayerLoadoutPresets.Empty with { BossPreset = PlayerLoadoutPresets.Empty with { FabaoItemId = Fabao } };
+        var repo = new FakeRepository(id, p => p.Progression.RealmLevel = 43, frozen);
+        await using var runtime = EcsRuntimeFactory.Create(repo, new EquipmentAssets(id, 2), new NoopEconomy(),
+            GameDataCatalog.LoadEmbedded(), marketRuntime: MarketVariantTests.UnstartedMarket());
+        static JsonElement Sell(int quantity) => JsonSerializer.SerializeToElement(new
+            { orderId = Guid.NewGuid(), itemId = Fabao, side = "sell", price = 6000, quantity });
+        var all = await runtime.ExecuteAsync(id, "market.place", Sell(2), 0, Guid.NewGuid());
+        Assert.Equal("ITEM_EQUIPPED", all.Code);
+        Assert.Equal("", all.Snapshot.State.Loadout.FabaoItemId);
+        var spare = await runtime.ExecuteAsync(id, "market.place", Sell(1), 0, Guid.NewGuid());
+        Assert.Equal("MARKET_UNAVAILABLE", spare.Code);
+    }
+
+    [Fact]
+    public async Task FabaoConfigure_RequiresHeldItem_AndReservesItUntilUnequipped()
+    {
+        var id = Guid.NewGuid();
+        var data = GameDataCatalog.LoadEmbedded();
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(id, p => p.Progression.RealmLevel = FabaoRules.UnlockLevel),
+            new EquipmentAssets(id), new NoopEconomy(), data, marketRuntime: MarketVariantTests.UnstartedMarket());
+        static JsonElement Configure(string fabaoItemId) => JsonSerializer.SerializeToElement(new
+        {
+            fabaoItemId, jindanThreshold = -1, fabaoThreshold = 67.5, fabaoEnabled = false, fabaoMana = 9999
+        });
+        var unheld = await runtime.ExecuteAsync(id, "fabao.configure", Configure("item.fabao-xuanbingzhu"), 0, Guid.NewGuid());
+        Assert.False(unheld.Success);
+        var worn = await runtime.ExecuteAsync(id, "fabao.configure", Configure(Fabao), 0, Guid.NewGuid());
+        Assert.True(worn.Success, worn.Message);
+        var snapshot = ProtocolSnapshotMapper.ToSnapshot(worn.Snapshot, data.Fingerprint, data);
+        Assert.Equal(new FabaoDto(Fabao, -1, 67.5, false, 0, 0, 0, FabaoRules.MaxMana(Fabao)), snapshot.Fabao);
+        var discard = JsonSerializer.SerializeToElement(new { itemId = Fabao, quantity = 1 });
+        var blocked = await runtime.ExecuteAsync(id, "item.discard", discard, 0, Guid.NewGuid());
+        Assert.Equal("ITEM_EQUIPPED", blocked.Code);
+        var sell = JsonSerializer.SerializeToElement(new { orderId = Guid.NewGuid(), itemId = Fabao, side = "sell", price = 6000, quantity = 1 });
+        var order = await runtime.ExecuteAsync(id, "market.place", sell, 0, Guid.NewGuid());
+        Assert.Equal("ITEM_EQUIPPED", order.Code);
+        var rejection = await Assert.ThrowsAsync<DomainException>(async () => await runtime.PlaceMarketOrderAsync(new(
+            OrderId.New(), new PlayerId(id), new(new ItemId(Fabao)), Domain.Market.MarketSide.Sell,
+            6000, 1, DateTimeOffset.UtcNow, new IdempotencyKey($"test:{Guid.NewGuid():N}"))));
+        Assert.Contains("已装备", rejection.Message);
+        var removed = await runtime.ExecuteAsync(id, "fabao.configure", Configure(""), 0, Guid.NewGuid());
+        Assert.True(removed.Success, removed.Message);
+        var delta = ProtocolSnapshotMapper.BuildDelta(removed.Snapshot, data.Fingerprint, data,
+            removed.Snapshot.TouchedSections, snapshot.Sections.ToDictionary(s => s.Section, s => s.Checksum),
+            snapshot.Assets, out _, out _);
+        var wire = JsonSerializer.SerializeToElement(delta, ProtocolJson.Options);
+        Assert.Equal("", wire.GetProperty("fabao").GetProperty("fabaoItemId").GetString());
+        var allowed = await runtime.ExecuteAsync(id, "item.discard", discard, 0, Guid.NewGuid());
+        Assert.True(allowed.Success, allowed.Message);
+    }
+
     [Fact]
     public async Task LoadoutReplace_UnderleveledNewEquipment_Rejected()
     {
@@ -106,11 +195,18 @@ public sealed class LoadoutRealmRequirementTests
     {
         private readonly PlayerStateBundle _bundle;
 
-        public FakeRepository(Guid playerId, Action<PlayerAggregate>? configure = null)
+        public FakeRepository(Guid playerId, Action<PlayerAggregate>? configure = null, PlayerLoadoutPresetConfig? frozen = null)
         {
             var aggregate = PlayerAggregate.Create(new PlayerId(playerId), AccountId.New(), "境界测试", DateTimeOffset.UnixEpoch, "catalog-a");
             configure?.Invoke(aggregate);
             var state = aggregate.ExportState();
+            if (frozen is not null)
+                state = state with
+                {
+                    Settings = state.Settings with { QueuePaused = true },
+                    Actions = [new(Guid.NewGuid(), new(new ActionId("combat.hunt-qi-beast")), DateTimeOffset.UnixEpoch,
+                        ActionQueueStatus.Running, 0, 1, 0, FrozenLoadout: frozen)]
+                };
             var writes = Domain.Persistence.SectionCodec.EncodeAggregateFull(state, DateTimeOffset.UtcNow);
             var sections = writes.ToDictionary(
                 w => w.SectionKind,
@@ -128,7 +224,7 @@ public sealed class LoadoutRealmRequirementTests
             ValueTask.FromResult(new FlushBatchResult(0, 0, 0, TimeSpan.Zero));
     }
 
-    private sealed class EquipmentAssets(Guid playerId) : IAssetBalanceRepository
+    private sealed class EquipmentAssets(Guid playerId, int fabaoCount = 1) : IAssetBalanceRepository
     {
         public ValueTask<IReadOnlyList<AssetBalanceRecord>> LoadBalancesAsync(Guid id, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>(
@@ -136,6 +232,7 @@ public sealed class LoadoutRealmRequirementTests
                 new AssetBalanceRecord(playerId, "equipment.qingfeng-sword", string.Empty, 1, 0),
                 new AssetBalanceRecord(playerId, "equipment.xuantie-sword", string.Empty, 1, 0),
                 new AssetBalanceRecord(playerId, "equipment.pogang-sword", string.Empty, 1, 0),
+                new AssetBalanceRecord(playerId, Fabao, string.Empty, fabaoCount, 0),
             ]);
     }
 

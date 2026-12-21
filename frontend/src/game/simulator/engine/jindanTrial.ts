@@ -121,7 +121,8 @@ export function refreshDebuffs(unit: CombatantState, at: number) {
   for (const buff of [...unit.buffs]) {
     if (!isDebuff(buff)) continue
     const id = baseBuffId(buff.buffId)
-    const duration = id === BuffIds.Yehuo ? 10 : id === BuffIds.Leiyin ? 15 : id === BuffIds.Guiji ? 3 : id === BuffIds.Ranhun ? 5 : 8
+    const duration = id === 'buff.xuanyun' ? 1 : id === 'buff.bingdong' ? 2 : id === 'buff.jiansu' || id === BuffIds.Ranhun ? 5
+      : id === BuffIds.Yehuo ? 10 : id === BuffIds.Leiyin ? 15 : id === BuffIds.Guiji ? 3 : 8
     unit.setBuff({ ...buff, stacks: Math.min(id === BuffIds.Guiji ? 1 : id === BuffIds.Suiyun ? 50 : 99, buff.stacks + 1),
       expiresAtSeconds: Math.max(buff.expiresAtSeconds, at + duration) })
   }

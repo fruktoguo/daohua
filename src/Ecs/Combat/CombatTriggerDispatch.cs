@@ -150,7 +150,9 @@ public static class CombatTriggerSurface
     {
         // 能力掩码与 Struct 组件在同一处原子更新，派发阶段直接按掩码校验，无需逐击查询组件存在性。
         var inbox = entity.GetComponent<CombatTriggerInboxComponent>()!;
-        inbox.HitCapabilities = SyncMarker<OnHitLeechComponent>(entity, unit.Stats.Effects.HpDrainPoints > 0,
+        inbox.HitCapabilities = SyncMarker<OnHitLeechComponent>(entity, unit.Stats.Effects.HpDrainPoints > 0
+                || unit.Skills.Any(static slot => DeterministicCombatEngine.AbilityText(slot.Ability, "id") == "ability.zhuyingjue")
+                || unit.BuffStacks("buff.zhuyingjue") > 0,
                 CombatHitConsumers.OnHitLeechSystem)
             | SyncMarker<ManaLeechComponent>(entity, unit.Stats.Effects.MpDrainPoints > 0, CombatHitConsumers.ManaLeechSystem)
             // 「负岳」等战内 Buff 可在战中动态授予反伤，故订阅常驻，实际点数由系统读取实时有效面板。

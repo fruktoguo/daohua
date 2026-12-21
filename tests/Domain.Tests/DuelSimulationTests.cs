@@ -154,6 +154,38 @@ public sealed class DuelSimulationTests
         Assert.Equal(AbilityExpCurve.MaxLevel, AbilityExpCurve.LevelFor(1e12));
     }
 
+    [Fact]
+    public void 真实斗法按回放进度回写本人的双槽而非预支整场余额()
+    {
+        var catalog = CreateCatalog();
+        var duelId = Guid.NewGuid();
+        var (player, _) = PreparePendingSeeker(catalog, "甲", p =>
+        {
+            p.Progression.RealmLevel = FabaoRules.UnlockLevel;
+            p.Progression.Jindan.RecordGrade(JindanRules.PathQisha, 1, out _);
+            p.ConfigureFabao("item.fabao-wanjianxia", -1, 0, false);
+        });
+        var (other, _) = PreparePendingSeeker(catalog, "乙");
+        player.Resources.JindanMana = 12;
+        player.Resources.FabaoMana = 100;
+        Assert.True(player.TryReserveDuel(duelId, NowUnix()));
+        var stats = CombatantStats.Create(100000, 1, 0, 2) with { MaxManapoints = 5000, MpRegen = 10 };
+        var a = player.BuildDuelMirror(catalog) with { Stats = stats };
+        var b = other.BuildDuelMirror(catalog) with { Stats = stats };
+        Assert.Equal(12, a.JindanMana);
+        Assert.Equal(100, a.FabaoMana);
+        Assert.True(a.MaxJindanMana > 22);
+        var script = DuelScriptEngine.Resolve(a, b, 42, catalog.Duel with { MaxDuelSeconds = 8 });
+        player.AttachDuel(DuelPlaybackState.ForViewer(script, duelId.ToString("N"), a, b, true));
+        var start = player.LastSimulatedAt;
+        SimulationEngine.AdvanceTo(player, start.AddSeconds(1.5), catalog);
+        Assert.Equal(600, player.Resources.FabaoMana);
+        Assert.Equal(12, player.Resources.JindanMana);
+        SimulationEngine.AdvanceTo(player, start.AddSeconds(5.5), catalog);
+        Assert.Equal(2600, player.Resources.FabaoMana);
+        Assert.Equal(22, player.Resources.JindanMana);
+    }
+
     /// <summary>撮合剧本全流程：双方挂载同一份剧本，发起方胜利缴获对方暂存物品，败方进一小时冷却。</summary>
     [Fact]
     public void ResolvedDuelTransfersStagedItemsAndAppliesDefeatCooldown()

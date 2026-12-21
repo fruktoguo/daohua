@@ -341,6 +341,8 @@ function mapExpeditionDuel(value: unknown, actionId: string): ExpeditionDuel | n
         atSeconds: finiteNumber(duelEvent.atSeconds, `${label}.atSeconds`),
         actionDurationSeconds: duelEvent.actionDurationSeconds == null ? null
           : finiteNumber(duelEvent.actionDurationSeconds, `${label}.actionDurationSeconds`),
+        ...(duelEvent.jindanManaAfter != null && { jindanManaAfter: finiteNumber(duelEvent.jindanManaAfter, 'duel.jindanManaAfter') }),
+        ...(duelEvent.fabaoManaAfter != null && { fabaoManaAfter: finiteNumber(duelEvent.fabaoManaAfter, 'duel.fabaoManaAfter') }),
         attackerIsInitiator: booleanValue(duelEvent.attackerIsInitiator),
         targetIsInitiator: booleanValue(duelEvent.targetIsInitiator),
         attackerUnitIndex: duelEvent.attackerUnitIndex === undefined || duelEvent.attackerUnitIndex === null
@@ -507,6 +509,22 @@ function mapPendingActionKind(value: unknown, label: string): CombatPendingActio
   return enumValue(value, ['attack', 'cast', 'idle'] as const, label)
 }
 
+function mapSummons(value: unknown) {
+  if (value == null) return undefined
+  if (!Array.isArray(value)) throw new Error('召唤物列表无效。')
+  return value.map(entry => {
+    const row = requiredObject(entry, 'summon')
+    return {
+      id: identifierValue(row.id, 'summon.id'), name: identifierValue(row.name, 'summon.name'),
+      sourceId: identifierValue(row.sourceId, 'summon.sourceId'), sideIndex: finiteInteger(row.sideIndex, 'summon.sideIndex'),
+      expiresAtSeconds: finiteNumber(row.expiresAtSeconds, 'summon.expiresAtSeconds'),
+      hitpoints: finiteNumber(row.hitpoints, 'summon.hitpoints'), maxHitpoints: finiteNumber(row.maxHitpoints, 'summon.maxHitpoints'),
+      manapoints: finiteNumber(row.manapoints, 'summon.manapoints'), maxManapoints: finiteNumber(row.maxManapoints, 'summon.maxManapoints'),
+      shield: finiteNumber(row.shield, 'summon.shield'), buffs: mapCombatBuffs(row.buffs, 'summon.buffs'),
+    }
+  })
+}
+
 function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
   const row = object(value)
   if (Object.keys(row).length === 0) throw new Error(`行动 ${actionId} 的战斗远征载荷无效。`)
@@ -582,6 +600,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
         attributes: enemy.attributes === null || enemy.attributes === undefined
           ? null
           : mapCombatAttributes(enemy.attributes, `${label}.attributes`),
+        summons: mapSummons(enemy.summons),
         buffs: mapCombatBuffs(enemy.buffs, `${label}.buffs`),
       }
     })
@@ -605,6 +624,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
           maxHitpoints: ally.maxHitpoints === null || ally.maxHitpoints === undefined
             ? null
             : finiteNumber(ally.maxHitpoints, `${label}.maxHitpoints`),
+          ...(ally.maxJindanMana != null && mapFabaoResources(ally)),
           maxManapoints: ally.maxManapoints === null || ally.maxManapoints === undefined
             ? null
             : finiteNumber(ally.maxManapoints, `${label}.maxManapoints`),
@@ -629,6 +649,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
           // 开打冻结功法槽与已穿戴装备与 attributes 同帧一次性交付，未观察时缺省。
           skills: mapUnitSkillSlots(ally.skills, `${label}.skills`),
           equipment: mapEquippedItems(ally.equipment, `${label}.equipment`),
+          summons: mapSummons(ally.summons),
           buffs: mapCombatBuffs(ally.buffs, `${label}.buffs`),
         }
       })
@@ -658,6 +679,8 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
     playerRespawnWaitingUntilSeconds,
     waveNumber,
     playerThreat,
+    playerSummons: mapSummons(row.playerSummons),
+    playerFabao: row.playerFabao == null ? undefined : mapFabao(row.playerFabao),
     playerBuffs: mapCombatBuffs(row.playerBuffs, `行动 ${actionId} 的 playerBuffs`),
     encounterId,
     dungeonId: optionalString(row.dungeonId, `行动 ${actionId} 的 dungeonId`),
@@ -1084,6 +1107,34 @@ function mapTriggers(value: unknown): CombatTrigger[] {
   })
 }
 
+function mapFabaoConfig(row: JsonObject) {
+  const threshold = (value: unknown) => {
+    const n = finiteNumber(value, 'fabao.threshold', -1)
+    if ((n < 0 && n !== -1) || n > 100) throw new Error('储灵条件无效。')
+    return n
+  }
+  if (typeof row.fabaoItemId !== 'string' || typeof row.fabaoEnabled !== 'boolean') throw new Error('法宝配置无效。')
+  return {
+    fabaoItemId: row.fabaoItemId, fabaoEnabled: row.fabaoEnabled,
+    jindanThreshold: threshold(row.jindanThreshold), fabaoThreshold: threshold(row.fabaoThreshold),
+  }
+}
+
+function mapFabaoResources(row: JsonObject) {
+  return {
+    fabaoItemId: stringValue(row.fabaoItemId),
+    jindanMana: finiteNumber(row.jindanMana, 'fabao.jindanMana'),
+    maxJindanMana: finiteNumber(row.maxJindanMana, 'fabao.maxJindanMana'),
+    fabaoMana: finiteNumber(row.fabaoMana, 'fabao.fabaoMana'),
+    maxFabaoMana: finiteNumber(row.maxFabaoMana, 'fabao.maxFabaoMana'),
+  }
+}
+
+function mapFabao(value: unknown) {
+  const row = requiredObject(value, 'fabao')
+  return { ...mapFabaoResources(row), ...mapFabaoConfig(row) }
+}
+
 function mapPresets(value: unknown): LoadoutPreset[] {
   if (value == null) return []
   if (!Array.isArray(value)) throw new Error('配装预设载荷必须是数组。')
@@ -1113,6 +1164,7 @@ function mapPresets(value: unknown): LoadoutPreset[] {
         }),
         abilityTriggers: mapAbilityTriggers(config.abilityTriggers, 'preset.abilityTriggers'),
         consumableTriggers: mapAbilityTriggers(config.consumableTriggers, 'preset.consumableTriggers'),
+        ...mapFabaoConfig(config),
         jindanPathId: optionalString(config.jindanPathId, 'preset.jindanPathId'),
       },
     }
@@ -1707,6 +1759,7 @@ export async function decodePlayerSnapshotDto(
   const avatarId = optionalString(settings.avatar, 'settings.avatar') ?? undefined
   return {
     playerId: dto.playerId,
+    ...(dto.fabao != null && { fabao: mapFabao(dto.fabao) }),
     name,
     account,
     sequenceId,
@@ -1854,6 +1907,7 @@ export async function decodePlayerSnapshotDeltaDto(
   const serverTime = seconds(simulatedAt)
   const patch: PlayerPatch & SnapshotAvatarUpdate = {
     playerId: dto.playerId,
+    ...(dto.fabao != null && { fabao: mapFabao(dto.fabao) }),
     version: stateVersion,
     serverTimeUnixSeconds: serverTime,
     serverTimeUnixMilliseconds: serverTime * 1000,

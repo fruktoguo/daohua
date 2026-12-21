@@ -8,7 +8,7 @@ export function battlePace(seconds: number) {
 }
 
 function initialSide({ hp, mp }: Fighter) {
-  return { hp, mp, shield: 0, damage: 0, healing: 0, critical: 0, dodged: 0, buffs: [] as (VisibleBuff & { duration: number })[],
+  return { hp, mp, jindanMana: undefined as number | undefined, fabaoMana: undefined as number | undefined, shield: 0, damage: 0, healing: 0, critical: 0, dodged: 0, buffs: [] as (VisibleBuff & { duration: number })[],
     castEnd: 0, castStart: 0, castingId: '', itemId: '', itemUntil: 0 }
 }
 
@@ -101,9 +101,14 @@ function shieldTracker() {
 export function resolveBattleEvents(events: ArenaEvent[]): BattleLine[] {
   const initial = () => ({ buffs: [] as VisibleBuff[], shield: shieldTracker(), hp: undefined as number | undefined,
     cost: undefined as BattleLine | undefined })
-  const a = initial(), b = initial()
+  const units = new Map<string, ReturnType<typeof initial>>()
+  function unit(side: boolean, index = 0) {
+    const key = `${side}:${index}`
+    if (!units.has(key)) units.set(key, initial())
+    return units.get(key)!
+  }
   return events.map((e, index) => {
-    const source = e.fromA ? a : b, target = e.toA ? a : b
+    const source = unit(e.fromA, e.attackerUnitIndex), target = unit(e.toA, e.targetUnitIndex)
     const kind = eventKind(events, index)
     const line: BattleLine = { ...e, kind }
     if (e.abilityNameOverride || (!e.kind && e.abilityId === 'ability.zhanyu'
@@ -126,8 +131,7 @@ export function resolveBattleEvents(events: ArenaEvent[]): BattleLine[] {
     if (source !== target) source.shield.observe(line, true)
     target.shield.observe(line, false)
     if (events[index + 1]?.time !== e.time) {
-      a.shield.flush()
-      b.shield.flush()
+      for (const state of units.values()) state.shield.flush()
     }
     target.hp = e.hp
     return line
@@ -152,8 +156,11 @@ export function battleTimeline(a: Fighter, b: Fighter, game: ArenaGame) {
   for (const event of game.events) {
     const last = frames[frames.length - 1]
     const frame = { a: { ...last.a }, b: { ...last.b } }
-    const source = event.fromA ? frame.a : frame.b
-    const target = event.toA ? frame.a : frame.b
+    // 召唤物与本体同阵营但不共享血蓝、护盾或状态。
+    const source = event.attackerUnitIndex ? { ...(event.fromA ? frame.a : frame.b) } : event.fromA ? frame.a : frame.b
+    const target = event.targetUnitIndex ? { ...(event.toA ? frame.a : frame.b) } : event.toA ? frame.a : frame.b
+    if (event.jindanManaAfter != null) target.jindanMana = event.jindanManaAfter
+    if (event.fabaoManaAfter != null) target.fabaoMana = event.fabaoManaAfter
     source.mp = event.sourceMp
     source.shield = event.sourceShield
     source.healing += event.healing

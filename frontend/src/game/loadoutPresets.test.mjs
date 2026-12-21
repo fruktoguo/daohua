@@ -17,6 +17,7 @@ describe('loadoutPresets', () => {
       ['equipment.coat', { slot: 'armor' }],
     ])
     const captured = captureCurrentLoadoutPresetConfig({
+      fabao: { fabaoItemId: 'item.fabao-sanshengjing', fabaoEnabled: false, jindanThreshold: -1, fabaoThreshold: 25, fabaoMana: 850 },
       combat: {
         staminaLevel: 1,
         meridiansLevel: 1,
@@ -62,6 +63,11 @@ describe('loadoutPresets', () => {
       availableEquipmentQuantity: (itemId) => (itemId === 'equipment.coat' ? 0 : 1),
     })
 
+    assert.equal(captured.fabaoItemId, 'item.fabao-sanshengjing')
+    assert.equal(captured.jindanThreshold, -1)
+    assert.equal(captured.fabaoEnabled, false)
+    assert.ok(!('fabaoMana' in captured))
+    assert.equal(arePresetConfigsEqual(captured, { ...captured, fabaoThreshold: 60 }), false)
     assert.deepEqual(captured.equipment, [{ slot: 'weapon', itemId: 'equipment.blade', enhancementLevel: 3 }])
     assert.deepEqual(captured.abilitySlots, ['ability.internal-1', 'ability.spell-1', 'item.talisman.fire', null, null])
     assert.deepEqual(captured.traitIds, ['trait.fufatianming'])

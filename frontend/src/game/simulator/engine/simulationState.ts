@@ -493,6 +493,7 @@ export interface ActionConsumableSlot {
 }
 
 export interface ActionParticipantSnapshot {
+  fabao?: import('../../fabaoTypes').FabaoState
   playerId: string
   displayName: string
   realmLevel: number

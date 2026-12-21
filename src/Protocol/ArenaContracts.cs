@@ -8,6 +8,9 @@ public sealed record ArenaEventDto(double Time, bool FromA, bool ToA, double Dam
     bool Sync, ArenaBuffDto[]? Buffs, double? EffectiveDamageAfter, double? CastEnd, string? CastingId)
 {
     // 公开事件明细。未记录的数值与实际为零的结算不同，不由接收方补算。
+    // 阵营内 0 为本体，召唤物另占下标，回放不得把它们的资源变化写到本体。
+    public int AttackerUnitIndex { get; init; }
+    public int TargetUnitIndex { get; init; }
     public string? Kind { get; init; }
     public string? DamageKind { get; init; }
     public string? AbilityNameOverride { get; init; }
@@ -15,6 +18,8 @@ public sealed record ArenaEventDto(double Time, bool FromA, bool ToA, double Dam
     public bool Parried { get; init; }
     public double? ManaDrained { get; init; }
     public double? ManaRestored { get; init; }
+    public double? JindanManaAfter { get; init; }
+    public double? FabaoManaAfter { get; init; }
     public double? HpCost { get; init; }
     public double? HpLost { get; init; }
     public double? ShieldAbsorbed { get; init; }

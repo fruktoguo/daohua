@@ -35,7 +35,12 @@ public sealed record ActionParticipationMemberSettlement(
     double? TiliUpdatedAtUnixSeconds = null,
     PlayerLoadoutPresetApplication? OpeningLoadout = null,
     double DuelCooldownUntil = 0,
-    DuelBattleRecordDocument? DuelRecord = null);
+    DuelBattleRecordDocument? DuelRecord = null,
+    double JindanMana = 0,
+    double FabaoMana = 0);
+
+/// <summary>每个成员仅有一笔余额，波间、斗法回放和切换预设时不依赖开场定格值。</summary>
+public readonly record struct SessionMemberMana(double JindanMana, double FabaoMana);
 
 /// <summary>
 /// 队伍会话的恢复检查点：冻结输入与唯一远征态共同恢复战斗，成员不持有可执行副本。
@@ -53,6 +58,7 @@ public sealed record ActionParticipationSessionDocument(
     IReadOnlyList<double> MemberRegenCarrySeconds,
     double CompletedRepeats,
     IReadOnlyList<CombatUnitStatDocument> CombatStats,
+    IReadOnlyList<SessionMemberMana> MemberMana,
     double? EndsAtUnixSeconds = null,
     IReadOnlyList<SessionConsumableSlot>? ConsumableLedger = null,
     ActionParticipationInventoryMode InventoryMode = ActionParticipationInventoryMode.Online,

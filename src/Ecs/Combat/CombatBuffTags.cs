@@ -306,6 +306,7 @@ internal static class CombatBuffTags
         var expires = CombatTraitRules.MergeBuffExpiry(existing?.ExpiresAtSeconds, write.At + 5);
         target.SetBuff(new CombatBuffState(CombatTraitRules.RanhunBuffId, expires, next, "燃烧", ResetOnWave: true,
             Effects: [new(BuffEffectChannel.FireSpellDamagePerSecond, 1)], SourceUnitId: write.Source!.Id));
+        FabaoCombat.ConvertBurn(target);
         return next;
     }
 

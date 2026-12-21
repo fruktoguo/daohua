@@ -373,11 +373,18 @@ export function validateAbility(ability: AbilityJson): void {
   )) {
     throw new SimulatorValidationError('双极转换仅支持阴或阳自身支援，不能混配其他效果。');
   }
+  const supportTarget = ability.id === 'ability.huanchaojia' || ability.id === 'ability.zhaoyingya' ? 'self'
+    : ability.id === 'ability.guilanyin' ? 'lowestHitpointsAlly' : null;
+  const offensive = maxHpDamageRatio > 0 || shieldDamageRatio > 0 || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.length > 0;
+  if (supportTarget && (target !== supportTarget || healing || ratio + flat > 0 || offensive)) {
+    throw new SimulatorValidationError('召唤或归澜印的支援目标无效，或混配了进攻与治疗效果。');
+  }
   const hasEffect =
+    supportTarget !== null ||
     ratio + flat > 0 ||
     healing ||
     convertsAttack ||
-    (!supportive && (maxHpDamageRatio > 0 || shieldDamageRatio > 0 || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.length > 0)) ||
+    (!supportive && offensive) ||
     (supportive && (threatGain > 0 || threatPoints > 0 || shieldMaxHpRatio > 0 || buffElements.length > 0));
   const invalidManaCost =
     ability.manaCost !== undefined &&
@@ -585,6 +592,12 @@ export function validateMember(
     profile.completedActions < 0
   ) {
     throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员基础数值无效。`);
+  }
+  const config = profile.fabao
+  if (!config || typeof config.fabaoItemId !== 'string' || typeof config.fabaoEnabled !== 'boolean' ||
+      (config.fabaoItemId !== '' && (profile.realmLevel < 43 || !config.fabaoItemId.startsWith('item.fabao-') || !gameData.items.has(config.fabaoItemId))) ||
+      ![config.jindanThreshold, config.fabaoThreshold].every(n => n === -1 || (Number.isFinite(n) && n >= 0 && n <= 100))) {
+    throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员法宝配置无效。`);
   }
   if (profile.realmLevel < 1) {
     throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员境界无效。`);

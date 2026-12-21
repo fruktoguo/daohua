@@ -136,6 +136,18 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                 if (unit.IsAlive && unit.BuffStacks("formation.xuesha") > 0)
                     dispatcher.Dispatch<ICombatXueshaUpkeepPhase>(host, context);
             }
+            if (secondTick && unit.IsAlive && unit.FabaoItemId.Length > 0)
+            {
+                // 开罩时若尚有本秒燃烧，改结算同拍甘露；原有甘露已跳，只补 maxKeep 多出的部分。
+                var convert = unit.FabaoItemId == "item.fabao-bihuozhao" && unit.BuffStacks(CombatTraitRules.RanhunBuffId) > 0;
+                var dewBefore = convert ? unit.BuffStacks("buff.ganlu") : 0;
+                FabaoCombat.Tick(context.Encounter, unit);
+                if (convert && unit.BuffStacks("buff.ganlu") > dewBefore)
+                {
+                    context.BuffTick.HealPerSecond = unit.BuffStacks("buff.ganlu") - dewBefore;
+                    dispatcher.Dispatch<ICombatBuffHealTickPhase>(host, context);
+                }
+            }
             RecordPeriodic(context.Encounter.ActionRecorder, context.EffectAt, in context.BuffTick);
             if (regenTick && CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XueqihuadunTraitId))
                 dispatcher.Dispatch<ICombatXueqihuadunTickPhase>(host, context);
@@ -383,7 +395,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
         {
             var amount = trial.PeriodicTrueDamageEvery5Seconds;
             var playerSettled = CombatDamageSettlement.Apply(encounter, cloud, player, amount,
-                accumulateXuyi: false, bypassShield: true, countQingtian: false, isDirectHit: false);
+                accumulateXuyi: false, bypassShield: true, countQingtian: false, isDirectHit: false, elemental: false);
             if (playerSettled.Damage > 0)
             {
                 encounter.StatsBook?.RecordHit(cloud, player, CombatDamageKind.True, playerSettled.Damage, 0, trial.PathId);
@@ -405,7 +417,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
             if (cloud.IsAlive)
             {
                 var cloudSettled = CombatDamageSettlement.Apply(encounter, player, cloud, amount,
-                    accumulateXuyi: false, bypassShield: true, countQingtian: false, isDirectHit: false);
+                    accumulateXuyi: false, bypassShield: true, countQingtian: false, isDirectHit: false, elemental: false);
                 if (cloudSettled.Damage > 0)
                 {
                     encounter.StatsBook?.RecordHit(player, cloud, CombatDamageKind.True, cloudSettled.Damage, 0, trial.PathId);
@@ -487,7 +499,8 @@ internal sealed class CombatBuffRecoverySystem : CombatBuffEffectSystem, ICombat
         if (mp != 0)
         {
             var mpBefore = unit.Manapoints;
-            unit.Manapoints = Math.Clamp(unit.Manapoints + mp, 0, unit.Stats.MaxManapoints);
+            if (mp > 0) FabaoResources.Recover(unit, mp);
+            else unit.Manapoints = Math.Max(0, unit.Manapoints + mp);
             if (unit.Manapoints > mpBefore)
                 context.BuffTick.ManaRestored += unit.Manapoints - mpBefore;
         }
@@ -554,6 +567,7 @@ internal sealed class CombatTianleiUpkeepSystem : CombatBuffEffectSystem, IComba
         var before = unit.Manapoints;
         unit.Manapoints = Math.Max(0, unit.Manapoints - unit.Stats.MaxManapoints * 0.01);
         context.BuffTick.TianleiUpkeep = before - unit.Manapoints;
+        FabaoCombat.OnManaSpent(unit, context.BuffTick.TianleiUpkeep);
     }
 }
 

@@ -73,8 +73,8 @@ public sealed record DuelAdvanceOptions(bool MatchingEnabled);
 /// <param name="AttackerManapointsAfter">出手方在事件结算后的剩余灵力（manaCost 起手预扣、汲取与回复均已入账）。</param>
 /// <param name="TargetManapointsAfter">受击方在事件结算后的剩余灵力。</param>
 /// <param name="AbilityNameOverride">施放切态显示名覆写；为空时按 AbilityId 查真源名称。</param>
-/// <param name="AttackerUnitIndex">出手方在其所属阵营名单中的下标（0..4；1v1 恒为 0）。</param>
-/// <param name="TargetUnitIndex">受击方在其所属阵营名单中的下标（0..4；1v1 恒为 0）。</param>
+/// <param name="AttackerUnitIndex">出手方在其所属阵营名单中的下标（玩家在前，召唤物在后）。</param>
+/// <param name="TargetUnitIndex">受击方在其所属阵营名单中的下标（玩家在前，召唤物在后）。</param>
 public sealed record DuelScriptEvent(
     double AtSeconds,
     bool AttackerIsInitiator,
@@ -98,6 +98,18 @@ public sealed record DuelScriptEvent(
     /// <summary>动作排定时的总时长（秒）；0 为衍生事件，null 为未记录。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? ActionDurationSeconds { get; init; }
+
+    /// <summary>仅目标本人资源同步帧携带双槽余额；弃战时不得提前兑现尚未播放的变化。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? JindanManaAfter { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FabaoManaAfter { get; init; }
+
+    public void ApplyDuelMana(PlayerResourceState resources)
+    {
+        if (JindanManaAfter is { } jindan) resources.JindanMana = jindan;
+        if (FabaoManaAfter is { } fabao) resources.FabaoMana = fabao;
+    }
 
     /// <summary>竞技场观战投影：资源同步帧不代表普通攻击。</summary>
     [JsonIgnore]
@@ -267,7 +279,10 @@ public sealed record DuelPlaybackState(
         && Enum.IsDefined(ViewerOutcome)
         && double.IsFinite(DurationSeconds) && DurationSeconds > 0
         && Events is not null && Events.Count <= 200_000
-        && Events.All(frame => frame is not null && (frame.ActionDurationSeconds is not { } seconds
+        && Events.All(frame => frame is not null
+            && (frame.JindanManaAfter is not { } jindan || double.IsFinite(jindan) && jindan >= 0)
+            && (frame.FabaoManaAfter is not { } fabao || fabao is >= 0 and <= FabaoRules.Capacity)
+            && (frame.ActionDurationSeconds is not { } seconds
             || double.IsFinite(seconds) && seconds >= 0))
         && SelfStagedSnapshot is not null && OpponentStagedSnapshot is not null
         && OpponentStats is not null
@@ -388,4 +403,11 @@ public sealed record DuelCombatant(
     IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null,
     IReadOnlyDictionary<string, double>? ItemBalances = null,
     IReadOnlyList<ActiveBuff>? ExternalBuffs = null,
-    double SnapshotAtUnixSeconds = 0);
+    double SnapshotAtUnixSeconds = 0,
+    double JindanMana = 0,
+    double MaxJindanMana = 0,
+    double FabaoMana = 0,
+    string FabaoItemId = "",
+    double JindanThreshold = 50,
+    double FabaoThreshold = 60,
+    bool FabaoEnabled = true);

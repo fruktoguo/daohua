@@ -281,7 +281,8 @@ public static class DeterministicCombatEngine
         // 技能命中的 AttackPower 已在出手构造时并入技能增幅与倍率，此处不再二次乘算。
         // 技能命中沿用出手时构造的 AttackPower（已含倍率），仅叠加战内 Buff 的攻击力加成。
         var rawDamage = abilityId is null
-            ? attackEffective.AttackPower * PercentValue.Multiplier(attackEffective.BasicAttackBonusPoints, PercentCurveMode.Linear)
+            ? (attackEffective.AttackPower + (context.Attacker.SummonSourceId == "item.fabao-sanshengjing" ? attackEffective.SpellAttack * 0.5 : 0))
+                * PercentValue.Multiplier(attackEffective.BasicAttackBonusPoints, PercentCurveMode.Linear)
             : context.FinalSkillPower ? attack.AttackPower
                 : attack.AttackPower + context.Attacker.BuffTotal(BuffEffectChannel.AttackPower);
         context.RawDamage = rawDamage;
@@ -296,7 +297,7 @@ public static class DeterministicCombatEngine
             {
                 CombatElement.Metal => attack.MetalDamageBonusPoints,
                 CombatElement.Wood => attack.WoodDamageBonusPoints,
-                CombatElement.Water => attack.WaterDamageBonusPoints,
+                CombatElement.Water => attackEffective.WaterDamageBonusPoints,
                 CombatElement.Fire => attack.FireDamageBonusPoints,
                 CombatElement.Earth => attack.EarthDamageBonusPoints,
                 _ => 0

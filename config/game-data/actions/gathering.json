@@ -372,5 +372,315 @@
         "aspect": "agility"
       }
     ]
+  },
+  {
+    "id": "explore.gather-chaosheng-zao",
+    "name": "采集 潮生藻",
+    "description": "在逆潮渡采集潮生藻。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 43,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.nichao-du"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.chaosheng-zao",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
+  },
+  {
+    "id": "explore.gather-huohuan-sha",
+    "name": "采集 火浣纱",
+    "description": "在赤陶海窑采集火浣纱。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 44,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.chitao-haiyao"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.huohuan-sha",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
+  },
+  {
+    "id": "explore.mine-chenxing-jingsha",
+    "name": "开采 沉星镜砂",
+    "description": "在沉星镜廊开采沉星镜砂。",
+    "type": "exploration",
+    "technique": "mining",
+    "level": 44,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.chenxing-jinglang"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.chenxing-jingsha",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "attack"
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "stamina"
+      }
+    ]
+  },
+  {
+    "id": "explore.gather-jingxu-cao",
+    "name": "采集 鲸须草",
+    "description": "在倒悬鲸庭采集鲸须草。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 47,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.daoxuan-jingting"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.jingxu-cao",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
+  },
+  {
+    "id": "explore.mine-zhenhai-xuantie",
+    "name": "开采 镇海玄铁",
+    "description": "在镇海锁台开采镇海玄铁。",
+    "type": "exploration",
+    "technique": "mining",
+    "level": 50,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.zhenhai-suotai"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.zhenhai-xuantie",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "attack"
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "stamina"
+      }
+    ]
+  },
+  {
+    "id": "explore.gather-rirong-cao",
+    "name": "采集 日绒草",
+    "description": "在拾光滩采集日绒草。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 49,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.shiguang-tan"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.rirong-cao",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
+  },
+  {
+    "id": "explore.gather-dengxin-teng",
+    "name": "采集 灯芯藤",
+    "description": "在千灯市采集灯芯藤。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 50,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.qiandeng-shi"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.dengxin-teng",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
+  },
+  {
+    "id": "explore.mine-ye-qingtong",
+    "name": "开采 夜青铜",
+    "description": "在巡夜长街开采夜青铜。",
+    "type": "exploration",
+    "technique": "mining",
+    "level": 51,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.xunye-changjie"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.ye-qingtong",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "attack"
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "stamina"
+      }
+    ]
+  },
+  {
+    "id": "explore.gather-wuying-tai",
+    "name": "采集 无影苔",
+    "description": "在无影巷采集无影苔。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 52,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.wuying-xiang"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.wuying-tai",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
+  },
+  {
+    "id": "explore.mine-rijing-sha",
+    "name": "开采 日精砂",
+    "description": "在望日台开采日精砂。",
+    "type": "exploration",
+    "technique": "mining",
+    "level": 53,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.wangri-tai"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.rijing-sha",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "attack"
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "stamina"
+      }
+    ]
+  },
+  {
+    "id": "explore.gather-fusang-zhi",
+    "name": "采集 扶桑枝",
+    "description": "在衔日宫采集扶桑枝。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 54,
+    "durationSeconds": 12,
+    "availableNodeIds": [
+      "node.xianri-gong"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fusang-zhi",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
   }
 ]

@@ -1,6 +1,7 @@
 export interface Fighter { id:string; name:string; avatar:string; realm:string; score:number; hp:number; mp:number }
 export type ArenaEventKind = 'basic' | 'skill' | 'item' | 'passive' | 'periodic' | 'reflect' | 'hpDrain' | 'mpDrain' | 'hpCost' | 'sync' | 'unknown'
 export interface ArenaEvent {
+  attackerUnitIndex?: number; targetUnitIndex?: number; jindanManaAfter?: number | null; fabaoManaAfter?: number | null
   kind?:ArenaEventKind|null; damageKind?:'physical'|'spell'|'true'|null; abilityNameOverride?:string|null
   break?:boolean; parried?:boolean; manaDrained?:number|null; manaRestored?:number|null
   hpCost?:number|null; hpLost?:number|null; shieldAbsorbed?:number|null

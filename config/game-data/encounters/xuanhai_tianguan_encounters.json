@@ -1,0 +1,148 @@
+[
+  {
+    "id": "encounter.nichao-du",
+    "name": "逆水争渡",
+    "minBudget": 120,
+    "maxBudget": 120,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.chaojia-xie",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 120,
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.chitao-haiyao",
+    "name": "窑火不熄",
+    "minBudget": 120,
+    "maxBudget": 210,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.chaojia-xie",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.xiantan-ya",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 210,
+    "eliteEnemyIds": [
+      "enemy.danyao-huochi"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.chenxing-jinglang",
+    "name": "镜里行军",
+    "minBudget": 120,
+    "maxBudget": 210,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.chaojia-xie",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.liuli-jinge",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 210,
+    "eliteEnemyIds": [
+      "enemy.baojing-jiaoren"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.daoxuan-jingting",
+    "name": "鲸背翻舟",
+    "minBudget": 120,
+    "maxBudget": 240,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.chaojia-xie",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.tuobei-yao",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 240,
+    "bossEnemyIds": [
+      "enemy.fuyue-jing"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.zhenhai-suotai",
+    "name": "百锁争鸣",
+    "minBudget": 180,
+    "maxBudget": 240,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.suohai-jianyong",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.xiantan-ya",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.liuli-jinge",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 240,
+    "eliteEnemyIds": [
+      "enemy.danyao-huochi",
+      "enemy.baojing-jiaoren",
+      "enemy.sisuo-lishi"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.fenghai-yan",
+    "name": "天海落印",
+    "minBudget": 180,
+    "maxBudget": 300,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.suohai-jianyong",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.tuobei-yao",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 300,
+    "eliteEnemyIds": [
+      "enemy.sisuo-lishi"
+    ],
+    "bossEnemyIds": [
+      "enemy.cangming-yinzhu"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  }
+]

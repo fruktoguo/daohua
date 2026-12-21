@@ -1,3 +1,5 @@
+import type { FabaoConfig, FabaoResources, FabaoState } from './fabaoTypes'
+export type { FabaoConfig, FabaoResources, FabaoState } from './fabaoTypes'
 import type { BuffEffectEntry } from './buffChannels'
 import {
   CASTING_ABILITY_CONDITION,
@@ -533,7 +535,22 @@ export interface CombatBuffEntry {
   statRatios?: Record<string, number> | null
 }
 
+export interface ExpeditionSummon {
+  id: string
+  name: string
+  sourceId: string
+  sideIndex: number
+  expiresAtSeconds: number
+  hitpoints: number
+  maxHitpoints: number
+  manapoints: number
+  maxManapoints: number
+  shield: number
+  buffs: CombatBuffEntry[] | null
+}
+
 export interface ExpeditionEnemy {
+  summons?: ExpeditionSummon[]
   /** 配表怪物定义 ID */
   enemyId: string
   /** 显示名 */
@@ -576,7 +593,8 @@ export interface ExpeditionEnemy {
  * 属性面板为按需一次性交付——UnitInspect 登记 side:ally + memberIndex 后随下一帧快照
  * 携带一次开打冻结面板即停止，前端按 ally:{playerId} 缓存复用。
  */
-export interface ExpeditionAlly {
+export interface ExpeditionAlly extends Partial<FabaoResources> {
+  summons?: ExpeditionSummon[]
   /** 会话规格成员序下标（0 起，与 allies 数组序一致） */
   memberIndex: number
   /** 成员玩家 ID（与队伍名册 playerId 配对键） */
@@ -655,6 +673,8 @@ export interface CombatRecentEvent {
  * 远征探索与战斗实时进度结构
  */
 export interface ExpeditionProgress {
+  playerFabao?: FabaoState
+  playerSummons?: ExpeditionSummon[]
   /** 阶段：行进(travel)、初次搜寻(initial-search)、搜寻(search)、战斗中(combat)等 */
   phase: ExpeditionPhase
   /** 当前阶段归一化进度 (0.0 ~ 1.0) */
@@ -1012,6 +1032,8 @@ export interface DuelState {
  * 斗法剧本单条事件：出手时刻、双方身份与结算后的气血/灵力真值（服务端推演快照透传）
  */
 export interface ExpeditionDuelEvent {
+  jindanManaAfter?: number
+  fabaoManaAfter?: number
   /** 事件发生的剧本时刻（秒，与 battleElapsedSeconds 同一时钟） */
   atSeconds: number
   /** 动作排定时的总时长（秒）；0 为衍生事件，不显示读条。 */
@@ -2092,7 +2114,7 @@ export interface LoadoutPresetAutoUse {
   enabled: boolean
 }
 
-export interface LoadoutPresetConfig {
+export interface LoadoutPresetConfig extends FabaoConfig {
   equipment: LoadoutPresetEquipment[]
   abilitySlots: (string | null)[]
   traitIds: string[]
@@ -2625,6 +2647,7 @@ export interface WorldState {
  * 该类型只服务于 React 渲染，不作为网络或持久化契约。
  */
 export interface PlayerSnapshot {
+  fabao?: FabaoState
   /** 玩家唯一 ID */
   playerId: string
   /** 角色名称 */
@@ -2686,6 +2709,7 @@ export interface PlayerSnapshot {
  * 仅携带本次发生变更的分段；action_queue 分段为唯一行动队列通道（全量分段替换）。
  */
 export interface PlayerPatch {
+  fabao?: FabaoState
   playerId: string
   version: number
   serverTimeUnixSeconds: number

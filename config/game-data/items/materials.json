@@ -1347,5 +1347,565 @@
     "sellPrice": 100,
     "subCategory": "refinedMaterial",
     "level": 12
+  },
+  {
+    "id": "item.chaowen-jia",
+    "name": "潮纹甲",
+    "description": "蟹壳上刻有潮汐涨落的纹路。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.chitan-yu",
+    "name": "赤炭羽",
+    "description": "羽梗内仍藏一星窑火。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 44
+  },
+  {
+    "id": "item.jinge-fen",
+    "name": "镜蛾粉",
+    "description": "落在水面便凝成薄镜的鳞粉。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 44
+  },
+  {
+    "id": "item.chenbei-shi",
+    "name": "沉碑石",
+    "description": "鳐背石碑崩落的残角。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 47
+  },
+  {
+    "id": "item.duanlian-jin",
+    "name": "断链金",
+    "description": "斩断海锁后留下的金屑。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 50
+  },
+  {
+    "id": "item.chihuo-sui",
+    "name": "螭火髓",
+    "description": "火螭心口经年不熄的焰髓。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 6250,
+    "subCategory": "exoticMaterial",
+    "level": 46,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.jiaolei-zhu",
+    "name": "鲛泪珠",
+    "description": "镜中鲛人滴泪成珠。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 6250,
+    "subCategory": "exoticMaterial",
+    "level": 46,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.sisuo-tongfu",
+    "name": "司锁铜符",
+    "description": "开合镇海巨锁的半枚铜符。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 6250,
+    "subCategory": "exoticMaterial",
+    "level": 52,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.jinggu-yu",
+    "name": "鲸骨玉",
+    "description": "鲸骨深处生出的温玉，贴耳可闻潮声。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 31250,
+    "subCategory": "exoticMaterial",
+    "level": 49,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.canque-haiyin",
+    "name": "残缺海印",
+    "description": "封海之印缺失的一角。",
+    "kind": "material",
+    "category": "material",
+    "tier": 6,
+    "sellPrice": 31250,
+    "subCategory": "exoticMaterial",
+    "level": 54,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.suijin-chi",
+    "name": "碎金齿",
+    "description": "拾辉鼠啃食金羽磨亮的小牙。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 49
+  },
+  {
+    "id": "item.huhuo-xin",
+    "name": "狐火芯",
+    "description": "穿过三层灯纱仍明亮的灯芯。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 50
+  },
+  {
+    "id": "item.qingtong-liaoya",
+    "name": "青铜獠牙",
+    "description": "獒牙镀着一层夜青铜。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 51
+  },
+  {
+    "id": "item.mo-ling",
+    "name": "墨翎",
+    "description": "羽锋划过之处，影子齐齐断开。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 40,
+    "subCategory": "exoticMaterial",
+    "level": 52
+  },
+  {
+    "id": "item.yexun-ling",
+    "name": "夜巡令",
+    "description": "铜面军交班时所用的灯形令牌。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 6250,
+    "subCategory": "exoticMaterial",
+    "level": 51,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.jiri-zhusha",
+    "name": "祭日朱砂",
+    "description": "祭官以丹羽调成的赤砂。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 6250,
+    "subCategory": "exoticMaterial",
+    "level": 53,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.wuying-wei",
+    "name": "无影尾",
+    "description": "白尾如雪，烛下不见影子。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 31250,
+    "subCategory": "exoticMaterial",
+    "level": 52,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.xianri-hui",
+    "name": "衔日喙",
+    "description": "喙尖仍衔一线白昼。",
+    "kind": "material",
+    "category": "material",
+    "tier": 6,
+    "sellPrice": 31250,
+    "subCategory": "exoticMaterial",
+    "level": 54,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.chaosheng-zao",
+    "name": "潮生藻",
+    "description": "逆潮渡出产的潮生藻。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "spiritMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.huohuan-sha",
+    "name": "火浣纱",
+    "description": "赤陶海窑出产的火浣纱。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "spiritMaterial",
+    "level": 44
+  },
+  {
+    "id": "item.chenxing-jingsha",
+    "name": "沉星镜砂",
+    "description": "沉星镜廊出产的沉星镜砂。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "mineral",
+    "level": 44
+  },
+  {
+    "id": "item.jingxu-cao",
+    "name": "鲸须草",
+    "description": "倒悬鲸庭出产的鲸须草。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "spiritMaterial",
+    "level": 47
+  },
+  {
+    "id": "item.zhenhai-xuantie",
+    "name": "镇海玄铁",
+    "description": "镇海锁台出产的镇海玄铁。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "mineral",
+    "level": 50
+  },
+  {
+    "id": "item.xuanhai-yu",
+    "name": "悬海玉",
+    "description": "追忆·悬海印宫中留存的奇珍，可分解为蕴灵石。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 2500,
+    "subCategory": "exoticMaterial",
+    "level": 54,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.rirong-cao",
+    "name": "日绒草",
+    "description": "拾光滩出产的日绒草。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "spiritMaterial",
+    "level": 49
+  },
+  {
+    "id": "item.dengxin-teng",
+    "name": "灯芯藤",
+    "description": "千灯市出产的灯芯藤。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "spiritMaterial",
+    "level": 50
+  },
+  {
+    "id": "item.ye-qingtong",
+    "name": "夜青铜",
+    "description": "巡夜长街出产的夜青铜。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "mineral",
+    "level": 51
+  },
+  {
+    "id": "item.wuying-tai",
+    "name": "无影苔",
+    "description": "无影巷出产的无影苔。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "spiritMaterial",
+    "level": 52
+  },
+  {
+    "id": "item.rijing-sha",
+    "name": "日精砂",
+    "description": "望日台出产的日精砂。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "mineral",
+    "level": 53
+  },
+  {
+    "id": "item.fusang-zhi",
+    "name": "扶桑枝",
+    "description": "衔日宫出产的扶桑枝。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 55,
+    "subCategory": "spiritMaterial",
+    "level": 54
+  },
+  {
+    "id": "item.buye-jinzhi",
+    "name": "不夜金脂",
+    "description": "追忆·不夜王庭中留存的奇珍，可分解为蕴灵石。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 2500,
+    "subCategory": "exoticMaterial",
+    "level": 54,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.bihuo-yu",
+    "name": "辟火玉",
+    "description": "追忆·青云古涧的稀有主材，可炼制法宝。",
+    "kind": "material",
+    "category": "material",
+    "tier": 3,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 12,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.duanjie-tong",
+    "name": "断界铜",
+    "description": "追忆·古道断界的稀有主材，可炼制法宝。",
+    "kind": "material",
+    "category": "material",
+    "tier": 3,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 16,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.zhaoying-sha",
+    "name": "照影砂",
+    "description": "追忆·星陨古墟的稀有主材，可炼制法宝。",
+    "kind": "material",
+    "category": "material",
+    "tier": 4,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 24,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.ningshuang-po",
+    "name": "凝霜魄",
+    "description": "追忆·雾梦剑冢的稀有主材，可炼制法宝。",
+    "kind": "material",
+    "category": "material",
+    "tier": 4,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 30,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.tianshu-qipei",
+    "name": "天枢器胚",
+    "description": "追忆·苍梧天枢的稀有主材，可炼制法宝。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 42,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.cangming-yinsui",
+    "name": "沧溟印髓",
+    "description": "追忆·悬海印宫的稀有主材，可炼制法宝。",
+    "kind": "material",
+    "category": "material",
+    "tier": 6,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 54,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.changming-yaosui",
+    "name": "长明妖髓",
+    "description": "追忆·不夜王庭的稀有主材，可炼制法宝。",
+    "kind": "material",
+    "category": "material",
+    "tier": 6,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 54,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.fabao-zijinhulu",
+    "name": "紫金葫芦",
+    "description": "气血不足一半时，耗尽葫中灵力，化为等量护盾。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 5200,
+    "subCategory": "refinedMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.fabao-bihuozhao",
+    "name": "避火罩",
+    "description": "火系伤害减免增加 100 点，将自身燃烧化为甘露。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 10200,
+    "subCategory": "refinedMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.fabao-sanshengjing",
+    "name": "三生镜",
+    "description": "满灵时召出两具分身，仅以物攻和一半术攻作物理普攻。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 10200,
+    "subCategory": "refinedMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.fabao-xuanbingzhu",
+    "name": "玄冰珠",
+    "description": "伤害转水，水系伤害增幅增加 30 点。水伤叠加减速，满五层后再叠即冰冻。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 10200,
+    "subCategory": "refinedMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.fabao-fantianyin",
+    "name": "翻天印",
+    "description": "自身每消耗 1 点灵力，获得 1 点护盾。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 10200,
+    "subCategory": "refinedMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.fabao-wanjianxia",
+    "name": "万剑匣",
+    "description": "满灵时放出十二剑，每剑以物攻与三成术攻之和独立攻击。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 10200,
+    "subCategory": "refinedMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.fabao-dangmoling",
+    "name": "荡魔铃",
+    "description": "开启时及其后每 3 秒响铃，为每位友方清除一个减益，驱散每位敌方一个增益。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 10200,
+    "subCategory": "refinedMaterial",
+    "level": 43
+  },
+  {
+    "id": "item.fabao-shixuefan",
+    "name": "嗜血幡",
+    "description": "全场任意单位受伤时，恢复其实际气血损失的 10%。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 10200,
+    "subCategory": "refinedMaterial",
+    "level": 43
   }
 ]

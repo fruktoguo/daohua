@@ -179,5 +179,7 @@ public sealed class CombatOutcomeSystem : YuoSystem<CombatEncounterComponent>, I
             };
         if (encounter.Outcome != CombatOutcome.Running)
             CombatMomentTags.EndShields(encounter, ref context.Events);
+        // 组队结算仍需按各成员视角还原终局阵容，尤其是仅召唤物存活时的胜负。
+        FabaoSummons.Expire(encounter, ending: encounter.IsSymmetric && encounter.Outcome != CombatOutcome.Running);
     }
 }

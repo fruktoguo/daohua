@@ -100,6 +100,13 @@ public sealed partial class EcsPlayerRuntimeAdapter
                 .ToDictionary(group => group.Key, group => group.Sum(row => row.Quantity), StringComparer.Ordinal);
             return new DuelCombatant(new PlayerId(playerId), member.DisplayName, member.DuelPower,
                 loadout.Stats, loadout.Skills, document.DuelStaged?[index] ?? [], loadout.Equipment ?? [], member.Avatar,
-                slots, loadout.ConsumableTriggers, inventory, SnapshotAtUnixSeconds: now);
+                slots, loadout.ConsumableTriggers, inventory, SnapshotAtUnixSeconds: now,
+                JindanMana: document.MemberMana[index].JindanMana,
+                MaxJindanMana: loadout.MaxJindanMana,
+                FabaoMana: document.MemberMana[index].FabaoMana,
+                FabaoItemId: loadout.FabaoItemId,
+                JindanThreshold: loadout.JindanThreshold,
+                FabaoThreshold: loadout.FabaoThreshold,
+                FabaoEnabled: loadout.FabaoEnabled);
         }).ToArray();
 }

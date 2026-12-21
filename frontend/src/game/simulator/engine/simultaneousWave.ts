@@ -1,6 +1,7 @@
 // 对称战斗（isSymmetric）的同刻同时生效波次缓冲区
 // 严格对应 DaoHua.Ecs.SimultaneousCombatWave
 
+import { BANNER, bannerEvent, onFabaoDamage, stun } from './fabaoCombat.ts'
 import {
   CombatEncounterState,
   CombatantState,
@@ -111,6 +112,8 @@ interface PendingDamageEntry {
   accumulateXuyi: boolean
   bypassShield: boolean
   basicHit: BasicHitDamageSegment | null
+  healthCost: boolean
+  elemental: boolean
   accumulateXueji: boolean
 }
 
@@ -143,6 +146,8 @@ export function limitDamageForHaste(
  * 阶段 2 在波末按「统一落伤 → 仍存活者结算护盾获取、治疗与吸血 → 灵力/威胁/Buff 与派生层数 → 刷新存活人数 → 回填事件资源」原子提交。
  */
 export class SimultaneousCombatWave {
+  readonly stuns: CombatantState[] = []
+  readonly summons: Array<() => void> = []
   private readonly _localVirtualHp = new Map<CombatantState, number>()
   private readonly _localVirtualShield = new Map<CombatantState, number>()
   private readonly _localBlockConsumed = new Set<CombatantState>()
@@ -208,6 +213,8 @@ export class SimultaneousCombatWave {
     basicHit: BasicHitDamageSegment | null = null,
     isDirectHit = true,
     accumulateXueji = true,
+    elemental = true,
+    healthCost = false,
   ): { damage: number; actual: number } {
     const virtualHp = this.getLocalVirtualHp(target)
     if (virtualHp <= 1e-12) return { damage: 0, actual: 0 }
@@ -238,7 +245,7 @@ export class SimultaneousCombatWave {
     const actual = virtualHp - nextVirtualHp
     this._localVirtualHp.set(target, nextVirtualHp)
     const totalDealt = shieldAbsorbed + limitedHp
-    this._damages.push({ attacker, target, damage: totalDealt, accumulateXuyi, bypassShield, basicHit, accumulateXueji })
+    this._damages.push({ attacker, target, damage: totalDealt, accumulateXuyi, bypassShield, basicHit, accumulateXueji, elemental, healthCost })
     return { damage: totalDealt, actual }
   }
 
@@ -343,6 +350,7 @@ export class SimultaneousCombatWave {
       const before = entry.target.hitpoints
       entry.target.hitpoints = Math.max(0, before - applied)
       const actual = before - entry.target.hitpoints
+      if (!entry.healthCost) onFabaoDamage(encounter, entry.attacker, entry.target, actual, entry.elemental && !entry.basicHit?.rage, this)
       if (entry.accumulateXueji && actual > 0) {
         xuejiDamageGain += normalizeBuffStacks(actual)
       }
@@ -404,6 +412,10 @@ export class SimultaneousCombatWave {
           heal.target.hitpoints += actualHealed
           encounter.statsBook?.recordHealingUnit(heal.source, false, actualHealed, heal.defId ?? undefined)
         }
+      }
+      if (heal.defId === BANNER) {
+        if (actualHealed > 0) events.push(bannerEvent(encounter, heal.target, actualHealed))
+        continue
       }
       let matchedEventIndex = -1
       if (heal.combatEventIndex >= 0 && heal.combatEventIndex < events.length) {
@@ -550,5 +562,8 @@ export class SimultaneousCombatWave {
         ev.targetShieldAfter = target.shield
       }
     }
+    // 同刻出手与资源回填结束后才打断并替换旧召唤物。
+    for (const target of this.stuns) stun(encounter, target)
+    for (const enter of this.summons) enter()
   }
 }

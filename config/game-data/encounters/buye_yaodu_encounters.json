@@ -1,0 +1,131 @@
+[
+  {
+    "id": "encounter.shiguang-tan",
+    "name": "滩涂拾金",
+    "minBudget": 180,
+    "maxBudget": 180,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.shihui-shu",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 180,
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.qiandeng-shi",
+    "name": "狐市点灯",
+    "minBudget": 120,
+    "maxBudget": 180,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.zhangdeng-hu",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.shihui-shu",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 180,
+    "eliteEnemyIds": [
+      "enemy.zhideng-xiaowei"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.xunye-changjie",
+    "name": "铜面夜巡",
+    "minBudget": 180,
+    "maxBudget": 240,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.tongmian-ao",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.zhangdeng-hu",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 240,
+    "eliteEnemyIds": [
+      "enemy.zhideng-xiaowei"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.wuying-xiang",
+    "name": "影落无声",
+    "minBudget": 120,
+    "maxBudget": 240,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.jianying-ya",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 240,
+    "bossEnemyIds": [
+      "enemy.baiwei-qieyingjun"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.wangri-tai",
+    "name": "焚香候日",
+    "minBudget": 120,
+    "maxBudget": 175,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.jianying-ya",
+        "weight": 1,
+        "strength": 60
+      },
+      {
+        "enemyId": "enemy.zhangdeng-hu",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 175,
+    "eliteEnemyIds": [
+      "enemy.danyu-jiguan"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.xianri-gong",
+    "name": "金乌归巢",
+    "minBudget": 180,
+    "maxBudget": 360,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.zhangdeng-hu",
+        "weight": 1,
+        "strength": 60
+      }
+    ],
+    "maxTotalStrength": 360,
+    "eliteEnemyIds": [
+      "enemy.danyu-jiguan"
+    ],
+    "bossEnemyIds": [
+      "enemy.xianri-jinwu"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  }
+]

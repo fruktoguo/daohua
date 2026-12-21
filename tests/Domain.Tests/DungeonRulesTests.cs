@@ -6,7 +6,7 @@ namespace Domain.Tests;
 
 /// <summary>
 /// 追忆副本领域规则与配表不变量单测：
-/// 覆盖周清体力懒恢复与整点守恒扣费、虚境/现世 11 档双轴缩放红线、现世动态怪物等级下限保护与保差值重算，以及首批 4 座追忆副本配表与历练行动注入。
+/// 覆盖周清体力懒恢复与整点守恒扣费、虚境/现世 11 档双轴缩放红线、现世动态怪物等级下限保护与保差值重算，以及追忆副本配表、历练行动注入与法宝供料。
 /// </summary>
 public sealed class DungeonRulesTests
 {
@@ -200,7 +200,7 @@ public sealed class DungeonRulesTests
     }
 
     [Fact]
-    public void Catalog_LoadsFourInitialDungeons_WithTenWavesExplorationActionsAndExclusiveGearLoop()
+    public void Catalog_LoadsSevenDungeons_WithTenWavesExplorationActionsAndFabaoRecipes()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         string[] expectedDungeons =
@@ -209,10 +209,13 @@ public sealed class DungeonRulesTests
             "dungeon.trail-boundary-rift",
             "dungeon.starfall-ancient-ruin",
             "dungeon.wumeng-sword-tomb",
-            "dungeon.cangwu-tianshu-ruin"
+            "dungeon.cangwu-tianshu-ruin",
+            "dungeon.xuanhai-yingong",
+            "dungeon.buye-wangting"
         ];
 
         Assert.Equal(expectedDungeons.Length, catalog.Dungeons.Count);
+        var rareMaterials = new HashSet<ItemId>();
         foreach (var id in expectedDungeons)
         {
             Assert.True(catalog.Dungeons.TryGetValue(id, out var dungeon), $"缺少追忆副本 {id}");
@@ -234,9 +237,30 @@ public sealed class DungeonRulesTests
             Assert.Contains(dungeon.NodeId, action.AllowedNodeIds!);
             Assert.Contains(id, catalog.WorldGraph.GetNode(dungeon.NodeId).DungeonIds);
 
-            // 通关战利品表必须含保底专属材料（D0 可得）与稀有专属装备（D3 现世·凡阶起解锁）
+            // 保底和现世奖励之外，每座副本另有独立的法宝主材，不要求先打现世。
             Assert.Contains(dungeon.ClearLootTable, e => e.Kind == "guaranteed" && e.MinDifficulty == 0);
             Assert.Contains(dungeon.ClearLootTable, e => e.Kind == "rare" && e.MinDifficulty == 3);
+            var material = Assert.Single(dungeon.ClearLootTable, e => e.Kind == "rare" && e.MinDifficulty == 0);
+            Assert.True(material.DropChance is > 0 and < 1);
+            Assert.True(catalog.Items[material.ItemId].IsTradable);
+            Assert.True(rareMaterials.Add(material.ItemId));
         }
+
+        var stone = new ItemId("item.yunling-stone");
+        var used = new HashSet<ItemId>();
+        var fabao = catalog.Items.Values.Where(item => FabaoRules.IsFabao(item.Id.Value)).ToArray();
+        Assert.Equal(8, fabao.Length);
+        foreach (var item in fabao)
+        {
+            Assert.True(item.IsTradable);
+            var recipe = catalog.Actions.Get(new ActionId(item.Id.Value.Replace("item.", "forge.", StringComparison.Ordinal)));
+            Assert.Equal(TechniqueCatalog.Forging, recipe.Technique);
+            Assert.Equal(item.Id, Assert.Single(recipe.Yields, y => y.Kind == ActionYieldKind.Item).Item);
+            Assert.True(recipe.Inputs[stone] > 0);
+            var inputs = recipe.Inputs.Keys.Where(key => key != stone).ToArray();
+            Assert.InRange(inputs.Length, 1, 2);
+            used.UnionWith(inputs);
+        }
+        Assert.True(used.SetEquals(rareMaterials));
     }
 }

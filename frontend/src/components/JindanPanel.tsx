@@ -1,3 +1,4 @@
+import { JindanStorage } from './FabaoPanel'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
@@ -662,6 +663,7 @@ export const JindanPanel = memo(function JindanPanel({
 
   return (
     <div className="jindan-panel">
+      <JindanStorage />
       {/* 顶部道果概览卡 */}
       <div className="jindan-hero-card">
         <div className="jindan-hero-main">

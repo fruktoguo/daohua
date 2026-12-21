@@ -171,6 +171,9 @@ export const BuffEffectChannel = {
   NextHitDamageBlockRatio: 41,
   NextHitDamageBlockMaxHpRatio: 42,
   DelayedFlatHealOnExpire: 43,
+  WaterDamageBonusPoints: 44,
+  FireDamageReductionPoints: 45,
+  PauseAction: 46,
 } as const
 export type BuffEffectChannel = (typeof BuffEffectChannel)[keyof typeof BuffEffectChannel]
 
@@ -235,6 +238,9 @@ export const BUFF_CHANNELS: readonly BuffEffectChannelInfo[] = [
   { channel: BuffEffectChannel.NextHitDamageBlockRatio, configKey: 'nextHitDamageBlockRatio', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.NextHitDamageBlockMaxHpRatio, configKey: 'nextHitDamageBlockMaxHpRatio', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.DelayedFlatHealOnExpire, configKey: 'delayedFlatHealOnExpire', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.WaterDamageBonusPoints, configKey: 'waterDamageBonusPoints', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.FireDamageReductionPoints, configKey: 'fireDamageReductionPoints', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.PauseAction, configKey: 'pauseAction', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
 ]
 
 export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(

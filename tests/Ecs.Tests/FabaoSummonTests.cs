@@ -1,0 +1,145 @@
+using System.Text.Json;
+using DaoHua.Ecs;
+using DaoHua.Ecs.Combat;
+using Domain.Combat;
+using Domain.Player;
+using Xunit;
+
+namespace Ecs.Tests;
+
+public sealed class FabaoSummonTests
+{
+    private const string Crab = "ability.huanchaojia";
+    private const string Crow = "ability.zhaoyingya";
+    private const string Mirror = "item.fabao-sanshengjing";
+    private static readonly CombatantStats Panel = CombatantStats.Create(1_000_000, 1_000, 100, 1, accuracy: 1_000_000)
+        with { MaxManapoints = 1_000_000, SpellAttack = 600 };
+    private static readonly CombatantTemplate Enemy = new(Panel with { Defense = 0, AttackIntervalSeconds = 100 });
+
+    [Fact]
+    public void CastsCoexistAndResumeFromLockedPanelUntilExpiry()
+    {
+        var caster = new CombatantTemplate(Panel, [Skill(Crab), Skill(Crow)]);
+        var battle = DeterministicCombatEngine.Start("summons", 17, caster, [Enemy]);
+        DeterministicCombatEngine.AdvanceTo(battle, 3.1);
+        Assert.Equal(3, battle.PlayerAllies.Count);
+        var crab = battle.PlayerAllies[1];
+        var crow = battle.PlayerAllies[2];
+        Assert.Equal(150, crab.Stats.Defense);
+        Assert.True(crab.Threat >= 400);
+        Assert.Equal(210, crow.Stats.AttackPower);
+        Assert.Equal(CombatElement.Metal, crow.Stats.Element);
+        Assert.True(crow.PendingActionDurationSeconds < crab.PendingActionDurationSeconds);
+        battle.Player.SetBuff(new CombatBuffState("spell", 20, 1, "术攻", Effects: [new(BuffEffectChannel.SpellAttackPower, 300)]));
+        FabaoSummons.Summon(battle, battle.Player, Crab);
+        Assert.DoesNotContain(crab, battle.PlayerAllies);
+        Assert.Same(crow, battle.PlayerAllies[1]);
+        Assert.Equal(210, crow.EffectiveStats.AttackPower);
+        battle.Player.MaxJindanMana = 500;
+        battle.Player.JindanMana = 400;
+        battle.Player.FabaoMana = 120;
+        battle.Player.TunriMana = 45;
+        battle.Player.FabaoItemId = Mirror;
+        battle.Player.FabaoThreshold = -1;
+        battle.Player.JindanThreshold = 23;
+        battle.Player.FabaoEnabled = false;
+        var snapshot = JsonSerializer.Serialize(CombatEncounterState.Snapshot(battle.Player));
+        var resumed = CombatEncounterState.Restore(battle.EncounterId, battle.Seed, caster,
+            JsonSerializer.Deserialize<CombatantSnapshot>(snapshot)!, [Enemy],
+            [CombatEncounterState.Snapshot(battle.Enemies[0])], battle.ElapsedSeconds, battle.Outcome, battle.Sequence);
+        Assert.Equal(snapshot, JsonSerializer.Serialize(CombatEncounterState.Snapshot(resumed.Player)));
+        var expected = DeterministicCombatEngine.AdvanceTo(battle, 16);
+        var actual = DeterministicCombatEngine.AdvanceTo(resumed, 16);
+        Assert.Equal(expected.Events.ToArray(), actual.Events.ToArray());
+        Assert.Contains(actual.Events, e => e.AttackerId == crow.Id && e.DamageKind == CombatDamageKind.Physical);
+        Assert.DoesNotContain(actual.Events, e => e.AttackerId == crow.Id && e.AtSeconds >= 15);
+        Assert.Single(resumed.PlayerAllies);
+        Assert.Null(CombatEncounterState.Snapshot(resumed.Player).Summons);
+    }
+
+    [Fact]
+    public void MirrorCreatesTwoIndependentPhysicalAttackersWithoutOnHitEffects()
+    {
+        var caster = new CombatantTemplate(Panel with
+        {
+            Effects = new CombatEffectProfile(HpDrainPoints: 50), EquipmentPassives = EquipmentPassives.Elei
+        });
+        var battle = DeterministicCombatEngine.Start("mirror", 9, caster, [Enemy]);
+        battle.Player.FabaoItemId = Mirror;
+        battle.Player.FabaoMana = FabaoRules.Capacity;
+        battle.Player.FabaoThreshold = -1;
+        var result = DeterministicCombatEngine.AdvanceTo(battle, 2.1);
+        Assert.Equal(0, battle.Player.FabaoMana);
+        Assert.Equal(3, battle.PlayerAllies.Count);
+        Assert.All(battle.PlayerAllies.Skip(1), clone =>
+        {
+            Assert.True(clone.IsSummon);
+            Assert.Empty(clone.Skills);
+            Assert.Empty(clone.Buffs);
+            Assert.Empty(clone.FabaoItemId);
+            Assert.Equal(EquipmentPassives.None, clone.Stats.EquipmentPassives);
+            Assert.Equal(CombatEffectProfile.Empty, clone.Stats.Effects);
+            Assert.Equal(-300, clone.Stats.DamageAbsorptionPoints);
+            var hit = Assert.Single(result.Events, e => e.AttackerId == clone.Id);
+            Assert.Equal(CombatDamageKind.Physical, hit.DamageKind);
+            Assert.Equal(650, hit.Damage, 6);
+        });
+    }
+
+    [Fact]
+    public void KilledGuardLeavesWithoutMemberDeathOrRespawn()
+    {
+        var enemy = Panel with { AttackPower = 900_000, ResistanceBase = 100_000 };
+        var battle = DeterministicCombatEngine.Start("guard", 23, Panel, enemy, playerRespawnSeconds: 2);
+        battle.Player.Threat = 0;
+        battle.Player.NextAttackAtSeconds = 20;
+        FabaoSummons.Summon(battle, battle.Player, Crab);
+        var guard = battle.PlayerAllies[1];
+        var result = DeterministicCombatEngine.AdvanceTo(battle, 1.1);
+        Assert.Contains(result.Events, e => e.TargetId == guard.Id && e.TargetHitpointsAfter == 0);
+        Assert.Null(result.AllyDeathMarks);
+        Assert.Single(battle.PlayerAllies);
+        Assert.Null(CombatEncounterState.Snapshot(battle.Player).Summons);
+    }
+
+    [Fact]
+    public void BothSidesSummonInSameWaveAndRetainTheirReplayEventsAfterExpiry()
+    {
+        var script = DuelScriptEngine.Resolve(DuelTagFixture.Make(1, Panel, [Skill(Crow)]),
+            DuelTagFixture.Make(2, Panel, [Skill(Crab)]), 13, new DuelSettings(MaxDuelSeconds: 16), DuelTagFixture.Catalog);
+        Assert.Contains(script.Events, e => e.AttackerIsInitiator && e.AttackerUnitIndex == 1 && e.Damage > 0);
+        Assert.Contains(script.Events, e => !e.AttackerIsInitiator && e.AttackerUnitIndex == 1 && e.Damage > 0);
+        Assert.DoesNotContain(script.Events, e => e.AttackerUnitIndex == 1 && e.AtSeconds >= 13.5);
+        Assert.True(script.InitiatorRecord!.IsValid);
+    }
+
+    [Theory]
+    [InlineData(100, CombatOutcome.PlayerWon, 1)]
+    [InlineData(1000000, CombatOutcome.EnemyWon, 12)]
+    public void LastSummonCanWinOrExpireAfterAllMembersFall(double hp, CombatOutcome expected, double at)
+    {
+        CombatantTemplate[] allies = [new(Panel), new(Panel)];
+        CombatantTemplate[] enemies = [new(Enemy.Stats with { MaxHitpoints = hp })];
+        var battle = CombatEncounterState.CreateAllied("party", 7, allies, 0, enemies, 20, wipeEndsBattle: true);
+        FabaoSummons.Summon(battle, battle.Player, Crab);
+        foreach (var member in battle.PlayerAllies.Take(battle.MemberCount))
+        {
+            member.Hitpoints = 0;
+            member.RespawnAtSeconds = 20;
+        }
+        var projected = Project(battle, 1);
+        Assert.False(projected.IsAllAlliesDowned);
+        DeterministicCombatEngine.AdvanceTo(projected, 18);
+        Assert.Equal(at, projected.ElapsedSeconds);
+        Assert.Equal(expected, projected.Outcome);
+        Assert.Equal(expected, Project(projected, 0).Outcome);
+
+        CombatEncounterState Project(CombatEncounterState current, int self) => CombatEncounterState.RestoreAllied(
+            current.EncounterId, current.Seed, allies,
+            current.PlayerAllies.Take(current.MemberCount).Select(CombatEncounterState.Snapshot).ToArray(), self,
+            enemies, current.Enemies.Select(CombatEncounterState.Snapshot).ToArray(), current.ElapsedSeconds,
+            current.Outcome, current.Sequence, current.PlayerRespawnSeconds, current.WipeEndsBattle);
+    }
+
+    private static SkillSlot Skill(string id) => new(DuelTagFixture.Catalog.Abilities[id], Triggers: []);
+}

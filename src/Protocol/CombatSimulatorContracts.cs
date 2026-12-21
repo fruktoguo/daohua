@@ -6,7 +6,7 @@ namespace Protocol.Simulator;
 public static class SimulatorContractVersions
 {
     /// <summary>角色战斗档案导出载荷（profile）版本号。</summary>
-    public const int Profile = 1;
+    public const int Profile = 2;
     /// <summary>战斗预演环境配置（environment）版本号。</summary>
     public const int Environment = 1;
     /// <summary>战斗预演执行请求（request）版本号。</summary>
@@ -120,6 +120,7 @@ public sealed record SimulatorProfileDto(
     IReadOnlyList<SimulatorAssetDto> Assets,
     int RespawnPolicy,
     string? RespawnTargetPlayerId,
+    FabaoDto Fabao,
     int GenjiPoints = 0,
     string? JindanActivePathId = null,
     IReadOnlyDictionary<string, int>? JindanPathGrades = null);

@@ -22,6 +22,7 @@ import type {
   CombatLoadout,
   CombatTrigger,
   EquippedItem,
+  FabaoConfig,
   InventoryItem,
   ItemDefinition,
   LoadoutPreset,
@@ -105,7 +106,13 @@ export function configForSave(config: LoadoutPresetConfig): LoadoutPresetConfig 
   }
 }
 
+export function fabaoConfig(value?: FabaoConfig): FabaoConfig {
+  const { fabaoItemId = '', jindanThreshold = 50, fabaoThreshold = 60, fabaoEnabled = true } = value ?? {}
+  return { fabaoItemId, jindanThreshold, fabaoThreshold, fabaoEnabled }
+}
+
 export interface CaptureCurrentLoadoutInput {
+  fabao?: FabaoConfig
   combat: CombatLoadout | null | undefined
   equipmentById: ReadonlyMap<string, Pick<CombatEquipmentDefinition, 'slot'>>
   autoUseSlots: Partial<Record<AutoUseBarType, readonly AutoUseSlot[]>> | null | undefined
@@ -174,6 +181,7 @@ export function captureCurrentLoadoutPresetConfig(input: CaptureCurrentLoadoutIn
     autoUseSlots,
     abilityTriggers: {},
     consumableTriggers: {},
+    ...fabaoConfig(input.fabao),
     jindanPathId: input.jindanPathId ?? null,
   })
 }
@@ -208,6 +216,7 @@ function canonicalConfig(config: LoadoutPresetConfig): string {
     ),
     abilityTriggers: canonicalTriggerEntries(clean.abilityTriggers),
     consumableTriggers: canonicalTriggerEntries(clean.consumableTriggers),
+    ...fabaoConfig(clean),
     jindanPathId: clean.jindanPathId ?? null,
   })
 }
@@ -715,6 +724,7 @@ export function applyLoadoutPresetToSimulatorProfile(
 
   return {
     ...profile,
+    fabao: fabaoConfig(config),
     jindanActivePathId: nextJindanActivePathId,
     traitIds: nextTraitIds,
     unlockedTraits: [...unlockedById.values()],

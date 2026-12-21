@@ -127,6 +127,7 @@ internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepositor
         e.TargetBuffsAfter?.Select(x => new ArenaBuffDto(x.BuffId, x.Name, x.Stacks, RealSeconds(Math.Min(360, x.ExpiresAtSeconds)))).ToArray(),
         e.EffectiveDamageAfter, e.CastEndSeconds is { } end ? RealSeconds(end) : null, e.CastingId)
     {
+        AttackerUnitIndex = e.AttackerUnitIndex, TargetUnitIndex = e.TargetUnitIndex,
         Kind = e.ArenaKind,
         DamageKind = e.DamageKind switch
         {
@@ -140,6 +141,7 @@ internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepositor
         AbilityNameOverride = e.ArenaKind == "skill" ? e.AbilityNameOverride : null,
         Break = e.Break, Parried = e.Parried,
         ManaDrained = e.ManaDrained, ManaRestored = e.ManaRestored,
+        JindanManaAfter = e.JindanManaAfter, FabaoManaAfter = e.FabaoManaAfter,
         HpCost = e.HpCost, HpLost = e.HpLost, ShieldAbsorbed = e.ShieldAbsorbed
     };
 

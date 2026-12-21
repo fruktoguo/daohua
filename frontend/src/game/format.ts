@@ -412,7 +412,13 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   const clauses: string[] = []
   const conversion = attackConversionPresentation(ability.attackConversion, normalizedLevel)
   let ranhunHandledAsPrimary = false
-  if (conversion) {
+  if (ability.abilityId === 'ability.guilanyin') {
+    clauses.push(t('game.abilityDesc.guilanyin', { n: abilityRatioPercent(2.4 * levelGrowth) }))
+  } else if (ability.abilityId === 'ability.zhaoyingya') {
+    clauses.push(t('game.abilityDesc.zhaoyingya'))
+  } else if (ability.abilityId === 'ability.huanchaojia') {
+    clauses.push(t('game.abilityDesc.huanchaojia'))
+  } else if (conversion) {
     clauses.push(t('game.abilityDesc.attackConversion', {
       stacks: conversion.buff.stacks,
       pct: conversion.percent,
@@ -553,11 +559,20 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   if (ability.resetCooldownOnYixingKill) {
     clauses.push(t('game.abilityDesc.resetCooldownOnYixingKillClause'))
   }
+  switch (ability.abilityId) {
+    case 'ability.jieliuzhan': clauses.push(t('game.abilityDesc.jieliuzhan')); break
+    case 'ability.weihaijue': clauses.push(t('game.abilityDesc.weihaijue')); break
+    case 'ability.sanhua': clauses.push(t('game.abilityDesc.sanhua')); break
+    case 'ability.chenbeizhang': clauses.push(t('game.abilityDesc.chenbeizhang', { n: abilityRatioPercent(1.2 * levelGrowth) })); break
+    case 'ability.zhuyingjue': clauses.push(t('game.abilityDesc.zhuyingjue')); break
+    case 'ability.tunri': clauses.push(t('game.abilityDesc.tunri', { n: abilityRatioPercent(levelGrowth) })); break
+  }
   const effectSentence = `${clauses.join(localeSemicolon())}${localePeriod()}`
   const description = localizedFlavor ? `${localizedFlavor}\n${effectSentence}` : effectSentence
 
   // 主卡片只保留四项基础战斗消耗与冷却行；涉及 Buff 的详细数值加成与机制统一由独立 Buff 副窗展示。
-  const costLine = (ability.hpCostMaxHpRatio ?? 0) > 0 && (ability.manaCost ?? 0) <= 0
+  const costLine = ability.abilityId === 'ability.tunri' ? t('game.abilityDesc.tunriCost')
+    : (ability.hpCostMaxHpRatio ?? 0) > 0 && (ability.manaCost ?? 0) <= 0
     ? t('game.abilityDesc.hpCostMaxHp', { n: abilityRatioPercent(ability.hpCostMaxHpRatio!) })
     : t('game.abilityDesc.manaCost', { n: formatNumber(ability.manaCost ?? 0) })
   const lines = [

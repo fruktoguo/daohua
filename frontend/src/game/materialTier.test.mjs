@@ -48,10 +48,27 @@ const yunlingStoneAllowlist = new Set([
   'item.xueji-formation-disk',
 ])
 
+const fabaoRecipes = actions.filter(a => a.id.startsWith('forge.fabao-'))
+test('法宝炼器：八件天品成品由副本主材与蕴灵石炼成', () => {
+  const products = new Set()
+  for (const recipe of fabaoRecipes) {
+    const product = recipe.id.replace('forge.', 'item.')
+    assert.equal(recipe.technique, 'forging')
+    assert.equal(materialById.get(product)?.tier, 5)
+    assert.deepEqual(recipe.yields.filter(y => y.kind === 'item').map(y => y.id), [product])
+    assert.ok(recipe.inputs['item.yunling-stone'] > 0)
+    assert.ok(Object.keys(recipe.inputs).some(id => id !== 'item.yunling-stone' && materialById.get(id)?.tier > 1))
+    products.add(product)
+  }
+  assert.equal(products.size, 8)
+  assert.deepEqual(products, new Set(materials.filter(m => m.id.startsWith('item.fabao-')).map(m => m.id)))
+})
+
 const gatherYields = new Set()
 const manufacturingInputs = new Set()
 const rareEquipmentInputs = new Map()
 for (const action of actions) {
+  if (fabaoRecipes.includes(action)) continue
   const yields = action.yields ?? []
   for (const y of yields) {
     if (y.kind === 'item' && y.id && isGradeMaterial(y.id)) gatherYields.add(y.id)
@@ -141,6 +158,7 @@ test('材料品阶：专属特殊装备锻造必须消耗对应稀有材料', ()
 test('材料品阶：凡品材料必有正产出来源（采集 / 高爆率掉落 / 凡品加工）', () => {
   const refinedByTier1Only = new Set()
   for (const action of actions) {
+  if (fabaoRecipes.includes(action)) continue
     if (action.type !== 'alchemy') continue
     const inputs = Object.keys(action.inputs ?? {})
     if (!inputs.every(id => (materialById.get(id)?.tier ?? 1) === 1)) continue

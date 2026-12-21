@@ -104,6 +104,8 @@ public static class CombatLoadouts
     {
         var loadout = player.Loadout;
         if (loadout.Equipment.Count != config.Equipment.Count || loadout.AbilitySlots.Count != config.AbilitySlots.Count
+            || loadout.FabaoItemId != config.FabaoItemId || loadout.FabaoEnabled != config.FabaoEnabled
+            || loadout.JindanThreshold != config.JindanThreshold || loadout.FabaoThreshold != config.FabaoThreshold
             || player.Progression.Jindan.ActivePathId != config.JindanPathId
             || !player.Progression.TraitIds.SequenceEqual(config.TraitIds)) return false;
         for (var i = 0; i < config.Equipment.Count; i++)

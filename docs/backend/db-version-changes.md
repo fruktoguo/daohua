@@ -1383,3 +1383,9 @@
 1. 战斗面板以 `resistanceBase`（攻击者等级的期望护甲）替代 `resistanceScale`。分段 v69 → v70，无 DDL、权限或对外快照结构变化，读者地板仍为 v66。
 2. 进行中的组队冻结规格及检查点内副本、未完赛竞技场镜像需要按冻结等级换算。玩家分段内已结算的斗法按剧本回放，不重算，不改载荷和校验和。
 3. 停写备份后执行 `migrations/0101_v100_to_v101.sql`，核对两份规格一致及三处标签均为 v70。无法确认冻结等级则事务中止，检查镜像或待赛事结束后重试；回滚恢复备份及对应镜像。
+
+## v101 -> v102
+
+1. `combat` 增加角色共用的 `jindanMana`、`fabaoMana`；`loadout` 及配装预设增加 `fabaoItemId`、`jindanThreshold`、`fabaoThreshold`、`fabaoEnabled`。冻结战斗与组队检查点随之记录配置和储灵。战斗单位快照可携带 `Summons`，记录召唤来源、阵位、属性、到期时间和单位状态；斗法战报上限扩至 50 个单位，`DuelScriptEvent` 新增可空的 `JindanManaAfter`、`FabaoManaAfter`，缺省时不覆盖余额。分段 v70 → v71，读者地板仍为 v66，无 DDL 或权限变化。
+2. 玩家新增字段可缺省。存量角色从空槽、零余额开始，默认回补线 50%、供灵线 60%、允许发动；不改玩家载荷和校验和。进行中以及已结束但仍有未消费收件箱的组队会话，已有检查点必须补齐 `runtime_state.memberMana`，按 `runtime_state.spec.members` 原序每人双零。成员消费终局结算仍会经 `ProjectFor` 校验检查点；已结束且无待消费结算的场次不改动。
+3. 停写并备份后执行 `migrations/0102_v101_to_v102.sql`，核对库版本 v102、状态头、分段与刷写队列标签均为 v71 后恢复写入。回滚须恢复对应备份与镜像。

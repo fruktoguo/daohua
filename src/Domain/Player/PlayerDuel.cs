@@ -857,7 +857,14 @@ public sealed partial class PlayerAggregate
             ConsumableTriggers: consumableTriggers,
             ItemBalances: itemBalances,
             ExternalBuffs: externalBuffs,
-            SnapshotAtUnixSeconds: nowUnix);
+            SnapshotAtUnixSeconds: nowUnix,
+            JindanMana: Resources.JindanMana,
+            MaxJindanMana: FabaoRules.MaxJindanMana(this, stats.MaxManapoints),
+            FabaoMana: Resources.FabaoMana,
+            FabaoItemId: Loadout.FabaoItemId,
+            JindanThreshold: Loadout.JindanThreshold,
+            FabaoThreshold: Loadout.FabaoThreshold,
+            FabaoEnabled: Loadout.FabaoEnabled);
     }
 
     /// <summary>斗法调参当前生效值；由模拟推进在配表上下文中刷新。</summary>

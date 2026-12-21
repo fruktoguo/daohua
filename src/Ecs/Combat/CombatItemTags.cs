@@ -27,7 +27,7 @@ internal readonly record struct CombatMedicineRestore(CombatantState? Unit, IPla
 
 /// <summary>符箓代价支付参数包（斗法自损致死时同步触发存活人数通知）。</summary>
 internal readonly record struct CombatTalismanPayment(CombatantState? Unit, IPlayerResourceContext? Pool,
-    double Hitpoints, double Manapoints, CombatEncounterState? DuelCostEncounter);
+    double Hitpoints, double Manapoints, CombatEncounterState? DuelCostEncounter, CombatantState? PoolOwner);
 
 /// <summary>消耗品授盾参数包。</summary>
 internal readonly record struct CombatItemShield(CombatantState Unit, double Amount);
@@ -136,7 +136,8 @@ internal static class CombatItemTags
     internal static double PayTalisman(CombatEncounterState? encounter, CombatantState? unit,
         IPlayerResourceContext? pool, double hp, double mp, bool resolveDuelHealthCost = false)
     {
-        var payment = new CombatTalismanPayment(unit, pool, hp, mp, resolveDuelHealthCost ? encounter : null);
+        var payment = new CombatTalismanPayment(unit, pool, hp, mp, resolveDuelHealthCost ? encounter : null,
+            pool is not null ? encounter?.Player : null);
         return RunWithInbox(encounter, inbox =>
         {
             var previous = (inbox.Payment, inbox.Consumed, inbox.HitpointsSpent);
@@ -172,7 +173,9 @@ internal static class CombatItemTags
     {
         if (payment.Unit is { } unit)
         {
-            unit.Manapoints = Math.Max(0, unit.Manapoints - payment.Manapoints);
+            var mpBefore = unit.Manapoints;
+            unit.Manapoints = Math.Max(0, mpBefore - payment.Manapoints);
+            FabaoCombat.OnManaSpent(unit, mpBefore - unit.Manapoints);
             var hpBefore = unit.Hitpoints;
             unit.Hitpoints = Math.Max(0, unit.Hitpoints - payment.Hitpoints);
             var spent = hpBefore - unit.Hitpoints;
@@ -192,7 +195,9 @@ internal static class CombatItemTags
             return spent;
         }
         var resources = payment.Pool!.Resources;
-        resources.Manapoints = Math.Max(0, resources.Manapoints - payment.Manapoints);
+        var manaBefore = resources.Manapoints;
+        resources.Manapoints = Math.Max(0, manaBefore - payment.Manapoints);
+        if (payment.PoolOwner is { } owner) FabaoCombat.OnManaSpent(owner, manaBefore - resources.Manapoints);
         var before = resources.Hitpoints;
         resources.Hitpoints = Math.Max(0, resources.Hitpoints - payment.Hitpoints);
         return before - resources.Hitpoints;

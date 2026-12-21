@@ -97,5 +97,41 @@
     "durationSeconds": 0,
     "executionKind": "tribulation",
     "hiddenFromCatalog": true
+  },
+  {
+    "id": "combat.sweep-xuanhai-tianguan",
+    "name": "讨伐 悬海天关",
+    "description": "天枢以北，悬海倒覆。逆潮分作两岸，又在鲸庭交汇。",
+    "type": "combat",
+    "level": 43,
+    "durationSeconds": 0,
+    "executionKind": "combatEncounter",
+    "combatEncounterId": "encounter.fenghai-yan",
+    "availableNodeIds": [
+      "node.nichao-du",
+      "node.chitao-haiyao",
+      "node.chenxing-jinglang",
+      "node.daoxuan-jingting",
+      "node.zhenhai-suotai",
+      "node.fenghai-yan"
+    ]
+  },
+  {
+    "id": "combat.sweep-buye-yaodu",
+    "name": "讨伐 不夜妖都",
+    "description": "悬海退潮，灯城显影。群妖拆金羽为灯芯，家家提灯入宫缴纳日税。",
+    "type": "combat",
+    "level": 49,
+    "durationSeconds": 0,
+    "executionKind": "combatEncounter",
+    "combatEncounterId": "encounter.xianri-gong",
+    "availableNodeIds": [
+      "node.shiguang-tan",
+      "node.qiandeng-shi",
+      "node.xunye-changjie",
+      "node.wuying-xiang",
+      "node.wangri-tai",
+      "node.xianri-gong"
+    ]
   }
 ]

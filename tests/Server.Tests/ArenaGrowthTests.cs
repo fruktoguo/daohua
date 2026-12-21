@@ -63,6 +63,32 @@ public sealed class ArenaGrowthTests
     }
 
     [Fact]
+    public void PresetFabao_UsesLiveInventoryAndFreshMirrorResources()
+    {
+        const string item = "item.fabao-zijinhulu";
+        var start = Registered();
+        var id = Guid.NewGuid();
+        var config = PlayerLoadoutPresets.Empty with
+        {
+            FabaoItemId = item, JindanPathId = JindanRules.PathTianzhu, FabaoThreshold = 78, FabaoEnabled = false
+        };
+        var live = start with
+        {
+            Progression = start.Progression with { RealmLevel = 43, JindanActivePathId = JindanRules.PathTianzhu,
+                JindanPathGrades = new Dictionary<string, int> { [JindanRules.PathTianzhu] = 5 } },
+            Combat = start.Combat with { JindanMana = 7, FabaoMana = 33 },
+            Loadout = start.Loadout with { Presets = [new(id, "法宝", config)] }
+        };
+        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(live, id.ToString(), [], Data));
+        var mirror = ArenaBattles.Freeze(live, id.ToString(), [new(live.PlayerId.Value, item, "", 1, 1)], Data);
+        Assert.Equal(item, mirror.Unit.FabaoItemId);
+        Assert.Equal(78, mirror.Unit.FabaoThreshold);
+        Assert.False(mirror.Unit.FabaoEnabled);
+        Assert.Equal(mirror.Unit.Stats.MaxManapoints * 2, mirror.Profile!.Fabao.JindanMana);
+        Assert.Equal(0, mirror.Profile.Fabao.FabaoMana);
+    }
+
+    [Fact]
     public void RemovedPreset_RejectsInsteadOfReplacingWithCurrent()
     {
         var error = Assert.Throws<DomainException>(() => ArenaBattles.Freeze(Registered(), Guid.NewGuid().ToString(), [], Data));

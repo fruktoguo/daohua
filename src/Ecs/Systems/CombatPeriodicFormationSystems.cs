@@ -103,10 +103,11 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
         {
             if (wave is not null) wave.AddManaDelta(caster, -manaCost);
             else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
+            FabaoCombat.OnManaSpent(caster, manaCost, wave);
 
             var eff = caster.EffectiveStats;
             var rawDamage = (eff.AttackPower * 1.80 + 25.0) * formationMult;
-            var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, CombatElement.Metal);
+            var strikeElement = FabaoCombat.ResolveElement(caster, CombatElement.Metal);
             var strikeStats = eff with
             {
                 AttackPower = rawDamage,
@@ -189,10 +190,11 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
         {
             if (wave is not null) wave.AddManaDelta(caster, -manaCost);
             else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
+            FabaoCombat.OnManaSpent(caster, manaCost, wave);
 
             var eff = caster.EffectiveStats;
             var rawDamage = (eff.SpellAttack * 1.20 + caster.Stats.MaxManapoints * 0.10) * formationMult;
-            var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, CombatElement.Fire);
+            var strikeElement = FabaoCombat.ResolveElement(caster, CombatElement.Fire);
             var strikeStats = eff with
             {
                 AttackPower = rawDamage,
@@ -262,6 +264,7 @@ internal sealed class CombatZhenyueShieldTickSystem : CombatBuffEffectSystem, IC
         {
             if (wave is not null) wave.AddManaDelta(caster, -manaCost);
             else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
+            FabaoCombat.OnManaSpent(caster, manaCost, wave);
             if (wave is not null) wave.AddShieldGain(caster, shieldGain);
             else caster.Shield += shieldGain;
             recorder?.BeginAction(at, caster, DuelRecordActionKind.Periodic, "item.zhenyue-formation-disk");

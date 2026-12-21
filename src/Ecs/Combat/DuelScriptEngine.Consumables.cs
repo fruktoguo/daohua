@@ -42,8 +42,8 @@ public static partial class DuelScriptEngine
         List<DuelScriptEvent> events,
         double[] trackedSideAHp,
         double[] trackedSideBHp,
-        double[] trackedSideAMp,
-        double[] trackedSideBMp,
+        TrackedMana[] trackedSideAMp,
+        TrackedMana[] trackedSideBMp,
         double[] trackedSideAShield,
         double[] trackedSideBShield)
     {
@@ -286,7 +286,7 @@ public static partial class DuelScriptEngine
                                 {
                                     var casterMpArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAMp : trackedSideBMp;
                                     var casterShieldArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAShield : trackedSideBShield;
-                                    casterMpArr[strike.Caster.SideIndex] = strike.Caster.Manapoints;
+                                    casterMpArr[strike.Caster.SideIndex].Mana = strike.Caster.Manapoints;
                                     casterShieldArr[strike.Caster.SideIndex] = strike.Caster.Shield;
                                 }
                                 SyncTrackedUnit(foe, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
@@ -331,7 +331,7 @@ public static partial class DuelScriptEngine
                                 {
                                     var casterMpArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAMp : trackedSideBMp;
                                     var casterShieldArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAShield : trackedSideBShield;
-                                    casterMpArr[strike.Caster.SideIndex] = strike.Caster.Manapoints;
+                                    casterMpArr[strike.Caster.SideIndex].Mana = strike.Caster.Manapoints;
                                     casterShieldArr[strike.Caster.SideIndex] = strike.Caster.Shield;
                                 }
                                 SyncTrackedUnit(fallbackFoe, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
@@ -514,7 +514,7 @@ public static partial class DuelScriptEngine
             var units = encounter.UnitsOf(side);
             var runtimes = side == CombatSide.SideA ? sideARuntimes : sideBRuntimes;
             var opponents = encounter.UnitsOf(CombatEncounterState.Opposite(side));
-            for (var u = 0; u < units.Count; u++)
+            for (var u = 0; u < runtimes.Length; u++)
             {
                 var caster = units[u];
                 var runtime = runtimes[u];
@@ -540,7 +540,7 @@ public static partial class DuelScriptEngine
             var units = encounter.UnitsOf(side);
             var runtimes = side == CombatSide.SideA ? sideARuntimes : sideBRuntimes;
             var opponents = encounter.UnitsOf(CombatEncounterState.Opposite(side));
-            for (var u = 0; u < units.Count; u++)
+            for (var u = 0; u < runtimes.Length; u++)
             {
                 var caster = units[u];
                 var runtime = runtimes[u];
@@ -583,7 +583,7 @@ public static partial class DuelScriptEngine
                         }
                         var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0
                             || strike.SpellAttackRatio > 0 || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
-                        var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, strike.Element);
+                        var strikeElement = FabaoCombat.ResolveElement(caster, strike.Element);
                         (plannedStrikes ??= []).Add(new PlannedStrike(
                             caster, targets, runtime, slot, manaCost, hpCost, effectiveCooldown,
                             strike.DamageKind, strikeElement, hasDirectDamage,

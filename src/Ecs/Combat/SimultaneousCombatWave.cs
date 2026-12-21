@@ -11,6 +11,11 @@ namespace DaoHua.Ecs;
 /// </summary>
 internal sealed class SimultaneousCombatWave
 {
+    internal List<(CombatantState Owner, string Id, CombatantStats Stats)>? Summons { get; set; }
+    private List<(CombatantState Target, double Seconds)>? _stuns;
+
+    internal void RecordStun(CombatantState target, double seconds) => (_stuns ??= []).Add((target, seconds));
+
     private readonly record struct PendingDamageEntry(
         CombatantState Attacker,
         CombatantState Target,
@@ -20,6 +25,8 @@ internal sealed class SimultaneousCombatWave
         bool RageFollowup,
         bool CountQingtian,
         bool AccumulateXueji,
+        bool IsHealthCost,
+        bool Elemental,
         ArenaEventDetail? Arena,
         object? RecorderActionHandle);
 
@@ -116,7 +123,7 @@ internal sealed class SimultaneousCombatWave
         bool countQingtian = true,
         bool isDirectHit = true,
         bool accumulateXueji = true,
-        bool isHealthCost = false, ArenaEventDetail? arena = null)
+        bool isHealthCost = false, ArenaEventDetail? arena = null, bool elemental = true)
     {
         var virtualHp = GetLocalVirtualHp(target);
         if (virtualHp <= 1e-12) return (0, 0, false);
@@ -154,7 +161,7 @@ internal sealed class SimultaneousCombatWave
         var totalDealt = shieldAbsorbed + limitedHp;
         var handle = (encounter.ActionRecorder as DuelActionRecorder)?.CaptureActiveAction();
         _damages.Add(new PendingDamageEntry(attacker, target, totalDealt, accumulateXuyi, bypassShield,
-            rageFollowup, countQingtian, accumulateXueji, arena, handle));
+            rageFollowup, countQingtian, accumulateXueji, isHealthCost, elemental, arena, handle));
         var localDowned = virtualHp > 1e-12 && nextVirtualHp <= 1e-12;
         if (localDowned) _downedRecorded.Add(target);
         return (totalDealt, actual, localDowned);
@@ -168,11 +175,11 @@ internal sealed class SimultaneousCombatWave
         DuelRecordEffectKind recordKind,
         double amount,
         string? defId = null,
-        int combatEventIndex = -1)
+        int combatEventIndex = -1, object? action = null)
     {
         if (!double.IsFinite(amount) || amount <= 1e-9) return;
         var handle = (encounter.ActionRecorder as DuelActionRecorder)?.CaptureActiveAction();
-        _heals.Add(new PendingHealEntry(source, target, recordKind, amount, defId, combatEventIndex, handle));
+        _heals.Add(new PendingHealEntry(source, target, recordKind, amount, defId, combatEventIndex, action ?? handle));
     }
 
     /// <summary>登记灵力净变动（吸蓝、天雷阵耗蓝等）。</summary>
@@ -315,6 +322,8 @@ internal sealed class SimultaneousCombatWave
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
             ArenaBattle.Record(encounter, entry.Attacker, entry.Target, actual, absorbed, entry.Arena);
+            if (!entry.IsHealthCost)
+                FabaoCombat.OnDamage(encounter, entry.Attacker, entry.Target, actual, entry.Elemental && !entry.RageFollowup, this, entry.RecorderActionHandle);
             if (entry.AccumulateXueji && actual > 0)
                 xuejiDamageGain += CombatBuffState.NormalizeStacks(actual);
             if (!entry.Target.IsAlive) entry.Target.Shield = 0;
@@ -376,6 +385,13 @@ internal sealed class SimultaneousCombatWave
                     recorder?.AppendDeferredHeal(heal.RecorderActionHandle, heal.Source, heal.Target,
                         heal.RecordKind, actualHealed, heal.DefId);
                 }
+            }
+            if (heal.DefId == FabaoCombat.Banner)
+            {
+                if (actualHealed > 0)
+                    (events ??= []).Add(new CombatEvent(encounter.ElapsedSeconds, heal.Source.Id, heal.Target.Id, 0, true,
+                        CombatDamageKind.True, heal.Target.Hitpoints) { Healing = actualHealed, AbilityId = heal.DefId });
+                continue;
             }
             if (events is null) continue;
             var matchedEventIndex = -1;
@@ -501,8 +517,10 @@ internal sealed class SimultaneousCombatWave
                         break;
                     }
                     case CombatBuffWriteKind.Burn:
+                        var appliedId = write.Target.BuffTotal(BuffEffectChannel.FireDamageReductionPoints) > 0
+                            ? "buff.ganlu" : CombatTraitRules.RanhunBuffId;
                         recorder.AppendDeferredBuff(write.RecorderActionHandle, write.Source!, write.Target,
-                            CombatTraitRules.RanhunBuffId, actualStacks,
+                            appliedId, write.Target.BuffStacks(appliedId),
                             DuelRecordActionKind.Trait, write.At, CombatTraitRules.RanhunTraitId);
                         break;
                     case CombatBuffWriteKind.Yixing:
@@ -592,5 +610,11 @@ internal sealed class SimultaneousCombatWave
                 };
             }
         }
+        if (_stuns is not null)
+            foreach (var (target, seconds) in _stuns)
+                FabaoCombat.Stun(encounter, target, seconds);
+        if (Summons is not null)
+            foreach (var (owner, id, stats) in Summons)
+                Combat.FabaoSummons.Enter(encounter, owner, id, stats);
     }
 }

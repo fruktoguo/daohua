@@ -74,6 +74,22 @@ public sealed class AbilityManaCostFactorTests
             ["ability.yuhuo-zhiwang"] = (2.5, 6900),
             ["ability.shuangji-yin"] = (0.5, 1380),
             ["ability.shuangji-yang"] = (0.5, 1380),
+            ["ability.fenchaoshi"] = (0.5, 1650),
+            ["ability.huanchaojia"] = (2, 6600),
+            ["ability.weihaijue"] = (1, 3700),
+            ["ability.zhaohaijue"] = (1, 3700),
+            ["ability.jieliuzhan"] = (1.5, 6990),
+            ["ability.guilanyin"] = (1.5, 6990),
+            ["ability.chenbeizhang"] = (2.5, 12900),
+            ["ability.fuhai"] = (4, 41000),
+            ["ability.zhuyingjue"] = (1, 6420),
+            ["ability.mingmuzhou"] = (1, 6420),
+            ["ability.sanhua"] = (1.5, 10600),
+            ["ability.liejiahou"] = (1.5, 11600),
+            ["ability.xuandengyin"] = (1.5, 11600),
+            ["ability.zhaoyingya"] = (2, 17200),
+            ["ability.fenshenjue"] = (0, 0),
+            ["ability.tunri"] = (0, 0),
         };
 
         var activeCount = 0;
@@ -96,7 +112,7 @@ public sealed class AbilityManaCostFactorTests
         }
 
         Assert.Equal(expected.Count, activeCount);
-        Assert.Equal(5, monsterOnlyCount);
+        Assert.Equal(6, monsterOnlyCount);
     }
 
     [Fact]
@@ -184,6 +200,17 @@ public sealed class AbilityManaCostFactorTests
             ActionCatalog.Default,
             expectedAttributes: expectedAttrs,
             abilities: new Dictionary<string, JsonElement> { ["ability.overflow"] = abilityDoc.RootElement.Clone() }));
+    }
+
+    [Fact]
+    public void SupportAbility_RejectsOffensivePayloadThatWouldBypassShieldGrant()
+    {
+        var ability = JsonSerializer.SerializeToElement(new
+        {
+            id = "ability.guilanyin", category = "spell", element = "water",
+            targetType = "lowestHitpointsAlly", castMilliseconds = 1000, ranhunBaseStacks = 1
+        });
+        Assert.Throws<DomainException>(() => SkillTriggerEvaluator.ValidateAbility(ability));
     }
 
     [Fact]

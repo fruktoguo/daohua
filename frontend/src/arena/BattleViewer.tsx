@@ -61,7 +61,7 @@ function Resources({ fighter, side, seconds, wins, won, role, events, count }: {
   // 切局或拖动时从当前帧重新挂载，只让详情组件消费此后新到的受击事件。
   const [start] = useState(count)
   const recentEvents = useMemo(() => events.slice(Math.max(start, count - 48), count)
-    .filter(e => !e.sync && e.toA === (role === 'player') && (!e.hit || e.damage > 0))
+    .filter(e => !e.sync && !e.targetUnitIndex && e.toA === (role === 'player') && (!e.hit || e.damage > 0))
     .map((e, i) => toCombatEvent(e, i).event), [events, count, start, role])
   const active = side.hp > 0 && seconds < side.castEnd
   const progress = active ? (seconds - side.castStart) / (side.castEnd - side.castStart) : 0
@@ -78,6 +78,8 @@ function Resources({ fighter, side, seconds, wins, won, role, events, count }: {
         </span>} />
     </div>
     <div className="bv-buffs">
+      {side.jindanMana != null && <span>丹 <UnitNumber value={side.jindanMana} /></span>}
+      {side.fabaoMana != null && <span>宝 <UnitNumber value={side.fabaoMana} /></span>}
       {side.shield > 0 && <ArenaShieldSquare shield={side.shield} />}
       {seconds < side.itemUntil && <ItemIcon itemId={side.itemId} size={22} name={resolveAssetName(t, side.itemId)} />}
       {side.buffs.filter(b => b.until > seconds).map(buff => <ReplayBuff key={buff.id} buff={buff}
@@ -194,12 +196,12 @@ const LogLine = memo(function LogLine({ event: e, a, b }: { event: BattleLine; a
   return <div className="bv-log-line">
     <time>{clock(e.time)}</time>
     <span className={`log-message ${e.fromA ? 'bv-from-left' : 'bv-from-right'}`}>
-      {actor(e.fromA)}
+      {actor(e.fromA)}{e.attackerUnitIndex ? `·召${e.attackerUnitIndex}` : null}
       {!!e.sourceShieldDelta && <Amount label={t('combat.arena.shieldName')} value={e.sourceShieldDelta} signed tone="bv-shield" />}
       <EventKind event={e} />
       {e.manaRestored != null && <Amount label={t('combat.log.statMp')} value={e.manaRestored} signed tone="bv-gain" />}
       {e.kind !== 'sync' && e.abilityId && <BattleSource id={e.abilityId} event={e} />}
-      {e.fromA !== e.toA && <>→{actor(e.toA)}</>}
+      {e.fromA !== e.toA && <>→{actor(e.toA)}{e.targetUnitIndex ? `·召${e.targetUnitIndex}` : null}</>}
       {e.burning && <><BuffReference buffId={e.burning.id} label={e.burning.name} />{t('combat.arena.buffStacks', { n: e.burning.stacks })}</>}
       <ResultDetails event={e} />
       {e.changes?.map(({ buff, delta, total }) => <span className="bv-change" key={buff.id}>

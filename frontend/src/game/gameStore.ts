@@ -94,6 +94,7 @@ interface GameStore {
   tutorialStep: number
   /** 本人组队讨伐复活时机策略（settings 分段权威） */
   respawnPolicy: PlayerSnapshot['respawnPolicy']
+  fabao: PlayerSnapshot['fabao']
   /** 「指定队友存活」的观察对象玩家 ID；未指定为 null */
   respawnTargetPlayerId: PlayerSnapshot['respawnTargetPlayerId']
   /** 是否对非队友公开角色配装明细（默认 true；对同队成员恒开放） */
@@ -683,6 +684,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   hasReceivedSnapshot: false,
   tutorialStep: 0,
   respawnPolicy: initial.respawnPolicy,
+  fabao: initial.fabao,
   respawnTargetPlayerId: initial.respawnTargetPlayerId,
   publicLoadoutVisible: initial.publicLoadoutVisible,
   loadoutInspectPrice: initial.loadoutInspectPrice,
@@ -870,6 +872,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       duel: reconcileDuel(snapshot.duel, isSamePlayer ? state.duel : initial.duel),
       tutorialStep: snapshot.tutorialStep,
       respawnPolicy: snapshot.respawnPolicy,
+      fabao: snapshot.fabao,
       respawnTargetPlayerId: snapshot.respawnTargetPlayerId,
       publicLoadoutVisible: snapshot.publicLoadoutVisible,
       loadoutInspectPrice: snapshot.loadoutInspectPrice,
@@ -958,6 +961,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       duel: patch.duel ? reconcileDuel(patch.duel, state.duel) : state.duel,
       tutorialStep: patch.tutorialStep ?? state.tutorialStep,
       respawnPolicy: patch.respawnPolicy ?? state.respawnPolicy,
+      fabao: patch.fabao ?? state.fabao,
       respawnTargetPlayerId: patch.respawnTargetPlayerId === undefined
         ? state.respawnTargetPlayerId
         : patch.respawnTargetPlayerId,
@@ -992,6 +996,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       duel: state.duel,
       tutorialStep: state.tutorialStep,
       respawnPolicy: state.respawnPolicy,
+      fabao: state.fabao,
       respawnTargetPlayerId: state.respawnTargetPlayerId,
       publicLoadoutVisible: state.publicLoadoutVisible,
       loadoutInspectPrice: state.loadoutInspectPrice,
@@ -1042,6 +1047,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     duel: initial.duel,
     tutorialStep: initial.tutorialStep,
     respawnPolicy: initial.respawnPolicy,
+    fabao: initial.fabao,
     respawnTargetPlayerId: initial.respawnTargetPlayerId,
     publicLoadoutVisible: initial.publicLoadoutVisible,
     loadoutInspectPrice: initial.loadoutInspectPrice,

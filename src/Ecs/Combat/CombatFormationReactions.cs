@@ -171,7 +171,7 @@ internal static class CombatFormationReactions
         CombatBuffTags.Commit(encounter, new(CombatBuffWriteKind.Remove, caster, CombatFormationRules.XuejiStackBuffId));
         var rawDamage = stacks
             * PercentValue.Multiplier(caster.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
-        var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, CombatElement.None);
+        var strikeElement = FabaoCombat.ResolveElement(caster, CombatElement.None);
         var damageBonusPoints = caster.Stats.TotalDamageBonusPoints + caster.BuffTotal(BuffEffectChannel.DamageBonusPoints);
         var strikeStats = caster.EffectiveStats with
         {

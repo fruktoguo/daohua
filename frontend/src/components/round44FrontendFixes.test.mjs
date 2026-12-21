@@ -270,7 +270,7 @@ test('Round 44.1: 双端模拟器 partySessionEngine / runDungeonSolo 进场剥�
 
   const soloResult = runSimulation(
     {
-      formatVersion: profile.formatVersion,
+      formatVersion: 1,
       nodeId: firstDungeon.nodeId,
       dungeonId: firstDungeon.id,
       difficulty: 0,
@@ -279,7 +279,7 @@ test('Round 44.1: 双端模拟器 partySessionEngine / runDungeonSolo 进场剥�
       seed: '2026121344',
       members: [profile],
       environment: {
-        formatVersion: profile.formatVersion,
+        formatVersion: 1,
         gameDataFingerprint: simCatalog.fingerprint,
         capturedAtUnixSeconds: 1_700_000_000,
         nodes: [envNode],

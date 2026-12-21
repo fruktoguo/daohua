@@ -251,6 +251,7 @@ export interface AssetBalanceDto {
 
 /** 全量玩家快照载荷（Snapshot 帧） */
 export interface PlayerSnapshotDto {
+  fabao?: import('../game/types').FabaoState | null
   playerId: string
   /** 显示道号 */
   displayName: string
@@ -268,6 +269,7 @@ export interface PlayerSnapshotDto {
 
 /** 增量快照载荷（SnapshotDelta 帧，仅携带变化的分段与资产） */
 export interface PlayerSnapshotDeltaDto {
+  fabao?: import('../game/types').FabaoState | null
   playerId: string
   /** 增量后的整体状态版本；小于等于本地版本时整包丢弃（乱序保护） */
   stateVersion: number

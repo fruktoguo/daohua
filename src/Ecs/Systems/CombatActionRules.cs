@@ -234,12 +234,12 @@ internal static class CombatActionRules
     public static CombatEntryPreparationStep AdvanceCombatPreparation(IPlayerResourceContext player,
         IPlayerActionState action, ActionDefinition definition, GameDataCatalog gameData, AssetWallet? wallet,
         DateTimeOffset from, DateTimeOffset target, double remainingSeconds, ActionMutationBatch mutations,
-        DuelAdvanceOptions? duel = null, EcsActionExecutionComponent? execution = null, ParticipationSessionTags? participation = null)
+        DuelAdvanceOptions? duel = null, EcsActionExecutionComponent? execution = null, ParticipationSessionTags? participation = null, ActionParticipationSessionEngine? session = null)
     {
         var idleSkillChanged = false;
         var battle = AdvanceCombatPreparationCore(player, action, definition, gameData, wallet, duel,
             from, target, ref remainingSeconds, ref mutations.Deltas, ref mutations.EventTail, ref idleSkillChanged,
-            execution, participation);
+            execution, participation, session);
         if (idleSkillChanged) mutations.IdleSkillChanged = true;
         return new(battle, remainingSeconds);
     }
@@ -252,7 +252,7 @@ internal static class CombatActionRules
         IPlayerActionState action, ActionDefinition definition, GameDataCatalog gameData, AssetWallet? assetBalances,
         DuelAdvanceOptions? duel, DateTimeOffset from, DateTimeOffset target, ref double remainingSeconds,
         ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events, ref bool idleSkillChanged,
-        EcsActionExecutionComponent? execution = null, ParticipationSessionTags? participation = null)
+        EcsActionExecutionComponent? execution = null, ParticipationSessionTags? participation = null, ActionParticipationSessionEngine? session = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.combat.prepare");
         CombatEncounterDefinition encounter;
@@ -420,7 +420,7 @@ internal static class CombatActionRules
 
             var entryAt = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
             var preparation = PrepareCombatEntry(player, action, definition, encounter, updated,
-                gameData, assetBalances, entryAt, execution, participation, priorDeltas: deltas);
+                gameData, assetBalances, entryAt, execution, participation, priorDeltas: deltas, session: session);
             foreach (var (asset, quantity) in preparation.AssetDeltas)
                 AddDelta(deltas ??= new Dictionary<AssetKey, double>(), asset, quantity);
             foreach (var simulationEvent in preparation.Events)
@@ -505,6 +505,7 @@ internal static class CombatActionRules
         remainingSeconds -= consumed;
         player.Resources.Hitpoints = battleState.Player.Hitpoints;
         player.Resources.Manapoints = battleState.Player.Manapoints;
+        if (spec is null) FabaoResources.Exit(player, battleState.Player);
         // 战斗中气血是独立持久化分段；仅标记行动队列会导致重连后回退到旧气血。
         player.MarkDirty(PlayerSectionKind.Combat);
         // 战斗单位统计标脏收口：本次推进内若有伤害/治疗落账，重建行动账本导出文档并推送 duel 分段。
@@ -1025,6 +1026,12 @@ internal static class CombatActionRules
         IReadOnlyList<ExpeditionEnemyState> waveEnemies, ActionParticipationSpec? spec, GameDataCatalog gameData)
     {
         if (combatantId == "player") return "你";
+        if (combatantId.StartsWith("summon:", StringComparison.Ordinal))
+        {
+            if (combatantId.Contains(":ability.huanchaojia:", StringComparison.Ordinal)) return "潮甲蟹";
+            if (combatantId.Contains(":ability.zhaoyingya:", StringComparison.Ordinal)) return "影鸦";
+            return combatantId.EndsWith(":0", StringComparison.Ordinal) ? "分身1" : "分身2";
+        }
         if (combatantId.StartsWith("ally:", StringComparison.Ordinal)
             && int.TryParse(combatantId.AsSpan(5), out var allyIndex) && spec is not null
             && allyIndex >= 0 && allyIndex < spec.Members.Count)
@@ -1237,7 +1244,7 @@ internal static class CombatActionRules
         battle.StatsBook = player.Duel.ReportFor(action.Id)?.CombatStats;
         if (battle.StatsBook is not { } book) return;
         var selfIndex = battle.SelfIndex;
-        for (var i = 0; i < battle.PlayerAllies.Count; i++)
+        for (var i = 0; i < battle.MemberCount; i++)
             book.Register(i == selfIndex ? "player" : $"ally:{i}",
                 spec?.Members[i].DisplayName ?? (i == selfIndex ? player.DisplayName : ""));
         foreach (var enemy in battle.Enemies)
@@ -1345,7 +1352,7 @@ internal static class CombatActionRules
         DateTimeOffset entryAt,
         EcsActionExecutionComponent? execution = null,
         ParticipationSessionTags? participation = null,
-        IReadOnlyDictionary<AssetKey, double>? priorDeltas = null)
+        IReadOnlyDictionary<AssetKey, double>? priorDeltas = null, ActionParticipationSessionEngine? session = null)
     {
         var entryOwner = participation?.Entity ?? execution?.Entity;
         ArgumentNullException.ThrowIfNull(player);
@@ -1570,6 +1577,7 @@ internal static class CombatActionRules
             preEntryMp = Math.Clamp(player.Resources.Manapoints, 0, player.Resources.MaxManapoints);
             battle.Player.Hitpoints = preEntryHp.Value;
             battle.Player.Manapoints = preEntryMp.Value;
+            FabaoResources.Enter(player, battle.Player);
             var entryUnix = entryAt.ToUnixTimeMilliseconds() / 1000d;
             battle.Player.ExternalBuffStacks = buffId
                 => ActionExecutionRules.SumUnmergedActiveBuffStacks(battle.Player, player.Buffs.Active, buffId,
@@ -1655,6 +1663,7 @@ internal static class CombatActionRules
                 action.Id, definition.Id, entryAt, ref deltas, ref events);
         }
         // 此时携带 Buff、实际资源和持续槽都已落地；正式遭遇在零秒反应前消费最后一次人数对账。
+        session?.EnterBattleResources(battle);
         if (participation is not null) participation.BeginBattle(battle, entryAt);
         else if (execution is not null) CombatInitialTraitDispatch.StartPve(EcsActionSession.AttachCombat(execution, battle, entryAt));
         else
@@ -1763,6 +1772,7 @@ internal static class CombatActionRules
                 {
                     viewerHp = frame.TargetHitpointsAfter;
                     viewerMp = frame.TargetManapointsAfter;
+                    frame.ApplyDuelMana(player.Resources);
                 }
                 if (selfUnits is not null && (uint)targetIdx < (uint)selfUnits.Length)
                 {
@@ -2321,7 +2331,7 @@ internal static class CombatActionRules
         PlayerState = CombatEncounterState.Snapshot(battle.Player),
         // 行动参与会话：全部非本机盟友的完整战斗快照随相位持久化（崩溃恢复后序列不漂移）。
         SelfIndex = battle.SelfIndex,
-        Allies = battle.PlayerAllies.Count > 1 ? CarryAllies(battle) : null,
+        Allies = battle.MemberCount > 1 ? CarryAllies(battle) : null,
         Enemies = battle.Enemies.Select(enemy => new ExpeditionEnemyState(
             enemy.DefinitionId ?? enemy.Id,
             CombatEncounterState.Snapshot(enemy),
@@ -3297,8 +3307,8 @@ internal static class CombatActionRules
     private static IReadOnlyList<ExpeditionAllyState> CarryAllies(CombatEncounterState battle)
     {
         var allies = battle.PlayerAllies;
-        var list = new List<ExpeditionAllyState>(allies.Count - 1);
-        for (var i = 0; i < allies.Count; i++)
+        var list = new List<ExpeditionAllyState>(battle.MemberCount - 1);
+        for (var i = 0; i < battle.MemberCount; i++)
         {
             if (i == battle.SelfIndex) continue;
             var ally = allies[i];
@@ -3315,12 +3325,12 @@ internal static class CombatActionRules
     private static IReadOnlyList<ExpeditionAllyState> CarryAlliesToSearch(CombatEncounterState battle)
     {
         var allies = battle.PlayerAllies;
-        var list = new List<ExpeditionAllyState>(allies.Count - 1);
-        for (var i = 0; i < allies.Count; i++)
+        var list = new List<ExpeditionAllyState>(battle.MemberCount - 1);
+        for (var i = 0; i < battle.MemberCount; i++)
         {
             if (i == battle.SelfIndex) continue;
             var ally = allies[i];
-            var snapshot = CombatEncounterState.Snapshot(ally);
+            var snapshot = CombatEncounterState.Snapshot(ally) with { Summons = null };
             if (!ally.IsAlive && double.IsFinite(ally.RespawnAtSeconds))
             {
                 var remaining = Math.Max(0, ally.RespawnAtSeconds - battle.ElapsedSeconds);

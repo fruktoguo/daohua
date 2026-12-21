@@ -130,6 +130,8 @@ export function isDebuff(buff: CombatBuffState | null | undefined): boolean {
     baseId === BuffIds.Guiji ||
     baseId === BuffIds.Suiyun ||
     baseId === BuffIds.Ranhun ||
+    baseId === 'buff.zhaohaijue' ||
+    baseId === 'buff.liejiahou' ||
     baseId === 'buff.shanqing'
   ) {
     return true
@@ -146,6 +148,7 @@ export function isDebuff(buff: CombatBuffState | null | undefined): boolean {
       case BuffEffectChannel.YehuoBurnPerSecond:
       case BuffEffectChannel.HealingReceivedReductionPoints:
       case BuffEffectChannel.DamageTakenBonusPoints:
+      case BuffEffectChannel.PauseAction:
       case BuffEffectChannel.FreezeUnitClock:
       case BuffEffectChannel.BasicAttackDamageTakenBonusPoints:
         if (e.value > 0) return true
@@ -177,6 +180,9 @@ export interface CombatantTemplate {
 }
 
 export interface CombatantSnapshot {
+  fabao?: import('../../fabaoTypes').FabaoState
+  tunriMana?: number
+  summons?: { id: string; stats: CombatantStats; sourceId: string; expires: number; sideIndex: number; state: CombatantSnapshot }[]
   hitpoints: number
   manapoints: number
   shield?: number
@@ -248,6 +254,12 @@ const CHANNEL_COUNT = BUFF_CHANNELS.length
 const CHANNEL_INFO_LIST = BUFF_CHANNELS.map((c) => BUFF_CHANNEL_BY_KEY.get(c.configKey)!)
 
 export class CombatantState {
+  fabao?: import('../../fabaoTypes').FabaoState
+  tunriMana = 0
+  summons?: CombatantState[]
+  summonerIndex = -1
+  summonSourceId = ''
+  summonExpiresAtSeconds = 0
   trial?: import('./jindanTrial.ts').TrialBattle
   readonly id: string
   readonly side: CombatSide
@@ -549,6 +561,8 @@ export class CombatantState {
       postSoftRatio(totals[BuffEffectChannel.MagicResistancePostRatio]))
     const next: CombatantStats = {
       ...this.stats,
+      waterDamageBonusPoints: this.stats.waterDamageBonusPoints + totals[BuffEffectChannel.WaterDamageBonusPoints],
+      fireDamageReductionPoints: this.stats.fireDamageReductionPoints + totals[BuffEffectChannel.FireDamageReductionPoints],
       attackPower: wuyue || yin ? 0 : Math.max(0, (physical + extraPhysical) * physicalRatio),
       accuracy: Math.max(0, this.stats.accuracy + totals[BuffEffectChannel.Accuracy]),
       critical: Math.max(
@@ -1165,7 +1179,7 @@ export interface CombatDamageSourceTally {
 
 function statKindOf(unitKey: string): CombatStatUnitKind {
   if (unitKey === 'player') return CombatStatUnitKind.Self
-  if (unitKey.startsWith('ally:')) return CombatStatUnitKind.Ally
+  if (unitKey.startsWith('ally:') || unitKey.startsWith('summon:')) return CombatStatUnitKind.Ally
   return CombatStatUnitKind.Monster
 }
 
@@ -1374,6 +1388,26 @@ export class CombatEncounterState {
   readonly seed: bigint
   elapsedSeconds = 0
   readonly playerAllies: CombatantState[]
+  readonly memberCount: number
+  private departedSummons?: Map<string, CombatantState>
+
+  addSummon(owner: CombatantState, unit: CombatantState): void {
+    const side = owner.side === CombatSide.SideA ? this.playerAllies : this.enemies
+    unit.summonerIndex = owner.sideIndex
+    unit.sideIndex = side.length
+    side.push(unit)
+    ;(owner.summons ??= []).push(unit)
+  }
+
+  removeSummon(unit: CombatantState): void {
+    const side = unit.side === CombatSide.SideA ? this.playerAllies : this.enemies
+    const owner = side[unit.summonerIndex]
+    owner.summons = owner.summons!.filter(u => u !== unit)
+    side.splice(unit.sideIndex, 1)
+    for (let i = unit.sideIndex; i < side.length; i++) side[i].sideIndex = i
+    unit.hitpoints = 0
+    if (this.isSymmetric) (this.departedSummons ??= new Map()).set(unit.id, unit)
+  }
   readonly selfIndex: number
   readonly enemies: CombatantState[]
   readonly traitListeners: CombatTraitListeners
@@ -1415,6 +1449,7 @@ export class CombatEncounterState {
     this.encounterId = encounterId
     this.seed = seed
     this.playerAllies = playerAllies
+    this.memberCount = playerAllies.length
     this.selfIndex = selfIndex
     this.enemies = enemies
     this.playerRespawnSeconds = playerRespawnSeconds
@@ -1455,7 +1490,7 @@ export class CombatEncounterState {
     for (let i = 0; i < this.enemies.length; i++) {
       if (this.enemies[i].id === unitId) return this.enemies[i]
     }
-    return null
+    return this.departedSummons?.get(unitId) ?? null
   }
 
   get player(): CombatantState {
@@ -1684,6 +1719,11 @@ export class CombatEncounterState {
 
   static snapshot(state: CombatantState): CombatantSnapshot {
     return {
+      fabao: state.fabao && { ...state.fabao },
+      tunriMana: state.tunriMana,
+      summons: state.summons?.filter(u => u.isAlive).map(u => ({ id: u.id, stats: u.stats,
+        sourceId: u.summonSourceId, expires: u.summonExpiresAtSeconds, sideIndex: u.sideIndex,
+        state: CombatEncounterState.snapshot(u) })),
       hitpoints: state.hitpoints,
       manapoints: state.manapoints,
       shield: state.shield,
@@ -1730,6 +1770,8 @@ export class CombatEncounterState {
     maxHitpoints: number,
     maxManapoints: number,
   ): void {
+    state.fabao = snap.fabao && { ...snap.fabao }
+    state.tunriMana = snap.tunriMana ?? 0
     state.hitpoints = Math.max(0, Math.min(snap.hitpoints, maxHitpoints))
     state.manapoints = Math.max(0, Math.min(snap.manapoints, maxManapoints))
     state.shield = state.hitpoints <= 1e-12 ? 0 : Math.max(0, snap.shield ?? 0)
@@ -1843,6 +1885,14 @@ export class CombatEncounterState {
         enemies[i].stats.maxHitpoints,
         enemies[i].stats.maxManapoints,
       )
+    }
+    const summons = allySnapshots.flatMap((snap, owner) => (snap.summons ?? []).map(saved => ({ saved, owner })))
+    for (const { saved, owner } of summons.sort((a, b) => a.saved.sideIndex - b.saved.sideIndex)) {
+      const unit = new CombatantState(saved.id, saved.stats, [], CombatSide.SideA, CombatantKind.Summon)
+      unit.summonSourceId = saved.sourceId
+      unit.summonExpiresAtSeconds = saved.expires
+      CombatEncounterState.applySnapshot(unit, saved.state, saved.stats.maxHitpoints, saved.stats.maxManapoints)
+      encounter.addSummon(encounter.playerAllies[owner], unit)
     }
     encounter.elapsedSeconds = elapsedSeconds
     encounter.outcome = outcome

@@ -889,6 +889,8 @@ export const combatZh = {
         'buff.yixing': '移形',
         'xingjin-sulv': '行进速率',
         'buff.xingjin-sulv': '行进速率',
+        zhuyingjue: '逐影', liejiahou: '裂甲', zhaohaijue: '照海',
+        mingmuzhou: '明目', xuandengyin: '悬灯', fenshenjue: '焚身',
         ranhun: '燃烧',
         'buff.ranhun': '燃烧',
         leijie: '雷劫',

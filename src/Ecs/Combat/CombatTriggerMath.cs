@@ -13,6 +13,7 @@ public static class CombatTriggerMath
     public static void HpDrain(CombatHitContext context, double points)
     {
         if (!context.Hit || context.Damage <= 0 || !context.Attacker.IsAlive) return;
+        points += context.Attacker.BuffStacks("buff.zhuyingjue") * 0.5;
         if (points <= 0) return;
         var rawHeal = context.Damage * points / 100
             * PercentValue.Multiplier(context.Attacker.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
@@ -94,7 +95,7 @@ public static class CombatTriggerMath
         }
         if (damage <= 0) return;
         var arena = ArenaBattle.Detail(context.Encounter, "reflect");
-        var reflected = CombatDamageSettlement.Apply(context.Encounter, context.Target, context.Attacker, damage, arena: arena).Damage;
+        var reflected = CombatDamageSettlement.Apply(context.Encounter, context.Target, context.Attacker, damage, arena: arena, elemental: false).Damage;
         if (context.Encounter.ActiveWave is SimultaneousCombatWave wave)
             wave.AddThreatDelta(context.Target, reflected);
         else
@@ -174,12 +175,13 @@ public static class CombatTriggerMath
         {
             if (wave is not null) wave.AddManaDelta(ally, -manaCost);
             else ally.Manapoints = Math.Max(0, ally.Manapoints - manaCost);
+            FabaoCombat.OnManaSpent(ally, manaCost, wave);
             ally.LastTianleiTriggerAtSeconds = context.AtSeconds;
 
             // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大耗蓝代价。
             var rawDamage = (ally.EffectiveStats.SpellAttack * 0.5 + 10)
                 * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
-            var strikeElement = CombatTraitRules.ResolveDamageElement(ally.Stats.Traits, CombatElement.Wood);
+            var strikeElement = FabaoCombat.ResolveElement(ally, CombatElement.Wood);
             var strikeStats = ally.EffectiveStats with
             {
                 AttackPower = rawDamage,
@@ -234,7 +236,7 @@ public static class CombatTriggerMath
             // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大自损气血代价，吸血按最终实伤自然联动。
             var rawDamage = (ally.Stats.MaxHitpoints * 0.10)
                 * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
-            var strikeElement = CombatTraitRules.ResolveDamageElement(ally.Stats.Traits, CombatElement.None);
+            var strikeElement = FabaoCombat.ResolveElement(ally, CombatElement.None);
             var strikeStats = ally.EffectiveStats with
             {
                 AttackPower = rawDamage,
@@ -334,7 +336,7 @@ public static class CombatTriggerMath
                     * PercentValue.Multiplier(defender.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
                 if (rawDamage > 0)
                 {
-                    var strikeElement = CombatTraitRules.ResolveDamageElement(defender.Stats.Traits, CombatElement.Earth);
+                    var strikeElement = FabaoCombat.ResolveElement(defender, CombatElement.Earth);
                     var strikeStats = eff with
                     {
                         AttackPower = rawDamage,

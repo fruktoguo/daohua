@@ -31,6 +31,8 @@ public sealed partial class PlayerAggregate
         if (settlement.PlayerId != PlayerId || settlement.Sequence <= 0 || settlement.To < settlement.From
             || !double.IsFinite(settlement.Hitpoints) || settlement.Hitpoints < 0
             || !double.IsFinite(settlement.Manapoints) || settlement.Manapoints < 0
+            || !double.IsFinite(settlement.JindanMana) || settlement.JindanMana < 0
+            || !double.IsFinite(settlement.FabaoMana) || settlement.FabaoMana is < 0 or > FabaoRules.Capacity
             || !double.IsFinite(settlement.RegenCarrySeconds) || settlement.RegenCarrySeconds < 0
             || settlement.RegenCarrySeconds >= 5
             || !double.IsFinite(settlement.CompletedRepeats) || settlement.CompletedRepeats < 0
@@ -124,6 +126,8 @@ public sealed partial class PlayerAggregate
         }
         Resources.Hitpoints = settlement.Hitpoints;
         Resources.Manapoints = settlement.Manapoints;
+        Resources.JindanMana = settlement.JindanMana;
+        Resources.FabaoMana = settlement.FabaoMana;
         Resources.RegenCarrySeconds = settlement.RegenCarrySeconds;
         if (settlement.TiliValue is { } tiliValue
             && settlement.TiliUpdatedAtUnixSeconds is { } tiliUpdatedAt
@@ -384,6 +388,13 @@ public sealed partial class PlayerAggregate
             InitialTiliValue: resolvedTiliValue,
             InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt)
         {
+            InitialJindanMana = Resources.JindanMana,
+            InitialFabaoMana = Resources.FabaoMana,
+            MaxJindanMana = FabaoRules.MaxJindanMana(this, attributes.MaxManapoints),
+            FabaoItemId = Loadout.FabaoItemId,
+            JindanThreshold = Loadout.JindanThreshold,
+            FabaoThreshold = Loadout.FabaoThreshold,
+            FabaoEnabled = Loadout.FabaoEnabled,
             InitialDuelCooldownUntil = Duel.CooldownUntilUnixSeconds,
             InitialDuelStaged = Duel.StagedItems.Count == 0 ? null : Duel.StagedItems.ToArray()
         };
@@ -633,6 +644,13 @@ public sealed partial record ActionParticipantSnapshot
             InitialTiliValue: resolvedTiliValue,
             InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt)
         {
+            InitialJindanMana = state.Combat.JindanMana,
+            InitialFabaoMana = state.Combat.FabaoMana,
+            MaxJindanMana = FabaoRules.MaxJindanMana(state.Progression, attributes.MaxManapoints),
+            FabaoItemId = loadout.FabaoItemId,
+            JindanThreshold = loadout.JindanThreshold,
+            FabaoThreshold = loadout.FabaoThreshold,
+            FabaoEnabled = loadout.FabaoEnabled,
             InitialDuelCooldownUntil = state.Duel.CooldownUntilUnixSeconds,
             InitialDuelStaged = state.Duel.StagedItems.Count == 0 ? null : state.Duel.StagedItems.ToArray()
         };

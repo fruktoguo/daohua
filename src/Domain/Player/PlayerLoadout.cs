@@ -155,7 +155,11 @@ public sealed record PlayerLoadoutDocument(
     IReadOnlyDictionary<string, double>? TechniqueExperiences = null,
     IReadOnlyDictionary<string, JsonElement[]>? AbilityTriggers = null,
     IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null,
-    IReadOnlyList<PlayerLoadoutPreset>? Presets = null)
+    IReadOnlyList<PlayerLoadoutPreset>? Presets = null,
+    string FabaoItemId = "",
+    double JindanThreshold = 50,
+    double FabaoThreshold = 60,
+    bool FabaoEnabled = true)
 {
     /// <summary>离线名片、竞技场等直接读取装配文档，不经过聚合恢复；槽位缓存须与当前经验表对齐。</summary>
     internal PlayerLoadoutDocument WithCurrentAbilityLevels()
@@ -231,7 +235,7 @@ public sealed partial class PlayerLoadoutState
     /// <summary>装配文档导出修订号：槽位/装备/技能经验/技艺经验/触发条件/六维任一写入严格增大。</summary>
     internal long ExportRevision =>
         AbilitySlots.Version + Equipment.Version + AbilityExperiences.Version + TechniqueExperiences.Version
-        + AbilityTriggers.Version + ConsumableTriggers.Version + Presets.Version + CoreAttributesVersion;
+        + AbilityTriggers.Version + ConsumableTriggers.Version + Presets.Version + CoreAttributesVersion + FabaoVersion;
 
     /// <summary>导出可持久化装配文档；触发条件 JSON 做防御性深拷贝。
     /// 修订号未变时直接复用上轮文档（位级一致），仅在装配变更时才重新克隆触发器与字典。</summary>
@@ -293,7 +297,7 @@ public sealed partial class PlayerLoadoutState
             _cachedTechniqueExperiences,
             _cachedAbilityTriggers,
             _cachedConsumableTriggers,
-            _cachedPresets);
+            _cachedPresets, FabaoItemId, JindanThreshold, FabaoThreshold, FabaoEnabled);
         _exportedDocument = document;
         _exportedRevision = ExportRevision;
         return document;
@@ -306,7 +310,8 @@ public sealed partial class PlayerLoadoutState
     {
         ArgumentNullException.ThrowIfNull(document);
         var core = document.CoreAttributes;
-        if (core is null || document.AbilitySlots is null || document.Equipment is null
+        if (!FabaoRules.IsValidConfiguration(document.FabaoItemId, document.JindanThreshold, document.FabaoThreshold)
+            || core is null || document.AbilitySlots is null || document.Equipment is null
             || new[] { core.StaminaExp, core.MeridiansExp, core.AttackExp, core.BoneExp, core.AgilityExp, core.ConsciousnessExp }
                 .Any(value => !double.IsFinite(value) || value < 0)
             || document.AbilitySlots.Any(slot => slot is null || !double.IsFinite(slot.Level) || slot.Level < 1)
@@ -321,6 +326,7 @@ public sealed partial class PlayerLoadoutState
             || (document.ConsumableTriggers?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null
                 || pair.Value.Any(trigger => trigger.ValueKind != JsonValueKind.Object)) ?? false))
             throw new DomainException(DomainErrorCode.InvalidArgument, "装配快照无效。");
+        SetFabao(document.FabaoItemId, document.JindanThreshold, document.FabaoThreshold, document.FabaoEnabled);
         CoreAttributes = core;
         AbilitySlots.Clear();
         AbilitySlots.AddRange(document.AbilitySlots);
@@ -389,7 +395,7 @@ public sealed partial class PlayerLoadoutState
     /// <summary>分段回滚检查点专用：把装配各输入源修订号写回备份值；调用方须先把内容恢复到与版本一致的状态。</summary>
     internal void RestoreRevisionCounters(long coreAttributesVersion, long abilitySlotsVersion, long equipmentVersion,
         long abilityExperiencesVersion, long techniqueExperiencesVersion = 0, long abilityTriggersVersion = 0,
-        long consumableTriggersVersion = 0, long presetsVersion = 0)
+        long consumableTriggersVersion = 0, long presetsVersion = 0, long fabaoVersion = 0)
     {
         CoreAttributesVersion = coreAttributesVersion;
         AbilitySlots.RestoreVersion(abilitySlotsVersion);
@@ -399,6 +405,7 @@ public sealed partial class PlayerLoadoutState
         AbilityTriggers.RestoreVersion(abilityTriggersVersion);
         ConsumableTriggers.RestoreVersion(consumableTriggersVersion);
         Presets.RestoreVersion(presetsVersion);
+        FabaoVersion = fabaoVersion;
         _exportedDocument = null;
     }
 }

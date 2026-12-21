@@ -421,6 +421,21 @@ public sealed class CombatantState
     public double Hitpoints { get; internal set; }
     /// <summary>当前剩余灵力值</summary>
     public double Manapoints { get; internal set; }
+    // 金丹与法宝按参战单位独立结算；吞日记录起手实付，不能在命中时按余额重算。
+    public double JindanMana { get; internal set; }
+    public double MaxJindanMana { get; internal set; }
+    public double FabaoMana { get; internal set; }
+    public string FabaoItemId { get; internal set; } = "";
+    public double JindanThreshold { get; internal set; } = 50;
+    public double FabaoThreshold { get; internal set; } = 60;
+    public bool FabaoEnabled { get; internal set; } = true;
+    public double TunriMana { get; internal set; }
+
+    /// <summary>动态召唤物按所属阵营的初始成员下标定位主人，不依赖本机视角。</summary>
+    public int SummonerIndex { get; internal init; } = -1;
+    public string? SummonSourceId { get; internal init; }
+    public double SummonExpiresAtSeconds { get; internal init; }
+    internal List<CombatantState>? Summons { get; set; }
     /// <summary>当前战内永久护盾值（减伤后优先抵扣伤害；阵亡或波次结束清零）。</summary>
     public double Shield { get; internal set; }
     /// <summary>下一次普攻、技能结算或「藏锋」待机复查的预定战斗时间（秒）。</summary>
@@ -773,6 +788,8 @@ public sealed class CombatantState
         return baseStats with
         {
             AttackPower = physical.Resolve(extraPhysical, yin || mountain),
+            WaterDamageBonusPoints = baseStats.WaterDamageBonusPoints + totals[(int)BuffEffectChannel.WaterDamageBonusPoints],
+            FireDamageReductionPoints = baseStats.FireDamageReductionPoints + totals[(int)BuffEffectChannel.FireDamageReductionPoints],
             SpellAttack = spell.Resolve(extraSpell, yang || mountain),
             Defense = defense.Resolve(extraArmor),
             MagicResistance = magic.Resolve(0, armor),
@@ -1112,6 +1129,24 @@ public sealed class CombatantState
         => RemoveBuffsWhere(static b => b.BuffId == CombatDebuffRules.YinguoBuffId);
 }
 
+/// <summary>面板锁定在召出时；阵营位置用于恢复多名召唤者交错出手的顺序。</summary>
+public sealed record CombatSummonSnapshot(string Id, string Name, string SourceId, int SideIndex,
+    CombatantStats Stats, double ExpiresAtSeconds, CombatantSnapshot State)
+{
+    internal static string UnitId(CombatSide side, int owner, string source, int slot)
+        => $"summon:{(int)side}:{owner}:{source}:{slot}";
+
+    internal bool BelongsTo(CombatSide side, int owner) => Id == UnitId(side, owner, SourceId, 0)
+        || (SourceId == "item.fabao-sanshengjing" && Id == UnitId(side, owner, SourceId, 1));
+
+    internal bool IsValid => SourceId is "ability.huanchaojia" or "ability.zhaoyingya" or "item.fabao-sanshengjing"
+        && !string.IsNullOrWhiteSpace(Name) && Name.Length <= 128 && double.IsFinite(ExpiresAtSeconds)
+        && Stats is { DamageKind: CombatDamageKind.Physical, EquipmentPassives: EquipmentPassives.None }
+        && Stats.Effects == CombatEffectProfile.Empty && Stats.Traits is not { Count: > 0 }
+        && State is { Summons: null, Hitpoints: > 0, RespawnAtSeconds: null, FabaoItemId: "", PendingSkillIndex: -1 }
+        && State.IsValid && State.Traits.Ids.Count == 0;
+}
+
 /// <summary>战斗单位可持久化的运行时快照。</summary>
 /// <param name="RespawnAtSeconds">友方倒地复活截止点（战斗时钟秒）；null 表示未倒地或敌方单位（恒无复活点）。</param>
 /// <param name="RespawnPolicy">复活时机策略；缺省解码为直接复活（与历史存档逐位一致）。</param>
@@ -1135,6 +1170,17 @@ public sealed record CombatantSnapshot(
     double? RespawnDeadlineSeconds = null,
     double? RespawnWaitingUntilSeconds = null)
 {
+    // 金丹与法宝按参战单位独立结算；吞日记录起手实付，不能在命中时按余额重算。
+    public double JindanMana { get; init; }
+    public double MaxJindanMana { get; init; }
+    public double FabaoMana { get; init; }
+    public string FabaoItemId { get; init; } = "";
+    public double JindanThreshold { get; init; } = 50;
+    public double FabaoThreshold { get; init; } = 60;
+    public bool FabaoEnabled { get; init; } = true;
+    public double TunriMana { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CombatSummonSnapshot[]? Summons { get; init; }
     /// <summary>本场入战定格特质；恢复不读取玩家战中改动后的装配。</summary>
     public CombatTraitState Traits { get; init; } = CombatTraitState.Empty;
     /// <summary>实际排定的动作总时长（秒）；0 表示未记录。</summary>
@@ -1167,6 +1213,11 @@ public sealed record CombatantSnapshot(
     /// <summary>快照字段的有限性/取值域校验（不含上限比对——上限依赖施法时面板）。</summary>
     internal bool IsValid => Traits is not null && Traits.IsValid && double.IsFinite(Hitpoints) && Hitpoints >= 0
         && double.IsFinite(Manapoints) && Manapoints >= 0
+        && double.IsFinite(MaxJindanMana) && JindanMana >= 0 && JindanMana <= MaxJindanMana
+        && FabaoMana is >= 0 and <= Domain.Player.FabaoRules.Capacity
+        && Domain.Player.FabaoRules.IsValidConfiguration(FabaoItemId, JindanThreshold, FabaoThreshold)
+        && double.IsFinite(TunriMana) && TunriMana >= 0
+        && (Summons is null || (Summons.Length is > 0 and <= 4 && Summons.All(static summon => summon is { IsValid: true })))
         && double.IsFinite(Shield) && Shield >= 0
         && double.IsFinite(NextAttackAtSeconds) && NextAttackAtSeconds >= 0
         && double.IsFinite(PendingActionDurationSeconds) && PendingActionDurationSeconds >= 0
@@ -1208,6 +1259,7 @@ public sealed class CombatEncounterState
     {
         EncounterId = encounterId;
         Seed = seed;
+        MemberCount = sideA.Count;
         PlayerAllies = sideA;
         SelfIndex = selfIndex;
         Enemies = sideB;
@@ -1256,10 +1308,38 @@ public sealed class CombatEncounterState
             if (PlayerAllies[i].Id == unitId) return PlayerAllies[i];
         for (var i = 0; i < Enemies.Count; i++)
             if (Enemies[i].Id == unitId) return Enemies[i];
-        return null;
+        return _departedSummons?.GetValueOrDefault(unitId);
     }
+
+    /// <summary>开场甲方阵容长度，不含战中追加的召唤物。</summary>
+    public int MemberCount { get; }
+    private Dictionary<string, CombatantState>? _departedSummons;
+
+    internal void AddSummon(CombatantState owner, CombatantState summon)
+    {
+        if (AlliesOf(owner) is not List<CombatantState> units)
+        {
+            units = [.. AlliesOf(owner)];
+            if (owner.Side == CombatSide.SideA) PlayerAllies = units;
+            else Enemies = units;
+        }
+        summon.SideIndex = units.Count;
+        units.Add(summon);
+        (owner.Summons ??= []).Add(summon);
+    }
+
+    internal void RemoveSummon(CombatantState summon)
+    {
+        var units = (List<CombatantState>)UnitsOf(summon.Side);
+        units[summon.SummonerIndex].Summons!.Remove(summon);
+        units.RemoveAt(summon.SideIndex);
+        for (var i = summon.SideIndex; i < units.Count; i++) units[i].SideIndex = i;
+        // 斗法剧本可能整局结束才投影事件，已退场的单位仍需按标识解析阵营。
+        if (IsSymmetric) (_departedSummons ??= [])[summon.Id] = summon;
+    }
+
     /// <summary>玩家方盟友阵列（含本机成员，按下标稳定排序；顺序即共享剧本成员序）。</summary>
-    public IReadOnlyList<CombatantState> PlayerAllies { get; }
+    public IReadOnlyList<CombatantState> PlayerAllies { get; private set; }
     /// <summary>本机成员在盟友阵列中的下标；单人恒为 0。</summary>
     public int SelfIndex { get; }
     /// <summary>本机成员战斗单位（PlayerAllies[SelfIndex] 的便捷别名）。</summary>
@@ -1351,7 +1431,7 @@ public sealed class CombatEncounterState
         }
     }
     /// <summary>同波全体敌方单位（含已阵亡者，按下标稳定排序）。</summary>
-    public IReadOnlyList<CombatantState> Enemies { get; }
+    public IReadOnlyList<CombatantState> Enemies { get; private set; }
     /// <summary>当前对决胜负裁决</summary>
     public CombatOutcome Outcome { get; internal set; } = CombatOutcome.Running;
     /// <summary>状态转换序号（递增帧号）</summary>
@@ -1725,6 +1805,24 @@ public sealed class CombatEncounterState
                 && (encounter.PlayerAllies[i].IsAlive || respawnAt < elapsedSeconds || playerRespawnSeconds <= 0))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "持久化复活截止点与生命状态不一致。");
         }
+        if (allySnapshots.Any(static snapshot => snapshot.Summons is not null))
+        {
+            var summons = allySnapshots.SelectMany((snapshot, owner) =>
+                (snapshot.Summons ?? []).Select(summon => (owner, summon)));
+            foreach (var (owner, saved) in summons.OrderBy(static pair => pair.summon.SideIndex))
+            {
+                if (saved.SideIndex != encounter.PlayerAllies.Count || saved.ExpiresAtSeconds <= elapsedSeconds
+                    || !saved.BelongsTo(CombatSide.SideA, owner) || encounter.FindUnit(saved.Id) is not null)
+                    throw new DomainException(DomainErrorCode.InvalidArgument, "持久化召唤物位置、标识或时限无效。");
+                var summon = new CombatantState(saved.Id, saved.Stats, side: CombatSide.SideA, kind: CombatantKind.Summon)
+                {
+                    Name = saved.Name, SummonerIndex = owner, SummonSourceId = saved.SourceId,
+                    SummonExpiresAtSeconds = saved.ExpiresAtSeconds
+                };
+                ApplySnapshot(summon, saved.State, saved.Stats.MaxHitpoints, saved.Stats.MaxManapoints);
+                encounter.AddSummon(encounter.PlayerAllies[owner], summon);
+            }
+        }
         if (!deferTraitReconciliation) encounter.InitializeTraitListeners();
         encounter._initialRosterTraitsApplied = true;
         var alliesAlive = !encounter.IsAllAlliesDowned;
@@ -1758,6 +1856,18 @@ public sealed class CombatEncounterState
             double.IsFinite(state.RespawnWaitingUntilSeconds) ? state.RespawnWaitingUntilSeconds : null)
         {
             Traits = state.TraitState,
+            JindanMana = state.JindanMana,
+            MaxJindanMana = state.MaxJindanMana,
+            FabaoMana = state.FabaoMana,
+            FabaoItemId = state.FabaoItemId,
+            JindanThreshold = state.JindanThreshold,
+            FabaoThreshold = state.FabaoThreshold,
+            FabaoEnabled = state.FabaoEnabled,
+            TunriMana = state.TunriMana,
+            Summons = state.Summons is { Count: > 0 } summons
+                ? summons.Select(static unit => new CombatSummonSnapshot(unit.Id, unit.Name!, unit.SummonSourceId!,
+                    unit.SideIndex, unit.Stats, unit.SummonExpiresAtSeconds, Snapshot(unit))).ToArray()
+                : null,
             Shield = state.Shield,
             PendingActionDurationSeconds = state.PendingActionDurationSeconds,
             LastTianleiTriggerAtSeconds = state.LastTianleiTriggerAtSeconds >= 0 ? state.LastTianleiTriggerAtSeconds : null,
@@ -1782,6 +1892,14 @@ public sealed class CombatEncounterState
         state.Shield = state.Hitpoints > 1e-12 ? Math.Max(0, snapshot.Shield) : 0;
         state.NextAttackAtSeconds = snapshot.NextAttackAtSeconds;
         state.PendingActionDurationSeconds = snapshot.PendingActionDurationSeconds;
+        state.JindanMana = snapshot.JindanMana;
+        state.MaxJindanMana = snapshot.MaxJindanMana;
+        state.FabaoMana = snapshot.FabaoMana;
+        state.FabaoItemId = snapshot.FabaoItemId;
+        state.JindanThreshold = snapshot.JindanThreshold;
+        state.FabaoThreshold = snapshot.FabaoThreshold;
+        state.FabaoEnabled = snapshot.FabaoEnabled;
+        state.TunriMana = snapshot.TunriMana;
         state.AttackCount = snapshot.AttackCount;
         state.Threat = snapshot.Threat;
         state.ThreatBonusPoints = snapshot.ThreatBonusPoints;
@@ -2153,8 +2271,8 @@ public sealed record CombatExpeditionState(
             // 单人团灭即败遭遇不会留下该形态。
             _ => Enemies is { Count: > 0 } && PhaseElapsedSeconds <= 1e-9 && Duel is null
                 && PlayerState is { }
-                && (PlayerHitpoints > 1e-9 || PlayerRespawnAtSeconds is not null
+                && (PlayerHitpoints > 1e-9 || PlayerRespawnAtSeconds is not null || PlayerState.Summons is not null
                     || (Allies is { } allies && allies.Any(ally =>
-                        ally.State.Hitpoints > 1e-9 || ally.State.RespawnAtSeconds is not null)))
+                        ally.State.Hitpoints > 1e-9 || ally.State.RespawnAtSeconds is not null || ally.State.Summons is not null)))
         };
 }

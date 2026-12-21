@@ -445,8 +445,9 @@ public sealed class CombatUnitStatsBook
             unit.HealingSources.Count == 0 ? null : unit.HealingSources.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>
                 new CombatHealingSourceDocument(pair.Key, pair.Value)).ToArray());
 
-    private static CombatStatUnitKind KindOf(string unitKey)
+    internal static CombatStatUnitKind KindOf(string unitKey)
         => unitKey == "player" ? CombatStatUnitKind.Self
-            : unitKey.StartsWith("ally:", StringComparison.Ordinal) ? CombatStatUnitKind.Ally
+            : unitKey.StartsWith("ally:", StringComparison.Ordinal) || unitKey.StartsWith("summon:0:", StringComparison.Ordinal)
+                ? CombatStatUnitKind.Ally
             : CombatStatUnitKind.Monster;
 }

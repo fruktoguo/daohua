@@ -43,12 +43,12 @@ internal static class CombatTraitReactions
         void Burst(CombatantState target, bool primary)
         {
             var wasAlive = CombatDamageSettlement.IsTargetAlive(context.Encounter, target);
-            var strikeElement = primary ? CombatElement.None : CombatTraitRules.ResolveDamageElement(attacker.Stats.Traits, CombatElement.None);
+            var strikeElement = primary ? CombatElement.None : FabaoCombat.ResolveElement(attacker, CombatElement.None);
             var damage = primary ? stacks : DeterministicCombatEngine.ResolveStrikeDamage(
                 CombatDamageSettlement.StrikeStats(attacker, stacks, CombatDamageKind.Physical, strikeElement),
                 target, encounter: context.Encounter, attacker: attacker);
             var arena = ArenaBattle.Detail(context.Encounter, "passive");
-            var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false, arena: arena);
+            var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false, arena: arena, elemental: !primary);
             if (attacker.Side != target.Side)
             {
                 if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
@@ -134,7 +134,8 @@ internal static class CombatTraitReactions
         var stacksAfter = CombatBuffTags.Burn(encounter, attacker, target, at, stacks);
         if (stacksAfter > 0)
         {
-            encounter?.ActionRecorder?.RecordBuff(attacker, target, CombatTraitRules.RanhunBuffId, stacksAfter,
+            var appliedId = target.BuffTotal(BuffEffectChannel.FireDamageReductionPoints) > 0 ? "buff.ganlu" : CombatTraitRules.RanhunBuffId;
+            encounter?.ActionRecorder?.RecordBuff(attacker, target, appliedId, target.BuffStacks(appliedId),
                 DuelRecordActionKind.Trait, at, CombatTraitRules.RanhunTraitId);
         }
     }
@@ -261,7 +262,7 @@ internal static class CombatTraitReactions
             var source = encounter.FindUnit(buff.SourceUnitId)
                 ?? throw new DomainException(DomainErrorCode.InvariantViolation, "持续伤害缺少战斗来源。");
             var wasAlive = target.IsAlive;
-            var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
+            var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, FabaoCombat.ResolveElement(source, CombatElement.Fire));
             var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, out var incomingKind, encounter: encounter, attacker: source);
             var arena = ArenaBattle.Detail(encounter, "periodic");
             var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false, arena: arena);
@@ -274,7 +275,7 @@ internal static class CombatTraitReactions
                 try
                 {
                     recorder.RecordDamage(source, target, DuelRecordEffectKind.Damage,
-                        incomingKind, CombatElement.Fire, DuelRecordHitMark.Hit,
+                        incomingKind, attack.Element, DuelRecordHitMark.Hit,
                         settled.Damage, CombatTraitRules.RanhunTraitId, targetDowned: wasAlive && !target.IsAlive);
                 }
                 finally
@@ -320,7 +321,7 @@ internal static class CombatTraitReactions
         if (power <= 0) return;
         var source = encounter.FindUnit(yehuo.SourceUnitId) ?? (encounter.Enemies.Count > 0 ? encounter.Enemies[0] : target);
         var wasAlive = target.IsAlive;
-        var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
+        var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, FabaoCombat.ResolveElement(source, CombatElement.Fire));
         var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, out var incomingKind, encounter: encounter, attacker: source);
         var arena = ArenaBattle.Detail(encounter, "periodic");
         var settled = CombatDamageSettlement.Apply(encounter, source, target, damage, isDirectHit: false, arena: arena);
@@ -407,7 +408,7 @@ internal static class CombatTraitReactions
 
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
         CombatBuffTags.Remove(encounter, caster, CombatTraitRules.ShengjiZhanfangBuffId);
-        var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, CombatElement.None);
+        var strikeElement = FabaoCombat.ResolveElement(caster, CombatElement.None);
         var strikeStats = CombatDamageSettlement.StrikeStats(caster, stacks, CombatDamageKind.Spell, strikeElement);
         var recorder = encounter.ActionRecorder;
         recorder?.BeginAction(at, caster, DuelRecordActionKind.Trait, CombatTraitRules.ShengjiZhanfangTraitId);

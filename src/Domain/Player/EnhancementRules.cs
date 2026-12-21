@@ -110,15 +110,37 @@ public static class EnhancementRules
 
     /// <summary>统计已穿戴装备槽（含战斗装备与 tool-* 技艺工具）中指定物品与强化等级的件数。</summary>
     public static int CountEquipped(PlayerLoadoutState loadout, string itemId, int enhancementLevel)
-        => CountEquipped(loadout.Equipment, itemId, enhancementLevel);
+        => CountEquipped(loadout.Equipment, loadout.FabaoItemId, itemId, enhancementLevel);
 
     /// <summary>统计装配快照中已穿戴装备槽（含战斗装备与 tool-* 技艺工具）的指定物品与强化等级件数。</summary>
     public static int CountEquipped(PlayerLoadoutDocument loadout, string itemId, int enhancementLevel)
-        => CountEquipped(loadout.Equipment, itemId, enhancementLevel);
+        => CountEquipped(loadout.Equipment, loadout.FabaoItemId, itemId, enhancementLevel);
 
-    private static int CountEquipped(IReadOnlyList<PlayerEquipmentSlot> equipment, string itemId, int enhancementLevel)
+    /// <summary>资产处置按当前穿戴与已开场的冻结装配取并集。法宝按品种占一件，不锁尚待开场验资的预设。</summary>
+    public static int CountEquipped(PlayerAggregateState state, string itemId, int enhancementLevel)
     {
-        var count = 0;
+        var equipped = CountEquipped(state.Loadout, itemId, enhancementLevel);
+        if (equipped > 0 || enhancementLevel != 0 || !FabaoRules.IsFabao(itemId)) return equipped;
+        // 组队会暂挂原个人行动，不能只看队首。
+        foreach (var action in state.Actions)
+        {
+            if (action.FrozenLoadout is { } frozen && (frozen.FabaoItemId == itemId
+                || frozen.BossPreset?.FabaoItemId == itemId || frozen.DuelPreset?.FabaoItemId == itemId)) return 1;
+            if (action.Participation is not { } binding) continue;
+            // 存档只持会话引用；命令对账应已装回权威规格，缺失时不能据此放行出售。
+            var index = binding.Spec?.SelfIndexOf(state.PlayerId) ?? -1;
+            if (index < 0)
+                throw new DomainException(DomainErrorCode.Conflict, "组队配装尚未同步，请稍后重试。");
+            var self = binding.Spec!.Members[index];
+            if (self.FabaoItemId == itemId || self.BossLoadout?.FabaoItemId == itemId
+                || self.DuelLoadout?.FabaoItemId == itemId) return 1;
+        }
+        return 0;
+    }
+
+    private static int CountEquipped(IReadOnlyList<PlayerEquipmentSlot> equipment, string fabao, string itemId, int enhancementLevel)
+    {
+        var count = enhancementLevel == 0 && fabao.Length != 0 && fabao == itemId ? 1 : 0;
         for (var i = 0; i < equipment.Count; i++)
         {
             var slot = equipment[i];

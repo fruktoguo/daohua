@@ -32,7 +32,7 @@ import type {
   SimulatorResolveRequestDto, SimulatorResolveResultDto, SimulatorRunRequestDto, SimulatorRunResultDto,
 } from '../../game/simulator/simulatorTypes'
 type SimulatorNodeEnvironmentDto = SimulatorEnvironmentDto['nodes'][number]
-import { SIMULATOR_FORMAT_VERSION } from '../../game/simulator/simulatorTypes'
+import { SIMULATOR_FORMAT_VERSION, SIMULATOR_PROFILE_VERSION } from '../../game/simulator/simulatorTypes'
 import { useSimulatorStore } from '../../game/simulator/simulatorStore'
 import { DUNGEON_DIFFICULTIES, getDungeonDifficultyMeta } from '../../game/dungeonRules'
 import { applyLoadoutPresetToSimulatorProfile } from '../../game/loadoutPresets'
@@ -381,7 +381,7 @@ function isFiniteNumber(value: unknown): value is number {
 
 function validateProfileShape(value: unknown): boolean {
   if (!isRecord(value)) return false
-  if (value.formatVersion !== SIMULATOR_FORMAT_VERSION || typeof value.gameDataFingerprint !== 'string') return false
+  if (value.formatVersion !== SIMULATOR_PROFILE_VERSION || typeof value.gameDataFingerprint !== 'string') return false
   if (typeof value.displayName !== 'string' || !isFiniteNumber(value.realmLevel)) return false
   const core = value.coreAttributes
   if (!isRecord(core)) return false

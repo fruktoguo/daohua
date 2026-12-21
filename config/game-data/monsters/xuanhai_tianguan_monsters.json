@@ -1,0 +1,534 @@
+[
+  {
+    "id": "enemy.chaojia-xie",
+    "name": "潮甲蟹",
+    "visual": {
+      "renderer": "text",
+      "source": "蟹"
+    },
+    "style": "blade",
+    "element": "water",
+    "level": 43,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "armor": 1.35,
+      "mres": 0.8,
+      "eva": 0.85
+    },
+    "dropTable": [
+      {
+        "itemId": "item.chaowen-jia",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.fenchaoshi",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.fenchaoshi",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.huanchaojia",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.huanchaojia",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.fenchaoshi",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.xiantan-ya",
+    "name": "衔炭鸦",
+    "visual": {
+      "renderer": "text",
+      "source": "鸦"
+    },
+    "style": "fiveElements",
+    "element": "fire",
+    "level": 44,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "hp": 0.8,
+      "ap": 1.15,
+      "armor": 0.85
+    },
+    "attackIntervalMilliseconds": 800,
+    "dropTable": [
+      {
+        "itemId": "item.chitan-yu",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.weihaijue",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.weihaijue",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.zhuoxin",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ],
+    "category": "spell"
+  },
+  {
+    "id": "enemy.liuli-jinge",
+    "name": "琉璃镜蛾",
+    "visual": {
+      "renderer": "text",
+      "source": "蛾"
+    },
+    "style": "fiveElements",
+    "element": "wood",
+    "level": 44,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "armor": 0.7,
+      "ap": 1.15,
+      "mp": 1.15
+    },
+    "dropTable": [
+      {
+        "itemId": "item.jinge-fen",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.zhaohaijue",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.zhaohaijue",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.huanxisha",
+        "level": 1
+      }
+    ],
+    "category": "spell"
+  },
+  {
+    "id": "enemy.tuobei-yao",
+    "name": "驮碑鳐",
+    "visual": {
+      "renderer": "text",
+      "source": "鳐"
+    },
+    "style": "body",
+    "element": "earth",
+    "level": 47,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "ad": 1.35,
+      "eva": 0.65
+    },
+    "attackIntervalMilliseconds": 1400,
+    "dropTable": [
+      {
+        "itemId": "item.chenbei-shi",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.chenbeizhang",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.chenbeizhang",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.chenbeizhang",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.suohai-jianyong",
+    "name": "锁海剑俑",
+    "visual": {
+      "renderer": "text",
+      "source": "俑"
+    },
+    "style": "sword",
+    "element": "metal",
+    "level": 50,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "hit": 1.35,
+      "eva": 0.65
+    },
+    "dropTable": [
+      {
+        "itemId": "item.duanlian-jin",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.zhenhaijing",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.zhenhaijing",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.jinghong",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.danyao-huochi",
+    "name": "丹窑火螭",
+    "visual": {
+      "renderer": "text",
+      "source": "螭"
+    },
+    "style": "fiveElements",
+    "element": "fire",
+    "level": 46,
+    "tier": 5,
+    "rank": "elite",
+    "budgetCost": 120,
+    "weights": {
+      "ap": 1.2,
+      "armor": 0.8
+    },
+    "dropTable": [
+      {
+        "itemId": "item.chaowen-jia",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.chihuo-sui",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.jieliuzhan",
+        "dropChance": 0.005,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.jieliuzhan",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.huoyan-fengbao",
+        "level": 1,
+        "triggerHpRatio": 0.7
+      },
+      {
+        "abilityId": "ability.weihaijue",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ],
+    "category": "spell"
+  },
+  {
+    "id": "enemy.baojing-jiaoren",
+    "name": "抱镜鲛人",
+    "visual": {
+      "renderer": "text",
+      "source": "人"
+    },
+    "style": "fiveElements",
+    "element": "water",
+    "level": 46,
+    "tier": 5,
+    "rank": "elite",
+    "budgetCost": 120,
+    "weights": {
+      "mp": 1.3,
+      "armor": 0.7
+    },
+    "dropTable": [
+      {
+        "itemId": "item.chaowen-jia",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.jiaolei-zhu",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.guilanyin",
+        "dropChance": 0.005,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.guilanyin",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.guilanyin",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ],
+    "category": "spell"
+  },
+  {
+    "id": "enemy.sisuo-lishi",
+    "name": "司锁力士",
+    "visual": {
+      "renderer": "text",
+      "source": "士"
+    },
+    "style": "body",
+    "element": "earth",
+    "level": 52,
+    "tier": 5,
+    "rank": "elite",
+    "budgetCost": 120,
+    "weights": {
+      "hp": 1.2,
+      "armor": 1.1,
+      "eva": 0.7
+    },
+    "dropTable": [
+      {
+        "itemId": "item.chaowen-jia",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.sisuo-tongfu",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.zhenhaijing",
+        "dropChance": 0.005,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.zhenhaijing",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.gangqi-huti",
+        "level": 1,
+        "triggerHpRatio": 1
+      },
+      {
+        "abilityId": "ability.benglie",
+        "level": 1,
+        "triggerHpRatio": 0.75
+      }
+    ]
+  },
+  {
+    "id": "enemy.fuyue-jing",
+    "name": "负岳鲸",
+    "visual": {
+      "renderer": "text",
+      "source": "鲸"
+    },
+    "style": "body",
+    "element": "earth",
+    "level": 49,
+    "tier": 5,
+    "rank": "boss",
+    "budgetCost": 240,
+    "weights": {
+      "hp": 1.15,
+      "armor": 1.15,
+      "eva": 0.7
+    },
+    "attackIntervalMilliseconds": 1400,
+    "dropTable": [
+      {
+        "itemId": "currency.spirit-stone",
+        "dropChance": 1,
+        "minQuantity": 1960,
+        "maxQuantity": 2940
+      },
+      {
+        "itemId": "item.chaowen-jia",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.jinggu-yu",
+        "dropChance": 0.05,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.jingxijing",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.jingxijing",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.jingluo",
+        "level": 1,
+        "triggerHpRatio": 0.6
+      },
+      {
+        "abilityId": "ability.chenbeizhang",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.cangming-yinzhu",
+    "name": "沧溟印主",
+    "visual": {
+      "renderer": "text",
+      "source": "主"
+    },
+    "style": "fiveElements",
+    "element": "water",
+    "level": 54,
+    "tier": 5,
+    "rank": "boss",
+    "budgetCost": 240,
+    "weights": {
+      "ap": 1.15,
+      "mp": 1.15,
+      "armor": 0.7
+    },
+    "dropTable": [
+      {
+        "itemId": "currency.spirit-stone",
+        "dropChance": 1,
+        "minQuantity": 2160,
+        "maxQuantity": 3240
+      },
+      {
+        "itemId": "item.chaowen-jia",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.canque-haiyin",
+        "dropChance": 0.05,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.fuhai",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.fuhai",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.fuhai",
+        "level": 1,
+        "triggerHpRatio": 0.8
+      },
+      {
+        "abilityId": "ability.zhaohaijue",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ],
+    "category": "spell"
+  }
+]

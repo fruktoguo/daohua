@@ -438,6 +438,7 @@ public static partial class SimulationEngine
             windowChanged |= result.Changed || result.AssetDeltas.Count > 0;
             changed |= result.Changed;
             var regenChanged = CompleteResourceRegeneration(player, gameData, step, resourceBoundary.SearchSustainedRegen);
+            if (regenChanged) FabaoResources.SyncEntry(player, live.Current?.Battle);
             windowChanged |= regenChanged;
             changed |= regenChanged;
             var stepEndUnix = now.AddSecondsExact(step).ToUnixTimeMilliseconds() / 1000d;
@@ -787,6 +788,7 @@ public static partial class SimulationEngine
                 {
                     battleState.Player.RefreshStats(PlayerAttributeResolver.ResolveForCombat(player, gameData,
                         battleState.Player.TraitState).ToCombatant(player.Progression.CombatExperience));
+                    FabaoResources.Enter(player, battleState.Player);
                     session.AttributeRevision = player.AttributeInputRevision;
                 }
                 var wallAnchorUnix = target.AddSecondsExact(-remainingSeconds).ToUnixTimeMilliseconds() / 1000d - battleState.ElapsedSeconds;

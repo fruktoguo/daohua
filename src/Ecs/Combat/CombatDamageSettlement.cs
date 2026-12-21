@@ -22,7 +22,8 @@ internal static class CombatDamageSettlement
     internal static (double Damage, double Actual) Apply(CombatEncounterState? encounter,
         CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false,
         bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0,
-        bool isDirectHit = true, bool accumulateXueji = true, bool isHealthCost = false, ArenaEventDetail? arena = null)
+        bool isDirectHit = true, bool accumulateXueji = true, bool isHealthCost = false, ArenaEventDetail? arena = null,
+        bool elemental = true)
     {
         // 进入伤害裁决即是攻击；同刻目标先行倒地、未命中或零伤也要区别于纯增益和治疗。
         if (arena is not null) arena.HpLost = arena.ShieldAbsorbed = 0;
@@ -31,7 +32,7 @@ internal static class CombatDamageSettlement
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
-                rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost, arena);
+                rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost, arena, elemental);
             return (deferred.Damage, deferred.Actual);
         }
         if (!target.IsAlive) return (0, 0);
@@ -75,6 +76,8 @@ internal static class CombatDamageSettlement
         ArenaBattle.Record(encounter, attacker, target, actual, shieldAbsorbed, arena);
         if (!target.IsAlive) target.Shield = 0;
         target.SyncDerivedStacks();
+        if (!isHealthCost && encounter is not null)
+            FabaoCombat.OnDamage(encounter, attacker, target, actual, elemental && !rageFollowup);
         if (accumulateXuyi && actual > 0 && target.IsAlive
             && CombatTraitRules.ContainsTrait(target.Stats.Traits, CombatTraitRules.XuyiTraitId))
         {

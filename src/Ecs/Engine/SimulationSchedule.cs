@@ -187,6 +187,13 @@ public static class SimulationSchedule
         // 脱战技能冷却：非交战相位按墙钟扣减（AdvanceIdle 口径）。
         if (action?.Participation is null && action?.Expedition?.Phase != CombatExpeditionPhase.Combat)
         {
+            if (action?.Expedition?.Phase != CombatExpeditionPhase.Duel && player.Progression.RealmLevel >= 43)
+            {
+                var chargeIn = FabaoResources.NextChargeIn(player);
+                if (double.IsFinite(chargeIn)) Consider(chargeIn);
+                if (player.Resources.JindanMana < FabaoRules.MaxJindanMana(player, player.Resources.MaxManapoints))
+                    Consider(Math.Max(0, 5 - player.Resources.RegenCarrySeconds));
+            }
             var idleSkillBoundary = player.Combat.Skills.NextBoundarySeconds;
             if (double.IsFinite(idleSkillBoundary)) Consider(Math.Max(0, idleSkillBoundary));
             if (player is not PlayerAggregate { IsParticipationSessionContainer: true }
@@ -416,7 +423,7 @@ public static class SimulationSchedule
             var nextRegenAt = (Math.Floor(elapsed / CombatBuffTickSystem.TickSeconds) + 1) * CombatBuffTickSystem.TickSeconds;
             consider(Math.Max(0, nextRegenAt - elapsed));
         }
-        if (threatTickPending)
+        if (threatTickPending || !string.IsNullOrEmpty(player.Loadout.FabaoItemId))
         {
             var nextTickAt = (Math.Floor(elapsed / CombatBuffTickSystem.ThreatTickSeconds) + 1) * CombatBuffTickSystem.ThreatTickSeconds;
             consider(Math.Max(0, nextTickAt - elapsed));

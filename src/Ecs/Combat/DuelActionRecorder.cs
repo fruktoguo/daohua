@@ -80,7 +80,7 @@ public sealed class DuelActionRecorder : ICombatActionRecorder
         idx = _units.Count;
         _unitIndexById[unit.Id] = idx;
         _units.Add(new RegisteredUnit(unit.Side, unit.SideIndex,
-            new DuelRecordUnitDocument(unit.DefinitionId ?? unit.Id, IsAlly: unit.Side == CombatSide.SideA)));
+            new DuelRecordUnitDocument(unit.Name ?? unit.DefinitionId ?? unit.Id, IsAlly: unit.Side == CombatSide.SideA)));
         return idx;
     }
 

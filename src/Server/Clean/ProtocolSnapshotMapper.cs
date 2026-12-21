@@ -93,7 +93,18 @@ public static class ProtocolSnapshotMapper
             runtime.StateVersion,
             head,
             sections,
-            MapAssets(runtime));
+            MapAssets(runtime),
+            ToFabaoDto(state, state.Combat.MaxManapoints));
+    }
+
+    /// <summary>实时快照保留角色双槽余额；竞技场及预演从金丹满、法宝空起步。</summary>
+    public static FabaoDto ToFabaoDto(PlayerAggregateState state, double maxMana, bool independent = false)
+    {
+        var slot = state.Loadout;
+        var capacity = FabaoRules.MaxJindanMana(state.Progression, maxMana);
+        return new(slot.FabaoItemId, slot.JindanThreshold, slot.FabaoThreshold, slot.FabaoEnabled,
+            independent ? capacity : state.Combat.JindanMana, capacity,
+            independent ? 0 : state.Combat.FabaoMana, FabaoRules.MaxMana(slot.FabaoItemId));
     }
 
     /// <summary>运行时钱包余额投影为协议资产数组；全量快照与增量共用同一映射。</summary>
@@ -162,6 +173,7 @@ public static class ProtocolSnapshotMapper
             runtime.StateVersion,
             runtime.LastSimulatedAt,
             changed ?? [],
+            ToFabaoDto(state, state.Combat.MaxManapoints),
             changedAssets.Count == 0 ? null : changedAssets,
             runtime.DisplayName);
     }
@@ -731,7 +743,7 @@ public static class ProtocolSnapshotMapper
                     onAttributesProjected, playerThreatBonusPoints, playerCarriedBuffs, monsterWeakenRatio,
                     action.Participation?.Spec?.Difficulty ?? action.Intent.Difficulty, state?.Settings.AutoUseSlots,
                     action.Participation?.Spec is { Members.Count: > 0 } partySpec
-                        ? partySpec.Members.Max(m => m.RealmLevel) : (state?.Progression.RealmLevel ?? 1)),
+                        ? partySpec.Members.Max(m => m.RealmLevel) : (state?.Progression.RealmLevel ?? 1), state?.Combat),
                 // 行动参与会话标记：参与会话负责调度，散场时刻为权威值（+∞ 进行中 → null）。
                 participation = action.Participation is { } participationBinding ? new
                 {
@@ -787,7 +799,7 @@ public static class ProtocolSnapshotMapper
     /// 会话观察目标（UnitInspect）命中该侧下标时才携带 attributes，未点开的单位不占快照带宽。
     /// 威胁字段统一投影有效威胁值（基础实际值×(1+增幅点数/100)），与目标判定口径一致。
     /// </summary>
-    private static object ToExpeditionDto(CombatExpeditionState expedition, ActionParticipationSpec? spec, bool isQueueHead, GameDataCatalog? gameData, UnitInspectDto? inspectedUnit, Action? onAttributesProjected = null, double playerThreatBonusPoints = 0, PlayerCombatBuffState? playerCarriedBuffs = null, double monsterWeakenRatio = 0, int difficulty = 0, IReadOnlyList<AutoUseSlotState>? autoUseSlots = null, int maxPartyRealmLevel = 1)
+    private static object ToExpeditionDto(CombatExpeditionState expedition, ActionParticipationSpec? spec, bool isQueueHead, GameDataCatalog? gameData, UnitInspectDto? inspectedUnit, Action? onAttributesProjected = null, double playerThreatBonusPoints = 0, PlayerCombatBuffState? playerCarriedBuffs = null, double monsterWeakenRatio = 0, int difficulty = 0, IReadOnlyList<AutoUseSlotState>? autoUseSlots = null, int maxPartyRealmLevel = 1, PlayerCombatStateDocument? combat = null)
     {
         var effectiveDifficulty = spec?.Difficulty ?? difficulty;
         // 敌怪展示面板削弱口径：会话取开打定格冻结值，单人取本机当前节点建筑投影。
@@ -814,6 +826,10 @@ public static class ProtocolSnapshotMapper
             expedition.PhaseElapsedSeconds, expedition.PhaseDurationSeconds,
             expedition.BattleElapsedSeconds,
             expedition.PlayerHitpoints, expedition.PlayerManapoints,
+            playerFabao = expedition.PlayerState is { } self
+                ? new FabaoDto(self.FabaoItemId, self.JindanThreshold, self.FabaoThreshold, self.FabaoEnabled,
+                    self.JindanMana, self.MaxJindanMana, self.FabaoMana, FabaoRules.MaxMana(self.FabaoItemId)) : null,
+            playerSummons = ToSummonsDto(expedition.PlayerState),
             playerShield = expedition.Phase == CombatExpeditionPhase.Combat
                 ? (expedition.PlayerState?.Shield ?? 0d)
                 : expedition.Phase == CombatExpeditionPhase.Duel
@@ -866,7 +882,7 @@ public static class ProtocolSnapshotMapper
             }).ToArray(),
             // 组队讨伐盟友阵列（§21.13）：按规格成员序下发全部在场成员（含本机位由标量镜像合成）。
             selfIndex = spec is null ? (int?)null : expedition.SelfIndex,
-            allies = spec is null ? null : ToExpeditionAlliesDto(expedition, spec, inspectedAllyIndex, onAttributesProjected, carriedBuffs, isQueueHead, autoUseSlots, gameData)
+            allies = spec is null ? null : ToExpeditionAlliesDto(expedition, spec, inspectedAllyIndex, onAttributesProjected, carriedBuffs, isQueueHead, autoUseSlots, gameData, combat)
         };
     }
 
@@ -876,7 +892,7 @@ public static class ProtocolSnapshotMapper
     /// 属性面板为按需一次性交付：会话观察目标（UnitInspect side=ally）命中 memberIndex 时
     /// 才投影开打冻结面板 attributes，未点开的队友不占快照带宽。
     /// </summary>
-    private static object[] ToExpeditionAlliesDto(CombatExpeditionState expedition, ActionParticipationSpec spec, int? inspectedAllyIndex, Action? onAttributesProjected = null, PlayerCombatBuffState? playerCarriedBuffs = null, bool isQueueHead = true, IReadOnlyList<AutoUseSlotState>? autoUseSlots = null, GameDataCatalog? gameData = null)
+    private static object[] ToExpeditionAlliesDto(CombatExpeditionState expedition, ActionParticipationSpec spec, int? inspectedAllyIndex, Action? onAttributesProjected = null, PlayerCombatBuffState? playerCarriedBuffs = null, bool isQueueHead = true, IReadOnlyList<AutoUseSlotState>? autoUseSlots = null, GameDataCatalog? gameData = null, PlayerCombatStateDocument? combat = null)
     {
         var hideConversionCarry = !isQueueHead
             || expedition.Phase is CombatExpeditionPhase.DuelPending or CombatExpeditionPhase.Duel;
@@ -908,6 +924,8 @@ public static class ProtocolSnapshotMapper
                     ? ally.PendingActionDurationSeconds
                     : (expedition.Phase == CombatExpeditionPhase.Combat ? PendingDurationOf(member, state) : 0);
             }
+            var live = i == expedition.SelfIndex ? expedition.PlayerState : ally?.State;
+            var selfResources = i == expedition.SelfIndex ? combat : null;
             // 仅被观察的成员下发详情。定格面板是输入，战内 Buff 与单位修正取本拍快照。
             var inspected = inspectedAllyIndex == i;
             var attributes = !inspected ? null : expedition.Phase == CombatExpeditionPhase.Combat
@@ -929,6 +947,11 @@ public static class ProtocolSnapshotMapper
                 member.DisplayName,
                 avatar = member.Avatar,
                 state.Hitpoints, state.Manapoints,
+                member.FabaoItemId, member.MaxJindanMana,
+                maxFabaoMana = FabaoRules.MaxMana(member.FabaoItemId),
+                jindanMana = live?.JindanMana ?? selfResources?.JindanMana ?? member.InitialJindanMana,
+                fabaoMana = live?.FabaoMana ?? selfResources?.FabaoMana ?? member.InitialFabaoMana,
+                summons = ToSummonsDto(live),
                 shield = state.Shield,
                 maxHitpoints = member.Stats.MaxHitpoints,
                 maxManapoints = member.Stats.MaxManapoints,
@@ -1071,6 +1094,7 @@ public static class ProtocolSnapshotMapper
             },
             visual,
             enemy.State.Hitpoints, enemy.State.Manapoints,
+            summons = ToSummonsDto(enemy.State),
             shield = enemy.State.Shield,
             enemy.State.NextAttackAtSeconds, enemy.State.AttackCount,
             // 有效威胁：镜像基础值 ×(1+配表面板增幅+镜像修正/战内 Buff 点数/100)。
@@ -1086,6 +1110,14 @@ public static class ProtocolSnapshotMapper
             attributes
         };
     }
+
+    /// <summary>召唤物只投影实时战况，不递归暴露战斗快照或持有者配置。</summary>
+    private static object[]? ToSummonsDto(CombatantSnapshot? owner) => owner?.Summons?.Select(s => new
+    {
+        s.Id, s.Name, s.SourceId, s.SideIndex, s.ExpiresAtSeconds,
+        s.State.Hitpoints, s.Stats.MaxHitpoints, s.State.Manapoints, s.Stats.MaxManapoints, s.State.Shield,
+        buffs = ToCombatBuffsDto(s.State.Buffs)
+    }).ToArray();
 
     /// <summary>Buff 效果载荷投影：通道名（与配表键同名的稳定字符串）+ 每层基础值；无效果时为 null。</summary>
     public static object[]? ToBuffEffectsDto(IReadOnlyList<Domain.Combat.BuffEffect>? effects)
@@ -1316,6 +1348,8 @@ public static class ProtocolSnapshotMapper
                 duelEvent.Healing,
                 duelEvent.AttackerManapointsAfter,
                 duelEvent.TargetManapointsAfter,
+                duelEvent.JindanManaAfter,
+                duelEvent.FabaoManaAfter,
                 duelEvent.AttackerShieldAfter,
                 duelEvent.TargetShieldAfter
             }).ToArray()

@@ -35,6 +35,88 @@ function registerIconModules(modules: Record<string, string>): void {
 
 registerIconModules(webpModules)
 
+// 金丹期沿用同类图元。秘籍与残卷取对应招式的同系列图，不改实体标识与词条。
+const jindanIcons: Record<string, string> = {
+  'item.tianshu-qipei': 'item.cangwu-tianshu-crystal',
+  'item.fabao-zijinhulu': 'item.dahuan-pill',
+  'item.bihuo-yu': 'item.fire-feather',
+  'item.fabao-bihuozhao': 'equipment.xuanji-shield',
+  'item.cangming-yinsui': 'item.water-spirit-core',
+  'item.zhaoying-sha': 'item.guling-sand',
+  'item.fabao-sanshengjing': 'equipment.bagua-disk',
+  'item.ningshuang-po': 'item.hanxuan-iron',
+  'item.fabao-xuanbingzhu': 'item.dragon-pearl',
+  'item.fabao-fantianyin': 'item.starfall-astral-core',
+  'item.changming-yaosui': 'item.demon-core',
+  'item.fabao-wanjianxia': 'equipment.wuyin-spirit-sword',
+  'item.duanjie-tong': 'item.refined-iron',
+  'item.fabao-dangmoling': 'equipment.huichun-bell',
+  'item.fabao-shixuefan': 'equipment.tool-jiugong-flag',
+  'item.chaosheng-zao': 'item.ningxue-grass',
+  'item.huohuan-sha': 'item.chixiao-feather',
+  'item.chenxing-jingsha': 'item.zhenling-sand',
+  'item.jingxu-cao': 'item.wuling-grass',
+  'item.zhenhai-xuantie': 'item.refined-hanxuan-iron',
+  'item.rirong-cao': 'item.herb-essence',
+  'item.dengxin-teng': 'item.qingming-wood',
+  'item.ye-qingtong': 'item.dark-iron',
+  'item.wuying-tai': 'item.spirit-pine-crystal',
+  'item.rijing-sha': 'item.zixiao-thunder-crystal',
+  'item.fusang-zhi': 'item.peach-wood',
+  'item.chaowen-jia': 'item.black-croc-scale',
+  'item.chitan-yu': 'item.fire-feather',
+  'item.jinge-fen': 'item.cuiling-powder',
+  'item.chenbei-shi': 'item.rock-fang',
+  'item.duanlian-jin': 'item.refined-iron',
+  'item.chihuo-sui': 'item.alchemy-flame',
+  'item.jiaolei-zhu': 'item.dragon-pearl',
+  'item.sisuo-tongfu': 'item.xuanyu-ore',
+  'item.jinggu-yu': 'item.golden-ape-bone',
+  'item.canque-haiyin': 'item.broken-spirit-core',
+  'item.suijin-chi': 'item.beast-fang',
+  'item.huhuo-xin': 'item.alchemy-flame',
+  'item.qingtong-liaoya': 'item.sha-fang',
+  'item.mo-ling': 'item.chixiao-feather',
+  'item.yexun-ling': 'item.broken-blade',
+  'item.jiri-zhusha': 'item.zhixue-powder',
+  'item.wuying-wei': 'item.beast-bone',
+  'item.xianri-hui': 'item.rock-fang',
+  'item.xuanhai-yu': 'item.water-spirit-core',
+  'item.buye-jinzhi': 'item.starfall-astral-core',
+  'ability.fenchaoshi': 'ability.tide',
+  'ability.huanchaojia': 'ability.gangqi-huti',
+  'ability.weihaijue': 'ability.huoyan-fengbao',
+  'ability.zhaohaijue': 'ability.qingping-melody',
+  'ability.jieliuzhan': 'ability.jinghong',
+  'ability.guilanyin': 'ability.ganlu',
+  'ability.chenbeizhang': 'ability.heavy-clouds',
+  'ability.fuhai': 'ability.guixu',
+  'ability.zhuyingjue': 'ability.shunshan',
+  'ability.mingmuzhou': 'ability.cunshen-jue',
+  'ability.sanhua': 'ability.huanxisha',
+  'ability.liejiahou': 'ability.taunt',
+  'ability.xuandengyin': 'ability.chengfeng-yuxu',
+  'ability.zhaoyingya': 'ability.zhuiyue',
+  'ability.fenshenjue': 'ability.fenxue-gong',
+  'ability.tunri': 'ability.blazing-blast',
+  'ability.jingxijing': 'ability.tuna-gong',
+  'ability.zhenhaijing': 'ability.tiebu-shan',
+  'ability.zhaoyejing': 'ability.huangting-jing',
+  'ability.jingluo': 'ability.fuyue',
+}
+for (const [id, source] of Object.entries(jindanIcons)) {
+  const pairs = [[id, source]]
+  if (id.startsWith('ability.') && id !== 'ability.jingluo') {
+    for (const prefix of ['item.tome.', 'item.fragment.']) {
+      pairs.push([id.replace('ability.', prefix), source.replace('ability.', prefix)])
+    }
+  }
+  for (const [key, from] of pairs) {
+    const url = ICONS_BY_ITEM_ID.get(from)
+    if (url && !ICONS_BY_ITEM_ID.has(key)) ICONS_BY_ITEM_ID.set(key, url)
+  }
+}
+
 /**
  * 解析资源图标同源标清兜底地址（不经过 CDN）。
  */

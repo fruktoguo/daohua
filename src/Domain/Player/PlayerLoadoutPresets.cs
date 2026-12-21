@@ -20,10 +20,14 @@ public sealed record PlayerLoadoutPresetConfig(
     IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null,
     /// <summary>可选金丹道途覆盖（null 表示跟随当前不切换；非空表示切至该已证道途）。</summary>
     string? JindanPathId = null,
-    // 以下仅由行动入队或队伍就绪时组装，不属于玩家可保存的单套预设。
+    // 妖王、斗法和跟随当前标记仅由行动入队或队伍就绪时组装。
     PlayerLoadoutPresetConfig? BossPreset = null,
     PlayerLoadoutPresetConfig? DuelPreset = null,
-    bool UseCurrent = false)
+    bool UseCurrent = false,
+    string FabaoItemId = "",
+    double JindanThreshold = 50,
+    double FabaoThreshold = 60,
+    bool FabaoEnabled = true)
 {
     /// <summary>仅行动冻结根持有，普通、妖王与斗法按槽位和物品共用；不属于可保存预设。</summary>
     public IReadOnlyList<AutoUseSlotState>? CombatClocks { get; init; }
@@ -87,8 +91,10 @@ public static class PlayerLoadoutPresets
         Func<AssetKey, double>? balance = null)
     {
         var equipment = CurrentEquipment(player, data);
+        var fabao = player.Loadout.FabaoItemId;
         if (balance is not null)
         {
+            if (fabao.Length != 0 && balance(new AssetKey(new ItemId(fabao))) < 1) fabao = "";
             var filtered = new List<PlayerLoadoutPresetEquipment>(equipment.Length);
             for (var i = 0; i < equipment.Length; i++)
             {
@@ -116,7 +122,9 @@ public static class PlayerLoadoutPresets
             slots,
             PlayerAggregate.CloneTriggerMap(player.Loadout.AbilityTriggers),
             PlayerAggregate.CloneTriggerMap(player.Loadout.ConsumableTriggers),
-            player.Progression.Jindan.ActivePathId);
+            player.Progression.Jindan.ActivePathId,
+            FabaoItemId: fabao, JindanThreshold: player.Loadout.JindanThreshold,
+            FabaoThreshold: player.Loadout.FabaoThreshold, FabaoEnabled: player.Loadout.FabaoEnabled);
     }
 
     /// <summary>裁剪配装中不属于当前已装配功法或消耗品的触发条件键（供导入当前装配保存前规整使用）。</summary>
@@ -201,7 +209,13 @@ public static class PlayerLoadoutPresets
     public static PlayerLoadoutPresetApplication Resolve(IPlayerResourceContext player, PlayerLoadoutPresetConfig config,
         GameDataCatalog data, Func<AssetKey, double> balance)
     {
+        if (!FabaoRules.IsValidConfiguration(config.FabaoItemId, config.JindanThreshold, config.FabaoThreshold))
+            throw Invalid("法宝或灵力条件无效。");
         var skipped = new List<string>();
+        var fabao = config.FabaoItemId;
+        var missingFabao = fabao.Length != 0 && (player.Progression.RealmLevel < FabaoRules.UnlockLevel
+            || balance(new AssetKey(new ItemId(fabao))) < 1);
+        if (missingFabao) skipped.Add(fabao);
         var currentEquipment = CurrentEquipment(player, data);
         var equipment = new List<PlayerLoadoutPresetEquipment>();
         var seenEquipmentSlots = new HashSet<string>(StringComparer.Ordinal);
@@ -344,7 +358,11 @@ public static class PlayerLoadoutPresets
             abilities.Where(IsAbility).Select(id => id!), config.AbilitySlots.Where(IsAbility).Select(id => id!), data);
         var consumableTriggers = ResolveTriggers(config.ConsumableTriggers,
             ConsumableIds(abilities, autoUse), ConsumableIds(config.AbilitySlots, config.AutoUseSlots), data);
-        return new(new(equipment, abilities, traits, autoUse, abilityTriggers, consumableTriggers, resolvedJindanPathId), skipped);
+        return new(new(equipment, abilities, traits, autoUse, abilityTriggers, consumableTriggers, resolvedJindanPathId,
+            FabaoItemId: missingFabao ? player.Loadout.FabaoItemId : fabao,
+            JindanThreshold: config.JindanThreshold,
+            FabaoThreshold: missingFabao ? player.Loadout.FabaoThreshold : config.FabaoThreshold,
+            FabaoEnabled: missingFabao ? player.Loadout.FabaoEnabled : config.FabaoEnabled), skipped);
     }
 
     /// <summary>装配应用以配置为输入，按当前可变状态合并等级、时钟与未管理条件。</summary>
@@ -414,6 +432,7 @@ public static class PlayerLoadoutPresets
         }
         changed |= ApplyTriggers(player.Loadout.AbilityTriggers, config.AbilityTriggers, config.AbilitySlots.Where(IsAbility).Select(id => id!));
         changed |= ApplyTriggers(player.Loadout.ConsumableTriggers, config.ConsumableTriggers, ConsumableIds(config.AbilitySlots, config.AutoUseSlots));
+        changed |= player.Loadout.SetFabao(config.FabaoItemId, config.JindanThreshold, config.FabaoThreshold, config.FabaoEnabled);
         if (changed) player.MarkDirty(PlayerSectionKind.Loadout);
 
         // 切换配装覆盖自动用品槽前，将原自动槽中所有仍带正冷却的符箓统一保高归档至 TalismanCooldowns，

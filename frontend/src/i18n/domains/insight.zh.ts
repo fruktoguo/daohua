@@ -3,6 +3,15 @@
  */
 export const insightZh = {
   insight: {
+    fabao: {
+      auto: '自动发动',
+      charge: '供灵 ≥',
+      jindan: '金丹',
+      refill: '回补 <',
+      stored: '法宝余灵',
+      title: '装配法宝',
+      undo: '撤销',
+    },
     progressLabel: '修为',
     progressComplete: '修为圆满 (待破境)',
     currentExp: '当前修为',

@@ -88,6 +88,7 @@ export interface SimulatorAssetDto {
 }
 
 export interface SimulatorProfileDto {
+  fabao?: import('../../fabaoTypes').FabaoConfig
   formatVersion: number;
   gameDataFingerprint: string;
   sourcePlayerId: string | null;
@@ -586,6 +587,7 @@ export interface ItemDefinition {
 }
 
 export interface PlayerState {
+  fabao?: import('../../fabaoTypes').FabaoState;
   playerId: string;
   displayName: string;
   avatar: string;
@@ -645,6 +647,7 @@ export interface PlayerState {
   wallet: Map<string, number>; // key = `${itemId}\0${variant}`
 }
 
+export const SIMULATOR_PROFILE_VERSION = 2
 export const SIMULATOR_FORMAT_VERSION = 1;
 export const EMPTY_BUILDING_EFFECTS: BuildingEffectSet = {
   explorationSpeedRatio: 0,

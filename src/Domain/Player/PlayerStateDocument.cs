@@ -128,7 +128,9 @@ public sealed record PlayerCombatStateDocument(
     double MaxManapoints,
     double AttackPower,
     double Defense,
-    double RegenCarrySeconds = 0)
+    double RegenCarrySeconds = 0,
+    double JindanMana = 0,
+    double FabaoMana = 0)
 {
     /// <summary>技能调度状态快照。</summary>
     public PlayerCombatSkillState Skills { get; init; } = PlayerCombatSkillState.Empty;
@@ -300,7 +302,7 @@ public sealed partial class PlayerAggregate
                 World.AnchorNodeId,
                 World.LingtianPools.Count > 0 ? World.LingtianPools.ToArray() : null,
                 World.LingtianPoolAnchorNodeId),
-            new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints, Combat.AttackPower, Combat.Defense, Resources.RegenCarrySeconds) { Skills = Combat.Skills, Buffs = Combat.Buffs, TalismanCooldowns = Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
+            new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints, Combat.AttackPower, Combat.Defense, Resources.RegenCarrySeconds, Resources.JindanMana, Resources.FabaoMana) { Skills = Combat.Skills, Buffs = Combat.Buffs, TalismanCooldowns = Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
             GetCachedBuffs(),
             GetCachedEquippedInstances(),
             GetCachedLearnedAbilities(),
@@ -523,6 +525,8 @@ public sealed partial class PlayerAggregate
             !double.IsFinite(state.Combat.Hitpoints) || state.Combat.Hitpoints < -1e-9 ||
             !double.IsFinite(state.Combat.MaxHitpoints) || state.Combat.MaxHitpoints <= 0
                 || (!hasParticipationReference && state.Combat.Hitpoints > state.Combat.MaxHitpoints + hpTolerance) ||
+            !double.IsFinite(state.Combat.JindanMana) || state.Combat.JindanMana < 0 ||
+            !double.IsFinite(state.Combat.FabaoMana) || state.Combat.FabaoMana is < 0 or > FabaoRules.Capacity ||
             !double.IsFinite(state.Combat.Manapoints) || state.Combat.Manapoints < -1e-9 ||
             !double.IsFinite(state.Combat.MaxManapoints) || state.Combat.MaxManapoints <= 0
                 || (!hasParticipationReference && state.Combat.Manapoints > state.Combat.MaxManapoints + mpTolerance) ||
@@ -683,6 +687,8 @@ public sealed partial class PlayerAggregate
             ? Math.Max(0.0, state.Combat.Manapoints)
             : Math.Clamp(state.Combat.Manapoints, 0.0, state.Combat.MaxManapoints);
         aggregate.Resources.MaxManapoints = state.Combat.MaxManapoints;
+        aggregate.Resources.JindanMana = state.Combat.JindanMana;
+        aggregate.Resources.FabaoMana = state.Combat.FabaoMana;
         aggregate.Combat.AttackPower = state.Combat.AttackPower;
         aggregate.Combat.Defense = state.Combat.Defense;
         if (!double.IsFinite(state.Combat.RegenCarrySeconds) || state.Combat.RegenCarrySeconds < -1e-9 || state.Combat.RegenCarrySeconds >= 5 + 1e-9)
@@ -889,6 +895,8 @@ public sealed partial class PlayerAggregate
         Resources.MaxHitpoints = restored.Resources.MaxHitpoints;
         Resources.Manapoints = restored.Resources.Manapoints;
         Resources.MaxManapoints = restored.Resources.MaxManapoints;
+        Resources.JindanMana = restored.Resources.JindanMana;
+        Resources.FabaoMana = restored.Resources.FabaoMana;
         Combat.AttackPower = restored.Combat.AttackPower;
         Combat.Defense = restored.Combat.Defense;
         Resources.RegenCarrySeconds = restored.Resources.RegenCarrySeconds;
@@ -1053,7 +1061,8 @@ public sealed partial class PlayerAggregate
         long EquippedItemIdsVersion,
         long AbilityTriggersVersion,
         long ConsumableTriggersVersion,
-        long PresetsVersion);
+        long PresetsVersion,
+        long FabaoVersion);
     private sealed record SettingsCheckpoint(PlayerSettingsStateDocument State);
     private sealed record ActionQueueCheckpoint(QueuedActionState[] Actions);
     private sealed record DuelCheckpoint(
@@ -1130,7 +1139,7 @@ public sealed partial class PlayerAggregate
             World.AttributeInputVersion),
         PlayerSectionKind.Combat => new CombatCheckpoint(
             new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints,
-                Combat.AttackPower, Combat.Defense, Resources.RegenCarrySeconds) { Skills = Combat.Skills, Buffs = Combat.Buffs, TalismanCooldowns = Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(Combat.TalismanCooldowns, StringComparer.Ordinal) : null }),
+                Combat.AttackPower, Combat.Defense, Resources.RegenCarrySeconds, Resources.JindanMana, Resources.FabaoMana) { Skills = Combat.Skills, Buffs = Combat.Buffs, TalismanCooldowns = Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(Combat.TalismanCooldowns, StringComparer.Ordinal) : null }),
         PlayerSectionKind.Buffs => new BuffsCheckpoint(Buffs.Active.ToArray(), Buffs.Active.Version),
         PlayerSectionKind.Loadout => new LoadoutCheckpoint(
             Loadout.Export(),
@@ -1145,7 +1154,8 @@ public sealed partial class PlayerAggregate
             Loadout.EquippedItemIds.Version,
             Loadout.AbilityTriggers.Version,
             Loadout.ConsumableTriggers.Version,
-            Loadout.Presets.Version),
+            Loadout.Presets.Version,
+            Loadout.FabaoVersion),
         PlayerSectionKind.Settings => new SettingsCheckpoint(
             new PlayerSettingsStateDocument(Settings.Locale, Settings.NotificationsEnabled, Settings.LoopEnabled,
                 Settings.AutoTravelEnabled, Settings.AutoUseSlots.ToArray(), Settings.RenameCooldownUntilUnixSeconds,
@@ -1188,6 +1198,8 @@ public sealed partial class PlayerAggregate
                 Resources.MaxHitpoints = data.State.MaxHitpoints;
                 Resources.Manapoints = data.State.Manapoints;
                 Resources.MaxManapoints = data.State.MaxManapoints;
+                Resources.JindanMana = data.State.JindanMana;
+                Resources.FabaoMana = data.State.FabaoMana;
                 Combat.AttackPower = data.State.AttackPower;
                 Combat.Defense = data.State.Defense;
                 Resources.RegenCarrySeconds = data.State.RegenCarrySeconds;
@@ -1220,7 +1232,7 @@ public sealed partial class PlayerAggregate
                 Loadout.RestoreRevisionCounters(
                     data.CoreAttributesVersion, data.AbilitySlotsVersion, data.EquipmentVersion,
                     data.AbilityExperiencesVersion, data.TechniqueExperiencesVersion, data.AbilityTriggersVersion,
-                    data.ConsumableTriggersVersion, data.PresetsVersion);
+                    data.ConsumableTriggersVersion, data.PresetsVersion, data.FabaoVersion);
                 Loadout.EquippedItemIds.RestoreVersion(data.EquippedItemIdsVersion);
                 break;
             }

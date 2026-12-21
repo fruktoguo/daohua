@@ -184,6 +184,13 @@ internal sealed class ParticipationSessionTags : IDisposable
     private void ReleaseBattle()
     {
         if (_battle is null) return;
+        // 会话根可跨多波复用；本波动态挂接的子实体不在初次绑定清单内。
+        for (var i = _battle.MemberCount; i < _battle.PlayerAllies.Count; i++)
+        {
+            var summon = _battle.PlayerAllies[i];
+            YuoWorld.DestroyEntityForce(_world.GetEntity(summon.EntityId));
+            summon.EntityId = -1;
+        }
         _battle.TriggerSink = null;
         for (var i = _units.Count - 1; i >= 0; i--)
         {

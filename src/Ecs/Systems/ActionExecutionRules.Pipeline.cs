@@ -204,6 +204,7 @@ internal static partial class ActionExecutionRules
                         {
                             e.Battle.State.Player.RefreshStats(PlayerAttributeResolver.ResolveForCombat(e.Player, e.Catalog,
                                 e.Battle.State.Player.TraitState).ToCombatant(e.Player.Progression.CombatExperience));
+                            FabaoResources.Enter(e.Player, e.Battle.State.Player);
                             CombatTriggerSurface.Sync(e.Entity, e.Battle.State.Player);
                             e.Battle.AttributeRevision = revision;
                         }
@@ -316,6 +317,7 @@ internal static partial class ActionExecutionRules
         e.Versions.RecordCoreStep(e.Transitions > 0 || headActivated, endsNaturalBoundary: true);
         var changed = CompleteResourceBoundary(e.Player, e.Catalog, e.WorkingWallet,
             e.WindowStart, e.WindowStepSeconds, e.Core, e.Request, e.WindowSearchSustainedRegen);
+        if (changed) FabaoResources.SyncEntry(e.Player, e.Entity.GetComponent<PlayerCombatComponent>()!.Encounter);
         var windowMutated = e.Transitions > 0
             || headActivated
             || changed

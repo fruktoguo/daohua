@@ -3549,5 +3549,228 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "forge.fabao-zijinhulu",
+    "name": "紫金葫芦",
+    "description": "炼制法宝紫金葫芦。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 43,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.tianshu-qipei": 1,
+      "item.yunling-stone": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fabao-zijinhulu",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.fabao-bihuozhao",
+    "name": "避火罩",
+    "description": "炼制法宝避火罩。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 43,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.tianshu-qipei": 1,
+      "item.bihuo-yu": 1,
+      "item.yunling-stone": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fabao-bihuozhao",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.fabao-sanshengjing",
+    "name": "三生镜",
+    "description": "炼制法宝三生镜。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 43,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.cangming-yinsui": 1,
+      "item.zhaoying-sha": 1,
+      "item.yunling-stone": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fabao-sanshengjing",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.fabao-xuanbingzhu",
+    "name": "玄冰珠",
+    "description": "炼制法宝玄冰珠。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 43,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.cangming-yinsui": 1,
+      "item.ningshuang-po": 1,
+      "item.yunling-stone": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fabao-xuanbingzhu",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.fabao-fantianyin",
+    "name": "翻天印",
+    "description": "炼制法宝翻天印。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 43,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.cangming-yinsui": 1,
+      "item.tianshu-qipei": 1,
+      "item.yunling-stone": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fabao-fantianyin",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.fabao-wanjianxia",
+    "name": "万剑匣",
+    "description": "炼制法宝万剑匣。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 43,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.changming-yaosui": 1,
+      "item.ningshuang-po": 1,
+      "item.yunling-stone": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fabao-wanjianxia",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.fabao-dangmoling",
+    "name": "荡魔铃",
+    "description": "炼制法宝荡魔铃。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 43,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.changming-yaosui": 1,
+      "item.duanjie-tong": 1,
+      "item.yunling-stone": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fabao-dangmoling",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.fabao-shixuefan",
+    "name": "嗜血幡",
+    "description": "炼制法宝嗜血幡。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 43,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.changming-yaosui": 1,
+      "item.bihuo-yu": 1,
+      "item.yunling-stone": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fabao-shixuefan",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

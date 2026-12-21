@@ -56,6 +56,7 @@ import {
 } from './simulationState.ts'
 import {
   SIMULATOR_FORMAT_VERSION,
+  SIMULATOR_PROFILE_VERSION,
   type AutoUseSlotState,
   type PlayerState,
   type SimulatorAssetDto,
@@ -130,7 +131,7 @@ function validateCommon(
   const memberIds: string[] = []
   for (let i = 0; i < members.length; i++) {
     const member = members[i]
-    if (!member || member.formatVersion !== SIMULATOR_FORMAT_VERSION) {
+    if (!member || member.formatVersion !== SIMULATOR_PROFILE_VERSION) {
       throw new SimulatorValidationError('角色档案契约版本不匹配。')
     }
     if (member.gameDataFingerprint !== catalog.fingerprint) {

@@ -111,7 +111,7 @@ public static class CombatDebuffRules
             or "buff.yusuzebuda")
             return false;
         if (baseId is MabiBuffId or YehuoBuffId or LeiyinBuffId or GuijiBuffId or SuiyunBuffId
-            or CombatTraitRules.RanhunBuffId or "buff.shanqing")
+            or CombatTraitRules.RanhunBuffId or "buff.shanqing" or "buff.zhaohaijue" or "buff.liejiahou")
             return true;
         // 永续固有特质/全场被动状态（如 PositiveInfinity 或 BattleLifetimeSeconds）不属于负面异常状态
         if (!double.IsFinite(buff.ExpiresAtSeconds) || buff.ExpiresAtSeconds >= CombatTraitRules.BattleLifetimeSeconds)
@@ -127,6 +127,7 @@ public static class CombatDebuffRules
                 case BuffEffectChannel.HealingReceivedReductionPoints:
                 case BuffEffectChannel.DamageTakenBonusPoints:
                 case BuffEffectChannel.FreezeUnitClock:
+                case BuffEffectChannel.PauseAction:
                 case BuffEffectChannel.BasicAttackDamageTakenBonusPoints:
                     if (e.Value > 0) return true;
                     break;
@@ -150,6 +151,9 @@ public static class CombatDebuffRules
     /// <summary>返回已知 Debuff 的标准单次刷新基础时长（秒）；未知负面默认 8.0 秒。</summary>
     public static double DefaultRefreshDurationSeconds(string buffId) => BaseBuffId(buffId) switch
     {
+        "buff.xuanyun" => 1,
+        "buff.bingdong" => 2,
+        "buff.jiansu" => 5,
         MabiBuffId => 8.0,
         YehuoBuffId => 10.0,
         LeiyinBuffId => 15.0,

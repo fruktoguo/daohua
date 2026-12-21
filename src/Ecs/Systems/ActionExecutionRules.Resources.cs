@@ -15,6 +15,17 @@ namespace DaoHua.Ecs.Systems;
 /// <summary>资源时钟的 System 所属规则：增益到期、即时用品、自然窗口和窗口提交。</summary>
 internal static partial class ActionExecutionRules
 {
+    /// <summary>仅持有远征快照时，将消耗品实付触发的护盾同步回行动分段。</summary>
+    private static void ApplySnapshotPayment(IPlayerResourceContext player, CombatantState caster, double spent)
+    {
+        if (spent <= 0 || player.Actions[0].Expedition is not { PlayerState: { } state } expedition) return;
+        var before = caster.Shield;
+        FabaoCombat.OnManaSpent(caster, spent);
+        if (caster.Shield == before) return;
+        player.Actions[0].Expedition = expedition with { PlayerState = state with { Shield = caster.Shield } };
+        player.MarkDirty(PlayerSectionKind.ActionQueue);
+    }
+
     /// <summary>清理到期增益并激活即时用品，选择回复、Buff、用品冷却与请求末端的最近窗口。</summary>
     public static ResourceBoundaryPlan PrepareResourceBoundary(IPlayerResourceContext player,
         GameDataCatalog gameData, AssetWallet wallet, DateTimeOffset computeTarget, ActionMutationBatch request,
@@ -87,6 +98,9 @@ internal static partial class ActionExecutionRules
             && player is not PlayerAggregate { IsParticipationSessionContainer: true }
             && !player.Settings.QueuePaused
             && headAction is { Participation: null, Status: not ActionQueueStatus.Blocked, Expedition.Phase: CombatExpeditionPhase.Combat };
+        if (!waitsForSession && !inSoloActiveCombat && headAction?.Expedition?.Phase != CombatExpeditionPhase.Duel)
+            naturalStep = Math.Min(naturalStep, FabaoResources.NextChargeIn(player));
+        step = Math.Min(step, naturalStep);
         var inSoloSearchOrRespawn = !waitsForSession
             && player is not PlayerAggregate { IsParticipationSessionContainer: true }
             && !player.Settings.QueuePaused
@@ -288,8 +302,10 @@ internal static partial class ActionExecutionRules
                 ? sessionSpec.Members[selfIndex] : null;
         var nextHp = Math.Min(r.Hitpoints, sessionMember?.Stats.MaxHitpoints ?? r.MaxHitpoints);
         var nextMp = Math.Min(r.Manapoints, sessionMember?.Stats.MaxManapoints ?? r.MaxManapoints);
-        if (nextHp != r.Hitpoints || nextMp != r.Manapoints)
+        var reserve = Math.Min(r.JindanMana, sessionMember?.MaxJindanMana ?? FabaoRules.MaxJindanMana(player, r.MaxManapoints));
+        if (nextHp != r.Hitpoints || nextMp != r.Manapoints || reserve != r.JindanMana)
         {
+            r.JindanMana = reserve;
             r.Hitpoints = nextHp;
             r.Manapoints = nextMp;
             changed = true;
@@ -355,8 +371,34 @@ internal static partial class ActionExecutionRules
         if (player.Actions.Count > 0 && player.Actions[0].Participation is not null
             && player is not PlayerAggregate { IsParticipationSessionContainer: true }) return false;
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.resource.regen");
-        player.Resources.RegenCarrySeconds += stepSeconds;
-        if (player.Resources.RegenCarrySeconds < 5 - 1d / TimeSpan.TicksPerSecond) return false;
+        var resources = player.Resources;
+        var before = resources.RegenCarrySeconds;
+        resources.RegenCarrySeconds += stepSeconds;
+        var phase = player.Actions.Count == 0 ? null : player.Actions[0].Expedition?.Phase;
+        // 战内逐秒和五秒边界由战斗时钟消费，真实斗法则读取回放帧，禁止同一份储灵重复结算。
+        // 搜寻窗末可能已排定零秒首招，此时战斗还没消费过任何周期。
+        var entering = phase == CombatExpeditionPhase.Combat && player.Actions[0].Expedition is
+            { BattleElapsedSeconds: <= 1e-12, EntryPreCombatManapoints: not null };
+        var ownsMana = entering || phase is not (CombatExpeditionPhase.Combat or CombatExpeditionPhase.Duel);
+        var second = Math.Floor(resources.RegenCarrySeconds + 1e-9) > Math.Floor(before + 1e-9);
+        if (resources.RegenCarrySeconds < 5 - 1d / TimeSpan.TicksPerSecond)
+        {
+            if (!second || !ownsMana || resources.Hitpoints <= 0) return false;
+            using var scope = CombatActionRules.EnterLoadout(player, gameData);
+            var member = FabaoResources.Member(player);
+            var cost = FabaoResources.Transfer(resources.Manapoints, member?.Stats.MaxManapoints ?? resources.MaxManapoints,
+                resources.FabaoMana, member?.FabaoItemId ?? player.Loadout.FabaoItemId, member?.FabaoThreshold ?? player.Loadout.FabaoThreshold);
+            if (cost <= 0) return false;
+            resources.FabaoMana += cost;
+            resources.Manapoints -= cost;
+            if (player.Actions.Count > 0 && player.Actions[0].Expedition is { } search)
+            {
+                player.Actions[0].Expedition = search with { PlayerManapoints = resources.Manapoints };
+                player.MarkDirty(PlayerSectionKind.ActionQueue);
+            }
+            player.MarkDirty(PlayerSectionKind.Combat);
+            return true;
+        }
         player.Resources.RegenCarrySeconds = 0;
         using var loadout = CombatActionRules.EnterLoadout(player, gameData);
         var participationSpec = player.Actions.Count > 0 ? player.Actions[0].Participation?.Spec : null;
@@ -428,7 +470,24 @@ internal static partial class ActionExecutionRules
         var baseHp = entryExpedition?.PreHp ?? pausedSoloCombat?.PlayerHitpoints ?? hitpoints;
         var baseMp = entryExpedition?.PreMp ?? pausedSoloCombat?.PlayerManapoints ?? manapoints;
         var nextBaseHp = baseHp > 0 ? Math.Min(maxHitpoints, baseHp + hpRegen) : baseHp;
-        var nextBaseMp = Math.Min(maxManapoints, baseMp + mpRegen);
+        var nextBaseMp = !ownsMana && FabaoRules.MaxJindanMana(player, maxManapoints) > 0
+            ? baseMp : Math.Min(maxManapoints, baseMp + mpRegen);
+        var oldReserve = resources.JindanMana;
+        var oldCharge = resources.FabaoMana;
+        if (ownsMana)
+        {
+            (nextBaseMp, resources.JindanMana) = FabaoResources.Recover(baseMp, maxManapoints, mpRegen,
+                oldReserve, participant?.MaxJindanMana ?? FabaoRules.MaxJindanMana(player, maxManapoints),
+                participant?.JindanThreshold ?? player.Loadout.JindanThreshold);
+            if (baseHp > 0)
+            {
+                var available = entering ? Math.Min(nextBaseMp, manapoints + nextBaseMp - baseMp) : nextBaseMp;
+                var amount = FabaoResources.Transfer(available, maxManapoints, oldCharge,
+                    participant?.FabaoItemId ?? player.Loadout.FabaoItemId, participant?.FabaoThreshold ?? player.Loadout.FabaoThreshold);
+                nextBaseMp -= amount;
+                resources.FabaoMana += amount;
+            }
+        }
         var hpDelta = nextBaseHp - baseHp;
         var mpDelta = nextBaseMp - baseMp;
         var expeditionDirty = false;
@@ -519,7 +578,8 @@ internal static partial class ActionExecutionRules
             player.MarkDirty(PlayerSectionKind.ActionQueue);
         // 统计簿有写入时统一标脏：重建账本导出文档并推送 duel 分段。
         if (statsBook is not null) ActionReportBook.FlushCombatStats(player, player.Actions[0].Id);
-        if (player.Resources.Hitpoints == hitpoints && player.Resources.Manapoints == manapoints)
+        if (player.Resources.Hitpoints == hitpoints && player.Resources.Manapoints == manapoints
+            && resources.JindanMana == oldReserve && resources.FabaoMana == oldCharge)
             return anyAllyChange || expeditionDirty;
         player.MarkDirty(PlayerSectionKind.Combat);
         return true;
@@ -829,7 +889,10 @@ internal static partial class ActionExecutionRules
                 {
                     if (evalTarget is null || evalEnemies!.IndexOf(evalTarget) < 0) continue;
                 }
+                var manaBefore = player.Resources.Manapoints;
                 var hpSpent = CombatItemTags.PayTalisman(liveBattle, null, player, hpCost, manaCost);
+                if (liveBattle is null)
+                    ApplySnapshotPayment(player, evalCaster, manaBefore - player.Resources.Manapoints);
                 SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle, evalCaster.Stats.MaxHitpoints, evalCaster.Stats.MaxManapoints);
                 if (hpSpent > 0 && liveBattle is not null)
                 {
@@ -846,7 +909,7 @@ internal static partial class ActionExecutionRules
                 var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0 || strike.SpellAttackRatio > 0
                     || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
                 var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, strike, evalCaster.EffectiveStats);
-                var strikeElement = CombatTraitRules.ResolveDamageElement(evalCaster.Stats.Traits, strike.Element);
+                var strikeElement = FabaoCombat.ResolveElement(evalCaster, strike.Element);
                 var rawPower = hasDirectDamage
                     ? DeterministicCombatEngine.ResolveConsumableStrikePower(item, strike, evalCaster.EffectiveStats)
                     : 0;
@@ -960,7 +1023,11 @@ internal static partial class ActionExecutionRules
                     var nextMana = Math.Max(0, availableMana - totalManaCost);
                     player.Resources.Manapoints = nextMana;
                     if (targetCombatUnit is not null)
+                    {
                         targetCombatUnit.Manapoints = nextMana;
+                        if (liveBattle is null) ApplySnapshotPayment(player, targetCombatUnit, availableMana - nextMana);
+                        else FabaoCombat.OnManaSpent(targetCombatUnit, availableMana - nextMana);
+                    }
                 }
             }
             var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster);
@@ -1160,6 +1227,7 @@ internal static partial class ActionExecutionRules
             Hitpoints = activeCombatPlayer?.Hitpoints ?? player.Resources.Hitpoints,
             Manapoints = activeCombatPlayer?.Manapoints ?? player.Resources.Manapoints,
             Shield = activeCombatPlayer?.Shield ?? 0,
+            FabaoItemId = activeCombatPlayer?.FabaoItemId ?? "",
             BonusAbsorptionPoints = activeCombatPlayer?.BonusAbsorptionPoints ?? 0
         };
         if (player.Actions[0].Expedition?.PlayerState?.Buffs is { } battleBuffs) caster.ReplaceBuffs(battleBuffs);

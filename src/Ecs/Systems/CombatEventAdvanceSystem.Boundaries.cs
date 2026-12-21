@@ -87,14 +87,14 @@ public sealed partial class CombatEventAdvanceSystem
         {
             var ally = encounter.PlayerAllies[i];
             if (ally.IsTimeFrozen) continue;
-            if (ally.IsAlive && ally.NextAttackAtSeconds < next) next = ally.NextAttackAtSeconds;
+            if (ally.IsAlive && !FabaoCombat.ActionPaused(ally) && ally.NextAttackAtSeconds < next) next = ally.NextAttackAtSeconds;
             else if (!ally.IsAlive && ally.RespawnAtSeconds < next) next = ally.RespawnAtSeconds;
         }
         for (var i = 0; i < encounter.Enemies.Count; i++)
         {
             var enemy = encounter.Enemies[i];
             if (enemy.IsTimeFrozen) continue;
-            if (enemy.IsAlive && enemy.NextAttackAtSeconds < next) next = enemy.NextAttackAtSeconds;
+            if (enemy.IsAlive && !FabaoCombat.ActionPaused(enemy) && enemy.NextAttackAtSeconds < next) next = enemy.NextAttackAtSeconds;
         }
         return next;
     }
@@ -275,6 +275,7 @@ public sealed partial class CombatEventAdvanceSystem
         // 即使浮点差值小于容差也必须写入边界原值，避免 5 秒回复网格在浮点尾差处重复命中同一边界。
         AdvanceEncounterClock(encounter, Math.Max(encounter.ElapsedSeconds, naturalBoundary), context.BoundaryWake);
 
+        FabaoSummons.Expire(encounter);
         if (effectAt <= encounter.ElapsedSeconds + 1e-12)
         {
             context.EffectAt = effectAt;
@@ -340,10 +341,10 @@ public sealed partial class CombatEventAdvanceSystem
             var firstSide = flipTieOrder ? encounter.SideB : encounter.SideA;
             var secondSide = flipTieOrder ? encounter.SideA : encounter.SideB;
             for (var i = 0; i < firstSide.Count; i++)
-                if (firstSide[i].IsAlive && !firstSide[i].IsTimeFrozen && firstSide[i].NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                if (FabaoCombat.IsDue(encounter, firstSide[i]))
                     dueUnits.Add(firstSide[i]);
             for (var i = 0; i < secondSide.Count; i++)
-                if (secondSide[i].IsAlive && !secondSide[i].IsTimeFrozen && secondSide[i].NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                if (FabaoCombat.IsDue(encounter, secondSide[i]))
                     dueUnits.Add(secondSide[i]);
 
             if (dueUnits.Count == 1)
@@ -361,7 +362,7 @@ public sealed partial class CombatEventAdvanceSystem
                 for (var i = 0; i < encounter.PlayerAllies.Count; i++)
                 {
                     var ally = encounter.PlayerAllies[i];
-                    if (ally.IsAlive && !ally.IsTimeFrozen && ally.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                    if (FabaoCombat.IsDue(encounter, ally))
                     {
                         context.AllyIndex = i;
                         context.Ally = ally;
@@ -381,7 +382,7 @@ public sealed partial class CombatEventAdvanceSystem
                 for (var i = 0; i < encounter.Enemies.Count; i++)
                 {
                     var enemy = encounter.Enemies[i];
-                    if (enemy.IsAlive && !enemy.IsTimeFrozen && enemy.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                    if (FabaoCombat.IsDue(encounter, enemy))
                     {
                         context.EnemyIndex = i;
                         context.Enemy = enemy;
@@ -404,8 +405,10 @@ public sealed partial class CombatEventAdvanceSystem
             for (var i = 0; i < encounter.PlayerAllies.Count; i++)
             {
                 var ally = encounter.PlayerAllies[i];
-                if (ally.IsAlive || double.IsFinite(ally.RespawnAtSeconds)
+                if (ally.IsSummon || ally.IsAlive || double.IsFinite(ally.RespawnAtSeconds)
                     || encounter.PlayerRespawnSeconds <= 0) continue;
+                if (ally.FabaoItemId.Length > 0) FabaoCombat.Stop(ally);
+                ally.RemoveBuffsWhere(static b => b.BuffId == "action.replan");
                 context.AllyIndex = i;
                 context.Ally = ally;
                 dispatcher.Dispatch<ICombatAllyDownedPhase>(host, context);
@@ -477,8 +480,13 @@ public sealed partial class CombatEventAdvanceSystem
         for (var i = 0; i < encounter.PlayerAllies.Count; i++)
         {
             var unit = encounter.PlayerAllies[i];
-            if (!unit.IsTimeFrozen) continue;
+            if (!unit.IsTimeFrozen)
+            {
+                if (FabaoCombat.ActionPaused(unit)) unit.NextAttackAtSeconds += dt;
+                continue;
+            }
             unit.ShiftTimersForTimeFreeze(prev, dt);
+            if (unit.IsSummon) continue;
             wake?.ShiftFrozenPlayerConsumableCooldowns(dt, allyIndex: i, isSelf: i == encounter.SelfIndex);
         }
         for (var i = 0; i < encounter.Enemies.Count; i++)
@@ -486,11 +494,13 @@ public sealed partial class CombatEventAdvanceSystem
             var unit = encounter.Enemies[i];
             if (unit.IsTimeFrozen)
                 unit.ShiftTimersForTimeFreeze(prev, dt);
+            else if (FabaoCombat.ActionPaused(unit)) unit.NextAttackAtSeconds += dt;
         }
     }
 
     private static void ScanBuffUnit(CombatantState unit, double elapsedSeconds, ref double next, ref bool regenPending, ref bool threatTickPending)
     {
+        if (unit.IsAlive && unit.SummonExpiresAtSeconds > 0) next = Math.Min(next, unit.SummonExpiresAtSeconds);
         var buffs = unit.Buffs;
         // 通用单位级时间冻结（如「归寂」）：暂停该单位全部周期与非冻结 Buff 到期，仅监听冻结 Buff 本身的解除边界。
         if (unit.IsTimeFrozen)
@@ -502,6 +512,7 @@ public sealed partial class CombatEventAdvanceSystem
             }
             return;
         }
+        if (unit.IsAlive && unit.FabaoItemId.Length > 0) threatTickPending = true;
         if (unit.Stats.HpRegen != 0 || unit.Stats.MpRegen != 0) regenPending = true;
         if (buffs.Count > 0)
         {

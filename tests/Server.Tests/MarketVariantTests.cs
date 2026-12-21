@@ -324,16 +324,18 @@ public sealed class MarketVariantTests
 
     /// <summary>装配带未启动市场运行时的适配器：未就绪状态由 PlaceAsync 的 EnsureReady 暴露，不触库。</summary>
     private static EcsPlayerRuntimeAdapter Create(GameDataCatalog catalog, Guid playerId, IAssetBalanceRepository? assets = null)
+        => EcsRuntimeFactory.Create(new FakeRepository(playerId), assets ?? new EmptyAssets(), new NoopEconomy(), catalog,
+            marketRuntime: UnstartedMarket());
+
+    internal static MarketRuntime UnstartedMarket()
     {
         var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Storage:ConnectionString"] = "Host=unused;Database=unused",
         }).Build()) with { MarketPartitionId = 0, MarketPartitionCount = 1 };
-        var market = new MarketRuntime(
+        return new MarketRuntime(
             new PostgresMarketRepository(NpgsqlDataSource.Create("Host=unused;Database=unused"), options, NullLogger<PostgresMarketRepository>.Instance),
             options, NullLogger<MarketRuntime>.Instance);
-        return EcsRuntimeFactory.Create(new FakeRepository(playerId), assets ?? new EmptyAssets(), new NoopEconomy(), catalog,
-            marketRuntime: market);
     }
 
     private static JsonElement PlacePayload(string itemId, string side, string? variant, double price = 100d) =>

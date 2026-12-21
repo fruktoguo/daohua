@@ -1,6 +1,7 @@
 // 资源时钟自然窗口、即时消耗品（药品/雷击符）、持久增益同步、自然回复与战态镜像捕获
 // 严格对应 DaoHua.Ecs.Systems.ActionExecutionRules.Resources
 
+import { regenerateMana } from './fabaoMana.ts'
 import { usesWallClock, type PreparationRegen } from './consumableClock.ts'
 import { playerAttributesToCombatantStats } from './attributeResolver.ts'
 import { resolveDungeonMonster, type GameDataCatalog } from './catalog.ts'
@@ -13,6 +14,9 @@ import {
   grantAbilityBuff,
   interruptDeadUnits,
   notifyUnitAttacked,
+  chargeFabao,
+  onManaSpent,
+  resolveUnitElement,
   onUnitHpLost,
   resolveConsumableCooldownSeconds,
   resolveConsumableHitpointCost,
@@ -57,7 +61,7 @@ import {
   mergeBuffExpiry,
   parseBuffEffects,
   percentMultiplier,
-  resolveDamageElement,
+  resolveJindanActiveGrade,
   traitLevelScale,
   trueFightBonusPoints,
   type CombatantStats,
@@ -213,7 +217,7 @@ export function pendingActionDurationOf(unit: CombatantState): number {
 }
 
 export function carryAllies(battle: CombatEncounterState): ExpeditionAllyState[] {
-  const allies = battle.playerAllies
+  const allies = battle.playerAllies.slice(0, battle.memberCount)
   const list: ExpeditionAllyState[] = []
   for (let i = 0; i < allies.length; i++) {
     if (i === battle.selfIndex) continue
@@ -231,7 +235,7 @@ export function carryAllies(battle: CombatEncounterState): ExpeditionAllyState[]
 }
 
 export function carryAlliesToSearch(battle: CombatEncounterState): ExpeditionAllyState[] {
-  const allies = battle.playerAllies
+  const allies = battle.playerAllies.slice(0, battle.memberCount)
   const list: ExpeditionAllyState[] = []
   for (let i = 0; i < allies.length; i++) {
     if (i === battle.selfIndex) continue
@@ -282,7 +286,7 @@ export function captureCombatState(
       : null,
     playerState: CombatEncounterState.snapshot(battle.player),
     selfIndex: battle.selfIndex,
-    allies: battle.playerAllies.length > 1 ? carryAllies(battle) : null,
+    allies: battle.memberCount > 1 ? carryAllies(battle) : null,
     enemies,
   }
 }
@@ -330,6 +334,11 @@ export function applyResourceAttributesRuntime(
   const capMp = sessionMember ? sessionMember.stats.maxManapoints : r.maxManapoints
   if (r.hitpoints > capHp) r.hitpoints = capHp
   if (r.manapoints > capMp) r.manapoints = capMp
+  if (r.fabao) {
+    const grade = resolveJindanActiveGrade(r.jindanActivePathId, r.jindanPathGrades)
+    r.fabao.maxJindanMana = sessionMember?.fabao?.maxJindanMana ?? (grade ? capMp * (1 + (grade - 1) * 0.25) : 0)
+    r.fabao.jindanMana = Math.min(r.fabao.jindanMana, r.fabao.maxJindanMana)
+  }
   return attrs
 }
 
@@ -430,6 +439,12 @@ export function prepareResourceBoundaryCore(
   let naturalStep = waitsForSession
     ? Number.POSITIVE_INFINITY
     : 5 - player.state.regenCarrySeconds
+  const storage = player.state.fabao
+  if (!waitsForSession && storage && storage.fabaoThreshold >= 0 && storage.fabaoMana < storage.maxFabaoMana
+      && player.actions[0]?.expedition?.phase !== CombatExpeditionPhase.Combat) {
+    const carry = player.state.regenCarrySeconds
+    naturalStep = Math.min(naturalStep, Math.floor(carry + 1e-9) + 1 - carry)
+  }
   if (Number.isFinite(nextBuffExpiry)) {
     naturalStep = Math.min(naturalStep, secondsUntilUnixBoundary(nowTicks, nowUnix, nextBuffExpiry))
   }
@@ -608,8 +623,23 @@ export function completeResourceRegeneration(
   if (head && head.participation !== null && !player.isParticipationSessionContainer) {
     return false
   }
+  const before = player.state.regenCarrySeconds
   player.state.regenCarrySeconds += stepSeconds
-  if (player.state.regenCarrySeconds < 5 - 1e-7) return false
+  // 搜寻与入战重合时战斗时钟尚未跳动，仍须结算搜寻的最后一拍。
+  const entering = head?.expedition?.phase === CombatExpeditionPhase.Combat &&
+    head.expedition.battleElapsedSeconds <= 1e-12 && head.expedition.entryPreCombatManapoints != null
+  const ownsMana = entering || (head?.expedition?.phase !== CombatExpeditionPhase.Combat && head?.expedition?.phase !== CombatExpeditionPhase.Duel)
+  const storage = ownsMana ? player.state.fabao : undefined
+  const oldReserve = storage?.jindanMana
+  const oldCharge = storage?.fabaoMana
+  if (player.state.regenCarrySeconds < 5 - 1e-7) {
+    if (!storage || player.state.hitpoints <= 0 || Math.floor(before + 1e-9) === Math.floor(player.state.regenCarrySeconds + 1e-9)) return false
+    const cost = chargeFabao(storage, player.state.manapoints, player.state.maxManapoints)
+    if (cost <= 0) return false
+    player.state.manapoints -= cost
+    if (head?.expedition) head.expedition = { ...head.expedition, playerManapoints: player.state.manapoints }
+    return true
+  }
   player.state.regenCarrySeconds = 0
 
   const participationSpec = head?.participation?.spec ?? null
@@ -657,7 +687,12 @@ export function completeResourceRegeneration(
   const baseHp = entryExpedition ? entryExpedition.entryPreCombatHitpoints! : hitpoints
   const baseMp = entryExpedition ? entryExpedition.entryPreCombatManapoints! : manapoints
   const nextBaseHp = baseHp > 0 ? Math.min(maxHitpoints, baseHp + hpRegen) : baseHp
-  const nextBaseMp = Math.min(maxManapoints, baseMp + mpRegen)
+  let nextBaseMp = !ownsMana && player.state.fabao?.maxJindanMana
+    ? baseMp : regenerateMana(storage, baseMp, maxManapoints, mpRegen)
+  if (storage && baseHp > 0) {
+    const available = entering ? Math.min(nextBaseMp, manapoints + nextBaseMp - baseMp) : nextBaseMp
+    nextBaseMp -= chargeFabao(storage, available, maxManapoints)
+  }
   const hpDelta = nextBaseHp - baseHp
   const mpDelta = nextBaseMp - baseMp
   if (entryExpedition && head) {
@@ -746,7 +781,8 @@ export function completeResourceRegeneration(
       head.expedition = { ...head.expedition, allies: updated }
     }
   }
-  if (player.state.hitpoints === hitpoints && player.state.manapoints === manapoints) {
+  if (player.state.hitpoints === hitpoints && player.state.manapoints === manapoints
+    && storage?.jindanMana === oldReserve && storage?.fabaoMana === oldCharge) {
     return anyAllyChange
   }
   player.markDirty(PlayerSectionKind.Combat)
@@ -857,6 +893,7 @@ function buildConsumableEvalUnits(
       )
     : playerAttributesToCombatantStats(player.resolveAttributes(catalog), player.state.combatExperience)
   const caster = new CombatantState('player', casterStats)
+  if (combatPlayerState) caster.fabao = player.state.fabao
   caster.hitpoints = player.state.hitpoints
   caster.manapoints = player.state.manapoints
   caster.shield = combatPlayerState?.shield ?? 0
@@ -1554,6 +1591,7 @@ export function activateInstantConsumables(
       player.state.hitpoints = Math.max(0, player.state.hitpoints - hpCost)
       const hpSpentStrikeCost = hpBeforeStrikeCost - player.state.hitpoints
       const strikeCaster = evalCaster as ActiveCaster | null
+      if (strikeCaster && manaCost > 0) onManaSpent(strikeCaster, manaCost)
       syncConsumableResourcesToBattle(player, head, liveBattle, strikeCaster?.stats.maxHitpoints, strikeCaster?.stats.maxManapoints)
       if (hpSpentStrikeCost > 0 && liveBattle) {
         onUnitHpLost(liveBattle, liveBattle.player, hpSpentStrikeCost, liveBattle.elapsedSeconds, true)
@@ -1576,8 +1614,8 @@ export function activateInstantConsumables(
         strike.physicalAttackRatio > 0 ||
         strike.flatDamage > 0
       const ranhunStacks = resolveConsumableRanhunStacks(item, strike, evalCaster!.effectiveStats)
-      const strikeElement = resolveDamageElement(
-        evalCaster!.stats.traits,
+      const strikeElement = resolveUnitElement(
+        evalCaster!,
         strike.element as CombatElement,
       )
       const rawPower = hasDirectDamage
@@ -1732,6 +1770,7 @@ export function activateInstantConsumables(
         const nextMana = Math.max(0, availableMana - totalManaCost)
         if (targetCombatUnit) {
           targetCombatUnit.manapoints = nextMana
+          onManaSpent(targetCombatUnit, availableMana - nextMana)
         }
         player.state.manapoints = nextMana
       }

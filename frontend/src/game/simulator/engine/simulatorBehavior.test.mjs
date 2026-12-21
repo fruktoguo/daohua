@@ -1093,15 +1093,17 @@ test('追忆副本模拟：目录解析、单人/组队十波通关、现世动�
   )
   const liveCatalog = buildGameDataCatalog(liveCatalogJson)
   const dungeons = listDungeonEntries(liveCatalog)
-  assert.equal(dungeons.length, 5)
+  assert.equal(dungeons.length, 7)
   assert.deepEqual(
     dungeons.map(d => d.id).sort(),
     [
+      'dungeon.buye-wangting',
       'dungeon.cangwu-tianshu-ruin',
       'dungeon.qingyun-secret-gorge',
       'dungeon.starfall-ancient-ruin',
       'dungeon.trail-boundary-rift',
       'dungeon.wumeng-sword-tomb',
+      'dungeon.xuanhai-yingong',
     ],
   )
   for (const d of dungeons) {

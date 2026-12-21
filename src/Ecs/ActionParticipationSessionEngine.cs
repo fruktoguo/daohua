@@ -84,8 +84,7 @@ public sealed partial class ActionParticipationSessionEngine
             }
             var expedition = Action.Expedition!;
             var phaseRemaining = Math.Max(0, expedition.PhaseDurationSeconds - expedition.PhaseElapsedSeconds);
-            var untilRegen = 5d;
-            foreach (var member in _members) untilRegen = Math.Min(untilRegen, 5 - member.Resources.RegenCarrySeconds);
+            var untilRegen = NextResourceBoundary();
             var seconds = phaseRemaining > 1e-9 ? Math.Min(phaseRemaining, untilRegen) : untilRegen;
             return CeilingToAdvanceMillisecond(_advancedAt, Math.Max(0, Math.Min(seconds, wake)));
         }
@@ -145,6 +144,8 @@ public sealed partial class ActionParticipationSessionEngine
             member.World.NodeBuildingEffects =
                 new Domain.World.BuildingEffectSet(MonsterWeakenRatio: spec.MonsterWeakenRatio);
             member.World.NodeBuildingNodeId = spec.NodeId;
+            member.Resources.JindanMana = frozen.InitialJindanMana;
+            member.Resources.FabaoMana = frozen.InitialFabaoMana;
             ConfigureMember(member, frozen);
             member.Resources.Hitpoints = frozen.InitialHitpoints;
             member.Resources.Manapoints = frozen.InitialManapoints;
@@ -204,6 +205,10 @@ public sealed partial class ActionParticipationSessionEngine
     {
         member.Resources.MaxHitpoints = frozen.Stats.MaxHitpoints;
         member.Resources.MaxManapoints = frozen.Stats.MaxManapoints;
+        member.Loadout.SetFabao(frozen.FabaoItemId, frozen.JindanThreshold, frozen.FabaoThreshold, frozen.FabaoEnabled);
+        member.Resources.JindanMana = Math.Min(member.Resources.JindanMana, frozen.MaxJindanMana);
+        if (frozen.FabaoItemId.Length > 0)
+            member.Resources.FabaoMana = Math.Min(member.Resources.FabaoMana, FabaoRules.MaxMana(frozen.FabaoItemId));
         member.Loadout.ConsumableTriggers.Clear();
         if (frozen.ConsumableTriggers is { } consumableTriggers)
             foreach (var pair in consumableTriggers)
@@ -442,7 +447,12 @@ public sealed partial class ActionParticipationSessionEngine
         engine.Canonical.Resources.Hitpoints = document.Expedition!.PlayerHitpoints;
         engine.Canonical.Resources.Manapoints = document.Expedition!.PlayerManapoints;
         for (var i = 0; i < engine._members.Length; i++)
-            engine._members[i].Resources.RegenCarrySeconds = document.MemberRegenCarrySeconds[i];
+        {
+            var resources = engine._members[i].Resources;
+            resources.RegenCarrySeconds = document.MemberRegenCarrySeconds[i];
+            resources.JindanMana = document.MemberMana[i].JindanMana;
+            resources.FabaoMana = document.MemberMana[i].FabaoMana;
+        }
         if (document.MemberTiliValues is { Count: > 0 } tiliValues
             && document.MemberTiliUpdatedAtUnixSeconds is { Count: > 0 } tiliTimes
             && tiliValues.Count == engine._members.Length
@@ -499,7 +509,7 @@ public sealed partial class ActionParticipationSessionEngine
         var settlements = new ActionParticipationMemberSettlement[document.Spec.Members.Count];
         for (var i = 0; i < settlements.Length; i++)
         {
-            var view = ProjectExpedition(expedition, i, document.Spec.Members[0], document.Skills, document.Buffs);
+            var view = ProjectExpedition(expedition, i, document.Spec.Members[0], document.MemberMana[0], document.Skills, document.Buffs);
             var skills = i == 0 ? document.Skills
                 : expedition.Allies!.First(ally => ally.MemberIndex == i).CombatSkills ?? PlayerCombatSkillState.Empty;
             var buffs = i == 0 ? document.Buffs
@@ -511,7 +521,8 @@ public sealed partial class ActionParticipationSessionEngine
                 document.CompletedRepeats, [], [], [], ProjectStats(document.CombatStats, i),
                 EndsAtUnixSeconds: document.AdvancedAtUnixSeconds,
                 StagedItems: document.DuelStaged?[i],
-                ConsumableSlots: document.ConsumableLedger?.Where(row => row.MemberIndex == i).ToArray());
+                ConsumableSlots: document.ConsumableLedger?.Where(row => row.MemberIndex == i).ToArray(),
+                JindanMana: document.MemberMana[i].JindanMana, FabaoMana: document.MemberMana[i].FabaoMana);
         }
         return new(ended, settlements, RefundOfflineReserves(document));
     }
@@ -555,6 +566,9 @@ public sealed partial class ActionParticipationSessionEngine
                 || (document.InventoryMode == ActionParticipationInventoryMode.Online && reserves.Any(row => row.Quantity > 0))))
             || document.MemberRegenCarrySeconds is null || document.MemberRegenCarrySeconds.Count != document.Spec.Members.Count
             || document.MemberRegenCarrySeconds.Any(value => !double.IsFinite(value) || value < 0 || value >= 5)
+            || document.MemberMana is null || document.MemberMana.Count != document.Spec.Members.Count
+            || document.MemberMana.Any(value => !double.IsFinite(value.JindanMana) || value.JindanMana < 0
+                || !double.IsFinite(value.FabaoMana) || value.FabaoMana is < 0 or > FabaoRules.Capacity)
             || !double.IsFinite(document.CompletedRepeats) || document.CompletedRepeats < 0
             || document.CombatStats is null
             || (document.Expedition.Allies?.Count ?? 0) != document.Spec.Members.Count - 1
@@ -631,8 +645,7 @@ public sealed partial class ActionParticipationSessionEngine
         while (cursor < cappedTarget)
         {
             var cursorUnix = ToUnix(cursor);
-            var untilRegen = 5d;
-            foreach (var member in _members) untilRegen = Math.Min(untilRegen, 5 - member.Resources.RegenCarrySeconds);
+            var untilRegen = NextResourceBoundary();
             // DateTimeOffset 只有 100ns 精度；回复步长按 AwayFromZero 向最近 tick 贴齐，
             // 消耗品唤醒边界推进至首个 ToUnix(candidate) >= wakeUnix 的整毫秒刻度，消除非线性冷却尾差引发的微步空转。
             var regenTicks = Math.Max(1L, checked((long)Math.Round(untilRegen * TimeSpan.TicksPerSecond, MidpointRounding.AwayFromZero)));
@@ -737,7 +750,8 @@ public sealed partial class ActionParticipationSessionEngine
                 _consumables?.Where(row => row.MemberIndex == i).ToArray(),
                 _spec.DungeonId is not null ? _memberTiliValues[i] : null,
                 _spec.DungeonId is not null ? _memberTiliUpdatedAt[i] : null,
-                DuelCooldownUntil: collector.DuelCooldownUntil, DuelRecord: collector.DuelRecord);
+                DuelCooldownUntil: collector.DuelCooldownUntil, DuelRecord: collector.DuelRecord,
+                JindanMana: member.Resources.JindanMana, FabaoMana: member.Resources.FabaoMana);
             collector.Reset();
         }
         return results;
@@ -752,13 +766,15 @@ public sealed partial class ActionParticipationSessionEngine
             if (member.Resources.Hitpoints <= 0) member.Resources.Hitpoints = 1;
         if (_battle is not null)
         {
-            foreach (var unit in _battle.PlayerAllies)
+            foreach (var unit in _battle.PlayerAllies.Take(_battle.MemberCount))
                 if (!unit.IsAlive)
                 {
                     unit.Hitpoints = 1;
                     unit.RespawnAtSeconds = double.PositiveInfinity;
                 }
             FlushBattle();
+            _battle = null;
+            SelectRound(null);
         }
         else
         {
@@ -830,7 +846,7 @@ public sealed partial class ActionParticipationSessionEngine
         var chargesBeforeEntry = Canonical.Duel.EncounterCharges;
         var step = CombatActionRules.AdvanceCombatPreparation(Canonical, Action,
             _catalog.Actions.Get(_spec.ActionId), _catalog, null, from, target, remaining, mutation,
-            participation: tags);
+            participation: tags, session: this);
         if (wasRespawning && Action.Expedition?.Phase != CombatExpeditionPhase.Respawning)
             ResetConsumableCooldowns();
         for (var i = 0; i < _collectors.Length; i++)
@@ -1038,7 +1054,7 @@ public sealed partial class ActionParticipationSessionEngine
             var hasDirectDamage = s.ManaDamageRatio > 0 || s.HitpointDamageRatio > 0 || s.SpellAttackRatio > 0
                 || s.PhysicalAttackRatio > 0 || s.FlatDamage > 0;
             var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, s, effectiveCasterStats);
-            var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, s.Element);
+            var strikeElement = FabaoCombat.ResolveElement(caster, s.Element);
             var rawPower = hasDirectDamage
                 ? DeterministicCombatEngine.ResolveConsumableStrikePower(item, s, effectiveCasterStats)
                 : 0;
@@ -1123,7 +1139,11 @@ public sealed partial class ActionParticipationSessionEngine
             var totalManaCost = fixedManaCost + currentManaCost;
             if (totalManaCost > 0)
             {
-                if (caster is not null) caster.Manapoints = Math.Max(0, caster.Manapoints - totalManaCost);
+                if (caster is not null)
+                {
+                    caster.Manapoints = Math.Max(0, availMp - totalManaCost);
+                    FabaoCombat.OnManaSpent(caster, availMp - caster.Manapoints);
+                }
                 else _members[memberIndex].Resources.Manapoints = Math.Max(0, _members[memberIndex].Resources.Manapoints - totalManaCost);
             }
         }
@@ -1530,13 +1550,15 @@ public sealed partial class ActionParticipationSessionEngine
         var carried = memberIndex == 0
             ? Canonical.Combat.Buffs
             : Action.Expedition?.Allies?.FirstOrDefault(a => a.MemberIndex == memberIndex)?.CombatBuffs;
-        return CreateSessionEvalCaster(
+        var caster = CreateSessionEvalCaster(
             memberIndex == 0 ? "player" : $"ally:{memberIndex}",
             frozen.Stats,
             member.Resources.Hitpoints,
             member.Resources.Manapoints,
             frozen.ExternalBuffs,
             carried);
+        FabaoResources.Enter(member, caster);
+        return caster;
     }
 
     /// <summary>构建组队波间非战斗相位触发器求值单位：完整保留携带 Buff 的 <c>StatRatios</c>、<c>MissingHitpointsPerStack</c> 与损血派生层数重算。</summary>
@@ -1645,7 +1667,29 @@ public sealed partial class ActionParticipationSessionEngine
         => buff.TryGetProperty("name", out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? buffId : buffId;
 
+    private double NextResourceBoundary()
+    {
+        var next = 5d;
+        foreach (var member in _members)
+        {
+            next = Math.Min(next, 5 - member.Resources.RegenCarrySeconds);
+            if (_battle is null) next = Math.Min(next, FabaoResources.NextChargeIn(member));
+        }
+        return next;
+    }
+
+    /// <summary>战斗结束可能在同一窗口内转入搜寻，按切回普通配装后的个人供灵边界再切分。</summary>
     private void AdvancePreparationResources(double seconds, DateTimeOffset endAt)
+    {
+        while (seconds > 0)
+        {
+            var step = Math.Min(seconds, NextResourceBoundary());
+            seconds -= step;
+            AdvanceResourceStep(step, endAt.AddSecondsExact(-seconds));
+        }
+    }
+
+    private void AdvanceResourceStep(double seconds, DateTimeOffset endAt)
     {
         var expedition = Action.Expedition!;
         var allies = expedition.Allies?.ToArray() ?? [];
@@ -1813,6 +1857,19 @@ public sealed partial class ActionParticipationSessionEngine
             : updated.Count == 0 ? PlayerCombatBuffState.Empty : new PlayerCombatBuffState(updated);
     }
 
+    /// <summary>开场出手前注入当前成员余额，预设只提供配置和容量，不提供第二笔余额。</summary>
+    internal void EnterBattleResources(CombatEncounterState battle)
+    {
+        for (var i = 0; i < _members.Length; i++)
+            FabaoResources.Enter(_members[i], battle.PlayerAllies[i]);
+    }
+
+    private void ExitBattleResources(CombatEncounterState battle)
+    {
+        for (var i = 0; i < _members.Length; i++)
+            FabaoResources.Exit(_members[i], battle.PlayerAllies[i]);
+    }
+
     private double AdvanceBattle(DateTimeOffset from, DateTimeOffset target, double remaining, ParticipationSessionTags? tags)
     {
         var definition = _catalog.Actions.Get(_spec.ActionId);
@@ -1894,6 +1951,7 @@ public sealed partial class ActionParticipationSessionEngine
         var outcome = battle.Outcome;
         if (outcome != CombatOutcome.Running)
         {
+            ExitBattleResources(battle);
             _battle = null;
             SelectRound(null);
             _sustainedDepletedThisWindow = false;
@@ -1989,7 +2047,9 @@ public sealed partial class ActionParticipationSessionEngine
         return new(_normalSpec, _catalog.Fingerprint, ToUnix(_advancedAt), _sequence, _duelOrigin ?? Action.Expedition,
             Canonical.Combat.Skills, Canonical.Combat.Buffs,
             _members.Select(member => member.Resources.RegenCarrySeconds).ToArray(), Action.CompletedRepeats,
-            StatsDocuments(Canonical.Duel.ReportFor(Action.Id)!.CombatStats), _endsAt, _consumables?.ToArray(),
+            StatsDocuments(Canonical.Duel.ReportFor(Action.Id)!.CombatStats),
+            _members.Select(member => new SessionMemberMana(member.Resources.JindanMana, member.Resources.FabaoMana)).ToArray(),
+            _endsAt, _consumables?.ToArray(),
             _inventoryMode, _modeSince, _nextConsumableEvaluation, _offlineBatchBoundary,
             _offlineReserves.Where(pair => pair.Value > 0).OrderBy(pair => pair.Key.MemberIndex)
                 .ThenBy(pair => pair.Key.Asset.ItemId.Value, StringComparer.Ordinal)
@@ -2032,7 +2092,7 @@ public sealed partial class ActionParticipationSessionEngine
         var index = document.Spec.SelfIndexOf(playerId);
         if (index < 0) throw new DomainException(DomainErrorCode.NotFound, "玩家不在会话中。");
         if (document.DuelPlaybacks is not null) return DuelView(document, index);
-        return ProjectExpedition(document.Expedition!, index, document.Spec.Members[0], document.Skills, document.Buffs);
+        return ProjectExpedition(document.Expedition!, index, document.Spec.Members[0], document.MemberMana[0], document.Skills, document.Buffs);
     }
 
     /// <summary>从检查点累计账本读取成员视角，不恢复或推进战斗。</summary>
@@ -2049,6 +2109,7 @@ public sealed partial class ActionParticipationSessionEngine
     {
         if (_battle is null) return;
         Action.Expedition = CombatActionRules.CaptureCombatState(_battle, Action.Expedition!);
+        ExitBattleResources(_battle);
         Canonical.Resources.Hitpoints = _battle.Player.Hitpoints;
         Canonical.Resources.Manapoints = _battle.Player.Manapoints;
         Canonical.Combat.Skills = PlayerCombatSkillState.FromCombatant(_battle.Player, _battle.ElapsedSeconds);
@@ -2059,6 +2120,27 @@ public sealed partial class ActionParticipationSessionEngine
     {
         if (_duelOrigin is not null) return;
         var canonical = Action.Expedition!;
+        // 搜寻、全队复活、斗法退场都会重建盟友镜像，统一用个人余额覆盖上一波战斗快照。
+        if (canonical.Phase != CombatExpeditionPhase.Combat && canonical.Allies is { } allies)
+        {
+            ExpeditionAllyState[]? updated = null;
+            for (var i = 0; i < allies.Count; i++)
+            {
+                var ally = allies[i];
+                var member = _members[ally.MemberIndex];
+                var frozen = _spec.Members[ally.MemberIndex];
+                var state = ally.State;
+                if (state.JindanMana == member.Resources.JindanMana && state.FabaoMana == member.Resources.FabaoMana
+                    && state.MaxJindanMana == frozen.MaxJindanMana && state.FabaoItemId == frozen.FabaoItemId) continue;
+                updated ??= allies.ToArray();
+                updated[i] = ally with { State = state with
+                {
+                    JindanMana = member.Resources.JindanMana, MaxJindanMana = frozen.MaxJindanMana,
+                    FabaoMana = member.Resources.FabaoMana, FabaoItemId = frozen.FabaoItemId
+                } };
+            }
+            if (updated is not null) canonical = canonical with { Allies = updated };
+        }
         for (var i = 0; i < _members.Length; i++)
         {
             var member = _members[i];
@@ -2079,17 +2161,23 @@ public sealed partial class ActionParticipationSessionEngine
     }
 
     private CombatExpeditionState ProjectExpedition(CombatExpeditionState canonical, int memberIndex)
-        => ProjectExpedition(canonical, memberIndex, _spec.Members[0], Canonical.Combat.Skills, Canonical.Combat.Buffs);
+        => ProjectExpedition(canonical, memberIndex, _spec.Members[0],
+            new(Canonical.Resources.JindanMana, Canonical.Resources.FabaoMana), Canonical.Combat.Skills, Canonical.Combat.Buffs);
 
     /// <summary>把队长视角的共享远征状态重标为指定成员视角（将该成员置为 Self，队长移入 Allies 列表并重映射 Buff 来源）。</summary>
     private static CombatExpeditionState ProjectExpedition(CombatExpeditionState canonical, int memberIndex,
-        ActionParticipantSnapshot canonicalSpec, PlayerCombatSkillState canonicalSkills, PlayerCombatBuffState canonicalBuffs)
+        ActionParticipantSnapshot canonicalSpec, SessionMemberMana leaderMana, PlayerCombatSkillState canonicalSkills,
+        PlayerCombatBuffState canonicalBuffs)
     {
         if (memberIndex == 0) return canonical;
         var self = canonical.Allies!.First(ally => ally.MemberIndex == memberIndex);
         var previousSelf = canonical.PlayerState ?? new CombatantSnapshot(canonical.PlayerHitpoints,
             canonical.PlayerManapoints, canonical.PlayerNextAttackAtSeconds, canonical.PlayerAttackCount,
-            canonical.PlayerThreat, RespawnAtSeconds: canonical.PlayerRespawnAtSeconds);
+            canonical.PlayerThreat, RespawnAtSeconds: canonical.PlayerRespawnAtSeconds)
+        {
+            JindanMana = leaderMana.JindanMana, MaxJindanMana = canonicalSpec.MaxJindanMana,
+            FabaoMana = leaderMana.FabaoMana, FabaoItemId = canonicalSpec.FabaoItemId
+        };
         var projectedLeader = ProjectSnapshot(previousSelf, memberIndex);
         var inCombat = canonical.Phase == CombatExpeditionPhase.Combat;
         var leaderPendingAbility = inCombat
@@ -2156,7 +2244,7 @@ public sealed partial class ActionParticipationSessionEngine
     {
         var encounter = CombatEncounterState.RestoreAllied(canonical.EncounterId, canonical.Seed,
             _spec.Members.Select(member => new CombatantTemplate(member.Stats, member.Skills)).ToArray(),
-            canonical.PlayerAllies.Select(unit => ProjectSnapshot(CombatEncounterState.Snapshot(unit), memberIndex)).ToArray(), memberIndex,
+            canonical.PlayerAllies.Take(canonical.MemberCount).Select(unit => ProjectSnapshot(CombatEncounterState.Snapshot(unit), memberIndex)).ToArray(), memberIndex,
             canonical.Enemies.Select(enemy => new CombatantTemplate(enemy.Stats, enemy.Skills)).ToArray(),
             canonical.Enemies.Select(enemy => ProjectSnapshot(CombatEncounterState.Snapshot(enemy), memberIndex)).ToArray(), canonical.ElapsedSeconds,
             canonical.Outcome, canonical.Sequence, canonical.PlayerRespawnSeconds, canonical.WipeEndsBattle);
@@ -2168,7 +2256,11 @@ public sealed partial class ActionParticipationSessionEngine
     /// <summary>按成员视角重映射单位快照中 Buff 的周期伤害来源标识（SourceUnitId），保证跨成员离线/重放恢复时能定位到对应战斗单位。</summary>
     private static CombatantSnapshot ProjectSnapshot(CombatantSnapshot snapshot, int memberIndex)
     {
-        if (memberIndex == 0 || snapshot.Buffs is not { Count: > 0 } buffs) return snapshot;
+        if (memberIndex == 0) return snapshot;
+        if (snapshot.Summons is { Length: > 0 } summons)
+            snapshot = snapshot with { Summons = summons.Select(summon => summon with
+                { State = ProjectSnapshot(summon.State, memberIndex) }).ToArray() };
+        if (snapshot.Buffs is not { Count: > 0 } buffs) return snapshot;
         CombatBuffState[]? remapped = null;
         for (var i = 0; i < buffs.Count; i++)
         {
@@ -2221,8 +2313,7 @@ public sealed partial class ActionParticipationSessionEngine
         => stats.Select(row =>
         {
             var key = ProjectUnitKey(row.UnitKey, memberIndex);
-            return row with { UnitKey = key, Kind = key == "player" ? CombatStatUnitKind.Self
-                : key.StartsWith("ally:", StringComparison.Ordinal) ? CombatStatUnitKind.Ally : CombatStatUnitKind.Monster };
+            return row with { UnitKey = key, Kind = CombatUnitStatsBook.KindOf(key) };
         }).ToArray();
 
     private static CombatUnitStatDocument[] StatsDocuments(CombatUnitStatsBook book)

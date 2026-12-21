@@ -15,8 +15,8 @@ public static class DuelBattleRecordLimits
     public const int MaxActionsPerRecord = 1000;
     /// <summary>单次行动最多挂载的衍生/主效果条数上限。</summary>
     public const int MaxEffectsPerAction = 64;
-    /// <summary>单场记录参战单位表上限。</summary>
-    public const int MaxUnitsPerRecord = 16;
+    /// <summary>每名玩家最多携带两具镜分身、一蟹和一鸦，同源替换复用单位标识。</summary>
+    public const int MaxUnitsPerRecord = 2 * DuelPlaybackState.MaxTeamUnits * 5;
     /// <summary>单场记录实体 ID 字典池上限。</summary>
     public const int MaxDefsPerRecord = 256;
 }

@@ -1,0 +1,152 @@
+[
+  {
+    "id": "map.xuanhai-tianguan",
+    "name": "悬海天关",
+    "description": "天枢以北，悬海倒覆。逆潮分作两岸，又在鲸庭交汇。",
+    "backgroundSeed": 175311,
+    "nodes": [
+      {
+        "id": "node.nichao-du",
+        "name": "逆潮渡",
+        "description": "渡船倒挂栈桥下，潮甲蟹沿倒流的海水攀上船舷。",
+        "x": 136,
+        "y": -193,
+        "cultivationMultiplier": 1.45,
+        "availableActionIds": [
+          "explore.gather-chaosheng-zao",
+          "combat.sweep-xuanhai-tianguan"
+        ],
+        "encounterIds": [
+          "encounter.nichao-du"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.chitao-haiyao",
+        "name": "赤陶海窑",
+        "description": "海底窑火不熄，衔炭鸦将火种送入螭巢。",
+        "x": 110,
+        "y": -221,
+        "cultivationMultiplier": 1.5,
+        "availableActionIds": [
+          "explore.gather-huohuan-sha",
+          "combat.sweep-xuanhai-tianguan"
+        ],
+        "encounterIds": [
+          "encounter.chitao-haiyao"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.chenxing-jinglang",
+        "name": "沉星镜廊",
+        "description": "廊柱只余水下倒影，鲛人抱镜而歌，镜蛾绕梁不散。",
+        "x": 162,
+        "y": -221,
+        "cultivationMultiplier": 1.55,
+        "availableActionIds": [
+          "explore.mine-chenxing-jingsha",
+          "combat.sweep-xuanhai-tianguan"
+        ],
+        "encounterIds": [
+          "encounter.chenxing-jinglang"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.daoxuan-jingting",
+        "name": "倒悬鲸庭",
+        "description": "倒悬的巨鲸驮着山岳，鲸骨之间遍生灵草。东方水面隐现不夜城。",
+        "x": 136,
+        "y": -249,
+        "cultivationMultiplier": 1.6,
+        "availableActionIds": [
+          "explore.gather-jingxu-cao",
+          "combat.sweep-xuanhai-tianguan"
+        ],
+        "encounterIds": [
+          "encounter.daoxuan-jingting"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.zhenhai-suotai",
+        "name": "镇海锁台",
+        "description": "镇海巨链绷直如弦，守关的剑俑应声而动。",
+        "x": 136,
+        "y": -289,
+        "cultivationMultiplier": 1.65,
+        "availableActionIds": [
+          "explore.mine-zhenhai-xuantie",
+          "combat.sweep-xuanhai-tianguan"
+        ],
+        "encounterIds": [
+          "encounter.zhenhai-suotai"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.fenghai-yan",
+        "name": "封海眼",
+        "description": "海眼深处滴水不存。抬头望去，整片海底尽是印文。",
+        "x": 136,
+        "y": -331,
+        "cultivationMultiplier": 1.7,
+        "availableActionIds": [
+          "combat.sweep-xuanhai-tianguan"
+        ],
+        "encounterIds": [
+          "encounter.fenghai-yan"
+        ],
+        "dungeonIds": [
+          "dungeon.xuanhai-yingong"
+        ],
+        "buildableTemplate": "all"
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge.tianshu-terrace-nichao-du",
+        "fromNodeId": "node.tianshu-terrace",
+        "toNodeId": "node.nichao-du",
+        "durationSeconds": 65
+      },
+      {
+        "id": "edge.nichao-du-chitao-haiyao",
+        "fromNodeId": "node.nichao-du",
+        "toNodeId": "node.chitao-haiyao",
+        "durationSeconds": 38
+      },
+      {
+        "id": "edge.nichao-du-chenxing-jinglang",
+        "fromNodeId": "node.nichao-du",
+        "toNodeId": "node.chenxing-jinglang",
+        "durationSeconds": 38
+      },
+      {
+        "id": "edge.chitao-haiyao-daoxuan-jingting",
+        "fromNodeId": "node.chitao-haiyao",
+        "toNodeId": "node.daoxuan-jingting",
+        "durationSeconds": 38
+      },
+      {
+        "id": "edge.chenxing-jinglang-daoxuan-jingting",
+        "fromNodeId": "node.chenxing-jinglang",
+        "toNodeId": "node.daoxuan-jingting",
+        "durationSeconds": 38
+      },
+      {
+        "id": "edge.daoxuan-jingting-zhenhai-suotai",
+        "fromNodeId": "node.daoxuan-jingting",
+        "toNodeId": "node.zhenhai-suotai",
+        "durationSeconds": 40
+      },
+      {
+        "id": "edge.zhenhai-suotai-fenghai-yan",
+        "fromNodeId": "node.zhenhai-suotai",
+        "toNodeId": "node.fenghai-yan",
+        "durationSeconds": 42
+      }
+    ]
+  }
+]

@@ -40,6 +40,14 @@
         "maxQuantity": 1,
         "dropChance": 0.02,
         "minDifficulty": 3
+      },
+      {
+        "itemId": "item.bihuo-yu",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
       }
     ],
     "affixes": []
@@ -85,6 +93,14 @@
         "maxQuantity": 1,
         "dropChance": 0.02,
         "minDifficulty": 3
+      },
+      {
+        "itemId": "item.duanjie-tong",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
       }
     ],
     "affixes": []
@@ -130,6 +146,14 @@
         "maxQuantity": 1,
         "dropChance": 0.02,
         "minDifficulty": 3
+      },
+      {
+        "itemId": "item.zhaoying-sha",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
       }
     ],
     "affixes": []
@@ -175,6 +199,14 @@
         "maxQuantity": 1,
         "dropChance": 0.02,
         "minDifficulty": 3
+      },
+      {
+        "itemId": "item.ningshuang-po",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
       }
     ],
     "affixes": []
@@ -220,6 +252,120 @@
         "maxQuantity": 1,
         "dropChance": 0.02,
         "minDifficulty": 3
+      },
+      {
+        "itemId": "item.tianshu-qipei",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
+      }
+    ],
+    "affixes": []
+  },
+  {
+    "id": "dungeon.xuanhai-yingong",
+    "name": "追忆·悬海印宫",
+    "description": "重历封海之战，穿过两岸守军，破开司锁力士镇守的印宫。",
+    "nodeId": "node.fenghai-yan",
+    "tier": 5,
+    "baseLevel": 54,
+    "recommendedValuation": [400000, 800000, 1600000, 3200000, 6400000, 12800000, 25600000, 51200000, 100000000, 200000000, 400000000],
+    "waveRestSeconds": 5,
+    "waves": [
+      { "waveIndex": 1, "kind": "normal", "enemyIds": ["enemy.chaojia-xie", "enemy.chaojia-xie"] },
+      { "waveIndex": 2, "kind": "normal", "enemyIds": ["enemy.xiantan-ya", "enemy.liuli-jinge", "enemy.chaojia-xie"] },
+      { "waveIndex": 3, "kind": "elite", "enemyIds": ["enemy.danyao-huochi", "enemy.xiantan-ya"] },
+      { "waveIndex": 4, "kind": "normal", "enemyIds": ["enemy.liuli-jinge", "enemy.chaojia-xie", "enemy.chaojia-xie"] },
+      { "waveIndex": 5, "kind": "normal", "enemyIds": ["enemy.tuobei-yao", "enemy.xiantan-ya", "enemy.liuli-jinge"] },
+      { "waveIndex": 6, "kind": "elite", "enemyIds": ["enemy.baojing-jiaoren", "enemy.chaojia-xie"] },
+      { "waveIndex": 7, "kind": "normal", "enemyIds": ["enemy.tuobei-yao", "enemy.suohai-jianyong", "enemy.chaojia-xie"] },
+      { "waveIndex": 8, "kind": "normal", "enemyIds": ["enemy.suohai-jianyong", "enemy.xiantan-ya", "enemy.liuli-jinge"] },
+      { "waveIndex": 9, "kind": "elite", "enemyIds": ["enemy.sisuo-lishi", "enemy.suohai-jianyong", "enemy.tuobei-yao"] },
+      { "waveIndex": 10, "kind": "boss", "enemyIds": ["enemy.cangming-yinzhu", "enemy.suohai-jianyong"] }
+    ],
+    "baseRewards": {
+      "experience": 480000,
+      "spiritStones": 12000
+    },
+    "clearLootTable": [
+      {
+        "itemId": "item.xuanhai-yu",
+        "kind": "guaranteed",
+        "minQuantity": 2,
+        "maxQuantity": 3,
+        "dropChance": 1,
+        "minDifficulty": 0
+      },
+      {
+        "itemId": "item.canque-haiyin",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.02,
+        "minDifficulty": 3
+      },
+      {
+        "itemId": "item.cangming-yinsui",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
+      }
+    ],
+    "affixes": []
+  },
+  {
+    "id": "dungeon.buye-wangting",
+    "name": "追忆·不夜王庭",
+    "description": "重历群妖朝觐的长夜，穿过铜面军阵，直面金乌与掌灯双狐。",
+    "nodeId": "node.xianri-gong",
+    "tier": 5,
+    "baseLevel": 54,
+    "recommendedValuation": [400000, 800000, 1600000, 3200000, 6400000, 12800000, 25600000, 51200000, 100000000, 200000000, 400000000],
+    "waveRestSeconds": 5,
+    "waves": [
+      { "waveIndex": 1, "kind": "normal", "enemyIds": ["enemy.shihui-shu", "enemy.shihui-shu", "enemy.shihui-shu"] },
+      { "waveIndex": 2, "kind": "normal", "enemyIds": ["enemy.shihui-shu", "enemy.zhangdeng-hu"] },
+      { "waveIndex": 3, "kind": "elite", "enemyIds": ["enemy.zhideng-xiaowei", "enemy.zhangdeng-hu"] },
+      { "waveIndex": 4, "kind": "normal", "enemyIds": ["enemy.zhangdeng-hu", "enemy.tongmian-ao", "enemy.tongmian-ao"] },
+      { "waveIndex": 5, "kind": "normal", "enemyIds": ["enemy.jianying-ya", "enemy.jianying-ya"] },
+      { "waveIndex": 6, "kind": "elite", "enemyIds": ["enemy.zhideng-xiaowei", "enemy.tongmian-ao", "enemy.zhangdeng-hu"] },
+      { "waveIndex": 7, "kind": "normal", "enemyIds": ["enemy.jianying-ya", "enemy.zhangdeng-hu"] },
+      { "waveIndex": 8, "kind": "normal", "enemyIds": ["enemy.zhangdeng-hu", "enemy.shihui-shu", "enemy.tongmian-ao"] },
+      { "waveIndex": 9, "kind": "elite", "enemyIds": ["enemy.danyu-jiguan"] },
+      { "waveIndex": 10, "kind": "boss", "enemyIds": ["enemy.xianri-jinwu", "enemy.zhangdeng-hu", "enemy.zhangdeng-hu"] }
+    ],
+    "baseRewards": {
+      "experience": 480000,
+      "spiritStones": 12000
+    },
+    "clearLootTable": [
+      {
+        "itemId": "item.buye-jinzhi",
+        "kind": "guaranteed",
+        "minQuantity": 2,
+        "maxQuantity": 3,
+        "dropChance": 1,
+        "minDifficulty": 0
+      },
+      {
+        "itemId": "item.xianri-hui",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.02,
+        "minDifficulty": 3
+      },
+      {
+        "itemId": "item.changming-yaosui",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
       }
     ],
     "affixes": []

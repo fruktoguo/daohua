@@ -1,0 +1,440 @@
+[
+  {
+    "id": "enemy.shihui-shu",
+    "name": "拾辉鼠",
+    "visual": {
+      "renderer": "text",
+      "source": "鼠"
+    },
+    "style": "sword",
+    "element": "metal",
+    "level": 49,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "hp": 0.8,
+      "eva": 1.2
+    },
+    "attackIntervalMilliseconds": 750,
+    "dropTable": [
+      {
+        "itemId": "item.suijin-chi",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.zhuyingjue",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.zhuyingjue",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.mingmuzhou",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.mingmuzhou",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.zhuyingjue",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.zhangdeng-hu",
+    "name": "掌灯狐",
+    "visual": {
+      "renderer": "text",
+      "source": "狐"
+    },
+    "style": "fiveElements",
+    "element": "wood",
+    "level": 50,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "ad": 1.1,
+      "armor": 0.9
+    },
+    "dropTable": [
+      {
+        "itemId": "item.huhuo-xin",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.sanhua",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.sanhua",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.xuandengyin",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ],
+    "category": "spell"
+  },
+  {
+    "id": "enemy.tongmian-ao",
+    "name": "铜面獒",
+    "visual": {
+      "renderer": "text",
+      "source": "獒"
+    },
+    "style": "sword",
+    "element": "earth",
+    "level": 51,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "armor": 1.4,
+      "eva": 0.6
+    },
+    "dropTable": [
+      {
+        "itemId": "item.qingtong-liaoya",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.liejiahou",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.liejiahou",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.chain-strike",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.jianying-ya",
+    "name": "剪影鸦",
+    "visual": {
+      "renderer": "text",
+      "source": "鸦"
+    },
+    "style": "sword",
+    "element": "metal",
+    "level": 52,
+    "tier": 5,
+    "budgetCost": 60,
+    "weights": {
+      "eva": 2.5,
+      "hp": 0.8,
+      "armor": 0.75
+    },
+    "dropTable": [
+      {
+        "itemId": "item.mo-ling",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.zhaoyingya",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.zhaoyingya",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.heavy-slash",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.zhideng-xiaowei",
+    "name": "执灯校尉",
+    "visual": {
+      "renderer": "text",
+      "source": "尉"
+    },
+    "style": "sword",
+    "element": "metal",
+    "level": 51,
+    "tier": 5,
+    "rank": "elite",
+    "budgetCost": 120,
+    "weights": {
+      "ad": 1.15,
+      "mres": 0.85
+    },
+    "dropTable": [
+      {
+        "itemId": "item.suijin-chi",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.yexun-ling",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.xuandengyin",
+        "dropChance": 0.005,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.xuandengyin",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.jinghong",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.danyu-jiguan",
+    "name": "丹羽祭官",
+    "visual": {
+      "renderer": "text",
+      "source": "官"
+    },
+    "style": "fiveElements",
+    "element": "fire",
+    "level": 53,
+    "tier": 5,
+    "rank": "elite",
+    "budgetCost": 120,
+    "weights": {
+      "ap": 1.2,
+      "hp": 0.8
+    },
+    "dropTable": [
+      {
+        "itemId": "item.suijin-chi",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.jiri-zhusha",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.fenshenjue",
+        "dropChance": 0.005,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.fenshenjue",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.xuandengyin",
+        "dropChance": 0.005,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.xuandengyin",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.fenshenjue",
+        "level": 1,
+        "triggerHpRatio": 1
+      },
+      {
+        "abilityId": "ability.blazing-blast",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ],
+    "category": "spell"
+  },
+  {
+    "id": "enemy.baiwei-qieyingjun",
+    "name": "白尾窃影君",
+    "visual": {
+      "renderer": "text",
+      "source": "君"
+    },
+    "style": "sword",
+    "element": "metal",
+    "level": 52,
+    "tier": 5,
+    "rank": "boss",
+    "budgetCost": 240,
+    "weights": {
+      "eva": 3.5,
+      "armor": 0.65,
+      "hp": 0.8
+    },
+    "dropTable": [
+      {
+        "itemId": "currency.spirit-stone",
+        "dropChance": 1,
+        "minQuantity": 2080,
+        "maxQuantity": 3120
+      },
+      {
+        "itemId": "item.suijin-chi",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.wuying-wei",
+        "dropChance": 0.05,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.zhaoyejing",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.zhaoyejing",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.yueqian",
+        "level": 1,
+        "triggerHpRatio": 1
+      },
+      {
+        "abilityId": "ability.zhanyu",
+        "level": 1,
+        "triggerHpRatio": 1
+      }
+    ]
+  },
+  {
+    "id": "enemy.xianri-jinwu",
+    "name": "衔日金乌",
+    "visual": {
+      "renderer": "text",
+      "source": "乌"
+    },
+    "style": "fiveElements",
+    "element": "fire",
+    "level": 54,
+    "tier": 5,
+    "rank": "boss",
+    "budgetCost": 240,
+    "weights": {
+      "ap": 1.1,
+      "mp": 1.1,
+      "armor": 0.8
+    },
+    "dropTable": [
+      {
+        "itemId": "currency.spirit-stone",
+        "dropChance": 1,
+        "minQuantity": 2160,
+        "maxQuantity": 3240
+      },
+      {
+        "itemId": "item.suijin-chi",
+        "dropChance": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      },
+      {
+        "itemId": "item.xianri-hui",
+        "dropChance": 0.05,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.tunri",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.tunri",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.fenshenjue",
+        "level": 1,
+        "triggerHpRatio": 0.8
+      },
+      {
+        "abilityId": "ability.tunri",
+        "level": 1,
+        "triggerHpRatio": 0.8
+      }
+    ],
+    "category": "spell"
+  }
+]

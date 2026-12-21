@@ -2734,6 +2734,7 @@ combat.trigger.buff.cantianJueyi,参天决意,Sky-Reaching Resolve
 combat.trigger.buff.changsheng-return,长生返元,Longevity Return
 combat.trigger.buff.chujian,初见,First Sight
 combat.trigger.buff.dantiaowang,单挑王,Duel King
+combat.trigger.buff.fenshenjue,焚身,Burning Offering
 combat.trigger.buff.fire-talisman,赤焰符,Crimson Flame Talisman
 combat.trigger.buff.formation.fentian,焚天炎阵,Sky-Scorching Array
 combat.trigger.buff.formation.gengjin,庚金剑阵,Gengjin Sword Array
@@ -2760,7 +2761,9 @@ combat.trigger.buff.jinghong,惊鸿,Startled Swan
 combat.trigger.buff.kurong-jieqi,枯荣劫气,Withering Tribulation Aura
 combat.trigger.buff.leijie,雷劫,Thunder Tribulation
 combat.trigger.buff.leiyin,雷印,Thunder Mark
+combat.trigger.buff.liejiahou,裂甲,Armor Rend
 combat.trigger.buff.mabi,麻痹,Paralyzed
+combat.trigger.buff.mingmuzhou,明目,Clear Sight
 combat.trigger.buff.ningqi,凝气,Condensed Qi
 combat.trigger.buff.peiyuan,培元,Peiyuan
 combat.trigger.buff.pogang,破罡,Sundered Guard
@@ -2790,6 +2793,7 @@ combat.trigger.buff.tianshu,天枢,Celestial Pivot
 combat.trigger.buff.tribulation-jimie-channel,寂灭引导,Annihilation Channel
 combat.trigger.buff.woyaodashige,我要打十个,One Against Ten
 combat.trigger.buff.xingjin-sulv,行进速率,Momentum
+combat.trigger.buff.xuandengyin,悬灯,Lantern
 combat.trigger.buff.xuanyuan,玄元,Xuanyuan
 combat.trigger.buff.xueji,血祭,Blood Sacrifice
 combat.trigger.buff.xuyi,蓄意,Haymaker
@@ -2799,7 +2803,9 @@ combat.trigger.buff.yinshen,隐身,Stealth
 combat.trigger.buff.yixing,移形,Shifting Form
 combat.trigger.buff.yuhuo,狱火,Infernal Fire
 combat.trigger.buff.yusuzebuda,欲速则不达,Haste Makes Waste
+combat.trigger.buff.zhaohaijue,照海,Sea Illumination
 combat.trigger.buff.zhixue,止血散,Hemostatic Powder
+combat.trigger.buff.zhuyingjue,逐影,Shadow Pursuit
 combat.trigger.buffLabel,具体状态,Target Status
 combat.trigger.buffStackUnit,层,stacks
 combat.trigger.cancelInlinePaste,取消,Cancel
@@ -3154,44 +3160,66 @@ game.ability.ability.blazing-blast.description,轰炎一怒焚千里。,A furiou
 game.ability.ability.blazing-blast.name,轰炎,Blazing Blast
 game.ability.ability.chain-strike.description,剑势连绵，环环相扣。,"Unbroken swordplay, each strike linked to the next."
 game.ability.ability.chain-strike.name,连环,Chain Strike
+game.ability.ability.chenbeizhang.description,碑沉千丈底，掌落万山倾。,The stele sinks; mountains bow before an open palm.
+game.ability.ability.chenbeizhang.name,沉碑掌,Sunken Stele Palm
 game.ability.ability.chengfeng-yuxu.description,乘风破云霭，御虚步九霄。,"Ride the gale through mist and cloud, treading the void across the Nine Heavens."
 game.ability.ability.chengfeng-yuxu.name,乘风御虚经,Wind-Riding Void Scripture
 game.ability.ability.cunshen-jue.description,存神内视，万虑皆空。,"Preserve the spirit in inward vision, and ten thousand thoughts fall empty."
 game.ability.ability.cunshen-jue.name,存神诀,Spirit-Preserving Art
 game.ability.ability.feiyan-gong.description,身轻如燕，踏雪无痕。,"Light as a swallow, leaving no trace on snow."
 game.ability.ability.feiyan-gong.name,飞燕功,Flying Swallow Art
+game.ability.ability.fenchaoshi.description,横刀一线，两岸潮分。,One stroke divides the tide.
+game.ability.ability.fenchaoshi.name,分潮式,Parting Tide
+game.ability.ability.fenshenjue.description,以身为烛，照彻长宵。,The body burns like a candle through the long night.
+game.ability.ability.fenshenjue.name,焚身诀,Burning Offering
 game.ability.ability.fenxue-gong.description,燃血为薪，力可崩山。,"Burn blood as fuel, and strength can shatter mountains."
 game.ability.ability.fenxue-gong.name,焚血功,Blood-Burning Art
+game.ability.ability.fuhai.description,翻手覆悬海，印落万涛生。,A turn of the hand sends a thousand waves crashing down.
+game.ability.ability.fuhai.name,覆海,Overturn the Sea
 game.ability.ability.fuyue.description,身负千岳镇狂澜，来锋几重还几重。,Bear a thousand peaks against the surging tide; every incoming edge rebounds in kind.
 game.ability.ability.fuyue.name,负岳,Mountain Burden
 game.ability.ability.gangqi-huti.description,精元凝罡气，周身御万邪。,"Essence condenses into warded Qi, shielding the body from all evil."
 game.ability.ability.gangqi-huti.name,罡气护体,Astral Barrier
 game.ability.ability.ganlu.description,天降甘露，润物无声。,"Heaven sends down sweet dew, nourishing all in silence."
 game.ability.ability.ganlu.name,甘露,Sweet Dew
+game.ability.ability.guilanyin.description,回澜结玉印，护得一舟轻。,A jade seal holds the breaking wave at bay.
+game.ability.ability.guilanyin.name,归澜印,Returning Wave Seal
 game.ability.ability.guixu.description,一念归虚绝尘机，万法符阵尽消弥。,"One thought returns to void, severing worldly ties; all spells, talismans, and arrays dissolve to naught."
 game.ability.ability.guixu.name,归虚,Return to Void
 game.ability.ability.heavy-clouds.description,重云压城阙，掌落万敌崩。,Heavy clouds crush the city walls; a single palm strike shatters ten thousand foes.
 game.ability.ability.heavy-clouds.name,重云,Heavy Clouds
 game.ability.ability.heavy-slash.description,重剑破空，一斩开山。,"A heavy blade cleaves the air, splitting a mountain in one stroke."
 game.ability.ability.heavy-slash.name,重斩,Heavy Slash
+game.ability.ability.huanchaojia.description,寒潮生铁甲，双螯护渡人。,Two iron claws guard the cold crossing.
+game.ability.ability.huanchaojia.name,唤潮甲,Summon Tide Crab
 game.ability.ability.huangting-jing.description,黄庭内景守元和，气血绵长岁不老。,Guard primordial harmony within the Yellow Court; vitality flows unbroken across the years.
 game.ability.ability.huangting-jing.name,黄庭经,Yellow Court Scripture
 game.ability.ability.huanxisha.description,浣溪一曲净尘埃，碧水回春润枯骸。,A melody by the Silk-Washing Stream cleanses all dust; emerald springs restore withered bones.
 game.ability.ability.huanxisha.name,浣溪沙,Silk-Washing Stream
 game.ability.ability.huoyan-fengbao.description,赤焰狂飙卷四野，余烬焚魂久不熄。,"Crimson flames rage across the wilds, their embers burning souls long after."
 game.ability.ability.huoyan-fengbao.name,火焰风暴,Flame Storm
+game.ability.ability.jieliuzhan.description,一剑截江去，千帆止半途。,A blade cuts the current and a thousand sails halt.
+game.ability.ability.jieliuzhan.name,截流斩,Severing Current
 game.ability.ability.jinghong.description,惊鸿照水掠寒芒，一息千锋未肯休。,A startled swan skims cold water with icy gleam; a thousand strikes fall in a single breath.
 game.ability.ability.jinghong.name,惊鸿,Startled Swan
+game.ability.ability.jingluo.description,鲸身沉处，万顷俱倾。,"As the whale sinks, the sea rushes in."
+game.ability.ability.jingluo.name,鲸落,Whalefall
+game.ability.ability.jingxijing.description,一息纳沧海，潮生丹府间。,The breath of an ocean stirs within the core.
+game.ability.ability.jingxijing.name,鲸息经,Whale Breath Scripture
 game.ability.ability.jingzhe.description,春雷初动惊蛰起，三道紫电落苍冥。,Spring thunder stirs the Awakening of Insects; three violet bolts cleave the azure sky.
 game.ability.ability.jingzhe.name,惊蛰,Awakening Thunder
 game.ability.ability.leijie.description,九天劫雷无亲疏，一念引落万物焚。,Heavenly tribulation spares no one; a single thought calls it down upon all things.
 game.ability.ability.leijie.name,雷劫,Thunder Tribulation
 game.ability.ability.lianjing-huaqi-jue.description,炼精化气，舍形求真。,"Refine essence into Qi, forsaking form to seek truth."
 game.ability.ability.lianjing-huaqi-jue.name,炼精化气诀,Essence-to-Qi Art
+game.ability.ability.liejiahou.description,一声穿夜市，铜甲裂霜纹。,One cry through the night market cracks bronze like frost.
+game.ability.ability.liejiahou.name,裂甲吼,Armor-Rending Roar
 game.ability.ability.lightning-attraction.description,九霄雷落，万钧天威。,Nine-heavens thunder descends with ten-thousand-fold majesty.
 game.ability.ability.lightning-attraction.name,雷光引,Lightning Draw
 game.ability.ability.manniu-jin.description,力蛮如牛，不尚机巧。,"Brute force like an ox, scorning petty tricks."
 game.ability.ability.manniu-jin.name,蛮牛劲,Raging Ox Force
+game.ability.ability.mingmuzhou.description,灵符借日色，幽巷见秋毫。,A charm borrows sunlight to reveal the darkest alley.
+game.ability.ability.mingmuzhou.name,明目咒,Clear Sight
 game.ability.ability.palm-lightning.description,袖中掌起一声雷。,A clap of thunder bursts from the sleeve at a palm's flick.
 game.ability.ability.palm-lightning.name,掌心雷,Palm Lightning
 game.ability.ability.pojun.description,悍勇破军，横扫千军。,"Fierce as the Army-Breaker, sweeping away a thousand foes."
@@ -3202,6 +3230,8 @@ game.ability.ability.qingping-melody.description,清平一曲起，枯木又逢�
 game.ability.ability.qingping-melody.name,清平乐,Serene Peace Tune
 game.ability.ability.qingxin-jue.description,清心寡欲，灵台空明。,A clear heart and few desires leave the spirit platform bright.
 game.ability.ability.qingxin-jue.name,清心诀,Clear-Heart Art
+game.ability.ability.sanhua.description,落英拂去千重障，回风又送一枝春。,Petals brush aside a thousand veils of mist.
+game.ability.ability.sanhua.name,散华,Scattered Blossoms
 game.ability.ability.shangui-yao.description,轻吟山鬼祝，碧露润群生。,Softly chant the mountain spirit's blessing; azure dew nourishes all life.
 game.ability.ability.shangui-yao.name,山鬼谣,Mountain Spirit Ballad
 game.ability.ability.shuangji-yang.description,凝神为锋，化法作力。,Focus the spirit into an edge; turn sorcery into might.
@@ -3238,8 +3268,14 @@ game.ability.ability.tribulation-yimu.description,震雷初动，青冥电芒直
 game.ability.ability.tribulation-yimu.name,乙木神雷,Yimu Divine Thunder
 game.ability.ability.tuna-gong.description,一呼一吸，气行周身。,"With every breath, Qi courses through the body."
 game.ability.ability.tuna-gong.name,吐纳功,Breathing Art
+game.ability.ability.tunri.description,金乌吞日去，万里落流焰。,The golden crow swallows the sun and fire rains from the skies.
+game.ability.ability.tunri.name,吞日,Sun Devourer
+game.ability.ability.weihaijue.description,余烬伏波底，星火煨沧溟。,Embers beneath the waves kindle the sea.
+game.ability.ability.weihaijue.name,煨海诀,Smoldering Sea
 game.ability.ability.xiaozhoutian-gong.description,气行任督，周天不息。,Qi moves through Ren and Du in an unending heavenly cycle.
 game.ability.ability.xiaozhoutian-gong.name,小周天功,Minor Orbit Art
+game.ability.ability.xuandengyin.description,灯悬长街上，万刃疾如风。,"A lantern rises, and a thousand blades race the wind."
+game.ability.ability.xuandengyin.name,悬灯引,Guiding Lantern
 game.ability.ability.xuanyuan-yiqi-gong.description,玄元一气，六合归真。,One profound primal breath returns the six directions to truth.
 game.ability.ability.xuanyuan-yiqi-gong.name,玄元一气功,Primordial Unity Art
 game.ability.ability.xuanyue-zhenyuan.description,玄岳镇坤元，不动如山壑。,"The Profound Peak anchors earth's origin, unmoving as a mountain chasm."
@@ -3253,10 +3289,20 @@ game.ability.ability.yuhuo-zhiwang.name,狱火之王,Infernal Fire King
 game.ability.ability.zhanyu.description,剑光凝霜斩碎玉，身踏流云扫群锋。,Sword light frosts and shatters jade; cloudborne steps sweep away a thousand blades.
 game.ability.ability.zhanyu.morphName,踏云,Cloud-Treading
 game.ability.ability.zhanyu.name,斩玉,Jade Cleaver
+game.ability.ability.zhaohaijue.description,明镜照沧海，狂澜渐息声。,The sea falls quiet before a bright mirror.
+game.ability.ability.zhaohaijue.name,照海诀,Sea Illumination
+game.ability.ability.zhaoyejing.description,照夜明秋水，凝眸见隙光。,A glint in the dark reveals an opening.
+game.ability.ability.zhaoyejing.name,照夜经,Nightwatch Scripture
+game.ability.ability.zhaoyingya.description,墨羽裁残照，金声破夜来。,Dark wings cut the twilight with a metallic cry.
+game.ability.ability.zhaoyingya.name,唤影鸦,Summon Shadow Crow
+game.ability.ability.zhenhaijing.description,心如镇海石，风浪两难侵。,Stand like a stone against the sea.
+game.ability.ability.zhenhaijing.name,镇海经,Sea Anchor Scripture
 game.ability.ability.zhuiyue.description,一印唤得玄山倾，万钧坠落裂灵罡。,One seal summons a collapsing mountain peak; ten thousand tons shatter spiritual wards.
 game.ability.ability.zhuiyue.name,坠岳,Falling Peak
 game.ability.ability.zhuoxin.description,隔空种毒炎，余烬灼心腑。,Plant venom flame from afar; embers scorch the heart within.
 game.ability.ability.zhuoxin.name,灼心,Heart Scorch
+game.ability.ability.zhuyingjue.description,追光逐影，剑饮残红。,A sword pursues the fading light and drinks the last red rays.
+game.ability.ability.zhuyingjue.name,逐影诀,Shadow Pursuit
 game.ability.ability.ziwei-dongxuan.description,紫微照灵台，洞玄御九天。,The Polar Star illuminates the Spirit Terrace; profound clarity commands the Nine Heavens.
 game.ability.ability.ziwei-dongxuan.name,紫微洞玄经,Ziwei Profound Scripture
 game.abilityAside.buffDurationLabel,持续时间,Duration
@@ -3307,6 +3353,7 @@ game.abilityDesc.castTime,吟唱 {n} 秒,Cast {n}s
 game.abilityDesc.chainOnKill,若击杀目标，余势贯穿至另一名敌人造成同等伤害，至多贯穿{n}次,"On kill, excess force chains to another enemy for equal damage, up to {n} times"
 game.abilityDesc.channelTime,引导 {n} 秒（每 {interval} 秒结算）,Channel {n}s (ticks every {interval}s)
 game.abilityDesc.channelingAttackedBuffClause,引导期间每次受独立攻击获得 1 层 {buff}，持续 {n} 秒,"During channeling, gains 1 stack of {buff} for {n}s each time hit by an independent attack"
+game.abilityDesc.chenbeizhang,额外计入自身物甲的 {n},Add {n} of armor to power
 game.abilityDesc.consumeBuffExtraDamageClause,施放时每层 {buff} 在计入其自身增伤后额外提升 [[{ratio}]] 伤害，结算后移除全部 {buff},"On cast, each stack of {buff} grants [[{ratio}]] extra DMG beyond its own bonus, then removes all {buff}"
 game.abilityDesc.consumedShieldStat,当前护盾,Current Shield
 game.abilityDesc.cooldownNone,无冷却,No CD
@@ -3333,14 +3380,17 @@ game.abilityDesc.elementWord.metal,金,Metal
 game.abilityDesc.elementWord.water,水,Water
 game.abilityDesc.elementWord.wood,木,Wood
 game.abilityDesc.friendlyDamageClause,落在己方单位（含自身）时伤害为 [[{ratio}]],deals [[{ratio}]] damage when it lands on allied units (including yourself)
+game.abilityDesc.guilanyin,为气血比例最低的友方施加相当于术攻 {n} 的护盾,Shield the ally with the lowest HP ratio for {n} of spell attack
 game.abilityDesc.hitTargetRef,命中目标,Hit Target
 game.abilityDesc.hpCostMaxHp,气血消耗 {n} 最大生命,HP Cost {n} Max HP
 game.abilityDesc.hpDrain,生命汲取 {n},Lifesteal {n}
+game.abilityDesc.huanchaojia,召唤高甲潮甲蟹，登场时增加 300 威胁，持续 12 秒,Summon an armored tide crab for 12s with 300 extra threat
 game.abilityDesc.internalExpInfuse,修练与战斗所获六维经验按倍率独立灌注各维（非均分）：{dims},Six-Dimension EXP from cultivation and combat is infused per dimension: {dims}
 game.abilityDesc.internalExpPerLevel,参悟每级提升灌注效率 {pct}%,Each mastery level increases infusion efficiency by {pct}%
 game.abilityDesc.internalExpRest,其余各维 ×{mult},other dimensions ×{mult}
 game.abilityDesc.internalExpUniform,[[六维全数 ×{mult}]],[[All Six Dimensions ×{mult}]]
 game.abilityDesc.internalExpZero,×0（经验停长）,×0 (EXP halted)
+game.abilityDesc.jieliuzhan,命中后打断行动并眩晕 1 秒,Interrupt and stun for 1s on hit
 game.abilityDesc.level,等级 {n},Lv.{n}
 game.abilityDesc.manaCost,灵力消耗 {n},MP Cost {n}
 game.abilityDesc.maxHpStat,最大生命,Max HP
@@ -3351,6 +3401,7 @@ game.abilityDesc.onHitBuffSingle,并对{target}施加 {buff}（{composition}）,
 game.abilityDesc.penetration,抗性穿透 {n},RES Penetration {n}
 game.abilityDesc.ranhunApplyClause,并对命中目标施加 {buff}（{composition}）,and applies {buff} ({composition}) to hit targets
 game.abilityDesc.resetCooldownOnYixingKillClause,若起手已持有[[移形]]且本次击杀目标，则立即重置冷却且不再施加[[移形]],"If [[Shifting Form]] was active on cast and this skill kills the target, immediately resets CD without reapplying [[Shifting Form]]"
+game.abilityDesc.sanhua,命中时驱散一个增益，成功则追加一次等威力木系术法伤害,"Dispel one buff on hit. If successful, deal another wood spell hit of equal power"
 game.abilityDesc.selfBuffIfNoYixing,若起手未持有[[移形]]，则自身获得 {buff},"If [[Shifting Form]] is not active on cast, gains {buff}"
 game.abilityDesc.selfBuffMulti,自身获得 {buffs},Gains {buffs}
 game.abilityDesc.selfBuffSimple,自身获得 {buff},Gains {buff}
@@ -3358,8 +3409,13 @@ game.abilityDesc.selfBuffSingle,自身获得 {buff}（{composition}）,Gains {bu
 game.abilityDesc.silence,沉默 {chance}，持续 {duration} 秒,Silence {chance} for {duration}s
 game.abilityDesc.stun,定身 {chance}，持续 {duration} 秒,Stun {chance} for {duration}s
 game.abilityDesc.threatRatioClause,威胁获取提升 {n},Threat generation +{n}
+game.abilityDesc.tunri,额外计入实付灵力的 {n},Add {n} of mana spent to power
+game.abilityDesc.tunriCost,消耗当前灵力的 30%（须有灵力）,Spend 30% of current mana (requires mana)
+game.abilityDesc.weihaijue,命中时消耗目标全部燃烧，每层额外增加 3 点火系术法威力,Consume all Burning stacks on hit for 3 extra fire spell power per stack
 game.abilityDesc.yixingMorphClause,拥有[[移形]]时切换为 {name},Morphs into {name} while [[Shifting Form]] is active
 game.abilityDesc.yixingMorphSkillConsumeClause,施放后移除 1 层[[移形]],Consumes 1 stack of [[Shifting Form]] after cast
+game.abilityDesc.zhaoyingya,召唤影鸦，以术攻的 35% 作物攻，攻速增加 80 点，持续 12 秒,Summon a shadow crow for 12s with 35% of spell attack as physical attack and +80 attack speed
+game.abilityDesc.zhuyingjue,每层额外增加 0.5 点气血汲取,Gain 0.5 HP drain per stack
 game.abilityStat.actionSpeedPoints,行动加速,Action Speed
 game.abilityStat.attackSpeedPoints,攻击攻速,Attack Speed
 game.abilityStat.basicAttackBonusPoints,普攻增幅,Basic Attack Bonus
@@ -3450,12 +3506,14 @@ game.action.combat.hunt-trail-beast.description,在青云古道沿线搜寻凶�
 game.action.combat.hunt-trail-beast.name,讨伐 青云古道,Crusade: Qingyun Ancient Trail
 game.action.combat.jindan-tribulation.description,引动九重天劫淬炼道果，破劫方成无上金丹。,Invoke the Ninefold Heavenly Tribulation to temper your Golden Core path and ascend its grade.
 game.action.combat.jindan-tribulation.name,金丹天劫,Golden Core Ninefold Tribulation
+game.action.combat.sweep-buye-yaodu.name,讨伐 不夜妖都,Hunt in Everbright Demon City
 game.action.combat.sweep-cangwu-ruins.description,北越剑冢沉潭踏入苍梧玄墟——古阶石傀、玄矿镇兽、断霄雷傀与天枢玄傀，直面筑基后期试炼。,"Venture north from the Sword Tomb Abyss into Cangwu Xuan Ruins—face Stone Golems, Jade Mountain Beasts, Thunder Puppets, and the Supreme Guardian in late Foundation trials."
 game.action.combat.sweep-cangwu-ruins.name,讨伐 苍梧玄墟,Expedition: Cangwu Xuan Ruins
 game.action.combat.sweep-twilight-valley.description,深入星陨异境搜寻妖兽踪迹——界隙狼群、焦林火鸦、血池邪修、荒坑尸煞，各险地盘踞不同妖物。,"Venture deep into Starfall Domain—rift wolf packs, scorched-wood fire crows, blood-pool cultists, and wasteland corpse fiends."
 game.action.combat.sweep-twilight-valley.name,讨伐 星陨异境,Crusade: Starfall Domain
 game.action.combat.sweep-wumeng-marsh.description,踏入畸木焦林以北的雾梦大泽——荒径水傀、浅沼玄鳄、泽心鬼车与沉潭剑魄，逐险征伐。,"Step into the misty Wumeng Marsh north of the scorched woods—mire puppets, shallow-bog crocodiles, nine-headed ghosts, and sunken sword souls."
 game.action.combat.sweep-wumeng-marsh.name,讨伐 雾梦泽,Crusade: Wumeng Marsh
+game.action.combat.sweep-xuanhai-tianguan.name,讨伐 悬海天关,Hunt in Hanging Sea Pass
 game.action.craft.extract-banling-essence.description,萃取伴灵花幽蓝灵机与清晨甘露融炼的纯净灵液。,Pure spirit elixir distilled from the azure aura of Spirit-Companion Flowers and morning dew.
 game.action.craft.extract-banling-essence.name,伴灵精华,Companion Essence
 game.action.craft.extract-herb-essence.description,融合凝气草与清晨甘露萃取的草木生机精华。,Vitality essence extracted by blending Qi-Condensing Grass with morning dew.
@@ -3488,6 +3546,8 @@ game.action.cultivation.ningqi-guiyuan.description,引气既入，凝于丹田�
 game.action.cultivation.ningqi-guiyuan.name,凝气归元,Condense Qi to Origin
 game.action.cultivation.zhenyuan-huaye.description,真元充盈气海，化气为液，润泽经脉以筑大道根基。,"Fill the Qi Sea with True Yuan and liquefy gas into spirit fluid, nourishing meridians to forge the Dao foundation."
 game.action.cultivation.zhenyuan-huaye.name,真元化液,Liquefy True Yuan
+game.action.dungeon.buye-wangting.description,重历群妖朝觐的长夜，穿过铜面军阵，直面金乌与掌灯双狐。,Relive the demon court procession. Cross the ranks of bronze masks to face the Golden Crow and twin lantern foxes.
+game.action.dungeon.buye-wangting.name,追忆·不夜王庭,Memory: Everbright Court
 game.action.dungeon.cangwu-tianshu-ruin.description,封存于苍梧玄墟天枢灵台的太古宗门星阵旧忆，石傀灵隼与雷傀镇山兽列阵十重，镇墟玄傀静立星枢尽头静候问道之人。,"An ancient sect astral-array memory sealed atop Tianshu Terrace in Cangwu Ruins, guarded by ten waves of stone golems, crimson falcons, thunder puppets, and the Zhenxu Guardian."
 game.action.dungeon.cangwu-tianshu-ruin.name,追忆·苍梧天枢,Memory · Cangwu Tianshu
 game.action.dungeon.qingyun-secret-gorge.description,云巅草庐绝崖云海之下留存的上古灵涧残影，十重妖雾缭绕，关底百载伥虎携魔猿镇守灵晶古脉。,"A lingering memory of an ancient spirit gorge beneath Cloud Peak, shrouded in ten waves of demonic mist and guarded by the Century Chang Tiger."
@@ -3498,6 +3558,8 @@ game.action.dungeon.trail-boundary-rift.description,断界古关石门之后定�
 game.action.dungeon.trail-boundary-rift.name,追忆·古道断界,Memory · Boundary Rift
 game.action.dungeon.wumeng-sword-tomb.description,沉溺于剑冢沉潭底部的上古剑修遗冢旧忆，瘴雾锁水、寒鳄鬼车纵横十重剑阵，雾隐剑魄在渊底静候问剑之人。,"An ancient memory of the sword cultivator tomb beneath Sword Abyss, patrolled by marsh beasts and the Mist Sword Wraith."
 game.action.dungeon.wumeng-sword-tomb.name,追忆·雾梦剑冢,Memory · Wumeng Sword Tomb
+game.action.dungeon.xuanhai-yingong.description,重历封海之战，穿过两岸守军，破开司锁力士镇守的印宫。,Relive the sealing of the sea. Break through the guards on both banks and face the Lock Warden.
+game.action.dungeon.xuanhai-yingong.name,追忆·悬海印宫,Memory: Hanging Sea Palace
 game.action.enhance.equipment.description,以灵石为媒淬炼装备本体逐级铭纹，成败之间砥砺器物威能。,"Channel Spirit Stones to temper gear and inscribe runes tier by tier, honing its power through success and risk."
 game.action.enhance.equipment.name,装备强化,Gear Enhancement
 game.action.explore.chop-peach-wood.description,在落霞阳坡采伐带有微弱纯阳灵气的坚韧古桃木。,Fell hardy ancient peach wood imbued with faint pure-yang Qi on Sunset Slope.
@@ -3512,20 +3574,31 @@ game.action.explore.gather-banling-flower.description,在腐生古冢死气聚�
 game.action.explore.gather-banling-flower.name,采摘 伴灵花,Gather: Companion Flower
 game.action.explore.gather-cangwu-vine.description,在玄墟古阶断壁间采撷坚韧如金丝的苍梧灵藤。,Harvest resilient golden-threaded Cangwu Spirit Vines clinging to the shattered cliffs of the Ancient Steps.
 game.action.explore.gather-cangwu-vine.name,采集 苍梧灵藤,Gather Cangwu Spirit Vine
+game.action.explore.gather-chaosheng-zao.name,采集 潮生藻,Gather Tide Algae
+game.action.explore.gather-dengxin-teng.name,采集 灯芯藤,Gather Wick Vine
+game.action.explore.gather-fusang-zhi.name,采集 扶桑枝,Gather Fusang Branch
+game.action.explore.gather-huohuan-sha.name,采集 火浣纱,Gather Fireproof Silk
+game.action.explore.gather-jingxu-cao.name,采集 鲸须草,Gather Whale Whisker Grass
 game.action.explore.gather-ningxue-grass.description,在幽深背阴的百草谷采摘暗红的凡品凝气草。,Pick dark-red mortal Qi-Condensing Grass in the shaded depths of Hundred-Herb Valley.
 game.action.explore.gather-ningxue-grass.name,采摘 凝气草,Gather: Qi-Condensing Grass
+game.action.explore.gather-rirong-cao.name,采集 日绒草,Gather Sun Down Grass
 game.action.explore.gather-wuling-grass.description,在泽畔荒径与迷雾泽心的寒雾浅滩间采摘灵气充沛的雾灵草。,Harvest spiritually rich Mist-Spirit Grass along the chilly mist shallows of Wumeng Marsh.
 game.action.explore.gather-wuling-grass.name,采摘 雾灵草,Gather Mist-Spirit Grass
+game.action.explore.gather-wuying-tai.name,采集 无影苔,Gather Shadowless Moss
+game.action.explore.mine-chenxing-jingsha.name,开采 沉星镜砂,Mine Star Mirror Sand
 game.action.explore.mine-crimson-copper.description,在荧石铜渊地底深处开采滚烫温热的赤铜矿石。,Mine scalding-warm crimson copper ore from the depths of Fluorite Copper Abyss.
 game.action.explore.mine-crimson-copper.name,开采 赤铜矿,Mine: Crimson Copper
 game.action.explore.mine-dark-iron.description,在清石水滩露天砂石层中开采沉重致密的乌铁原矿。,"Excavate dense, heavy dark iron ore from the open gravel beds of Clear-Stone Shoal."
 game.action.explore.mine-dark-iron.name,挖掘 乌铁矿,Mine: Dark Iron
 game.action.explore.mine-hanxuan-iron.description,在毒瘴浅沼与剑冢沉潭开采沉潜于寒水淤泥中的寒玄铁原矿。,Mine frigid Cold-Xuan Iron Ore buried beneath the miasma shallows and sunken waters of the Sword Tomb.
 game.action.explore.mine-hanxuan-iron.name,开采 寒玄铁矿,Mine Cold-Xuan Iron
+game.action.explore.mine-rijing-sha.name,开采 日精砂,Mine Solar Sand
 game.action.explore.mine-spirit-stone.description,在玄元门遗址深处的灵石矿脉中开采天然灵石。,Extract natural Spirit Stones from veins deep within the Xuanyuan Sect Ruins.
 game.action.explore.mine-spirit-stone.name,开采 灵石矿脉,Mine: Spirit Stone Vein
 game.action.explore.mine-xuanyu-ore.description,在苍梧玄墟西麓的玄玉灵矿开采温润厚重的玄玉原石。,"Mine rich, heavy Xuan-Jade Raw Ore from the western spirit veins of Cangwu Xuan Ruins."
 game.action.explore.mine-xuanyu-ore.name,开采 玄玉原石,Mine Xuan-Jade Ore
+game.action.explore.mine-ye-qingtong.name,开采 夜青铜,Mine Night Bronze
+game.action.explore.mine-zhenhai-xuantie.name,开采 镇海玄铁,Mine Sea Anchor Iron
 game.action.forge.bagua-disk.description,,
 game.action.forge.bagua-disk.name,八卦玄机盘,Bagua Formation Disk
 game.action.forge.baihu-dagger.description,以伥虎煞齿与兽骨匕合铸之凶煞短匕，出招暴烈。,"A vicious dagger forged from feral tiger fang and beast-bone blade, unleashing ferocious strikes."
@@ -3566,6 +3639,14 @@ game.action.forge.dragon-pearl-pendant.description,,
 game.action.forge.dragon-pearl-pendant.name,青渊龙珠佩,Azure Abyss Dragon Pearl Pendant
 game.action.forge.duanchen-blade.description,以古战残刃与破罡剑熔炼重铸之古修残锋，疾风出招。,"An ancient cultivator's remnant blade reforged from Ancient War Shard and Astral-Breaker Sword, striking like a gale."
 game.action.forge.duanchen-blade.name,断尘残刃剑,Dust-Severing Remnant Blade
+game.action.forge.fabao-bihuozhao.name,避火罩,Fire Ward
+game.action.forge.fabao-dangmoling.name,荡魔铃,Demon Bell
+game.action.forge.fabao-fantianyin.name,翻天印,Heaven Seal
+game.action.forge.fabao-sanshengjing.name,三生镜,Three Lives Mirror
+game.action.forge.fabao-shixuefan.name,嗜血幡,Blood Banner
+game.action.forge.fabao-wanjianxia.name,万剑匣,Sword Casket
+game.action.forge.fabao-xuanbingzhu.name,玄冰珠,Deep Ice Pearl
+game.action.forge.fabao-zijinhulu.name,紫金葫芦,Violet Gold Gourd
 game.action.forge.fan-tie-dart.description,以百炼铁与兽骨打制的贴身轻匕，反握藏锋。,"A light close-quarters dagger forged from hundred-tempered iron and beast bone, balanced for reverse grip."
 game.action.forge.fan-tie-dart.name,兽骨匕,Beast-Bone Dagger
 game.action.forge.fentian-greaves.description,以陨星破片与踏风裤熔铸之流线战胫，行动极速。,Streamlined war greaves smelted from Meteorite Shards and Wind-Treader Pants for extreme action speed.
@@ -3927,6 +4008,8 @@ game.category.trinket,饰品,Trinket
 game.category.two-hand,双手,Two-Hand
 game.category.twoHandImplement,双手,Two-Hand
 game.category.weapon,武器,Weapon
+game.dungeon.dungeon.buye-wangting.description,重历群妖朝觐的长夜，穿过铜面军阵，直面金乌与掌灯双狐。,Relive the demon court procession. Cross the ranks of bronze masks to face the Golden Crow and twin lantern foxes.
+game.dungeon.dungeon.buye-wangting.name,追忆·不夜王庭,Memory: Everbright Court
 game.dungeon.dungeon.cangwu-tianshu-ruin.description,封存于苍梧玄墟天枢灵台的太古宗门星阵旧忆，石傀灵隼与雷傀镇山兽列阵十重，镇墟玄傀静立星枢尽头静候问道之人。,"An ancient sect astral-array memory sealed atop Tianshu Terrace in Cangwu Ruins, guarded by ten waves of stone golems, crimson falcons, thunder puppets, and the Zhenxu Guardian."
 game.dungeon.dungeon.cangwu-tianshu-ruin.name,追忆·苍梧天枢,Memory · Cangwu Tianshu
 game.dungeon.dungeon.qingyun-secret-gorge.description,云巅草庐绝崖云海之下留存的上古灵涧残影，十重妖雾缭绕，关底百载伥虎携魔猿镇守灵晶古脉。,"A lingering memory of an ancient spirit gorge beneath Cloud Peak, shrouded in ten waves of demonic mist and guarded by the Century Chang Tiger."
@@ -3937,23 +4020,32 @@ game.dungeon.dungeon.trail-boundary-rift.description,断界古关石门之后定
 game.dungeon.dungeon.trail-boundary-rift.name,追忆·古道断界,Memory · Boundary Rift
 game.dungeon.dungeon.wumeng-sword-tomb.description,沉溺于剑冢沉潭底部的上古剑修遗冢旧忆，瘴雾锁水、寒鳄鬼车纵横十重剑阵，雾隐剑魄在渊底静候问剑之人。,"An ancient memory of the sword cultivator tomb beneath Sword Abyss, patrolled by marsh beasts and the Mist Sword Wraith."
 game.dungeon.dungeon.wumeng-sword-tomb.name,追忆·雾梦剑冢,Memory · Wumeng Sword Tomb
+game.dungeon.dungeon.xuanhai-yingong.description,重历封海之战，穿过两岸守军，破开司锁力士镇守的印宫。,Relive the sealing of the sea. Break through the guards on both banks and face the Lock Warden.
+game.dungeon.dungeon.xuanhai-yingong.name,追忆·悬海印宫,Memory: Hanging Sea Palace
 game.encounter.encounter.blood-rite.name,血池祭仪,Blood Pool Rite
 game.encounter.encounter.bone-pit.name,白骨煞坑,White-Bone Pit
 game.encounter.encounter.boundary-pass.name,断界雄关,Boundary Pass
 game.encounter.encounter.carrion-tomb.name,古冢尸气,Miasma Barrow
 game.encounter.encounter.charred-pines.name,焦林鸦巢,Charred Crow Roost
+game.encounter.encounter.chenxing-jinglang.name,镜里行军,Mirrored March
+game.encounter.encounter.chitao-haiyao.name,窑火不熄,The Eternal Kiln
 game.encounter.encounter.cloud-peak.name,云巅试炼,Cloud-Peak Trial
 game.encounter.encounter.crimson-abyss.name,铜渊灼穴,Scorching Copper Abyss
+game.encounter.encounter.daoxuan-jingting.name,鲸背翻舟,Whale Wake
 game.encounter.encounter.duanxiao-hall.name,断霄雷影,Shadows of Thunder Hall
+game.encounter.encounter.fenghai-yan.name,天海落印,Seal of the Sea
 game.encounter.encounter.fenlei-linxu.name,麟墟焚雷,Qilin Ruins Thunderfire
 game.encounter.encounter.herb-valley.name,百草青野,Hundred-Herb Meadow
 game.encounter.encounter.mist-edge.name,荒径水影,Shadowed Shallows
 game.encounter.encounter.mist-heart.name,泽心诡啼,Marsh-Heart Wailing
+game.encounter.encounter.nichao-du.name,逆水争渡,Against the Current
 game.encounter.encounter.pine-plank.name,苍松险栈,Pine Cliff Plankway
 game.encounter.encounter.qi-beast.name,溪谷林间,Creekside Woods
+game.encounter.encounter.qiandeng-shi.name,狐市点灯,Foxfire Market
 game.encounter.encounter.rift-edge.name,界隙狼踪,Rift-Edge Wolf Trail
 game.encounter.encounter.rock-beach.name,清石水滩,Clear-Stone Shoal
 game.encounter.encounter.rocky-gorge.name,落石水涧,Falling-Rock Gorge
+game.encounter.encounter.shiguang-tan.name,滩涂拾金,Gold on the Shoals
 game.encounter.encounter.shuyu-brook.name,漱玉溪涧,Jade-Rill Brook
 game.encounter.encounter.sunset-ridge.name,桃林坡石,Peach-Grove Slope
 game.encounter.encounter.sword-abyss.name,沉潭剑鸣,Sunken Sword Pool
@@ -3963,9 +4055,14 @@ game.encounter.encounter.trail-inn.name,驿路狼影,Post-Road Wolf Shadow
 game.encounter.encounter.twilight-pass.name,山门试炼,Sect-Gate Trial
 game.encounter.encounter.twilight-valley.name,坠星天坑,Starfall Sinkhole
 game.encounter.encounter.venom-fen.name,浅沼毒火,Venom-Fire Fen
+game.encounter.encounter.wangri-tai.name,焚香候日,Incense at Sunrise
+game.encounter.encounter.wuying-xiang.name,影落无声,Silent Shadows
+game.encounter.encounter.xianri-gong.name,金乌归巢,Homecoming of the Golden Crow
 game.encounter.encounter.xuanxu-steps.name,古阶傀影,Sentinels of the Ancient Steps
 game.encounter.encounter.xuanyu-mine.name,玄矿镇兽,Beasts of the Jade Mine
 game.encounter.encounter.xuanyuan-ruins.name,玄元门遗址,Xuanyuan Ruins
+game.encounter.encounter.xunye-changjie.name,铜面夜巡,Bronze Night Patrol
+game.encounter.encounter.zhenhai-suotai.name,百锁争鸣,A Hundred Locks
 game.grade.earth,地,Earth
 game.grade.emperor,帝,Emperor
 game.grade.heaven,天,Heaven
@@ -4520,6 +4617,8 @@ game.item.item.beast-hide.description,"异兽遗革，坚韧如甲。
 凡间野兽异变后留下的粗糙兽皮，皮质坚韧厚密。","Mutated beast pelt, tough as plate.
 Coarse, thick hide left behind by mutated mortal beasts."
 game.item.item.beast-hide.label,兽皮,Beast Hide
+game.item.item.bihuo-yu.description,追忆·青云古涧的稀有主材，可炼制法宝。,Rare artifact material from Qingyun Gorge.
+game.item.item.bihuo-yu.label,辟火玉,Fireproof Jade
 game.item.item.black-croc-scale.description,"寒潭镇水鳞，玄甲抗千锋。
 雾梦泽寒潭玄鳄颔下唯一倒生的玄黑护心逆鳞，水火难侵、坚胜精钢。","Cold-pool water-warding scale; dark armor defies a thousand blades.
 The sole inverted heart-guard scale beneath a Wumeng Marsh Black Crocodile's jaw, impervious to water and fire and harder than refined steel."
@@ -4535,6 +4634,10 @@ game.item.item.broken-spirit-core.description,"灵核虽碎，微芒未泯。
 初具灵机的精怪异兽体内残留的微弱灵核碎屑，晶芒微弱。","Though the core is shattered, a faint spark endures.
 Crystal shards of a weak spirit core left inside fledgling spirit beasts."
 game.item.item.broken-spirit-core.label,破碎灵核,Shattered Spirit Core
+game.item.item.buye-jinzhi.description,追忆·不夜王庭中留存的奇珍，可分解为蕴灵石。,A treasure from Everbright Court. Refine it into spirit stones.
+game.item.item.buye-jinzhi.label,不夜金脂,Everbright Resin
+game.item.item.cangming-yinsui.description,追忆·悬海印宫的稀有主材，可炼制法宝。,Rare artifact material from Hanging Sea Palace.
+game.item.item.cangming-yinsui.label,沧溟印髓,Ocean Seal Marrow
 game.item.item.cangwu-brocade.description,"灵藤抽丝织彩霞。
 苍梧灵藤反复浸炼抽丝织成的玄青灵锦，柔韧轻盈且水火难伤。","Spirit vines spun into iridescent silk.
 Supple azure-jade brocade woven from refined Cangwu Spirit Vines, light yet impervious to water and flame."
@@ -4547,6 +4650,22 @@ game.item.item.cangwu-vine.description,"绝壁古藤吐紫霞。
 攀附于苍梧玄墟古阶断壁间的坚韧灵藤，抽丝织锦柔韧胜金。","Ancient cliff vines exhale violet mist.
 Tough spirit vines clinging to the broken walls of Cangwu Xuan Ruins, stronger than gold wire when spun."
 game.item.item.cangwu-vine.label,苍梧灵藤,Cangwu Spirit Vine
+game.item.item.canque-haiyin.description,封海之印缺失的一角。,A missing corner of the sea seal.
+game.item.item.canque-haiyin.label,残缺海印,Broken Sea Seal
+game.item.item.changming-yaosui.description,追忆·不夜王庭的稀有主材，可炼制法宝。,Rare artifact material from Everbright Court.
+game.item.item.changming-yaosui.label,长明妖髓,Everbright Marrow
+game.item.item.chaosheng-zao.description,逆潮渡出产的潮生藻。,Tide Algae from Countercurrent Ferry.
+game.item.item.chaosheng-zao.label,潮生藻,Tide Algae
+game.item.item.chaowen-jia.description,蟹壳上刻有潮汐涨落的纹路。,Tide marks cover the crab shell.
+game.item.item.chaowen-jia.label,潮纹甲,Tidal Shell
+game.item.item.chenbei-shi.description,鳐背石碑崩落的残角。,A fragment from the stele on a ray.
+game.item.item.chenbei-shi.label,沉碑石,Stele Stone
+game.item.item.chenxing-jingsha.description,沉星镜廊出产的沉星镜砂。,Star Mirror Sand from Sunken Star Gallery.
+game.item.item.chenxing-jingsha.label,沉星镜砂,Star Mirror Sand
+game.item.item.chihuo-sui.description,火螭心口经年不熄的焰髓。,A fire dragon carries this flame close to its heart.
+game.item.item.chihuo-sui.label,螭火髓,Fire Dragon Marrow
+game.item.item.chitan-yu.description,羽梗内仍藏一星窑火。,An ember still glows inside the quill.
+game.item.item.chitan-yu.label,赤炭羽,Ember Feather
 game.item.item.chixiao-feather.description,"灵隼遗翎带赤霞。
 赤霄灵隼褪落的修长灵羽，锋锐轻灵，隐含破风疾行之韵。","A spirit falcon's shed plume carries scarlet glow.
 A long crimson feather molted by the Crimson-Sky Falcon, light and sharp with wind-cleaving resonance."
@@ -4575,6 +4694,8 @@ game.item.item.demon-dan.description,"凶兽凝丹魄，煞纹隐血光。
 深山凶兽体内凝结而成的浑浊兽丹，表面隐现血色煞纹。","Fierce beasts condense a core; fiend runes glint with blood-light.
 A turbid beast orb formed inside deep-mountain predators, traced with faint crimson malice."
 game.item.item.demon-dan.label,妖丹,Demon Orb
+game.item.item.dengxin-teng.description,千灯市出产的灯芯藤。,Wick Vine from Thousand Lantern Market.
+game.item.item.dengxin-teng.label,灯芯藤,Wick Vine
 game.item.item.dingshen-incense.description,"幽香定神，百艺自通。
 技艺行动速度提高 30%，持续 300 秒，最多可同时使用 3 份。","Calming incense steadies the spirit and opens every craft.
 Increases technique action speed by 30% for 300 seconds; up to 3 portions can be used at once."
@@ -4587,6 +4708,26 @@ game.item.item.dragon-pearl.description,"沉潭锁剑魄，蛟珠蕴真元。
 雾隐剑魄温养百年而生的苍青宝珠，珠内剑意与泽水龙气交融吐纳，乃筑基重宝胚料。","Sunken pool locks sword-soul; flood-dragon pearl holds true Qi.
 A celadon pearl nurtured for a century by mist-veiled sword souls, fusing sword intent with marsh-dragon Qi—a prime Foundation-tier treasure."
 game.item.item.dragon-pearl.label,龙珠,Dragon Pearl
+game.item.item.duanjie-tong.description,追忆·古道断界的稀有主材，可炼制法宝。,Rare artifact material from Boundary Rift.
+game.item.item.duanjie-tong.label,断界铜,Rift Bronze
+game.item.item.duanlian-jin.description,斩断海锁后留下的金屑。,Gold flakes shed by a broken sea chain.
+game.item.item.duanlian-jin.label,断链金,Chain Gold
+game.item.item.fabao-bihuozhao.description,火系伤害减免增加 100 点，将自身燃烧化为甘露。,Gain 100 fire resistance points and convert Burning into Dew.
+game.item.item.fabao-bihuozhao.label,避火罩,Fire Ward
+game.item.item.fabao-dangmoling.description,开启时及其后每 3 秒响铃，为每位友方清除一个减益，驱散每位敌方一个增益。,"On activation and every 3 seconds, cleanse one debuff per ally and dispel one buff per enemy."
+game.item.item.fabao-dangmoling.label,荡魔铃,Demon Bell
+game.item.item.fabao-fantianyin.description,自身每消耗 1 点灵力，获得 1 点护盾。,Gain 1 shield per mana spent.
+game.item.item.fabao-fantianyin.label,翻天印,Heaven Seal
+game.item.item.fabao-sanshengjing.description,满灵时召出两具分身，仅以物攻和一半术攻作物理普攻。,"At full charge, summon two copies. Their physical attacks use physical attack plus half spell attack."
+game.item.item.fabao-sanshengjing.label,三生镜,Three Lives Mirror
+game.item.item.fabao-shixuefan.description,全场任意单位受伤时，恢复其实际气血损失的 10%。,Recover 10% of the actual HP lost whenever any unit takes damage.
+game.item.item.fabao-shixuefan.label,嗜血幡,Blood Banner
+game.item.item.fabao-wanjianxia.description,满灵时放出十二剑，每剑以物攻与三成术攻之和独立攻击。,"At full charge, launch twelve attacks using physical attack plus 30% spell attack."
+game.item.item.fabao-wanjianxia.label,万剑匣,Sword Casket
+game.item.item.fabao-xuanbingzhu.description,伤害转水，水系伤害增幅增加 30 点。水伤叠加减速，满五层后再叠即冰冻。,Convert damage to water and gain 30 water damage points. Water hits slow; another hit after five stacks freezes.
+game.item.item.fabao-xuanbingzhu.label,玄冰珠,Deep Ice Pearl
+game.item.item.fabao-zijinhulu.description,气血不足一半时，耗尽葫中灵力，化为等量护盾。,"Below half HP, spend all stored mana to gain an equal shield."
+game.item.item.fabao-zijinhulu.label,紫金葫芦,Violet Gold Gourd
 game.item.item.fentian-formation-disk.description,"离火倾穹焚八荒。
 每 5 秒消耗 4% 最大灵力，对敌方全体造成 120% 术法攻击 + 10% 最大灵力的火属性术法伤害，阵势持续 300 秒。","Fire pours from the heavens and burns the eight wilds.
 Every 5 seconds, consumes 4% of maximum Mana to deal Fire spell damage equal to 120% of Spell Attack + 10% of maximum Mana to all enemies; the formation lasts 300 seconds."
@@ -4607,6 +4748,8 @@ game.item.item.fragment.chain-strike.description,"剑势连绵，环环相扣。
 记录连绵发力法门的武道典籍，图谱招式如水银泻地。","Sword momentum flows unbroken, link after link.
 A martial tome recording continuous strike techniques, its diagrams flowing like quicksilver."
 game.item.item.fragment.chain-strike.label,《连环·残卷》,Chain Strike Fragment
+game.item.item.fragment.chenbeizhang.description,碑沉千丈底，掌落万山倾。,The stele sinks; mountains bow before an open palm.
+game.item.item.fragment.chenbeizhang.label,《沉碑掌残卷》,Sunken Stele Palm Fragment
 game.item.item.fragment.chengfeng-yuxu.description,"乘风破云霭，御虚步九霄。
 轻若鸿羽的残卷抄本，字迹飘逸如行云流水。","Ride the gale through mist and cloud, treading the void across the Nine Heavens.
 A feather-light scroll fragment whose calligraphy flows like drifting clouds."
@@ -4619,10 +4762,16 @@ game.item.item.fragment.feiyan-gong.description,"身轻如燕，踏雪无痕。
 羽绢抄录的轻身行气图，研读可御气轻身、踏草如飞。","Light as a swallow, leaving no trace upon the snow.
 A feather-silk chart of lightness Qi circulation, teaching one to skim over grass as if flying."
 game.item.item.fragment.feiyan-gong.label,《飞燕功·残卷》,Flying Swallow Art Fragment
+game.item.item.fragment.fenchaoshi.description,横刀一线，两岸潮分。,One stroke divides the tide.
+game.item.item.fragment.fenchaoshi.label,《分潮式残卷》,Parting Tide Fragment
+game.item.item.fragment.fenshenjue.description,以身为烛，照彻长宵。,The body burns like a candle through the long night.
+game.item.item.fragment.fenshenjue.label,《焚身诀残卷》,Burning Offering Fragment
 game.item.item.fragment.fenxue-gong.description,"燃血为薪，力可崩山。
 散发刺鼻血腥气的赤褐残卷，记载魔道燃血极意，代价惊人。","Burn blood as fuel; gain strength to topple peaks.
 A russet fragment reeking of iron, recording a demonic blood-burning secret art at a steep cost."
 game.item.item.fragment.fenxue-gong.label,《焚血功·残卷》,Blood-Burning Art Fragment
+game.item.item.fragment.fuhai.description,翻手覆悬海，印落万涛生。,A turn of the hand sends a thousand waves crashing down.
+game.item.item.fragment.fuhai.label,《覆海残卷》,Overturn the Sea Fragment
 game.item.item.fragment.fuyue.description,"身负千岳镇狂澜，来锋几重还几重。
 石刻拓印的半卷护体行气残篇，触手温厚沉实。","Bear a thousand peaks against the surging tide; every incoming edge rebounds in kind.
 A stone-rubbing half-scroll of defensive qi circulation, warm and weighty to the touch."
@@ -4635,6 +4784,8 @@ game.item.item.fragment.ganlu.description,"天降甘露，润物无声。
 以清水写就的道门符诀典籍，纸页间隐有露珠滚动不落。","Heaven sends sweet dew, nourishing all in silence.
 A Taoist talisman manual written in pure water, with dewdrops gliding across its pages."
 game.item.item.fragment.ganlu.label,《甘露·残卷》,Sweet Dew Fragment
+game.item.item.fragment.guilanyin.description,回澜结玉印，护得一舟轻。,A jade seal holds the breaking wave at bay.
+game.item.item.fragment.guilanyin.label,《归澜印残卷》,Returning Wave Seal Fragment
 game.item.item.fragment.guixu.description,"一念归虚绝尘机，万法符阵尽消弥。
 素帛抄录的残缺守心真言，墨色淡若烟岚。","One thought returns to void, severing worldly ties; all spells, talismans, and arrays dissolve to naught.
 An incomplete mantra copied on plain silk in ink as faint as drifting mist."
@@ -4647,6 +4798,8 @@ game.item.item.fragment.heavy-slash.description,"重剑无锋，大巧不工。
 古朴厚重的蓝皮线装册页，字迹苍劲凌厉，隐有破空刀意。","A heavy blade has no edge; supreme skill looks artless.
 A stout blue-bound booklet whose bold calligraphy hums with cleaving blade-intent."
 game.item.item.fragment.heavy-slash.label,《重斩·残卷》,Heavy Slash Fragment
+game.item.item.fragment.huanchaojia.description,寒潮生铁甲，双螯护渡人。,Two iron claws guard the cold crossing.
+game.item.item.fragment.huanchaojia.label,《唤潮甲残卷》,Summon Tide Crab Fragment
 game.item.item.fragment.huangting-jing.description,"黄庭内景守元和，气血绵长岁不老。
 古玉简残片上镌刻的黄庭诵文，温润生津。","Guard primordial harmony within the Yellow Court; vitality flows unbroken across the years.
 Verses of the Yellow Court inscribed on a broken ancient jade slip, radiating gentle warmth."
@@ -4659,10 +4812,14 @@ game.item.item.fragment.huoyan-fengbao.description,"烈风卷赤焰，炽火燃�
 五行火法上乘真解残卷，纸角焦灼犹存炽热火灵。","Fierce winds whirl scarlet flames, searing the three souls.
 A fragmented tome of supreme Five-Elements fire sorcery, its charred corners still radiating heat."
 game.item.item.fragment.huoyan-fengbao.label,《火焰风暴·残卷》,Flame Storm Fragment
+game.item.item.fragment.jieliuzhan.description,一剑截江去，千帆止半途。,A blade cuts the current and a thousand sails halt.
+game.item.item.fragment.jieliuzhan.label,《截流斩残卷》,Severing Current Fragment
 game.item.item.fragment.jinghong.description,"惊鸿照水掠寒芒，一息千锋未肯休。
 剑谱散落的一页剑势残图，字画间犹带迅疾剑风。","A startled swan skims cold water with icy gleam; a thousand strikes fall in a single breath.
 A stray diagram leaf from a sword manual that still hums with swift blade wind."
 game.item.item.fragment.jinghong.label,《惊鸿·残卷》,Startled Swan (Fragment)
+game.item.item.fragment.jingxijing.description,一息纳沧海，潮生丹府间。,The breath of an ocean stirs within the core.
+game.item.item.fragment.jingxijing.label,《鲸息经残卷》,Whale Breath Scripture Fragment
 game.item.item.fragment.jingzhe.description,"春雷初动惊蛰起，三道紫电落苍冥。
 雷击焦纸上残余的半篇引雷口诀，锋芒毕露。","Spring thunder stirs the Awakening of Insects; three violet bolts cleave the azure sky.
 Half an incantation for calling lightning left on scorched paper, brimming with sharp edge."
@@ -4675,6 +4832,8 @@ game.item.item.fragment.lianjing-huaqi-jue.description,"炼精化气，舍形求
 青玉简策编缀的古修遗典，记录舍弃肉身沉疴、精纯反哺修为之秘。","Refine essence into Qi; cast off form to seek truth.
 Ancient jade slips detailing how to shed mortal dross and distill pure essence into Cultivation."
 game.item.item.fragment.lianjing-huaqi-jue.label,《炼精化气诀·残卷》,Essence-Refining Art Fragment
+game.item.item.fragment.liejiahou.description,一声穿夜市，铜甲裂霜纹。,One cry through the night market cracks bronze like frost.
+game.item.item.fragment.liejiahou.label,《裂甲吼残卷》,Armor-Rending Roar Fragment
 game.item.item.fragment.lightning-attraction.description,"九霄雷落，万钧天威。
 紫绫包边的上乘雷法真经，通篇流转着纯正的九霄雷意。","Nine-Heavens thunder falls with ten-thousand-fold might.
 A purple-silk-edged thunder scripture pulsing with pure celestial lightning intent."
@@ -4683,6 +4842,8 @@ game.item.item.fragment.manniu-jin.description,"力蛮如牛，不尚机巧。
 粗粝兽皮缝制的刚猛力修图谱，专修纯粹肉身蛮力。","Fierce as a wild ox, scorning all petty tricks.
 A rugged beast-hide chart devoted to cultivating raw, unyielding physical strength."
 game.item.item.fragment.manniu-jin.label,《蛮牛劲·残卷》,Raging Ox Might Fragment
+game.item.item.fragment.mingmuzhou.description,灵符借日色，幽巷见秋毫。,A charm borrows sunlight to reveal the darkest alley.
+game.item.item.fragment.mingmuzhou.label,《明目咒残卷》,Clear Sight Fragment
 game.item.item.fragment.palm-lightning.description,"袖中掌起一声雷。
 以雷击木皮为封面的道门符诀典籍，字里行间隐有电芒跃动。","A clap of thunder rises from a sleeve-hidden palm.
 A Taoist talisman scripture bound in lightning-struck bark, sparks dancing between its lines."
@@ -4703,6 +4864,8 @@ game.item.item.fragment.qingxin-jue.description,"清心寡欲，灵台空明。
 素绢抄录的道门静心经卷，研读可洗涤心境杂念，专精术法。","Pure of heart, spare of desire; the spirit altar shines clear.
 A plain-silk Taoist scripture that washes away stray thoughts to sharpen spellcraft."
 game.item.item.fragment.qingxin-jue.label,《清心诀·残卷》,Clear-Heart Mantra Fragment
+game.item.item.fragment.sanhua.description,落英拂去千重障，回风又送一枝春。,Petals brush aside a thousand veils of mist.
+game.item.item.fragment.sanhua.label,《散华残卷》,Scattered Blossoms Fragment
 game.item.item.fragment.shangui-yao.description,"山鬼含睇笑，芳草降神膏。
 泛潮水痕浸润的古谱散章，墨色化作幽幽碧翠山林景。","The mountain spirit smiles demurely; fragrant herbs yield divine balm.
 Damp-stained pages of an old score whose ink blooms into lush emerald woodland scenes."
@@ -4755,10 +4918,16 @@ game.item.item.fragment.tuna-gong.description,"一呼一吸，气行周身。
 记录道家入门呼吸吐纳法门的旧绢册页，可调和经脉、固本培元。","One exhale, one inhale; Qi courses through the whole frame.
 An old silk booklet of introductory Taoist breathing exercises to harmonize meridians and steady one's root."
 game.item.item.fragment.tuna-gong.label,《吐纳功·残卷》,Breathing Art Fragment
+game.item.item.fragment.tunri.description,金乌吞日去，万里落流焰。,The golden crow swallows the sun and fire rains from the skies.
+game.item.item.fragment.tunri.label,《吞日残卷》,Sun Devourer Fragment
+game.item.item.fragment.weihaijue.description,余烬伏波底，星火煨沧溟。,Embers beneath the waves kindle the sea.
+game.item.item.fragment.weihaijue.label,《煨海诀残卷》,Smoldering Sea Fragment
 game.item.item.fragment.xiaozhoutian-gong.description,"气行任督，周天不息。
 金丝装订的正统道门心法，翻开隐有纯和清正的灵息周流。","Qi courses the Ren and Du channels in an endless micro-orbit.
 An orthodox Taoist Internal Art bound in gold thread, radiating pure, balanced spirit breath."
 game.item.item.fragment.xiaozhoutian-gong.label,《小周天功·残卷》,Microcosmic Orbit Art Fragment
+game.item.item.fragment.xuandengyin.description,灯悬长街上，万刃疾如风。,"A lantern rises, and a thousand blades race the wind."
+game.item.item.fragment.xuandengyin.label,《悬灯引残卷》,Guiding Lantern Fragment
 game.item.item.fragment.xuanyuan-yiqi-gong.description,"玄元一气，六合归真。
 玄门上乘筑基道书，采天地玄元始气以筑仙基，周天百骸形神兼修，无偏无颇。","Xuanyuan Primordial Qi unites the six directions in truth.
 A supreme Foundation-building scripture drawing primordial Qi to forge an immortal base in perfect balance."
@@ -4783,6 +4952,14 @@ game.item.item.fragment.zhanyu.description,"剑出寒玉碎，身随流云移。
 剑修一脉轻身斩玉秘传残页，墨痕如剑气斩玉而生。","Sword leaps, cold jade shatters; body drifts with flowing clouds.
 A sword-sect lightness fragment whose brushstrokes cleave the page like sword-Qi."
 game.item.item.fragment.zhanyu.label,《斩玉·残卷》,Jade-Cleaver Fragment
+game.item.item.fragment.zhaohaijue.description,明镜照沧海，狂澜渐息声。,The sea falls quiet before a bright mirror.
+game.item.item.fragment.zhaohaijue.label,《照海诀残卷》,Sea Illumination Fragment
+game.item.item.fragment.zhaoyejing.description,照夜明秋水，凝眸见隙光。,A glint in the dark reveals an opening.
+game.item.item.fragment.zhaoyejing.label,《照夜经残卷》,Nightwatch Scripture Fragment
+game.item.item.fragment.zhaoyingya.description,墨羽裁残照，金声破夜来。,Dark wings cut the twilight with a metallic cry.
+game.item.item.fragment.zhaoyingya.label,《唤影鸦残卷》,Summon Shadow Crow Fragment
+game.item.item.fragment.zhenhaijing.description,心如镇海石，风浪两难侵。,Stand like a stone against the sea.
+game.item.item.fragment.zhenhaijing.label,《镇海经残卷》,Sea Anchor Scripture Fragment
 game.item.item.fragment.zhuiyue.description,"一印唤得玄山倾，万钧坠落裂灵罡。
 半幅残缺的山岳印诀拓片，隐现崩岩碎石之势。","One seal summons a collapsing mountain peak; ten thousand tons shatter spiritual wards.
 A partial rubbing of a mountain-seal incantation echoing with shattering rock."
@@ -4791,10 +4968,14 @@ game.item.item.fragment.zhuoxin.description,"无火自燃肺，暗焰烙灵台�
 火咒秘卷残片，纸页中央焦黑却丝毫不损墨字。","Without fire, lungs burn; dark flames brand the spirit altar.
 A fire-curse fragment charred black at its center, yet every inked character remains intact."
 game.item.item.fragment.zhuoxin.label,《灼心·残卷》,Heart-Scorch Fragment
+game.item.item.fragment.zhuyingjue.description,追光逐影，剑饮残红。,A sword pursues the fading light and drinks the last red rays.
+game.item.item.fragment.zhuyingjue.label,《逐影诀残卷》,Shadow Pursuit Fragment
 game.item.item.fragment.ziwei-dongxuan.description,"紫微照灵台，洞玄御九天。
 星纹古纸上抄录的半卷洞玄法诀，字字生辉。","The Polar Star illuminates the Spirit Terrace; profound clarity commands the Nine Heavens.
 Half a spellcraft scroll transcribed on star-patterned paper, every character faintly luminous."
 game.item.item.fragment.ziwei-dongxuan.label,《紫微洞玄经·残卷》,Ziwei Profound Scripture (Fragment)
+game.item.item.fusang-zhi.description,衔日宫出产的扶桑枝。,Fusang Branch from Sunbearing Palace.
+game.item.item.fusang-zhi.label,扶桑枝,Fusang Branch
 game.item.item.ganwu.description,"百艺精进间凝就的道途灵光，系于己身，不可易手亦不可弃置。
 炼制逆命丹、筑基丹须消耗对应数值的感悟；亦可直接使用，按 1:1 转化为底蕴。","Sparks of Dao comprehension condensed while honing life arts—bound to your spirit, untradable and undiscardable.
 Required in matching amounts to refine Reverse-Fate Pills and Foundation Pills; can also be used directly to convert 1:1 into Foundation."
@@ -4837,18 +5018,28 @@ game.item.item.huangya-pill.description,"黄芽初生，生机绵绵。
 获得持续 30 秒的「黄芽丹·润脉」：每 5 秒恢复 450 点气血，伤害减免提高 28.6%。","Yellow sprouts rise, lifeblood ever-renewed.
 Grants «Yellow Sprout Pill: Meridian Nourishment» for 30 seconds: restores 450 HP every 5 seconds and increases damage reduction by 28.6%."
 game.item.item.huangya-pill.label,黄芽丹,Yellow-Sprout Pill
+game.item.item.huhuo-xin.description,穿过三层灯纱仍明亮的灯芯。,Bright through three layers of gauze.
+game.item.item.huhuo-xin.label,狐火芯,Foxfire Wick
 game.item.item.huiyuan-powder.description,"活血回元，立济危急。
 气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 300% 恢复气血。","Quicken blood and restore origin in immediate peril.
 Automatically used when HP is at or below 70%, instantly restoring HP equal to 300% of your current HP regeneration per 5 seconds."
 game.item.item.huiyuan-powder.label,回元散,Vitality-Restoring Powder
+game.item.item.huohuan-sha.description,赤陶海窑出产的火浣纱。,Fireproof Silk from Red Clay Kiln.
+game.item.item.huohuan-sha.label,火浣纱,Fireproof Silk
 game.item.item.jian-talisman.description,"饮血为引，符出剑鸣。
 消耗当前气血的 5%，对当前敌方目标造成 320% 物理攻击 + 20% 最大气血的金属性物理伤害。","Blood is the offering; the talisman rings forth as a sword.
 Consumes 5% of current HP to deal Metal physical damage equal to 320% of Physical Attack + 20% of maximum HP to the current enemy target."
 game.item.item.jian-talisman.label,血剑符,Blood-Sword Talisman
+game.item.item.jiaolei-zhu.description,镜中鲛人滴泪成珠。,A tear shed into a mirror has turned to pearl.
+game.item.item.jiaolei-zhu.label,鲛泪珠,Merfolk Pearl
 game.item.item.jingang-formation-disk.description,"赤铜铸阵如铜墙。
 全队护甲与法抗效果提高 25%，伤害减免提高 13%，持续 300 秒。","Copper cast into an array becomes an unbroken wall.
 For 300 seconds, the party gains 25% increased Armor and Magic Resistance effectiveness and 13% increased damage reduction."
 game.item.item.jingang-formation-disk.label,金刚阵盘,Vajra Formation Disk
+game.item.item.jinge-fen.description,落在水面便凝成薄镜的鳞粉。,These scales form a thin mirror on water.
+game.item.item.jinge-fen.label,镜蛾粉,Mirror Moth Dust
+game.item.item.jinggu-yu.description,鲸骨深处生出的温玉，贴耳可闻潮声。,Hold this warm jade to your ear to hear the tide.
+game.item.item.jinggu-yu.label,鲸骨玉,Whalebone Jade
 game.item.item.jingsha-talisman.description,"清辉涤晦，百煞自散。
 立即解除自身 1 个可驱散负面状态（优先解除当前层数最高者）。","Pure radiance scatters baleful miasma.
 Immediately removes 1 dispellable debuff from self (prioritizes the highest stack count)."
@@ -4857,6 +5048,10 @@ game.item.item.jingtao-talisman.description,"符起沧澜翻雪浪。
 对敌方全体造成 12% 最大灵力 + 130% 术法攻击的水属性术法伤害。","The talisman stirs gray waves into rolling white surf.
 Deals Water spell damage equal to 12% of maximum Mana + 130% of Spell Attack to all enemies."
 game.item.item.jingtao-talisman.label,惊涛符,Surging Tide Talisman
+game.item.item.jingxu-cao.description,倒悬鲸庭出产的鲸须草。,Whale Whisker Grass from Inverted Whale Court.
+game.item.item.jingxu-cao.label,鲸须草,Whale Whisker Grass
+game.item.item.jiri-zhusha.description,祭官以丹羽调成的赤砂。,Red pigment made from vermilion feathers.
+game.item.item.jiri-zhusha.label,祭日朱砂,Solar Cinnabar
 game.item.item.jiuzhuan-pill.description,"九转回春，绝处逢生。
 气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 600% 恢复气血。","Nine cycles refine the spirit, restoring life from ruin.
 Automatically used when HP is at or below 70%, instantly restoring HP equal to 600% of your current HP regeneration per 5 seconds."
@@ -4881,6 +5076,8 @@ game.item.item.mizong-formation-disk.description,"幻烟缥缈影难寻。
 全队闪避增加 10 点，闪避效果提高 30%，持续 300 秒。","Illusory mist drifts, and no shadow can be found.
 For 300 seconds, the party gains 10 Evasion and 30% increased evasion effectiveness."
 game.item.item.mizong-formation-disk.label,迷踪阵盘,Mist-Trace Formation Disk
+game.item.item.mo-ling.description,羽锋划过之处，影子齐齐断开。,Its edge cuts shadows.
+game.item.item.mo-ling.label,墨翎,Ink Feather
 game.item.item.monthly-card.description,"蕴含太初灵契的玄金月令，可于坊市自由流转。
 使用后开通或续期 30 天月卡特权：系统商店所有低价限购次数 +1、每日通过传书自动发放 100 流通功德、离线挂机上限提升至 72 小时；角色首次获得月卡额外获赠 1 次免费解锁形象机会（永久保留至使用）。","A mystic gold token inscribed with the Primordial Pact, freely tradable on the Market.
 Use to activate or extend Monthly Pass perks for 30 days: +1 daily purchase limit on all discounted Shop offers, 100 Unbound Merit delivered daily via missive, and a 72-hour offline idle cap. First activation on a character also grants 1 permanent Free Daoist Portrait Unlock."
@@ -4893,6 +5090,8 @@ game.item.item.ningqi-powder.description,"调气顺脉，吐纳归心。
 获得持续 30 秒的「凝气散·凝神」：每 5 秒恢复 48 点灵力，攻击速度提高 10%。","Qi settles and the pulse returns to stillness.
 Grants «Qi-Condensing Powder: Focus» for 30 seconds: restores 48 Mana every 5 seconds and increases attack speed by 10%."
 game.item.item.ningqi-powder.label,凝气散,Qi-Condensing Powder
+game.item.item.ningshuang-po.description,追忆·雾梦剑冢的稀有主材，可炼制法宝。,Rare artifact material from Mist Sword Tomb.
+game.item.item.ningshuang-po.label,凝霜魄,Frost Soul
 game.item.item.ningxue-grass.description,"幽谷凝气，叶脉含朱。
 生长在深山背阴处的暗红草药，叶脉如血丝交织，触之温润微凉。","Deep in shadowed valleys, crimson-veined leaves gather Qi.
 A dark red herb growing on shaded mountain slopes. Its veins intertwine like threads of blood, cool yet gentle to the touch."
@@ -4937,6 +5136,8 @@ game.item.item.qingming-wood.description,"百载沉泽木成青。
 浸泡雾梦大泽灵雾百年的苍青古木，木质致密泛玉泽，极善传导灵气。","A century in the marsh turns ancient timber jade-green.
 Dense ancient wood steeped in Wumeng Marsh's spirit mist, naturally lustrous and an exceptional qi conductor."
 game.item.item.qingming-wood.label,青冥沉木,Azure Nether Wood
+game.item.item.qingtong-liaoya.description,獒牙镀着一层夜青铜。,A mastiff fang coated in night bronze.
+game.item.item.qingtong-liaoya.label,青铜獠牙,Bronze Fang
 game.item.item.qingyun-secret-crystal.description,"追忆·青云古涧通关独占灵晶。
 自云海灵涧深脉凝结的澄澈青晶，灵韵醇厚，用于锻造「伥虎镇魂佩」或作为其强化保护材料。",Clear-exclusive crystal from Memory · Qingyun Gorge. Used to forge or protect enhancement of Chang Tiger Soul Pendant.
 game.item.item.qingyun-secret-crystal.label,青云秘晶,Qingyun Secret Crystal
@@ -4956,6 +5157,10 @@ game.item.item.reverse-fate-pill.description,"丹成可暂借一线天命。
 逆天改命时消耗 1 枚，底蕴消耗由 25% 降至 5%。","The finished pill borrows a single thread of heaven’s mandate.
 When defying fate to reroll Spiritual Roots, consume 1 pill to reduce the Foundation cost from 25% to 5%."
 game.item.item.reverse-fate-pill.label,逆命丹,Reverse-Fate Pill
+game.item.item.rijing-sha.description,望日台出产的日精砂。,Solar Sand from Sunwatch Terrace.
+game.item.item.rijing-sha.label,日精砂,Solar Sand
+game.item.item.rirong-cao.description,拾光滩出产的日绒草。,Sun Down Grass from Lightcatch Shoal.
+game.item.item.rirong-cao.label,日绒草,Sun Down Grass
 game.item.item.rock-fang.description,铁甲岩獠口中突出的灰白獠牙，质如岩石，沉重尖锐。,"A heavy, razor-sharp ash-white tusk jutting from an Iron-Plated Rock Boar, hard as solid stone."
 game.item.item.rock-fang.label,坚岩獠齿,Rock-Hard Tusk
 game.item.item.rough-wolf-hide.description,古道妖狼身上剥取的坚韧外皮，毛刺如针，抗风挡煞。,"Tough pelt flayed from an ancient-trail demon wolf. Bristling with needle-like fur, it turns aside wind and baleful Qi."
@@ -4984,6 +5189,8 @@ game.item.item.shunqi-pill.description,"丸转清凉顺气脉。
 获得持续 30 秒的「顺气丸·凝神」：每 5 秒恢复 24 点灵力，攻击速度提高 5%。","A cool pellet smooths the flow of Qi.
 Grants «Qi-Soothing Pill: Focus» for 30 seconds: restores 24 Mana every 5 seconds and increases attack speed by 5%."
 game.item.item.shunqi-pill.label,顺气丸,Qi-Smoothing Pill
+game.item.item.sisuo-tongfu.description,开合镇海巨锁的半枚铜符。,Half a token for the giant sea lock.
+game.item.item.sisuo-tongfu.label,司锁铜符,Bronze Lock Token
 game.item.item.soul-talisman.description,"朱砂斑驳符灵在。
 残破泛黄的古旧符纸，朱砂符印斑驳，仍隐有灵力回荡。","Faded cinnabar still holds a lingering spark of spirit.
 Tattered, yellowed talisman paper. Though its vermilion sigils are mottled with age, faint spiritual power still resonates within."
@@ -4999,6 +5206,8 @@ game.item.item.storage-bag.broken.description,"岁月磨蚀的低阶储物袋，
 使用后可尝试破除残余封禁，获取封存于其中的灵石、功德与珍稀机缘。","A low-grade storage pouch worn by the years, its mouth-seal frayed yet still holding a pocket space within.
 Use it to break the remaining seal and claim Spirit Stones, Merit, and rare fortunes."
 game.item.item.storage-bag.broken.label,破损的储物袋,Broken Storage Bag
+game.item.item.suijin-chi.description,拾辉鼠啃食金羽磨亮的小牙。,A tooth polished on golden feathers.
+game.item.item.suijin-chi.label,碎金齿,Gilded Tooth
 game.item.item.suiling-pill.description,"丹火裂灵，归元重开。
 已开过天门者服用后清空当前灵根、将逆天改命次数归零，并回到未开天门状态获得一次免费重抽机会（不改动境界与修为）。","Pill fire shatters the root to begin anew.
 For those who have opened Heaven's Gate: clears current Spiritual Roots, resets Defy Fate rerolls to 0, and returns to the unopened gate for one free reroll (Realm and Cultivation remain unchanged)."
@@ -5021,6 +5230,8 @@ game.item.item.tianlei-formation-disk.description,"雷殛隐阵方寸间。
 敌方受到伤害后有 20% 概率引动天雷，造成 50% 术法攻击 + 10 点木属性术法伤害；触发间隔 1 秒，每次触发消耗 1% 最大灵力，阵势每 5 秒消耗 1% 最大灵力，持续 300 秒。","Thunder hides within a palm-sized array.
 When an enemy takes damage, there is a 20% chance to call down lightning, dealing Wood spell damage equal to 50% of Spell Attack + 10; the effect can trigger once per second, each trigger consumes 1% of maximum Mana, the formation consumes another 1% maximum Mana every 5 seconds, and it lasts 300 seconds."
 game.item.item.tianlei-formation-disk.label,天雷阵盘,Heavenly Thunder Formation Disk
+game.item.item.tianshu-qipei.description,追忆·苍梧天枢的稀有主材，可炼制法宝。,Rare artifact material from Tianshu.
+game.item.item.tianshu-qipei.label,天枢器胚,Tianshu Blank
 game.item.item.tome.benglie.description,"碎罡撼坤舆，崩石裂九渊。
 记载以血催罡、自震护盾化作灭敌崩岩之凶悍体修杀招。","Shattered astral qi shakes the earth; collapsing stone rends the abyss.
 Records a fierce body-refining killer technique that fuels astral force with blood and detonates one's shield into crushing rock."
@@ -5033,6 +5244,8 @@ game.item.item.tome.chain-strike.description,"剑势连绵，环环相扣。
 记录连绵发力法门的武道典籍，图谱招式如水银泻地。","Sword momentum flows unbroken, link after link.
 A martial manual recording continuous force-emission techniques, its illustrated forms flowing like quicksilver."
 game.item.item.tome.chain-strike.label,《连环秘籍》,Chain Strike Tome
+game.item.item.tome.chenbeizhang.description,碑沉千丈底，掌落万山倾。,The stele sinks; mountains bow before an open palm.
+game.item.item.tome.chenbeizhang.label,《沉碑掌秘籍》,Sunken Stele Palm Manual
 game.item.item.tome.chengfeng-yuxu.description,"乘风破云霭，御虚步九霄。
 身法轻灵一脉筑基宝典，导引清风入脉、踏虚凌空。","Ride the gale through mist and cloud, treading the void across the Nine Heavens.
 A Foundation-tier agility scripture guiding pure wind qi through the meridians to stride upon empty air."
@@ -5045,10 +5258,16 @@ game.item.item.tome.feiyan-gong.description,"身轻如燕，踏雪无痕。
 羽绢抄录的轻身行气图，研读可御气轻身、踏草如飞。","Light as a swallow, treading snow without a trace.
 A lightness-skill scroll copied onto feathered silk. Studying it lets one ride Qi and skim over grass like flight."
 game.item.item.tome.feiyan-gong.label,《飞燕功秘籍》,Swallow-Step Tome
+game.item.item.tome.fenchaoshi.description,横刀一线，两岸潮分。,One stroke divides the tide.
+game.item.item.tome.fenchaoshi.label,《分潮式秘籍》,Parting Tide Manual
+game.item.item.tome.fenshenjue.description,以身为烛，照彻长宵。,The body burns like a candle through the long night.
+game.item.item.tome.fenshenjue.label,《焚身诀秘籍》,Burning Offering Manual
 game.item.item.tome.fenxue-gong.description,"燃血为薪，力可崩山。
 散发刺鼻血腥气的赤褐残卷，记载魔道燃血极意，代价惊人。","Burn blood as fuel to gain strength that topples mountains.
 A tattered russet scroll reeking of pungent blood, chronicling a demonic blood-burning art with a terrifying price."
 game.item.item.tome.fenxue-gong.label,《焚血功秘籍》,Bloodburn Tome
+game.item.item.tome.fuhai.description,翻手覆悬海，印落万涛生。,A turn of the hand sends a thousand waves crashing down.
+game.item.item.tome.fuhai.label,《覆海秘籍》,Overturn the Sea Manual
 game.item.item.tome.fuyue.description,"身负千岳镇狂澜，来锋几重还几重。
 厚土体修秘传反震法诀，字迹沉浑厚重如玄铁压纸。","Bear a thousand peaks against the surging tide; every incoming edge rebounds in kind.
 A secret earth-body counter-shock manual written in strokes as heavy as cold iron."
@@ -5061,6 +5280,8 @@ game.item.item.tome.ganlu.description,"天降甘露，润物无声。
 以清水写就的道门符诀典籍，纸页间隐有露珠滚动不落。","Heaven sends sweet dew to nourish all things in silence.
 A Daoist talismanic manual written with clear water; droplets seem to roll endlessly across its pages without ever falling."
 game.item.item.tome.ganlu.label,《甘露秘籍》,Sweet Dew Tome
+game.item.item.tome.guilanyin.description,回澜结玉印，护得一舟轻。,A jade seal holds the breaking wave at bay.
+game.item.item.tome.guilanyin.label,《归澜印秘籍》,Returning Wave Seal Manual
 game.item.item.tome.guixu.description,"一念归虚绝尘机，万法符阵尽消弥。
 古墟道统秘藏的空明守心奇诀，寥寥数语直指万法虚无。","One thought returns to void, severing worldly ties; all spells, talismans, and arrays dissolve to naught.
 An arcane defensive mind-art preserved in ancient ruins; a few terse lines point straight to absolute stillness."
@@ -5073,6 +5294,8 @@ game.item.item.tome.heavy-slash.description,"重剑无锋，大巧不工。
 古朴厚重的蓝皮线装册页，字迹苍劲凌厉，隐有破空刀意。","A heavy blade needs no edge; great skill appears artless.
 An ancient, thread-bound blue volume whose vigorous, razor-sharp calligraphy radiates cutting intent."
 game.item.item.tome.heavy-slash.label,《重斩秘籍》,Heavy Slash Tome
+game.item.item.tome.huanchaojia.description,寒潮生铁甲，双螯护渡人。,Two iron claws guard the cold crossing.
+game.item.item.tome.huanchaojia.label,《唤潮甲秘籍》,Summon Tide Crab Manual
 game.item.item.tome.huangting-jing.description,"黄庭内景守元和，气血绵长岁不老。
 道藏内景养气正典，温养脏腑经脉，生机绵延不绝。","Guard primordial harmony within the Yellow Court; vitality flows unbroken across the years.
 An orthodox Daoist canon of inner nourishment, gently strengthening viscera and meridians for boundless endurance."
@@ -5085,10 +5308,14 @@ game.item.item.tome.huoyan-fengbao.description,"烈风卷赤焰，炽火燃三�
 五行火法上乘真解，教人汇狂飙与真火为一，焚尽群魔之躯壳与魂魄。","Fierce gales whip crimson flames, burning body and three souls alike.
 A supreme Five-Elements fire treatise teaching how to fuse howling tempests with true fire to incinerate hordes of demons."
 game.item.item.tome.huoyan-fengbao.label,《火焰风暴秘籍》,Flame Storm Tome
+game.item.item.tome.jieliuzhan.description,一剑截江去，千帆止半途。,A blade cuts the current and a thousand sails halt.
+game.item.item.tome.jieliuzhan.label,《截流斩秘籍》,Severing Current Manual
 game.item.item.tome.jinghong.description,"惊鸿照水掠寒芒，一息千锋未肯休。
 古剑宗失传快剑身法图谱，墨迹凌厉如划风电掣。","A startled swan skims cold water with icy gleam; a thousand strikes fall in a single breath.
 A lost rapid-sword treatise of an ancient sword sect, inked in strokes sharp as wind and lightning."
 game.item.item.tome.jinghong.label,《惊鸿秘籍》,Startled Swan Manual
+game.item.item.tome.jingxijing.description,一息纳沧海，潮生丹府间。,The breath of an ocean stirs within the core.
+game.item.item.tome.jingxijing.label,《鲸息经秘籍》,Whale Breath Scripture Manual
 game.item.item.tome.jingzhe.description,"春雷初动惊蛰起，三道紫电落苍冥。
 紫檀木匣封存的木行雷法总纲，隐隐有细微电芒游走。","Spring thunder stirs the Awakening of Insects; three violet bolts cleave the azure sky.
 A wood-lightning compendium sealed in a sandalwood box, faintly crackling with stray electric sparks."
@@ -5101,6 +5328,8 @@ game.item.item.tome.lianjing-huaqi-jue.description,"炼精化气，舍形求真�
 青玉简策编缀的古修遗典，记录舍弃肉身沉疴、精纯反哺修为之秘。","Refine essence into Qi; shed the mortal husk to seek truth.
 An ancient cultivator's legacy bound in green jade slips, revealing the secret of purging bodily dross to feed pure Cultivation."
 game.item.item.tome.lianjing-huaqi-jue.label,《炼精化气诀秘籍》,Essence-Refining Qi Tome
+game.item.item.tome.liejiahou.description,一声穿夜市，铜甲裂霜纹。,One cry through the night market cracks bronze like frost.
+game.item.item.tome.liejiahou.label,《裂甲吼秘籍》,Armor-Rending Roar Manual
 game.item.item.tome.lightning-attraction.description,"九霄雷落，万钧天威。
 紫绫包边的上乘雷法真经，通篇流转着纯正的九霄雷意。","Nine-heavens lightning descends with ten-thousand-fold majesty.
 A supreme thunder-law scripture trimmed in purple silk, humming throughout with pure celestial lightning."
@@ -5109,6 +5338,8 @@ game.item.item.tome.manniu-jin.description,"力蛮如牛，不尚机巧。
 粗粝兽皮缝制的刚猛力修图谱，专修纯粹肉身蛮力。","Brute strength like a raging bull, scorning petty tricks.
 A fierce body-cultivation manual stitched from coarse beast hide, dedicated to forging pure physical might."
 game.item.item.tome.manniu-jin.label,《蛮牛劲秘籍》,Raging Bull Tome
+game.item.item.tome.mingmuzhou.description,灵符借日色，幽巷见秋毫。,A charm borrows sunlight to reveal the darkest alley.
+game.item.item.tome.mingmuzhou.label,《明目咒秘籍》,Clear Sight Manual
 game.item.item.tome.palm-lightning.description,"袖中掌起一声雷。
 以雷击木皮为封面的道门符诀典籍，字里行间隐有电芒跃动。","A clap of thunder erupts from a hidden sleeve.
 A Daoist talismanic text bound in lightning-struck bark, with sparks dancing between the lines."
@@ -5129,6 +5360,8 @@ game.item.item.tome.qingxin-jue.description,"清心寡欲，灵台空明。
 素绢抄录的道门静心经卷，研读可洗涤心境杂念，专精术法。","Quiet the heart and desires until the spirit platform shines clear.
 A Daoist meditation scripture copied on plain silk, washing away distracting thoughts to sharpen Spell mastery."
 game.item.item.tome.qingxin-jue.label,《清心诀秘籍》,Heart-Clearing Tome
+game.item.item.tome.sanhua.description,落英拂去千重障，回风又送一枝春。,Petals brush aside a thousand veils of mist.
+game.item.item.tome.sanhua.label,《散华秘籍》,Scattered Blossoms Manual
 game.item.item.tome.shangui-yao.description,"山鬼含睇笑，芳草降神膏。
 符箓派古传群疗祝由典籍，以长歌引众泽甘露齐润四野众修。","The mountain spirit smiles among fragrant herbs, sending down divine balm.
 An ancient talisman-sect healing chant that calls sweet dew across the field to mend all allies together."
@@ -5181,10 +5414,16 @@ game.item.item.tome.tuna-gong.description,"一呼一吸，气行周身。
 记录道家入门呼吸吐纳法门的旧绢册页，可调和经脉、固本培元。","Inhale and exhale; Qi courses through the entire frame.
 An old silk booklet of introductory Daoist breathing exercises to harmonize meridians and consolidate one's foundation."
 game.item.item.tome.tuna-gong.label,《吐纳功秘籍》,Breathing Art Tome
+game.item.item.tome.tunri.description,金乌吞日去，万里落流焰。,The golden crow swallows the sun and fire rains from the skies.
+game.item.item.tome.tunri.label,《吞日秘籍》,Sun Devourer Manual
+game.item.item.tome.weihaijue.description,余烬伏波底，星火煨沧溟。,Embers beneath the waves kindle the sea.
+game.item.item.tome.weihaijue.label,《煨海诀秘籍》,Smoldering Sea Manual
 game.item.item.tome.xiaozhoutian-gong.description,"气行任督，周天不息。
 金丝装订的正统道门心法，翻开隐有纯和清正的灵息周流。","Qi cycles through Ren and Du vessels in an unbroken circuit.
 An orthodox Daoist Internal Art bound in gold thread, radiating a pure, steady flow of spirit breath."
 game.item.item.tome.xiaozhoutian-gong.label,《小周天功秘籍》,Minor Circulation Tome
+game.item.item.tome.xuandengyin.description,灯悬长街上，万刃疾如风。,"A lantern rises, and a thousand blades race the wind."
+game.item.item.tome.xuandengyin.label,《悬灯引秘籍》,Guiding Lantern Manual
 game.item.item.tome.xuanyuan-yiqi-gong.description,"玄元一气，六合归真。
 玄门上乘筑基道书，采天地玄元始气以筑仙基，周天百骸形神兼修，无偏无颇。","One primordial breath unites the six harmonies in truth.
 A supreme Foundation-building Daoist scripture that draws primordial heaven-earth Qi to forge an immortal base, cultivating body and spirit in perfect balance."
@@ -5209,6 +5448,14 @@ game.item.item.tome.zhanyu.description,"剑出寒玉碎，身随流云移。
 剑修一脉轻身斩玉秘传剑谱，更载御风踏云、一剑横扫群敌之法。","Cold jade shatters at the sword's edge; the body drifts like flowing clouds.
 An agile sword-sect manual teaching how to ride the wind and sweep through hordes of enemies in a single stroke."
 game.item.item.tome.zhanyu.label,《斩玉秘籍》,Jade-Cleaving Tome
+game.item.item.tome.zhaohaijue.description,明镜照沧海，狂澜渐息声。,The sea falls quiet before a bright mirror.
+game.item.item.tome.zhaohaijue.label,《照海诀秘籍》,Sea Illumination Manual
+game.item.item.tome.zhaoyejing.description,照夜明秋水，凝眸见隙光。,A glint in the dark reveals an opening.
+game.item.item.tome.zhaoyejing.label,《照夜经秘籍》,Nightwatch Scripture Manual
+game.item.item.tome.zhaoyingya.description,墨羽裁残照，金声破夜来。,Dark wings cut the twilight with a metallic cry.
+game.item.item.tome.zhaoyingya.label,《唤影鸦秘籍》,Summon Shadow Crow Manual
+game.item.item.tome.zhenhaijing.description,心如镇海石，风浪两难侵。,Stand like a stone against the sea.
+game.item.item.tome.zhenhaijing.label,《镇海经秘籍》,Sea Anchor Scripture Manual
 game.item.item.tome.zhuiyue.description,"一印唤得玄山倾，万钧坠落裂灵罡。
 苍梧古修召山镇敌之土行秘法，封皮沾染古玉尘辉。","One seal summons a collapsing mountain peak; ten thousand tons shatter spiritual wards.
 An earth-element mountain-summoning art of ancient Cangwu cultivators, dusted with old jade powder."
@@ -5217,6 +5464,8 @@ game.item.item.tome.zhuoxin.description,"无火自燃肺，暗焰烙灵台。
 毒火道门绝学总纲，舍弃表皮灼伤转而直击心脉种下深重燃烧业火。","Lungs ignite without flame; dark fire brands the spirit platform.
 A forbidden venom-fire canon that foregoes surface burns to plant deep, consuming karmic fire directly within the heart-meridian."
 game.item.item.tome.zhuoxin.label,《灼心秘籍》,Heartburn Tome
+game.item.item.tome.zhuyingjue.description,追光逐影，剑饮残红。,A sword pursues the fading light and drinks the last red rays.
+game.item.item.tome.zhuyingjue.label,《逐影诀秘籍》,Shadow Pursuit Manual
 game.item.item.tome.ziwei-dongxuan.description,"紫微照灵台，洞玄御九天。
 玄门正宗筑基术法心经，引紫微星气澄明神识、通达经脉。","The Polar Star illuminates the Spirit Terrace; profound clarity commands the Nine Heavens.
 An orthodox Foundation spellcraft scripture drawing Polar Star qi to clarify spirit sense and widen meridians."
@@ -5238,10 +5487,18 @@ game.item.item.wuling-grass.label,雾灵草,Mist-Spirit Grass
 game.item.item.wumeng-sword-soul.description,"追忆·雾梦剑冢通关独占天品奇珍。
 沉潭千载古剑剑意汇聚凝结而成的青冥剑魄石，寒锋凛然，用于锻造「雾隐青冥剑」或作为其强化保护材料。",Clear-exclusive stone from Memory · Wumeng Sword Tomb. Used to forge or protect enhancement of Wuyin Azure Spirit Sword.
 game.item.item.wumeng-sword-soul.label,剑冢凝魄石,Wumeng Sword Soul Stone
+game.item.item.wuying-tai.description,无影巷出产的无影苔。,Shadowless Moss from Shadowless Alley.
+game.item.item.wuying-tai.label,无影苔,Shadowless Moss
+game.item.item.wuying-wei.description,白尾如雪，烛下不见影子。,White as snow and shadowless in candlelight.
+game.item.item.wuying-wei.label,无影尾,Shadowless Tail
+game.item.item.xianri-hui.description,喙尖仍衔一线白昼。,Its tip holds a sliver of daylight.
+game.item.item.xianri-hui.label,衔日喙,Sunbearing Beak
 game.item.item.xuandun-talisman.description,"玄纹凝罡护周身。
 获得相当于 20% 最大气血的护盾。","Profound runes condense into warded light.
 Grants a shield equal to 20% of maximum HP."
 game.item.item.xuandun-talisman.label,玄盾符,Xuan-Shield Talisman
+game.item.item.xuanhai-yu.description,追忆·悬海印宫中留存的奇珍，可分解为蕴灵石。,A treasure from the Hanging Sea Palace. Refine it into spirit stones.
+game.item.item.xuanhai-yu.label,悬海玉,Hanging Sea Jade
 game.item.item.xuanjia-shell.description,"石傀遗甲厚如岩。
 玄甲石傀崩碎后遗留的厚重玄石甲片，坚硬致密，可嵌合护具要害。","Stone golem armor plates thick as bedrock.
 Dense dark-stone carapace plates left by shattered Dark-Shell Golems, ideal for reinforcing heavy armor."
@@ -5278,6 +5535,10 @@ game.item.item.xumai-balm.description,"续筋接脉，生机勃发。
 气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 400% 恢复气血。","Mends sinews and vessels with surging vitality.
 Automatically used when HP is at or below 70%, instantly restoring HP equal to 400% of your current HP regeneration per 5 seconds."
 game.item.item.xumai-balm.label,续脉膏,Meridian-Mending Balm
+game.item.item.ye-qingtong.description,巡夜长街出产的夜青铜。,Night Bronze from Nightwatch Street.
+game.item.item.ye-qingtong.label,夜青铜,Night Bronze
+game.item.item.yexun-ling.description,铜面军交班时所用的灯形令牌。,A lantern token passed between guards.
+game.item.item.yexun-ling.label,夜巡令,Night Patrol Token
 game.item.item.yinlingsong-wood.description,"绝壁生苍松，引风聚灵韵。
 扎根于绝壁云海间的苍劲古松，松针苍翠，自生引聚清风灵韵之势。","A gnarled pine clinging to sheer cliffs gathers wind and spirit aura.
 A weathered pine rooted amid cliffside cloud-seas, its evergreen needles naturally drawing pure breezes and spiritual essence."
@@ -5292,6 +5553,10 @@ Increases cultivation gains by 70% for 300 seconds."
 game.item.item.yunling-pill.label,蕴灵丹,Spirit-Nurturing Pill
 game.item.item.yunling-stone.description,秘法逆转奇珍异材所凝的温润灵石，内蕴精纯灵韵，可留待后用。,"A warm spirit stone condensed by reversing rare treasures via secret arts, brimming with pure spiritual essence for future use."
 game.item.item.yunling-stone.label,蕴灵石,Yunling Stone
+game.item.item.zhaoying-sha.description,追忆·星陨古墟的稀有主材，可炼制法宝。,Rare artifact material from Starfall Ruins.
+game.item.item.zhaoying-sha.label,照影砂,Reflection Sand
+game.item.item.zhenhai-xuantie.description,镇海锁台出产的镇海玄铁。,Sea Anchor Iron from Sea Chain Platform.
+game.item.item.zhenhai-xuantie.label,镇海玄铁,Sea Anchor Iron
 game.item.item.zhenling-sand.description,"寒铁凝玄砂，镇器固灵胎。
 强化成功率提高 7%，持续 300 秒；同类辅料效果不可叠加。","Cold iron condenses to profound sand, steadying the vessel’s spirit.
 Increases enhancement success rate by 7% for 300 seconds; effects of the same adjuvant type do not stack."
@@ -5429,6 +5694,8 @@ game.itemUsages.zhujiPillUseDesc,在储物袋直接批量服用，每枚立即�
 game.itemUsages.zhujiPillUseTitle,直接服用获得底蕴,Consume for Foundation
 game.itemUsages.zongmenLingpaiDesc,在「同道 → 宗门」中用于创建宗门，或将本宗驻地迁移至新的世界挂靠地点。,Used under Social -> Sect to found a new Sect or relocate your Sect Grounds to another world anchor.
 game.itemUsages.zongmenLingpaiTitle,开宗立派与驻地迁移,Sect Founding & Grounds Relocation
+game.map.map.buye-yaodu.description,悬海退潮，灯城显影。群妖拆金羽为灯芯，家家提灯入宫缴纳日税。,"As the tide recedes, demons carry lanterns lit by golden feathers to pay the sun tax."
+game.map.map.buye-yaodu.name,不夜妖都,Everbright Demon City
 game.map.map.cangwu-ruins.description,位于剑冢沉潭极北的上古宗门遗墟（修仙五图）。云雾散尽后现出巍峨玉阶、玄玉深矿与断霄古殿，筑基中后期乃至半步金丹修士方能深入探微。,"Ancient sect ruins far north of the Sword Tomb Abyss (Region 5). Beyond parting clouds stand towering jade steps, deep Xuan-Jade mines, and the Thunder Hall—a realm only mid-to-late Foundation and Half-Step Golden Core cultivators dare explore."
 game.map.map.cangwu-ruins.name,苍梧玄墟,Cangwu Xuan Ruins
 game.map.map.qingyun-mountains.description,青云宗庇护之下的入门修真福地。山脚炊烟、清溪灵草，山道茶肆坊市，山顶绝顶草庐俯瞰红尘茫茫云海。,"An introductory cultivation sanctuary sheltered by the Qingyun Sect. Cooking smoke curls at the foothills, spirit herbs line clear brooks, tea stalls and markets dot the mountain path, and a thatched hut at the summit overlooks a boundless sea of clouds."
@@ -5439,37 +5706,57 @@ game.map.map.starfall-domain.description,天穹被天外陨星撕裂的狂暴异
 game.map.map.starfall-domain.name,星陨异境,Starfall Domain
 game.map.map.wumeng-marsh.description,位于畸木焦林以北的茫茫泽国（修仙四图）。终年迷雾锁津、瘴水纵横，练气后期乃至半步筑基方能立足其中，泽底沉睡着寒潭凶鳄、九首妖禽与上古剑魄。,"A vast mire north of the Scorched Twistwood (Realm IV). Year-round fog locks the waterways and miasma crisscrosses the fens; only Late Qi Refining or Half-Step Foundation cultivators can survive here, where Abyssal Black Crocs, Nine-Headed Guiche, and ancient sword wraiths slumber."
 game.map.map.wumeng-marsh.name,雾梦泽,Wumeng Marsh
+game.map.map.xuanhai-tianguan.description,天枢以北，悬海倒覆。逆潮分作两岸，又在鲸庭交汇。,North of Tianshu the sea hangs upside down. Its currents part and reunite at Whale Court.
+game.map.map.xuanhai-tianguan.name,悬海天关,Hanging Sea Pass
 game.monster.enemy.abyss-black-croc.name,寒潭玄鳄,Abyssal Black Croc
 game.monster.enemy.ancient-hall-spirit.name,古殿残灵,Ancient Hall Spirit
 game.monster.enemy.armored-bear.name,铁甲熊,Iron-Clad Bear
+game.monster.enemy.baiwei-qieyingjun.name,白尾窃影君,White-Tailed Shade Thief
+game.monster.enemy.baojing-jiaoren.name,抱镜鲛人,Mirror Merfolk
 game.monster.enemy.blade-corpse.name,残刃尸煞,Broken-Blade Corpse
+game.monster.enemy.cangming-yinzhu.name,沧溟印主,Ocean Seal Keeper
 game.monster.enemy.chang-tiger.name,伥虎,Chang-Haunted Tiger
+game.monster.enemy.chaojia-xie.name,潮甲蟹,Tide Crab
 game.monster.enemy.chixiao-falcon.name,赤霄灵隼,Crimson-Sky Falcon
 game.monster.enemy.crimson-thorn-lizard.name,赤鳞棘蜥,Crimson-Scale Thorn Lizard
+game.monster.enemy.danyao-huochi.name,丹窑火螭,Kilnfire Dragon
+game.monster.enemy.danyu-jiguan.name,丹羽祭官,Vermilion Priest
 game.monster.enemy.demon-ape.name,魔猿,Demon Ape
 game.monster.enemy.demonized-rabbit.name,魔化野兔,Demonized Hare
 game.monster.enemy.fallen-devil-priest.name,坠魔祭司,Fallen Devil Priest
 game.monster.enemy.falling-star-beast.name,坠星兽,Starfall Beast
 game.monster.enemy.fire-spirit.name,火灵,Fire Spirit
+game.monster.enemy.fuyue-jing.name,负岳鲸,Mountain Whale
 game.monster.enemy.golden-ape-boss.name,撼地金背猿,Earthshaker Goldback Ape
 game.monster.enemy.green-wolf.name,青脊妖狼,Azure-Ridge Demon Wolf
 game.monster.enemy.iron-boar.name,铁甲岩獠,Iron-Plated Rock Boar
+game.monster.enemy.jianying-ya.name,剪影鸦,Shadowcutter Crow
 game.monster.enemy.jiuxiao-thunder-puppet.name,九霄雷傀,Nine-Heavens Thunder Puppet
 game.monster.enemy.leiyan-qilin.name,雷炎麒麟,Thunderflame Qilin
+game.monster.enemy.liuli-jinge.name,琉璃镜蛾,Glass Mirror Moth
 game.monster.enemy.marsh-water-puppet.name,泽泥水傀,Mire Water Puppet
 game.monster.enemy.mist-sword-wraith.name,雾隐剑魄,Mist-Veiled Sword Wraith
 game.monster.enemy.nine-head-guiche.name,九首鬼车,Nine-Headed Guiche
 game.monster.enemy.plunder-cultivator.name,掠灵邪修,Qi-Plundering Rogue
 game.monster.enemy.rift-wolf.name,裂齿妖狼,Split-Fang Demon Wolf
+game.monster.enemy.shihui-shu.name,拾辉鼠,Gleam Rat
+game.monster.enemy.sisuo-lishi.name,司锁力士,Lock Warden
 game.monster.enemy.star-flame-crow.name,星屑火鸦,Stardust Fire Crow
+game.monster.enemy.suohai-jianyong.name,锁海剑俑,Sea Chain Guardian
 game.monster.enemy.tide-spirit.name,潮汐之灵,Tide Spirit
+game.monster.enemy.tongmian-ao.name,铜面獒,Bronze Mask Mastiff
+game.monster.enemy.tuobei-yao.name,驮碑鳐,Steleback Ray
 game.monster.enemy.venom-flame-toad.name,毒火游泽蛙,Venom-Flame Marsh Toad
 game.monster.enemy.water-spirit.name,水灵,Water Spirit
 game.monster.enemy.wood-spirit.name,木灵,Wood Spirit
+game.monster.enemy.xianri-jinwu.name,衔日金乌,Sunbearing Crow
+game.monster.enemy.xiantan-ya.name,衔炭鸦,Ember Crow
 game.monster.enemy.xuanjia-golem.name,玄甲石傀,Dark-Shell Golem
 game.monster.enemy.xuanyu-mountain-beast.name,玄玉镇山兽,Xuan-Jade Mountain Beast
 game.monster.enemy.xuanyuan-remnant.name,玄元残魄,Xuanyuan Remnant Soul
+game.monster.enemy.zhangdeng-hu.name,掌灯狐,Lantern Fox
 game.monster.enemy.zhenxu-guardian.name,镇墟玄傀,Ruin-Quelling Guardian
+game.monster.enemy.zhideng-xiaowei.name,执灯校尉,Lantern Captain
 game.node.node.astral-rift.description,天空撕裂出幽紫裂痕的界域边缘，罡风呼啸，是踏入星陨异境的起点。,A domain edge where violet tears split the sky and astral gales howl—the threshold into Starfall Domain.
 game.node.node.astral-rift.name,裂天界隙,Sky-Rending Rift
 game.node.node.blood-pool.description,地脉煞气汇聚而成的污血潭，掠灵邪修与嗜血妖物在此祭炼魔煞法器。,A stagnant pool of blood where ley-line malice converges; Qi-Plundering Rogues and bloodthirsty fiends refine demonic artifacts here.
@@ -5480,12 +5767,20 @@ game.node.node.boundary-pass.description,矗立在古道尽头的高大古关隘
 game.node.node.boundary-pass.name,断界古关,Boundary-Rift Pass
 game.node.node.carrion-tomb.description,古修残骨与腐朽道袍堆叠之地，死气深重，吸纳死气伴生的伴灵花在此妖艳绽放。,"A mound of ancient cultivator bones and rotting Daoist robes steeped in deathly Qi, where Spirit-Companion Blossoms bloom in eerie splendor."
 game.node.node.carrion-tomb.name,腐生古冢,Carrion Tomb
+game.node.node.chenxing-jinglang.description,廊柱只余水下倒影，鲛人抱镜而歌，镜蛾绕梁不散。,Merfolk sing in the submerged gallery as moths circle overhead.
+game.node.node.chenxing-jinglang.name,沉星镜廊,Sunken Star Gallery
+game.node.node.chitao-haiyao.description,海底窑火不熄，衔炭鸦将火种送入螭巢。,Crows feed the blazing kiln beneath the sea.
+game.node.node.chitao-haiyao.name,赤陶海窑,Red Clay Kiln
 game.node.node.cloud-gate.description,白玉石牌坊高耸入云，连接凡尘与仙门，宗门守山灵兽护佑试炼。,"A soaring white-jade archway bridging the mortal world and the immortal sect, watched over by guardian spirit beasts."
 game.node.node.cloud-gate.name,青云山门,Qingyun Mountain Gate
 game.node.node.cloud-peak.description,青云仙山极巅之所，没入茫茫云海之上。老道闲坐崖边抚琴观云，俯瞰人间万家灯火。,"The utmost summit of Qingyun Immortal Mountain, rising above the boundless sea of clouds. An old Daoist sits by the cliffside strumming his zither and watching the mortal lights below."
 game.node.node.cloud-peak.name,云巅草庐,Cloud-Peak Thatched Hut
+game.node.node.daoxuan-jingting.description,倒悬的巨鲸驮着山岳，鲸骨之间遍生灵草。东方水面隐现不夜城。,Herbs bloom on the back of a suspended whale. A bright city shimmers to the east.
+game.node.node.daoxuan-jingting.name,倒悬鲸庭,Inverted Whale Court
 game.node.node.duanxiao-hall.description,悬于东崖之上的残破宗门正殿，檐角雷纹犹存，古殿残灵与裹挟紫电的九霄雷傀在殿柱间游弋。,A ruined grand sect hall perched atop the eastern cliff; thunder motifs still adorn its eaves while Ancient Hall Spirits and violet-sparking Thunder Puppets prowl its pillars.
 game.node.node.duanxiao-hall.name,断霄古殿,Thunder-Cleaving Hall
+game.node.node.fenghai-yan.description,海眼深处滴水不存。抬头望去，整片海底尽是印文。,No water reaches the deep eye. Overhead the seabed is etched with seals.
+game.node.node.fenghai-yan.name,封海眼,Sealed Sea Eye
 game.node.node.fenlei-linxu.description,苍梧玄墟云海深处被雷火结界遮蔽的太古祥瑞之地，焦土上雷炎交织，唯神识深厚者方能洞见雷炎麒麟的栖息之所。,"An ancient auspicious land hidden deep in the clouds of Cangwu Ruins behind a thunderfire barrier. Thunder and flame intertwine over the scorched earth, and only those with profound Spiritual Sense can glimpse the Thunderflame Qilin's lair."
 game.node.node.fenlei-linxu.name,焚雷麟墟,Thunderfire Qilin Ruins
 game.node.node.fluorite-abyss.description,裂谷深处散发着幽绿荧光与滚烫地热的矿脉，伴生有高温赤铜矿石。,"A geothermal chasm glowing with eerie green fluorite and searing heat, rich in high-temperature crimson copper veins."
@@ -5498,16 +5793,22 @@ game.node.node.mist-edge.description,从畸木焦林北出后踏入沼泽外围�
 game.node.node.mist-edge.name,泽畔荒径,Mire-Edge Wild Path
 game.node.node.mist-heart.description,雾梦泽腹地深处，白雾浓如棉絮且隐见乙木风雷，九首鬼车盘旋枯枝之间厉声长啼。,"Deep within Wumeng Marsh, fog hangs thick as cotton amid crackling Wood-aligned wind and thunder, while Nine-Headed Guiche circle the dead branches screaming."
 game.node.node.mist-heart.name,迷雾泽心,Heart of the Mist
+game.node.node.nichao-du.description,渡船倒挂栈桥下，潮甲蟹沿倒流的海水攀上船舷。,Boats hang beneath the pier and crabs climb aboard against the tide.
+game.node.node.nichao-du.name,逆潮渡,Countercurrent Ferry
 game.node.node.peach-forest.description,阳坡之上漫山桃花盛开，古桃木枝干苍劲，蕴含微弱纯阳灵气。,Sunlit slopes blanketed in peach blossoms. Ancient peach trees with gnarled boughs carry a faint aura of pure Yang.
 game.node.node.peach-forest.name,落霞桃林,Sunset Peach Grove
 game.node.node.pine-plank.description,依绝壁悬崖开凿的狭长木石栈道，外侧古松苍劲盘根，山风呼啸，常有敏捷妖狼自松林间出没伏击。,"A narrow timber-and-stone plankway carved into sheer cliffs, flanked by gnarled pines and howling mountain winds where agile demon wolves lie in ambush."
 game.node.node.pine-plank.name,古松栈道,Ancient Pine Plankway
+game.node.node.qiandeng-shi.description,狐商隔着灯幕裁剪日光，一寸正午换三更月色。,Fox merchants trade an inch of noon for the midnight moon.
+game.node.node.qiandeng-shi.name,千灯市,Thousand Lantern Market
 game.node.node.rock-beach.description,溪水冲刷出的露天砂石滩，裸露的山岩中可见沉重致密的乌铁矿石。,"An open gravel bank scoured by mountain streams, exposing dense, heavy seams of black-iron ore."
 game.node.node.rock-beach.name,清石水滩,Clear-Stone Shoal
 game.node.node.rocky-gorge.description,两壁夹峙的一线天险峡，滚石嶙峋，山涧溪流在谷底激荡奔流，玄潮水灵与铁甲岩獠盘踞于水汽怪石之间。,"A razor-thin gorge pinched between twin cliffs, strewn with boulders and rushing rapids where Tide Spirits and Iron-Plated Rock Boars lurk."
 game.node.node.rocky-gorge.name,落石险隘,Falling-Rock Gorge
 game.node.node.scorched-pines.description,被天外星火烧焦的黑木林，枝干扭曲如人肢，吸收星煞之气的引灵松在此生长。,"A charred black forest scorched by celestial starfire. Branches twist like human limbs, feeding Spirit-Drawing Pines that drink the astral malice."
 game.node.node.scorched-pines.name,畸木焦林,Scorched Twistwood
+game.node.node.shiguang-tan.description,金色碎羽铺满滩涂，拾辉鼠在浅水中争夺最后一缕日光。,Golden feathers cover the shore where rats fight over the last light.
+game.node.node.shiguang-tan.name,拾光滩,Lightcatch Shoal
 game.node.node.shuyu-brook.description,清澈见底的山涧溪流，鹅卵石如玉，破晓时分灵木上的露水最为纯净。,"A crystal-clear mountain brook over jade-like pebbles, where dawn dew on spirit trees is at its purest."
 game.node.node.shuyu-brook.name,漱玉溪,Jade-Wash Brook
 game.node.node.sword-abyss.description,大泽最北端的幽邃寒渊，昔年修仙古修斗剑遗冢沈溺于此，雾隐剑魄携龙珠盘踞深渊剑台之上。,"The deepest northern abyss of the great marsh, where ancient sword-cultivators' duel-tombs lie submerged and the Mist-Veiled Sword Wraith guards a dragon pearl atop the sunken sword dais."
@@ -5520,14 +5821,24 @@ game.node.node.trail-inn.description,青云古道山脚的行脚客栈与车马�
 game.node.node.trail-inn.name,离山驿,Mountain-Foot Post
 game.node.node.venom-fen.description,墨绿腐水与炽热地火交煎的泥沼区，毒火游泽蛙成群鸣叫，玄甲重鳞的寒潭玄鳄偶有上岸觅食。,A mire where ink-green foul water boils against subterranean heat. Venom-Flame Marsh Toads croak in packs while armored Abyssal Black Crocs occasionally haul ashore to hunt.
 game.node.node.venom-fen.name,毒瘴浅沼,Venom-Miasma Fen
+game.node.node.wangri-tai.description,铜镜铺成的长阶尽头，祭官正以血焚香候日。,Priests burn blood incense atop steps of bronze mirrors.
+game.node.node.wangri-tai.name,望日台,Sunwatch Terrace
+game.node.node.wuying-xiang.description,巷口挂满人影，巷中却寻不见一盏灯。,Shadows hang from unlit windows.
+game.node.node.wuying-xiang.name,无影巷,Shadowless Alley
+game.node.node.xianri-gong.description,交日税的长队止于宫墙之外，墙内只有一座金乌巨巢。,The sun tax queue ends outside the vast nest of a golden crow.
+game.node.node.xianri-gong.name,衔日宫,Sunbearing Palace
 game.node.node.xuanxu-steps.description,从剑冢沉潭北上踏入苍梧玄墟的漫长白玉古阶，断壁间苍梧灵藤垂落千尺，玄甲石傀与赤霄灵隼常年盘踞阶畔。,Long white-jade stairs ascending north from the Sword Tomb Abyss into Cangwu Xuan Ruins; Cangwu Spirit Vines drape the broken cliffs while Dark-Shell Golems and Crimson-Sky Falcons guard the steps.
 game.node.node.xuanxu-steps.name,玄墟古阶,Ancient Ruin Steps
 game.node.node.xuanyu-mine.description,玄墟西麓崩裂出的幽深古玉矿谷，墨青玄玉原石沿地脉裸露，沉雄如山的玄玉镇山兽守护着矿心。,"A deep, fractured ancient jade valley on the western slope of the ruins where dark-emerald Xuan-Jade Raw Ore gleams along the veins under the watch of Xuan-Jade Mountain Beasts."
 game.node.node.xuanyu-mine.name,玄玉灵矿,Xuan-Jade Spirit Mine
 game.node.node.xuanyuan-ruins.description,星陨焦土深处被血煞阵法遮掩的上古道门废墟，残存灵脉与煞气交织，隐有玄门一气回荡。,"Ancient Daoist sect ruins deep in the starfall wastes, veiled by a blood-baleful array where lingering spirit veins intertwine with primordial Qi."
 game.node.node.xuanyuan-ruins.name,玄元门遗址,Xuanyuan Sect Ruins
+game.node.node.xunye-changjie.description,城楼挂满青铜面具，巡夜校尉率铜面獒护送灯油。,Bronze masks line the watchtower as mastiffs escort the lamp oil.
+game.node.node.xunye-changjie.name,巡夜长街,Nightwatch Street
 game.node.node.yunxi-village.description,炊烟袅袅的宁静山村，溪水穿村而过，老槐树与古井见证一代代求道者的启程。,A tranquil mountain hamlet with curling hearth-smoke and a clear stream; an old locust tree and ancient well have seen generations of seekers set forth.
 game.node.node.yunxi-village.name,云溪村,Yunxi Village
+game.node.node.zhenhai-suotai.description,镇海巨链绷直如弦，守关的剑俑应声而动。,The taut sea chains hum and the guardians move.
+game.node.node.zhenhai-suotai.name,镇海锁台,Sea Chain Platform
 game.npc.npc.gate-disciple.description,村口木栅旁登记来往行人的年轻弟子。,"A young disciple stationed by the village timber palisade, logging travelers coming and going."
 game.npc.npc.gate-disciple.effect,集里有规矩，北井夜里别去，西岭入夜前回来。,"Mind the market rules: stay clear of the north well at night, and be back from the west ridge before dusk."
 game.npc.npc.gate-disciple.name,守山弟子,Gatekeeper Disciple
@@ -5939,6 +6250,13 @@ insight.combat.woodBoostReduceTooltip,"增加自身造成的木系伤害
 减少自身受到的木系伤害","Increases Wood damage dealt.
 Reduces Wood damage taken."
 insight.currentExp,当前修为,Current Cultivation
+insight.fabao.auto,自动发动,Auto
+insight.fabao.charge,供灵 ≥,Charge ≥
+insight.fabao.jindan,金丹,Jindan
+insight.fabao.refill,回补 <,Refill <
+insight.fabao.stored,法宝余灵,Stored mana
+insight.fabao.title,装配法宝,Equip artifact
+insight.fabao.undo,撤销,Undo
 insight.foundation.combatExp,战斗经验,Combat EXP
 insight.foundation.combatExpTooltip,击杀与讨伐战斗中按基础量同步积累实战经验，打坐修炼等日常修行不增加。战斗中双方战斗经验对抗：倍数最高按 10 倍计，命中/闪避等效最高提升或降低 2 倍（如 5 倍经验→命中 150%、对方闪避 75%）。,"Accumulated from slaying monsters and Crusades (not from daily meditation). In combat, Combat EXP difference scales up to 10x, adjusting effective Accuracy and Evasion up or down by up to 2x (e.g., 5x EXP → 150% Accuracy, 75% enemy Evasion)."
 insight.foundation.reserve,底蕴,Foundation

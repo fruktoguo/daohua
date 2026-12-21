@@ -140,9 +140,20 @@ public static class SkillTriggerEvaluator
             || onHitBuffElements.Count > 0 || selfBuffElements.Count > 0 || channelingBuffElements.Count > 0
             || ability.TryGetProperty("channel", out _)))
             throw new DomainException(DomainErrorCode.InvalidArgument, "双极转换仅支持阴或阳自身支援，不能混配其他效果。");
-        var hasEffect = ratio + flat > 0 || healing
+        // 召唤与术攻护盾由支援结算按功法标识处理，不需要混配威胁值或最大气血自盾。
+        var specialSupportTarget = JsonRead.Text(ability, "id") switch
+        {
+            "ability.huanchaojia" or "ability.zhaoyingya" => "self",
+            "ability.guilanyin" => "lowestHitpointsAlly",
+            _ => null
+        };
+        var hasOffensiveEffect = ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.Count > 0
+            || maxHpDamageRatio > 0 || shieldDamageRatio > 0;
+        if (specialSupportTarget is not null && (target != specialSupportTarget || healing || ratio + flat > 0 || hasOffensiveEffect))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "召唤或归澜印的支援目标无效，或混配了进攻与治疗效果。");
+        var hasEffect = ratio + flat > 0 || healing || specialSupportTarget is not null
             || convertsAttack
-            || (!supportive && (ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.Count > 0 || maxHpDamageRatio > 0 || shieldDamageRatio > 0))
+            || (!supportive && hasOffensiveEffect)
             || supportive && (JsonRead.Number(ability, "threatGain") > 0 || JsonRead.Number(ability, "threatPoints") > 0 || hasBuff || shieldMaxHpRatio > 0);
         if (ratio < 0 || flat < 0 || ranhunBase < 0 || ranhunRatio < 0
             || shieldMaxHpRatio < 0 || hpCostMaxHpRatio < 0 || hpCostMaxHpRatio >= 1

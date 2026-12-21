@@ -13,6 +13,7 @@ import {
   type DungeonDefinition,
   type GameDataCatalog,
 } from './catalog.ts'
+import { summonName } from './fabaoCombat.ts'
 import { decideInitialActions } from './combatEngine.ts'
 import {
   CombatEncounterState,
@@ -600,7 +601,7 @@ function attachCombatStats(
   battle.statsBook = book
   if (!book) return
   const selfIndex = battle.selfIndex
-  for (let i = 0; i < battle.playerAllies.length; i++) {
+  for (let i = 0; i < battle.memberCount; i++) {
     book.register(
       i === selfIndex ? 'player' : `ally:${i}`,
       spec?.members[i].displayName ?? (i === selfIndex ? player.displayName : ''),
@@ -953,6 +954,7 @@ export function prepareCombatEntry(
     for (let i = 0; i < spec.members.length; i++) {
       const member = spec.members[i]
       const unit = battle.playerAllies[i]
+      unit.fabao = member.fabao && { ...member.fabao }
       unit.respawnPolicy = member.respawnPolicy
       unit.respawnTargetIndex = resolveRespawnTargetIndex(spec, member)
       if (i === selfIndex) {
@@ -1148,6 +1150,7 @@ export function prepareCombatEntry(
       { channel: BuffEffectChannel.DamageAbsorptionPoints, value: JINDAN_FAILURE_POINTS_PER_STACK },
     ]))
   }
+  battle.player.fabao = player.state.fabao
   battle.initializeTraitListeners()
   decideInitialActions(battle)
   if (spec === null) {
@@ -1324,6 +1327,7 @@ export function restoreCombatBattle(
   for (let i = 0; i < waveEnemies.length; i++) {
     battleState.enemies[i].definitionId = waveEnemies[i].enemyId
   }
+  battleState.player.fabao = player.state.fabao
   attachCombatStats(player, battleState, spec, catalog)
   return battleState
 }
@@ -1493,6 +1497,7 @@ function formatCombatantLabel(
   catalog: GameDataCatalog,
 ): string {
   if (combatantId === 'player') return '你'
+  if (combatantId.startsWith('summon:')) return summonName(combatantId)
   if (combatantId.startsWith('ally:')) {
     const idx = Number.parseInt(combatantId.slice(5), 10)
     if (spec && Number.isInteger(idx) && idx >= 0 && idx < spec.members.length) {

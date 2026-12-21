@@ -141,6 +141,8 @@ public static partial class DuelScriptEngine
         var encounter = CombatEncounterState.CreateSymmetricRoster("duel", seed,
             BuildTemplates(sideACombatants),
             BuildTemplates(sideBCombatants));
+        var trackManaA = InitializeMana(encounter.SideA, sideACombatants);
+        var trackManaB = InitializeMana(encounter.SideB, sideBCombatants);
         if (arena) encounter.ArenaEffectiveDamage = new double[2];
         using var entities = new DuelTagBattle(fiber, encounter);
         var battle = entities.Battle;
@@ -165,8 +167,8 @@ public static partial class DuelScriptEngine
 
         var sideARuntimes = BuildSideConsumables(sideACombatants, gameData, out var hasSideAConsumables);
         var sideBRuntimes = BuildSideConsumables(sideBCombatants, gameData, out var hasSideBConsumables);
-        // 竞技场即使空槽也逐边界录制，确保回复、护盾和状态到期在原时刻回放。
-        var stepByBoundary = arena || hasSideAConsumables || hasSideBConsumables;
+        // 双槽逐边界录制，避免弃战时兑现尚未发生的供灵或回补。
+        var stepByBoundary = arena || trackManaA || trackManaB || hasSideAConsumables || hasSideBConsumables;
         DuelVisibleBuff[] buffsA = [], buffsB = [];
         double lastScoreA = -1, lastScoreB = -1;
         (int Index, double End) castA = default, castB = default;
@@ -310,6 +312,7 @@ public static partial class DuelScriptEngine
                 AttackerManapointsAfter: unit.Manapoints, TargetManapointsAfter: unit.Manapoints,
                 AttackerShieldAfter: unit.Shield, TargetShieldAfter: unit.Shield)
                 {
+                    JindanManaAfter = unit.JindanMana, FabaoManaAfter = unit.FabaoMana,
                     ArenaKind = "sync", IsResourceSync = true, EffectiveDamageAfter = score, TargetBuffsAfter = changed ? previous : null,
                     CastEndSeconds = castEnd,
                     CastingId = castEnd > 0 && unit.PendingSkillIndex >= 0 && unit.PendingSkillIndex < unit.Skills.Count
@@ -383,10 +386,33 @@ public static partial class DuelScriptEngine
         return arr;
     }
 
-    private static double[] InitMp(IReadOnlyList<DuelCombatant> combatants)
+    private static bool InitializeMana(IReadOnlyList<CombatantState> units, IReadOnlyList<DuelCombatant> mirrors)
     {
-        var arr = new double[combatants.Count];
-        for (var i = 0; i < combatants.Count; i++) arr[i] = combatants[i].Stats.MaxManapoints;
+        var active = false;
+        for (var i = 0; i < mirrors.Count; i++)
+        {
+            var unit = units[i];
+            var source = mirrors[i];
+            unit.MaxJindanMana = source.MaxJindanMana;
+            unit.JindanMana = Math.Min(source.JindanMana, source.MaxJindanMana);
+            unit.FabaoItemId = source.FabaoItemId;
+            unit.FabaoMana = source.FabaoItemId.Length == 0 ? source.FabaoMana
+                : Math.Min(source.FabaoMana, FabaoRules.MaxMana(source.FabaoItemId));
+            unit.JindanThreshold = source.JindanThreshold;
+            unit.FabaoThreshold = source.FabaoThreshold;
+            unit.FabaoEnabled = source.FabaoEnabled;
+            active |= source.MaxJindanMana > 0 || source.FabaoItemId.Length != 0;
+        }
+        return active;
+    }
+
+    internal record struct TrackedMana(double Mana, double Jindan, double Fabao);
+
+    private static TrackedMana[] InitMp(IReadOnlyList<DuelCombatant> combatants)
+    {
+        var arr = new TrackedMana[combatants.Count];
+        for (var i = 0; i < combatants.Count; i++)
+            arr[i] = new(combatants[i].Stats.MaxManapoints, combatants[i].JindanMana, combatants[i].FabaoMana);
         return arr;
     }
 
@@ -458,7 +484,7 @@ public static partial class DuelScriptEngine
     private static void InjectSideActiveSustainedBuffs(CombatEncounterState encounter, IReadOnlyList<CombatantState> units,
         DuelConsumableRuntime?[] runtimes, double elapsed, ICombatActionRecorder? recorder)
     {
-        for (var i = 0; i < units.Count; i++)
+        for (var i = 0; i < runtimes.Length; i++)
         {
             var runtime = runtimes[i];
             if (runtime is null) continue;
@@ -624,19 +650,20 @@ public static partial class DuelScriptEngine
     }
 
     private static void SyncTrackedUnit(CombatantState unit,
-        double[] trackedSideAHp, double[] trackedSideBHp, double[] trackedSideAMp, double[] trackedSideBMp,
+        double[] trackedSideAHp, double[] trackedSideBHp, TrackedMana[] trackedSideAMp, TrackedMana[] trackedSideBMp,
         double[] trackedSideAShield, double[] trackedSideBShield)
     {
+        if (unit.IsSummon) return;
         if (unit.Side == CombatSide.SideA)
         {
             trackedSideAHp[unit.SideIndex] = unit.Hitpoints;
-            trackedSideAMp[unit.SideIndex] = unit.Manapoints;
+            trackedSideAMp[unit.SideIndex].Mana = unit.Manapoints;
             trackedSideAShield[unit.SideIndex] = unit.Shield;
         }
         else
         {
             trackedSideBHp[unit.SideIndex] = unit.Hitpoints;
-            trackedSideBMp[unit.SideIndex] = unit.Manapoints;
+            trackedSideBMp[unit.SideIndex].Mana = unit.Manapoints;
             trackedSideBShield[unit.SideIndex] = unit.Shield;
         }
     }
@@ -659,24 +686,24 @@ public static partial class DuelScriptEngine
         var other => other
     };
 
-    /// <summary>比对各单位当前血/蓝/盾与上次已发帧的差值，若变化则补发一条资源同步帧供前端血条平滑对齐。</summary>
+    /// <summary>仅追踪原始队员，血、蓝、盾或双槽变化时补发同步帧供逐帧回写。</summary>
     private static void EmitResourceSyncIfChanged(
         CombatEncounterState encounter,
         CombatSide initiatorCombatSide,
         List<DuelScriptEvent> events,
         double[] trackedSideAHp,
         double[] trackedSideBHp,
-        double[] trackedSideAMp,
-        double[] trackedSideBMp,
+        TrackedMana[] trackedSideAMp,
+        TrackedMana[] trackedSideBMp,
         double[] trackedSideAShield,
         double[] trackedSideBShield)
     {
         SyncSide(encounter.SideA, trackedSideAHp, trackedSideAMp, trackedSideAShield);
         SyncSide(encounter.SideB, trackedSideBHp, trackedSideBMp, trackedSideBShield);
 
-        void SyncSide(IReadOnlyList<CombatantState> units, double[] trackedHp, double[] trackedMp, double[] trackedShield)
+        void SyncSide(IReadOnlyList<CombatantState> units, double[] trackedHp, TrackedMana[] trackedMp, double[] trackedShield)
         {
-            for (var i = 0; i < units.Count; i++)
+            for (var i = 0; i < trackedMp.Length; i++)
             {
                 var unit = units[i];
                 // 起手扣血可能被同刻回复抵消，独立投影已支付的代价，不公开随后可能被打断的技能。
@@ -689,13 +716,14 @@ public static partial class DuelScriptEngine
                         { ArenaKind = "hpCost", HpCost = unit.ArenaHpCost });
                     unit.ArenaHpCost = 0;
                 }
-                if (Math.Abs(unit.Hitpoints - trackedHp[i]) <= 1e-9
-                    && Math.Abs(unit.Manapoints - trackedMp[i]) <= 1e-9
+                var changed = unit.JindanMana != trackedMp[i].Jindan || unit.FabaoMana != trackedMp[i].Fabao;
+                if (!changed && Math.Abs(unit.Hitpoints - trackedHp[i]) <= 1e-9
+                    && Math.Abs(unit.Manapoints - trackedMp[i].Mana) <= 1e-9
                     && Math.Abs(unit.Shield - trackedShield[i]) <= 1e-9)
                     continue;
                 var healed = Math.Max(0, unit.Hitpoints - trackedHp[i]);
                 trackedHp[i] = unit.Hitpoints;
-                trackedMp[i] = unit.Manapoints;
+                trackedMp[i] = new(unit.Manapoints, unit.JindanMana, unit.FabaoMana);
                 trackedShield[i] = unit.Shield;
                 var isInitiator = unit.Side == initiatorCombatSide;
                 events.Add(new DuelScriptEvent(
@@ -715,6 +743,8 @@ public static partial class DuelScriptEngine
                     AttackerShieldAfter: unit.Shield,
                     TargetShieldAfter: unit.Shield)
                 {
+                    JindanManaAfter = changed ? unit.JindanMana : null,
+                    FabaoManaAfter = changed ? unit.FabaoMana : null,
                     ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "sync",
                     IsResourceSync = encounter.ArenaEffectiveDamage is not null,
                     EffectiveDamageAfter = encounter.ArenaEffectiveDamage?[(int)unit.Side]
@@ -730,8 +760,8 @@ public static partial class DuelScriptEngine
         List<DuelScriptEvent> events,
         double[] trackedSideAHp,
         double[] trackedSideBHp,
-        double[] trackedSideAMp,
-        double[] trackedSideBMp,
+        TrackedMana[] trackedSideAMp,
+        TrackedMana[] trackedSideBMp,
         double[] trackedSideAShield,
         double[] trackedSideBShield)
     {
@@ -751,15 +781,22 @@ public static partial class DuelScriptEngine
             var targetShieldArr = target.Side == CombatSide.SideA ? trackedSideAShield : trackedSideBShield;
             var attackerShieldArr = attacker.Side == CombatSide.SideA ? trackedSideAShield : trackedSideBShield;
 
-            targetHpArr[target.SideIndex] = combatEvent.TargetHitpointsAfter;
-            if (combatEvent.AttackerManapointsAfter is { } attackerMp)
-                attackerMpArr[attacker.SideIndex] = attackerMp;
-            if (combatEvent.TargetManapointsAfter is { } targetMp)
-                targetMpArr[target.SideIndex] = targetMp;
-            if (combatEvent.AttackerShieldAfter is { } attackerSh)
-                attackerShieldArr[attacker.SideIndex] = attackerSh;
-            if (combatEvent.TargetShieldAfter is { } targetSh)
-                targetShieldArr[target.SideIndex] = targetSh;
+            // 召唤物动态追加，不占玩家资源表的槽位，也不能将其受击投影为召唤者扣血。
+            if (!attacker.IsSummon)
+            {
+                if (combatEvent.AttackerManapointsAfter is { } mp) attackerMpArr[attacker.SideIndex].Mana = mp;
+                if (combatEvent.AttackerShieldAfter is { } shield) attackerShieldArr[attacker.SideIndex] = shield;
+            }
+            if (!target.IsSummon)
+            {
+                targetHpArr[target.SideIndex] = combatEvent.TargetHitpointsAfter;
+                if (combatEvent.TargetManapointsAfter is { } mp) targetMpArr[target.SideIndex].Mana = mp;
+                if (combatEvent.TargetShieldAfter is { } shield) targetShieldArr[target.SideIndex] = shield;
+            }
+            var attackerMp = attacker.IsSummon ? combatEvent.AttackerManapointsAfter ?? attacker.Manapoints : attackerMpArr[attacker.SideIndex].Mana;
+            var targetMp = target.IsSummon ? combatEvent.TargetManapointsAfter ?? target.Manapoints : targetMpArr[target.SideIndex].Mana;
+            var attackerShield = attacker.IsSummon ? combatEvent.AttackerShieldAfter ?? attacker.Shield : attackerShieldArr[attacker.SideIndex];
+            var targetShield = target.IsSummon ? combatEvent.TargetShieldAfter ?? target.Shield : targetShieldArr[target.SideIndex];
 
             events.Add(new DuelScriptEvent(
                 combatEvent.AtSeconds,
@@ -771,15 +808,15 @@ public static partial class DuelScriptEngine
                 combatEvent.TargetHitpointsAfter,
                 combatEvent.AbilityId,
                 combatEvent.Healing,
-                attackerMpArr[attacker.SideIndex],
-                targetMpArr[target.SideIndex],
+                attackerMp,
+                targetMp,
                 combatEvent.Break,
                 combatEvent.Parried,
                 combatEvent.AbilityNameOverride,
                 AttackerUnitIndex: attacker.SideIndex,
                 TargetUnitIndex: target.SideIndex,
-                AttackerShieldAfter: attackerShieldArr[attacker.SideIndex],
-                TargetShieldAfter: targetShieldArr[target.SideIndex])
+                AttackerShieldAfter: attackerShield,
+                TargetShieldAfter: targetShield)
             {
                 ActionDurationSeconds = combatEvent.ActionDurationSeconds,
                 ArenaKind = encounter.ArenaEffectiveDamage is null ? null : combatEvent.Arena?.Kind ?? "passive",
@@ -791,8 +828,9 @@ public static partial class DuelScriptEngine
             if (combatEvent.Arena is { ManaDrained: > 0 } detail)
                 events.Add(new DuelScriptEvent(combatEvent.AtSeconds, attackerIsInitiator, targetIsInitiator,
                     0, true, false, combatEvent.TargetHitpointsAfter,
-                    AttackerManapointsAfter: attackerMpArr[attacker.SideIndex], TargetManapointsAfter: targetMpArr[target.SideIndex],
-                    AttackerShieldAfter: attackerShieldArr[attacker.SideIndex], TargetShieldAfter: targetShieldArr[target.SideIndex])
+                    AttackerManapointsAfter: attackerMp, TargetManapointsAfter: targetMp,
+                    AttackerUnitIndex: attacker.SideIndex, TargetUnitIndex: target.SideIndex,
+                    AttackerShieldAfter: attackerShield, TargetShieldAfter: targetShield)
                     { ArenaKind = "mpDrain", ManaDrained = detail.ManaDrained, ManaRestored = detail.ManaRestored });
         }
     }
@@ -803,15 +841,15 @@ public static partial class DuelScriptEngine
         IReadOnlyList<CombatantState> sideUnits,
         IReadOnlyList<DuelCombatant> sideCombatants)
     {
-        var rawEntries = new CombatUnitStatEntry?[sideUnits.Count];
-        for (var i = 0; i < sideUnits.Count; i++)
+        var rawEntries = new CombatUnitStatEntry?[sideCombatants.Count];
+        for (var i = 0; i < sideCombatants.Count; i++)
             rawEntries[i] = statsBook.Entries.FirstOrDefault(entry => entry.UnitKey == sideUnits[i].Id);
 
-        var perMember = new IReadOnlyList<CombatUnitStatDocument>[sideUnits.Count];
-        for (var selfIdx = 0; selfIdx < sideUnits.Count; selfIdx++)
+        var perMember = new IReadOnlyList<CombatUnitStatDocument>[sideCombatants.Count];
+        for (var selfIdx = 0; selfIdx < sideCombatants.Count; selfIdx++)
         {
-            var docs = new List<CombatUnitStatDocument>(sideUnits.Count);
-            for (var i = 0; i < sideUnits.Count; i++)
+            var docs = new List<CombatUnitStatDocument>(sideCombatants.Count);
+            for (var i = 0; i < sideCombatants.Count; i++)
             {
                 var entry = rawEntries[i];
                 if (entry is null) continue;

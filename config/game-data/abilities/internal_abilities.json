@@ -371,5 +371,83 @@
       "criticalDamageBonusPoints": 15,
       "actionSpeedPoints": 6
     }
+  },
+  {
+    "id": "ability.jingxijing",
+    "name": "鲸息经",
+    "description": "一息纳沧海，潮生丹府间。",
+    "discipline": "internal",
+    "style": "five-elements",
+    "tier": 4,
+    "quality": 4,
+    "category": "spell",
+    "element": "none",
+    "rootAttribute": "meridians",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "agility": 2,
+      "attack": 2,
+      "bone": 2,
+      "meridians": 5.5,
+      "stamina": 2,
+      "consciousness": 2
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "maxManapoints": 48,
+      "manapointRegen": 8
+    }
+  },
+  {
+    "id": "ability.zhenhaijing",
+    "name": "镇海经",
+    "description": "心如镇海石，风浪两难侵。",
+    "discipline": "internal",
+    "style": "body",
+    "tier": 4,
+    "quality": 4,
+    "category": "physical",
+    "element": "none",
+    "rootAttribute": "stamina",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "agility": 2,
+      "attack": 2,
+      "bone": 2,
+      "meridians": 2,
+      "stamina": 5.5,
+      "consciousness": 2
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "physicalArmor": 40,
+      "spellResistance": 40
+    }
+  },
+  {
+    "id": "ability.zhaoyejing",
+    "name": "照夜经",
+    "description": "照夜明秋水，凝眸见隙光。",
+    "discipline": "internal",
+    "style": "mind",
+    "tier": 4,
+    "quality": 4,
+    "category": "spell",
+    "element": "none",
+    "rootAttribute": "consciousness",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "agility": 2,
+      "attack": 2,
+      "bone": 2,
+      "meridians": 2,
+      "stamina": 2,
+      "consciousness": 5.5
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "accuracy": 40,
+      "criticalChance": 40
+    }
   }
 ]

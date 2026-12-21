@@ -28,6 +28,59 @@ public sealed class JindanRulesTests
     }
 
     [Fact]
+    public void Fabao_UnlockAndCapacityFollowActiveGrade_OnlyEquippedCopyIsReserved()
+    {
+        var player = CreateLevel42Player();
+        const string item = "item.fabao-fantianyin";
+        player.RecordJindanTribulationClear(JindanRules.PathTianzhu, 5);
+        player.SelectJindanPath(JindanRules.PathTianzhu);
+        Assert.Equal(0, FabaoRules.MaxJindanMana(player, 1000));
+        Assert.Throws<DomainException>(() => player.ConfigureFabao(item, 50, 60, true));
+        player.Progression.RealmLevel = 43;
+        Assert.Equal(2000, FabaoRules.MaxJindanMana(player, 1000));
+        Assert.Equal(2000, FabaoRules.MaxJindanMana(player.ExportState().Progression, 1000));
+        Assert.Throws<DomainException>(() => player.ConfigureFabao("item.fabao-fake", 50, 60, true));
+        Assert.Throws<DomainException>(() => player.ConfigureFabao(item, double.NaN, 60, true));
+        Assert.Throws<DomainException>(() => player.ConfigureFabao(item, 50, -0.5, true));
+        player.ConfigureFabao(item, -1, 100, false);
+        Assert.Equal(1, EnhancementRules.CountEquipped(player.Loadout, item, 0));
+        Assert.Equal(1, EnhancementRules.CountEquipped(player.Loadout.Export(), item, 0));
+        Assert.Equal(0, EnhancementRules.CountEquipped(player.Loadout, item, 1));
+        player.ConfigureFabao("", 50, 60, true);
+        Assert.Equal(0, EnhancementRules.CountEquipped(player.Loadout.Export(), item, 0));
+    }
+
+    [Fact]
+    public void Fabao_PresetAndFrozenWaveSwapConfiguration_NotBalances()
+    {
+        var player = CreateLevel42Player();
+        player.Progression.RealmLevel = 43;
+        const string first = "item.fabao-zijinhulu", second = "item.fabao-dangmoling";
+        player.ConfigureFabao(first, 20, -1, false);
+        var preset = PlayerLoadoutPresets.Capture(player, Catalog);
+        player.ConfigureFabao(second, 40, 80, true);
+        player.Resources.FabaoMana = 83;
+        var missing = PlayerLoadoutPresets.Resolve(player, preset, Catalog, _ => 0);
+        Assert.Contains(first, missing.Skipped);
+        Assert.Equal(second, missing.Config.FabaoItemId);
+        var resolved = PlayerLoadoutPresets.Resolve(player, preset, Catalog, _ => 1);
+        PlayerLoadoutPresets.Apply(player, resolved, Catalog);
+        Assert.Equal(first, player.Loadout.FabaoItemId);
+        Assert.Equal(-1, player.Loadout.FabaoThreshold);
+        Assert.False(player.Loadout.FabaoEnabled);
+        Assert.Equal(83, player.Resources.FabaoMana);
+        player.ConfigureFabao("", 50, 60, true);
+        using (CombatLoadouts.Enter(player, preset, Catalog))
+        {
+            Assert.Equal(first, player.Loadout.FabaoItemId);
+            Assert.Equal(83, player.Resources.FabaoMana);
+            player.Resources.FabaoMana -= 10;
+        }
+        Assert.Empty(player.Loadout.FabaoItemId);
+        Assert.Equal(73, player.Resources.FabaoMana);
+    }
+
+    [Fact]
     public void All15Paths_AtGrade9_MatchDesignSpecValuesAndIndependentMultiplierPipeline()
     {
         Assert.Equal(15, JindanRules.AllPaths.Count);
@@ -249,7 +302,18 @@ public sealed class JindanRulesTests
         Assert.Equal(JindanRules.PathTianzhu, player.Progression.Jindan.ActivePathId);
         Assert.Empty(player.Progression.TraitIds);
 
-        // 存档 SectionCodec v62 导出/恢复完整往返保真
+        player.Progression.RealmLevel = 43;
+        player.ConfigureFabao("item.fabao-xuanbingzhu", -1, 75.5, false);
+        player.Resources.JindanMana = 85;
+        player.Resources.FabaoMana = 900;
+        var combat = player.CaptureSectionCheckpoint(Domain.Player.PlayerSectionKind.Combat);
+        var loadout = player.CaptureSectionCheckpoint(Domain.Player.PlayerSectionKind.Loadout);
+        player.ConfigureFabao("", 50, 60, true);
+        player.Resources.JindanMana = player.Resources.FabaoMana = 0;
+        player.RestoreSectionCheckpoint(Domain.Player.PlayerSectionKind.Combat, combat);
+        player.RestoreSectionCheckpoint(Domain.Player.PlayerSectionKind.Loadout, loadout);
+
+        // 分段回滚后再走完整编解码，验证当前储灵与配置均未丢失。
         var exported = player.ExportState();
         var writes = SectionCodec.EncodeAggregateFull(exported, BaseTime);
         var stored = writes.ToDictionary(
@@ -265,6 +329,12 @@ public sealed class JindanRulesTests
         Assert.Equal(JindanRules.PathTianzhu, restored.Progression.Jindan.ActivePathId);
         Assert.Equal(9, restored.Progression.Jindan.GradeOf(JindanRules.PathTianzhu));
         Assert.Equal(9, restored.Progression.Jindan.GradeOf(JindanRules.PathHongjun));
+        Assert.Equal(85, restored.Resources.JindanMana);
+        Assert.Equal(900, restored.Resources.FabaoMana);
+        Assert.Equal("item.fabao-xuanbingzhu", restored.Loadout.FabaoItemId);
+        Assert.Equal(-1, restored.Loadout.JindanThreshold);
+        Assert.Equal(75.5, restored.Loadout.FabaoThreshold);
+        Assert.False(restored.Loadout.FabaoEnabled);
     }
 
     [Fact]

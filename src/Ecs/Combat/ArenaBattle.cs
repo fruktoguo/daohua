@@ -17,6 +17,7 @@ internal static class ArenaBattle
         return source with
         {
             StagedItems = [], ExternalBuffs = null, SnapshotAtUnixSeconds = 0,
+            JindanMana = source.MaxJindanMana, FabaoMana = 0,
             ConsumableSlots = slots,
             ItemBalances = slots?.Select(slot => slot.ItemId).Distinct(StringComparer.Ordinal)
                 .ToDictionary(id => id, _ => 999d, StringComparer.Ordinal)

@@ -410,6 +410,7 @@ try {
       id: '00000000-0000-0000-0000-000000000001',
       name: '开场',
       config: {
+        fabaoItemId: 'item.fabao-fantianyin', jindanThreshold: 45, fabaoThreshold: 75, fabaoEnabled: false,
         equipment: [{ slot: 'weapon', itemId: 'equipment.test', enhancementLevel: 2 }],
         abilitySlots: [null, 'ability.test'],
         traitIds: ['trait.test'],
@@ -425,6 +426,11 @@ try {
   }
   const triggerDelta = { playerId: current.playerId, stateVersion: 4, lastSimulatedAt: '2026-09-14T00:00:07Z', changedSections: [triggerSection] }
   const triggerPatch = await decodePlayerSnapshotDeltaDto(triggerDelta, current, Buffer.from(JSON.stringify(triggerDelta)))
+  const preset = triggerPatch.combat.presets[0].config
+  assert.equal(preset.fabaoItemId, 'item.fabao-fantianyin')
+  assert.equal(preset.jindanThreshold, 45)
+  assert.equal(preset.fabaoThreshold, 75)
+  assert.equal(preset.fabaoEnabled, false)
   assert.equal(triggerPatch.combat.abilityTriggers['ability.test'][0].comparator, 'equal', 'equal 比较必须可解码')
   const observe = triggerPatch.combat.abilityTriggers['ability.observe'][0]
   assert.equal(observe.comparator, 'is-inactive-hold-basic')

@@ -1,3 +1,4 @@
+import { FabaoPanel } from './components/FabaoPanel'
 import { useZongmenStore } from './game/zongmenStore'
 import { useArenaTitles } from './arena/ArenaTitle'
 import { useDongfuStore } from './game/dongfuStore'
@@ -3437,6 +3438,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
 
   return (
     <div className="combat-loadout" aria-label={t('app.combatPanel.loadoutAria')}>
+      {!hidden && <FabaoPanel locked={locked} />}
       {!hidden && <PartyLoadoutLock />}
       <div className="combat-slot-tray">
         <div className="combat-slot-row combat-slot-row--consumables">

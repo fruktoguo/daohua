@@ -1,3 +1,4 @@
+import { SummonStrip } from './FabaoPanel'
 import type { BuffEffectChannel } from '../game/buffChannels'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { hasActionParticipation } from '../game/types'
@@ -3868,6 +3869,7 @@ export const CombatArena = memo(function CombatArena({
         </div>
       </div>
 
+      {expedition && <SummonStrip expedition={expedition} />}
       {quickActions.length > 0 && (
         <div className="combat-arena-controls">
           {quickActions.map(action => (

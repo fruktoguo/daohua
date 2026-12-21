@@ -475,6 +475,10 @@ public sealed record PlayerSectionDto(
     public int? MinReaderSchemaVersion { get; init; }
 }
 
+/// <summary>法宝槽配置与角色共享储灵。卸下时法宝上限为零，余额保留。</summary>
+public sealed record FabaoDto(string FabaoItemId, double JindanThreshold, double FabaoThreshold, bool FabaoEnabled,
+    double JindanMana, double MaxJindanMana, double FabaoMana, double MaxFabaoMana);
+
 /// <summary>玩家全量快照 DTO（包含全部分段及资产钱包列表）</summary>
 /// <param name="PlayerId">玩家唯一标识</param>
 /// <param name="DisplayName">展示名称</param>
@@ -483,6 +487,7 @@ public sealed record PlayerSectionDto(
 /// <param name="Head">玩家持久化头</param>
 /// <param name="Sections">全部分段快照列表</param>
 /// <param name="Assets">资产钱包列表</param>
+/// <param name="Fabao">当前法宝配置及储灵</param>
 public sealed record PlayerSnapshotDto(
     string PlayerId,
     string DisplayName,
@@ -490,7 +495,8 @@ public sealed record PlayerSnapshotDto(
     long StateVersion,
     PlayerHeadDto Head,
     IReadOnlyList<PlayerSectionDto> Sections,
-    IReadOnlyList<AssetBalanceDto> Assets);
+    IReadOnlyList<AssetBalanceDto> Assets,
+    FabaoDto Fabao);
 
 /// <summary>
 /// 玩家增量快照 DTO（仅携带本次变更的分段与受影响资产）。
@@ -501,6 +507,7 @@ public sealed record PlayerSnapshotDto(
 /// <param name="StateVersion">状态版本号</param>
 /// <param name="LastSimulatedAt">最近一次模拟推进时间</param>
 /// <param name="ChangedSections">本次变更的分段快照列表</param>
+/// <param name="Fabao">跨配装与资源分段的实时投影，随每次增量下发</param>
 /// <param name="ChangedAssets">本次变更的资产余额列表，可选</param>
 /// <param name="DisplayName">当前道号：身份标量不属任何分段，随增量透传使改名无需等待全量快照，可选</param>
 public sealed record PlayerSnapshotDeltaDto(
@@ -508,6 +515,7 @@ public sealed record PlayerSnapshotDeltaDto(
     long StateVersion,
     DateTimeOffset LastSimulatedAt,
     IReadOnlyList<PlayerSectionDto> ChangedSections,
+    FabaoDto Fabao,
     IReadOnlyList<AssetBalanceDto>? ChangedAssets = null,
     string? DisplayName = null);
 

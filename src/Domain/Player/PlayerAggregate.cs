@@ -518,6 +518,10 @@ public sealed class PlayerResourceState
     public double Manapoints { get; set; } = 100;
     /// <summary>最大灵力上限</summary>
     public double MaxManapoints { get; set; } = 100;
+    /// <summary>当前道途可用的共用金丹余额。</summary>
+    public double JindanMana { get; set; }
+    /// <summary>角色法宝槽储灵，不随预设或物品转移。</summary>
+    public double FabaoMana { get; set; }
     /// <summary>自然回复周期（每 5 秒结算一次）的累计进度余量。</summary>
     public double RegenCarrySeconds { get; set; }
 }

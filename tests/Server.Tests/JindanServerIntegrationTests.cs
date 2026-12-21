@@ -77,6 +77,26 @@ public sealed class JindanServerIntegrationTests
     }
 
     [Fact]
+    public void Fabao_ResourceOnlyDelta_PreservesLiveBalances_ButSimulatorStartsFresh()
+    {
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "法宝快照", BaseTime, Catalog.Fingerprint);
+        player.Progression.RealmLevel = 42;
+        player.RecordJindanTribulationClear(JindanRules.PathXumi, 5);
+        player.Progression.RealmLevel = 43;
+        player.ConfigureFabao("item.fabao-zijinhulu", 35, 80, true);
+        var full = ProtocolSnapshotMapper.ToSnapshot(ToRuntimeSnapshot(player), Catalog.Fingerprint, Catalog);
+        player.Resources.JindanMana = 19;
+        player.Resources.FabaoMana = 710;
+        var delta = ProtocolSnapshotMapper.BuildDelta(ToRuntimeSnapshot(player), Catalog.Fingerprint, Catalog,
+            new HashSet<PlayerSectionKind> { PlayerSectionKind.Combat },
+            full.Sections.ToDictionary(s => s.Section, s => s.Checksum), full.Assets, out _, out _);
+        Assert.Equal(full.Fabao with { JindanMana = 19, FabaoMana = 710 }, delta.Fabao);
+        Assert.DoesNotContain(delta.ChangedSections, section => section.Section == "loadout");
+        var profile = SimulatorProfileCapture.Capture(player.ExportState(), [], Catalog);
+        Assert.Equal(full.Fabao with { JindanMana = player.Resources.MaxManapoints * 2 }, profile.Fabao);
+    }
+
+    [Fact]
     public void SimulatorProfileCapture_PreservesJindanGradesAndActivePath()
     {
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "预演金丹", BaseTime, Catalog.Fingerprint);

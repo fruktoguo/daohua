@@ -670,8 +670,10 @@ public static class PlayerAttributeResolver
             && !player.IsParticipationSessionContainer) return attributes;
         var clampedHitpoints = Math.Min(r.Hitpoints, r.MaxHitpoints);
         var clampedManapoints = Math.Min(r.Manapoints, r.MaxManapoints);
-        if (r.Hitpoints != clampedHitpoints || r.Manapoints != clampedManapoints)
+        var reserve = Math.Min(r.JindanMana, FabaoRules.MaxJindanMana(player, r.MaxManapoints));
+        if (r.Hitpoints != clampedHitpoints || r.Manapoints != clampedManapoints || r.JindanMana != reserve)
             player.MarkDirty(PlayerSectionKind.Combat);
+        r.JindanMana = reserve;
         r.Hitpoints = clampedHitpoints;
         r.Manapoints = clampedManapoints;
         return attributes;

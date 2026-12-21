@@ -50,7 +50,7 @@ internal static class CombatEquipmentReactions
         if (power <= 0) return;
 
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
-        var strikeElement = CombatTraitRules.ResolveDamageElement(attacker.Stats.Traits, CombatElement.Wood);
+        var strikeElement = FabaoCombat.ResolveElement(attacker, CombatElement.Wood);
         var strikeStats = CombatDamageSettlement.StrikeStats(attacker, power, CombatDamageKind.Spell, strikeElement);
         var damage = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, out var incomingKind, encounter: encounter);
         var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
@@ -152,7 +152,7 @@ internal static class CombatEquipmentReactions
         if (!hasAnyAliveOpponent) return;
 
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
-        var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, CombatElement.Earth);
+        var strikeElement = FabaoCombat.ResolveElement(caster, CombatElement.Earth);
         var at = encounter.ElapsedSeconds;
         var recorder = encounter.ActionRecorder;
         recorder?.BeginAction(at, caster, DuelRecordActionKind.Trait, CombatEquipmentRules.GoldenApeCloakId);
@@ -264,7 +264,7 @@ internal static class CombatEquipmentReactions
         var burnStacks = Math.Max(1, Math.Floor(
             ad * CombatEquipmentRules.XingyunBurnAdRatio + ap * CombatEquipmentRules.XingyunBurnApRatio + 1e-9));
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
-        var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, CombatElement.Fire);
+        var strikeElement = FabaoCombat.ResolveElement(caster, CombatElement.Fire);
         var recorder = encounter.ActionRecorder;
         recorder?.BeginAction(at, caster, DuelRecordActionKind.Trait, CombatEquipmentRules.StarfallCrownId);
         try

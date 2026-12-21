@@ -40,6 +40,7 @@ internal static class ArenaProfileMapper
                 levels.Total, frozen.Progression.GenjiPoints),
             JsonSerializer.SerializeToElement(attributes, JsonSerializerOptions.Web),
             [.. unit.Equipment.Select(item => new PlayerCardEquipmentDto(item.ItemId, item.EnhancementLevel))],
-            [.. abilities.OrderBy(s => s.Slot)], [.. consumables]);
+            [.. abilities.OrderBy(s => s.Slot)], [.. consumables],
+            ProtocolSnapshotMapper.ToFabaoDto(frozen, unit.Stats.MaxManapoints, independent: true));
     }
 }

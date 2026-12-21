@@ -228,8 +228,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
         if (pending < 0 || pending >= unit.Skills.Count || channelStarted) return;
         var ability = unit.Skills[pending].Ability;
-        unit.Manapoints = Math.Min(unit.Stats.MaxManapoints,
-            unit.Manapoints + AbilityNumber(ability, "manaCost"));
+        var refund = AbilityText(ability, "id") == "ability.tunri" ? unit.TunriMana : AbilityNumber(ability, "manaCost");
+        unit.Manapoints = Math.Min(unit.Stats.MaxManapoints, unit.Manapoints + refund);
+        unit.TunriMana = 0;
         var hpCostRatio = AbilityNumber(ability, "hpCostMaxHpRatio");
         if (hpCostRatio > 0 && unit.IsAlive)
         {
@@ -248,6 +249,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         {
             var unit = units[i];
             if (!unit.IsAlive) continue;
+            if (FabaoCombat.ActionPaused(unit))
+            {
+                FabaoCombat.RequireDecision(encounter, unit);
+                continue;
+            }
             var allies = encounter.AlliesOf(unit);
             var opponents = encounter.OpponentsOf(unit);
             var side = SymmetricUnitSide(encounter.Seed, unit.Side, unit.SideIndex);
@@ -365,7 +371,12 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     /// </summary>
     internal static void DecideNextAction(CombatEncounterState encounter, CombatantState unit,
         IReadOnlyList<CombatantState> allies, IReadOnlyList<CombatantState> opponents, CombatantState? target)
-        => CommitActionPlan(encounter, PlanNextAction(encounter, unit, allies, opponents, target));
+    {
+        if (FabaoCombat.ActionPaused(unit))
+            FabaoCombat.RequireDecision(encounter, unit);
+        else
+            CommitActionPlan(encounter, PlanNextAction(encounter, unit, allies, opponents, target));
+    }
 
     /// <summary>只读求值单位的下一次动作方案（不修改灵力/冷却/待施放槽，供单单位与对称两阶段决策共用）。</summary>
     private static ActionDecisionPlan PlanNextAction(CombatEncounterState encounter, CombatantState unit,
@@ -446,6 +457,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                     }
                 }
                 var manaCost = AbilityNumber(slot.Ability, "manaCost");
+                if (AbilityText(slot.Ability, "id") == "ability.tunri")
+                {
+                    manaCost = unit.Manapoints * 0.30;
+                    if (manaCost <= 0) continue;
+                }
                 if (unit.Manapoints < manaCost) continue;
                 var hpCostRatio = AbilityNumber(slot.Ability, "hpCostMaxHpRatio");
                 var hpCost = hpCostRatio > 0 ? unit.Stats.MaxHitpoints * hpCostRatio : 0;
@@ -519,7 +535,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     internal static void ApplySkillStart(in ActionDecisionPlan plan, CombatEncounterState? encounter = null)
     {
         var unit = plan.Unit;
+        unit.TunriMana = AbilityText(unit.Skills[plan.SkillIndex].Ability, "id") == "ability.tunri" ? plan.ManaCost : 0;
         unit.Manapoints = Math.Max(0, unit.Manapoints - plan.ManaCost);
+        if (plan.ManaCost > 0) FabaoCombat.OnManaSpent(unit, plan.ManaCost);
         if (plan.HpCost > 0)
         {
             var hpBefore = unit.Hitpoints;
@@ -762,6 +780,14 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             (work.Encounter, work.Caster, work.Allies, work.TargetType, work.Spell, work.Id, work.Wave,
             work.Ability, work.LevelGrowth, work.SkillBonusMult);
         ref var events = ref work.Events;
+        if (id is "ability.huanchaojia" or "ability.zhaoyingya")
+            FabaoSummons.Summon(encounter, caster, id);
+        if (id == "ability.guilanyin" && LowestHitpointsRatioAlly(allies) is { } protectedAlly)
+        {
+            var amount = caster.EffectiveStats.SpellAttack * 2.4 * levelGrowth * skillBonusMult;
+            if (wave is not null) wave.AddShieldGain(protectedAlly, amount);
+            else protectedAlly.Shield += amount;
+        }
         if (AttackConversionRules.Read(ability) is { } conversion)
         {
             var expiration = encounter.ElapsedSeconds + AttackConversionRules.DurationSeconds;
@@ -910,6 +936,13 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             skillPower += (caster.Stats.MaxHitpoints * maxHpDamageRatio
                 + (consumeAllShield ? currentShield : caster.Shield) * shieldDamageRatio) * skillBonusMult * levelGrowth;
         }
+        if (id == "ability.chenbeizhang")
+            skillPower += caster.EffectiveStats.Defense * 1.2 * skillBonusMult * levelGrowth;
+        if (id == "ability.tunri")
+        {
+            skillPower += caster.TunriMana * skillBonusMult * levelGrowth;
+            caster.TunriMana = 0;
+        }
         var stats = caster.Stats with
         {
             AttackPower = skillPower,
@@ -1050,20 +1083,23 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
 
     /// <summary>按破招化解、闪避、暴击顺序判定后，沿「大类抗性穿甲 → 攻方分类增伤 → 守方分类减伤 → 暴击 → 总免伤收口」结算链结算；
     /// 抽样仅依赖已持久化的种子与出手序号。判定前、伤害落账前、落账后三个点位依次驱动钩子管线；钩子衍生伤害直接落账不再回流。</summary>
-    private static void ResolveAttack(CombatEncounterState encounter, CombatantState attacker, CombatantState target,
+    internal static void ResolveAttack(CombatEncounterState encounter, CombatantState attacker, CombatantState target,
         ulong side, double at, ref List<CombatEvent>? events, out bool dealtDirectDamage,
         CombatantStats? statsOverride = null, double? countOverride = null, string? abilityId = null,
         bool doubleAccuracy = false, string? abilityNameOverride = null, double extraRanhunStacks = 0,
         bool zeroDirectDamage = false, IReadOnlyList<JsonElement>? onHitBuffs = null, double levelGrowth = 1,
         double postFinalDamageMultiplier = 1.0, bool friendlyFire = false, bool finalSkillPower = false,
         bool cannotEvade = false, double shieldDamageMultiplier = 1.0,
-        double burnCurrentManaRatio = 0, bool extendAllDebuffs = false)
+        double burnCurrentManaRatio = 0, bool extendAllDebuffs = false, bool followup = false)
     {
         dealtDirectDamage = false;
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
         if (!attacker.IsAlive || !CombatDamageSettlement.IsTargetAlive(encounter, target)) return;
         var rawAttackStats = statsOverride ?? attacker.Stats;
-        var resolvedElement = CombatTraitRules.ResolveDamageElement(attacker.Stats.Traits, rawAttackStats.Element);
+        var resolvedElement = FabaoCombat.ResolveElement(attacker, rawAttackStats.Element);
+        // 先读取旧燃烧，命中后才消费；本击触发的燃魂留给下一次引爆。
+        var burn = abilityId == "ability.weihaijue" ? target.BuffStacks(CombatTraitRules.RanhunBuffId) : 0;
+        if (burn > 0) rawAttackStats = rawAttackStats with { AttackPower = rawAttackStats.AttackPower + 3 * burn };
         var attackStats = resolvedElement == rawAttackStats.Element
             ? rawAttackStats
             : rawAttackStats with { Element = resolvedElement };
@@ -1087,6 +1123,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         };
         var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
         var incomingKind = ResolveHit(context);
+        if (burn > 0 && context.Hit)
+            target.RemoveBuffsWhere(static b => b.BuffId == CombatTraitRules.RanhunBuffId);
         var rage = abilityId is null && attacker.Buffs.Count > 0
             ? attacker.BuffStacks(CombatTraitRules.QingtianRageBuffId) : 0;
         var ragePower = context.Hit && rage > 0 ? CombatQingtianRules.RageDamage(attacker, target, rage) : default;
@@ -1146,6 +1184,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         // 四阶「都天神雷」附带：扣除目标当前 20% 灵力并追加等额真实伤害 + 目标全部 Debuff 叠层刷新。
         if (context.Hit && CombatDamageSettlement.IsTargetAlive(encounter, target))
         {
+            if (abilityId == "ability.jieliuzhan") FabaoCombat.Stun(encounter, target, 1);
             if (burnCurrentManaRatio > 0 && target.Manapoints > 1e-9)
             {
                 var burnedMana = target.Manapoints * burnCurrentManaRatio;
@@ -1153,7 +1192,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 if (burnedMana > 1e-9)
                 {
                     var extra = ArenaBattle.Detail(encounter, "passive");
-                    var trueSettled = CombatDamageSettlement.Apply(encounter, attacker, target, burnedMana, isDirectHit: false, arena: extra);
+                    var trueSettled = CombatDamageSettlement.Apply(encounter, attacker, target, burnedMana, isDirectHit: false, arena: extra, elemental: false);
                     encounter.StatsBook?.RecordHit(attacker, target, CombatDamageKind.True,
                         trueSettled.Damage, 0, abilityId ?? CombatStatSources.BasicAttack);
                     events.Add(new CombatEvent(at, attacker.Id, target.Id, trueSettled.Damage, true,
@@ -1169,6 +1208,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             }
             if (extendAllDebuffs && CombatDamageSettlement.IsTargetAlive(encounter, target))
                 target.ExtendAndRefreshAllDebuffs(at);
+            if (abilityId == "ability.sanhua" && !followup && FabaoCombat.DispelOne(target))
+                ResolveAttack(encounter, attacker, target, side, at, ref events, out _, statsOverride,
+                    context.Count + 1, abilityId, finalSkillPower: finalSkillPower, followup: true);
         }
     }
 

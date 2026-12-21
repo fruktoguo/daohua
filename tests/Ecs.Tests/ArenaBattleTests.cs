@@ -8,6 +8,44 @@ namespace Ecs.Tests;
 public sealed class ArenaBattleTests
 {
     [Fact]
+    public void 满灵三生镜分身出手不占本体资源与队员统计槽()
+    {
+        var stats = CombatantStats.Create(100000, 100, 0, 1, accuracy: 1000000);
+        var a = DuelTagFixture.Make(3, stats) with
+        {
+            FabaoMana = 10000, FabaoItemId = "item.fabao-sanshengjing", FabaoThreshold = -1
+        };
+        var b = DuelTagFixture.Make(1, stats);
+        var script = DuelScriptEngine.Resolve(a, b, 31, DuelTagFixture.Settings with { MaxDuelSeconds = 6 });
+        Assert.Contains(script.Events, e => e.TargetIsInitiator && e.TargetUnitIndex == 0 && e.FabaoManaAfter == 0);
+        Assert.Contains(script.Events, e => e.AttackerIsInitiator && e.AttackerUnitIndex == 2 && !e.TargetIsInitiator);
+        Assert.Single(script.InitiatorMemberStats!);
+        Assert.Contains(script.InitiatorRecord!.Units!, u => u.Name == "分身2");
+        Assert.True(script.InitiatorRecord.IsValid);
+    }
+
+    [Fact]
+    public void 独立镜像每局金丹满法宝空且不改原身()
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var stats = CombatantStats.Create(1000, 100, 0, 1) with { MaxManapoints = 1000 };
+        var a = DuelTagFixture.Make(3, stats) with
+        {
+            JindanMana = 100, MaxJindanMana = 1500, FabaoMana = 7000,
+            FabaoItemId = "item.fabao-wanjianxia", FabaoThreshold = 60, FabaoEnabled = false
+        };
+        var b = DuelTagFixture.Make(1, stats);
+        foreach (var seed in new[] { 31, 32 })
+        {
+            var frames = runtime.ResolveArena(a, b, seed).Events.Where(e => e.TargetIsInitiator && e.IsResourceSync).ToArray();
+            Assert.Contains(frames, e => e.AtSeconds == 0 && e.JindanManaAfter == 1500 && e.FabaoManaAfter == 0);
+            Assert.Contains(frames, e => e.AtSeconds == 1 && e.FabaoManaAfter == 500);
+        }
+        Assert.Equal(100, a.JindanMana);
+        Assert.Equal(7000, a.FabaoMana);
+    }
+
+    [Fact]
     public void 截止点计入伤害_按现实十秒加档_反向传参只翻转视角()
     {
         using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);

@@ -20,6 +20,8 @@ import {
   interruptDeadUnits,
   notifyUnitAttacked,
   onUnitHpLost,
+  onManaSpent,
+  resolveUnitElement,
   resolveConsumableCooldownSeconds,
   resolveConsumableHitpointCost,
   resolveConsumableHitpointRestore,
@@ -72,7 +74,6 @@ import {
   mergeBuffExpiry,
   parseBuffEffects,
   percentMultiplier,
-  resolveDamageElement,
   type CombatRespawnPolicy,
 } from './rules.ts'
 import {
@@ -134,6 +135,7 @@ export interface ActionParticipationTimedStats {
 }
 
 export interface ActionParticipationMemberSettlement {
+  fabao?: import('../../fabaoTypes').FabaoState
   sessionId: string
   sequence: number
   playerId: string
@@ -388,6 +390,7 @@ export function buildActionParticipantSnapshot(
     stats: combatantStats,
     skills,
     initialHitpoints: Math.max(0, Math.min(attributes.maxHitpoints, effectiveHitpoints)),
+    fabao: state.fabao && { ...state.fabao },
     initialManapoints: Math.max(0, Math.min(attributes.maxManapoints, state.manapoints)),
     searchSpeedPoints: attributes.searchSpeedPoints,
     dropBonusPoints: attributes.dropBonusPoints,
@@ -757,7 +760,10 @@ export class ActionParticipationSessionEngine {
       const cursorUnix = ticksToUnixSeconds(cursorTicks)
       let untilRegen = 5.0
       for (let i = 0; i < this._members.length; i++) {
-        untilRegen = Math.min(untilRegen, 5 - this._members[i].state.regenCarrySeconds)
+        const { regenCarrySeconds, fabao } = this._members[i].state
+        const charge = fabao && fabao.fabaoThreshold >= 0 && fabao.fabaoMana < fabao.maxFabaoMana
+        const next = charge ? Math.floor(regenCarrySeconds + 1e-9) + 1 : 5
+        untilRegen = Math.min(untilRegen, next - regenCarrySeconds)
       }
 
       const remainingTargetTicks = cappedTargetTicks - cursorTicks
@@ -877,6 +883,7 @@ export class ActionParticipationSessionEngine {
         fromTicks,
         toTicks: actualEndTicks,
         hitpoints: member.state.hitpoints,
+        fabao: member.state.fabao && { ...member.state.fabao },
         manapoints: member.state.manapoints,
         regenCarrySeconds: member.state.regenCarrySeconds,
         skills: {
@@ -899,6 +906,10 @@ export class ActionParticipationSessionEngine {
       collector.reset()
     }
     return results
+  }
+
+  private bindBattleResources(battle: CombatEncounterState): void {
+    for (let i = 0; i < battle.memberCount; i++) battle.playerAllies[i].fabao = this._members[i].state.fabao
   }
 
   private advancePreparation(fromTicks: bigint, targetTicks: bigint, remaining: number): number {
@@ -967,6 +978,7 @@ export class ActionParticipationSessionEngine {
 
     this._battle = battle
     if (this._battle) {
+      this.bindBattleResources(this._battle)
       this.canonical.state.hitpoints = this._battle.player.hitpoints
       this.canonical.state.manapoints = this._battle.player.manapoints
       this.canonical.state.combatSkills = combatSkillsFromCombatant(
@@ -1215,6 +1227,7 @@ export class ActionParticipationSessionEngine {
         return false
       }
       caster.manapoints = Math.max(0, caster.manapoints - manaCost)
+      onManaSpent(caster, manaCost)
       const hpBeforeStrikeCost = caster.hitpoints
       caster.hitpoints = Math.max(0, caster.hitpoints - hpCost)
       const hpSpentStrikeCost = hpBeforeStrikeCost - caster.hitpoints
@@ -1234,8 +1247,8 @@ export class ActionParticipationSessionEngine {
       const ranhunStacks = resolveConsumableRanhunStacks(itemDef, strike, effectiveCasterStats)
       const totalDmgBonus =
         caster.stats.totalDamageBonusPoints + caster.buffTotal(BuffEffectChannel.DamageBonusPoints)
-      const strikeElement = resolveDamageElement(
-        caster.stats.traits,
+      const strikeElement = resolveUnitElement(
+        caster,
         strike.element as CombatElement,
       )
       const rawPower = hasDirectDamage
@@ -1356,6 +1369,7 @@ export class ActionParticipationSessionEngine {
       if (totalManaCost > 0) {
         if (caster !== null) {
           caster.manapoints = Math.max(0, caster.manapoints - totalManaCost)
+          onManaSpent(caster, totalManaCost)
         } else {
           this._members[memberIndex].state.manapoints = Math.max(
             0,
@@ -1983,6 +1997,7 @@ export class ActionParticipationSessionEngine {
     )!
     if (this._battle === null) {
       this._battle = restoreCombatBattle(this.canonical, this.action, encounter, this._catalog)
+      this.bindBattleResources(this._battle)
     }
     const before = captureCombatStateForSession(this._battle, this.action.expedition!)
 
@@ -2175,7 +2190,7 @@ export class ActionParticipationSessionEngine {
       stats: m.stats,
       skills: m.skills,
     }))
-    const allySnaps = canonical.playerAllies.map((u) =>
+    const allySnaps = canonical.playerAllies.slice(0, canonical.memberCount).map((u) =>
       projectSnapshotSources(CombatEncounterState.snapshot(u), memberIndex),
     )
     const enemyTemplates: CombatantTemplate[] = canonical.enemies.map((e) => ({
@@ -2230,7 +2245,11 @@ function projectSnapshotSources(
   snapshot: CombatantSnapshot,
   memberIndex: number,
 ): CombatantSnapshot {
-  if (memberIndex === 0 || !snapshot.buffs || snapshot.buffs.length === 0) return snapshot
+  if (memberIndex === 0) return snapshot
+  if (snapshot.summons) snapshot = { ...snapshot, summons: snapshot.summons.map(s => ({
+    ...s, state: projectSnapshotSources(s.state, memberIndex),
+  })) }
+  if (!snapshot.buffs?.length) return snapshot
   let changed = false
   const projected = snapshot.buffs.map((buff) => {
     if (!buff.sourceUnitId) return buff
@@ -2399,7 +2418,7 @@ function projectStats(
     return {
       ...row,
       unitKey: key,
-      kind: key === 'player' ? 0 : key.startsWith('ally:') ? 1 : 2,
+      kind: key === 'player' ? 0 : key.startsWith('ally:') || key.startsWith('summon:') ? 1 : 2,
       damageDealtByElement: { ...row.damageDealtByElement },
       damageTakenByElement: { ...row.damageTakenByElement },
     }
@@ -2455,6 +2474,7 @@ function createEmptyMemberState(
     consumableTriggers: {},
     hitpoints: frozen.initialHitpoints,
     maxHitpoints: frozen.stats.maxHitpoints,
+    fabao: frozen.fabao && { ...frozen.fabao },
     manapoints: frozen.initialManapoints,
     maxManapoints: frozen.stats.maxManapoints,
     attackPower: 0,
@@ -2550,6 +2570,7 @@ export function applyActionParticipationSettlement(
   }
 
   player.state.hitpoints = settlement.hitpoints
+  player.state.fabao = settlement.fabao && { ...settlement.fabao }
   player.state.manapoints = settlement.manapoints
   player.state.regenCarrySeconds = settlement.regenCarrySeconds
   player.state.combatSkills = settlement.skills

@@ -6,7 +6,7 @@ namespace Protocol;
 public sealed record ArenaProfileDto(
     ArenaFighterDto Fighter, double RealmLevel, double CombatExperience, PlayerCardCoreDto Core,
     JsonElement Attributes, PlayerCardEquipmentDto[] Equipment,
-    ArenaProfileSlotDto[] Abilities, ArenaProfileSlotDto[] Consumables);
+    ArenaProfileSlotDto[] Abilities, ArenaProfileSlotDto[] Consumables, FabaoDto Fabao);
 
 /// <summary>槽位保留原下标；同名物品在不同栏位分别展示。功法栏符箓沿用物品条件。</summary>
 public sealed record ArenaProfileSlotDto(int Slot, string Group, string Id, double Level, JsonElement[] Triggers);

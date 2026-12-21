@@ -1155,6 +1155,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         touched = ecs.MutatePlayer(playerId, aggregate => LoadoutPresetCommand.Delete(payload, aggregate));
                         break;
                     }
+                    case "fabao.configure":
+                    {
+                        if (await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
+                            wallet = LiveEcsWalletOf(playerId);
+                        touched = ecs.MutatePlayer(playerId, aggregate => LoadoutCommand.ConfigureFabao(payload, aggregate, wallet, gameData));
+                        break;
+                    }
                     case "loadout.replace":
                     {
                         if (await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
@@ -2668,8 +2675,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         wallet = WalletOf(playerId);
                         foreach (var (matId, matQuantity) in requested)
                         {
-                            if (gameData.RawEquipments.ContainsKey(matId)
-                                && CheckEquipmentAvailableForConsumption(before, wallet, matId, 0, string.Empty, matQuantity, "建造捐献") is { } blocked)
+                            if (CheckEquipmentAvailableForConsumption(before, wallet, matId, 0, string.Empty, matQuantity, "建造捐献") is { } blocked)
                                 return blocked;
                         }
                         var contributeContext = new NodeBuildingContributionTransaction(
@@ -2732,7 +2738,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "PRICE_BELOW_VENDOR_FLOOR", $"挂单单价不得低于系统回收底价（最低 {minPrice} 灵石）。", before);
                         // 与 item.discard/item.sell 同一防线但收窄到同级匹配：钱包按变体行冻结，
                         // 扣除同 itemId 且同强化等级的已穿戴（含工具）与强化锁定件后为可用余额，仅在可支配量不足时拦截，多余备件放行。
-                        if (side == MarketSide.Sell && gameData.RawEquipments.ContainsKey(assetId)
+                        if (side == MarketSide.Sell
                             && CheckEquipmentAvailableForConsumption(before, wallet, assetId, variantLevel, variant, quantity, "挂单出售") is { } marketBlocked)
                             return marketBlocked;
                         // 本位币与不可交易物品（isTradable=false）一律不得进入坊市挂单；可流通货币（如流通功德 item.gongde）按 IsTradable 放行。
@@ -2861,8 +2867,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var totalHeld = wallet.Get(assetKey);
 
                         // 已穿戴与强化锁定件数防护：收窄至同级已占用件，放行多余未占用备件
-                        if (isEquipment
-                            && CheckEquipmentAvailableForConsumption(before, wallet, disposeItemId, variantLevel, variant, disposeQuantity, "处置") is { } disposeBlocked)
+                        if (CheckEquipmentAvailableForConsumption(before, wallet, disposeItemId, variantLevel, variant, disposeQuantity, "处置") is { } disposeBlocked)
                             return disposeBlocked;
 
                         if (totalHeld + 1e-9 < disposeQuantity)
@@ -4549,7 +4554,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 if (!MarketInstrumentRules.IsTradable(assetId, gameData))
                     throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
                 var variantLevel = EnhancementRules.ParseLevel(request.Instrument.Variant) ?? 0;
-                if (request.Side == MarketSide.Sell && gameData.RawEquipments.ContainsKey(assetId)
+                if (request.Side == MarketSide.Sell
                     && CheckEquipmentAvailableForConsumption(before, wallet, assetId, variantLevel, request.Instrument.Variant, request.Quantity, "挂单出售") is { } blocked)
                     throw new DomainException(DomainErrorCode.InvalidArgument, blocked.Message);
 
@@ -5734,7 +5739,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         || command.StartsWith("dongfu.", StringComparison.Ordinal)
         || command.StartsWith("lingtian.", StringComparison.Ordinal)
         || command is
-        "action.enqueue" or "action.remove" or
+        "action.enqueue" or "action.remove" or "fabao.configure" or
         "queue.configure" or "queue.move" or "queue.set_anchor" or "queue.clear" or "queue.auto_use.configure" or
         "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "progression.jindan.choose" or "progression.jindan.condense" or "progression.jindan.select" or "progression.jindan.tribulation" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
@@ -5905,18 +5910,19 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     }
 
     /// <summary>
-    /// 统一拦截已穿戴（含战斗装备与技艺工具）与强化队列锁定中的装备资产消耗（挂单/回收/丢弃/化灵/分解/捐献）。
+    /// 统一拦截已穿戴（含普通物品类法宝与技艺工具）与强化队列锁定中的资产消耗。
     /// </summary>
     private static PlayerCommandResult? CheckEquipmentAvailableForConsumption(
         PlayerRuntimeSnapshot before, AssetWallet wallet, string itemId, int variantLevel, string variant, double quantity, string operationVerb)
     {
-        var equippedCount = EnhancementRules.CountEquipped(before.State.Loadout, itemId, variantLevel);
+        var equippedCount = EnhancementRules.CountEquipped(before.State, itemId, variantLevel);
         var enhanceLockedCount = EnhancementRules.CountEnhanceLocked(before.State.Actions, itemId, variantLevel);
         if (equippedCount == 0 && enhanceLockedCount == 0) return null;
 
         var totalHeld = wallet.Get(new AssetKey(new ItemId(itemId), variant));
         if (equippedCount > 0 && totalHeld - equippedCount + 1e-9 < quantity)
-            return new PlayerCommandResult(false, "ITEM_EQUIPPED", $"已装备的物品或工具无法{operationVerb}，请先卸下。", before);
+            return new PlayerCommandResult(false, "ITEM_EQUIPPED", FabaoRules.IsFabao(itemId)
+                ? $"已装备或行动占用的法宝无法{operationVerb}。" : $"已装备的物品或工具无法{operationVerb}，请先卸下。", before);
         if (enhanceLockedCount > 0 && totalHeld - equippedCount - enhanceLockedCount + 1e-9 < quantity)
             return new PlayerCommandResult(false, "ITEM_ENHANCE_LOCKED", $"正处于强化锁定中的装备无法{operationVerb}，请先取消强化。", before);
         return null;

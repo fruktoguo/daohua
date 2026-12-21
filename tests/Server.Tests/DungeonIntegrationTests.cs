@@ -21,15 +21,17 @@ public sealed class DungeonServerContractTests
     private static readonly DateTimeOffset Now = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void StaticCatalogMapper_ProjectsFourDungeonsWithTenWavesAndLootTable()
+    public void StaticCatalogMapper_ProjectsSevenDungeonsWithTenWavesAndLootTable()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var projected = StaticGameCatalogMapper.Dungeons(catalog);
-        Assert.Equal(5, projected.Count);
+        Assert.Equal(7, projected.Count);
 
         var json = JsonSerializer.Serialize(projected, ProtocolJson.Options);
         using var doc = JsonDocument.Parse(json);
-        Assert.Equal(5, doc.RootElement.GetArrayLength());
+        Assert.Equal(7, doc.RootElement.GetArrayLength());
+        Assert.Contains(doc.RootElement.EnumerateArray(), d => d.GetProperty("dungeonId").GetString() == "dungeon.xuanhai-yingong");
+        Assert.Contains(doc.RootElement.EnumerateArray(), d => d.GetProperty("dungeonId").GetString() == "dungeon.buye-wangting");
 
         var fifth = doc.RootElement[4];
         Assert.Equal("dungeon.cangwu-tianshu-ruin", fifth.GetProperty("dungeonId").GetString());

@@ -145,7 +145,13 @@ public enum BuffEffectChannel : byte
     /// <summary>单次直接打击抵挡上限系数（Instance，乘自身最大生命；如天罡护体 2.0 即 MaxHP×200%）。</summary>
     NextHitDamageBlockMaxHpRatio = 42,
     /// <summary>到期直接返还气血量（Instance，环境规则通道；如长生道途「长生返元」到期瞬间直接返还气血，不吃治疗增幅/减疗/生机绽放）。</summary>
-    DelayedFlatHealOnExpire = 43
+    DelayedFlatHealOnExpire = 43,
+    /// <summary>水系增伤点数（玄冰珠）。</summary>
+    WaterDamageBonusPoints = 44,
+    /// <summary>火系减伤点数（避火罩）。</summary>
+    FireDamageReductionPoints = 45,
+    /// <summary>仅阻止出手和起手；冷却与周期照常推进。</summary>
+    PauseAction = 46
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -265,6 +271,12 @@ public static class BuffEffectRegistry
         new(BuffEffectChannel.NextHitDamageBlockMaxHpRatio, "nextHitDamageBlockMaxHpRatio",
             BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.DelayedFlatHealOnExpire, "delayedFlatHealOnExpire",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.WaterDamageBonusPoints, "waterDamageBonusPoints",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.FireDamageReductionPoints, "fireDamageReductionPoints",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.PauseAction, "pauseAction",
             BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 

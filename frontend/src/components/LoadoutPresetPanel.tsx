@@ -1,3 +1,4 @@
+import { FabaoEditor } from './FabaoPanel'
 import { useId, useMemo, useRef, useState } from 'react'
 import { resolveAbilityDefaultTriggers } from '../game/combatAbilityRules'
 import { calculateTraitCapacity } from '../game/combatConstants'
@@ -253,6 +254,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
     const lockedCounts = getOccupiedEquipmentCounts(undefined, liveState.queue.entries)
     const captured = captureCurrentLoadoutPresetConfig({
       combat: liveState.combat,
+      fabao: liveState.fabao,
       equipmentById,
       autoUseSlots: liveState.queue.autoUseSlots,
       traitIds: liveState.stats.traitIds ?? EMPTY_TRAITS,
@@ -513,6 +515,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
           return slotButton(slot, labelForGear(slot), equipped?.itemId ?? null, anchor => setTarget({ kind: 'equipment', slot, anchor }), undefined, equipped?.enhancementLevel)
         })}</div>
       </div>
+      {(realm ?? 0) >= 43 && <FabaoEditor config={draft} disabled={busy} onChange={value => setDraft({ ...draft, ...value })} />}
       {provenJindanOptions.length > 1 && (
         <div className="insight-pill-group">
           <div className="loadout-preset-toolbar">

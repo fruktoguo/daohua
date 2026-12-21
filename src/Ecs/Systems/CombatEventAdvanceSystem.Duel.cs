@@ -40,11 +40,12 @@ public sealed partial class CombatEventAdvanceSystem
         var naturalBoundary = GetNaturalBoundarySeconds(encounter, out var effectAt);
         if (naturalBoundary > targetSeconds)
         {
-            encounter.ElapsedSeconds = targetSeconds;
+            AdvanceEncounterClock(encounter, targetSeconds, null);
             return false;
         }
 
-        encounter.ElapsedSeconds = Math.Max(encounter.ElapsedSeconds, naturalBoundary);
+        AdvanceEncounterClock(encounter, Math.Max(encounter.ElapsedSeconds, naturalBoundary), null);
+        FabaoSummons.Expire(encounter);
         if (effectAt <= encounter.ElapsedSeconds + 1e-12)
         {
             battle.Phase.EffectAt = effectAt;
@@ -87,7 +88,7 @@ public sealed partial class CombatEventAdvanceSystem
         void CollectDue(IReadOnlyList<CombatantState> side)
         {
             foreach (var unit in side)
-                if (unit.IsAlive && unit.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                if (FabaoCombat.IsDue(encounter, unit))
                     battle.Due.Add(unit);
         }
 

@@ -141,3 +141,16 @@ test('历史移形只作用于自身有效期内的斩玉，明确的原招不�
   assert.equal(frame(7).a.itemUntil, 8.5)
   assert.equal(frame(9).a.itemUntil, 8.5)
 })
+
+test('召唤物出手和承伤不覆盖本体资源；同步帧可以明确归零储灵', () => {
+  const at = battleTimeline(a, b, { ...game, events: [
+    { ...attack, attackerUnitIndex: 1, sourceMp: 0 },
+    { ...attack, time: 2, targetUnitIndex: 1, hp: 0, mp: 0 },
+    { ...regen, time: 3, jindanManaAfter: 300, fabaoManaAfter: 0 },
+  ] })
+  assert.equal(at(1).a.mp, 50)
+  assert.equal(at(2).b.hp, 70)
+  assert.equal(at(2).b.mp, 40)
+  assert.equal(at(3).b.jindanMana, 300)
+  assert.equal(at(3).b.fabaoMana, 0)
+})
