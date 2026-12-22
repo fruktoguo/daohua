@@ -1834,7 +1834,7 @@
   {
     "id": "item.fabao-bihuozhao",
     "name": "避火罩",
-    "description": "火系伤害减免增加 100 点，将自身燃烧化为甘露。",
+    "description": "按耗灵提升火系减伤，将自身燃烧转化为甘露。",
     "kind": "material",
     "category": "material",
     "tier": 5,
@@ -1845,7 +1845,7 @@
   {
     "id": "item.fabao-sanshengjing",
     "name": "三生镜",
-    "description": "满灵时召出两具分身，仅以物攻和一半术攻作物理普攻。",
+    "description": "满灵时召出两具仅普攻的分身，耗灵越多，分身伤害和生存能力越强。",
     "kind": "material",
     "category": "material",
     "tier": 5,
@@ -1856,7 +1856,7 @@
   {
     "id": "item.fabao-xuanbingzhu",
     "name": "玄冰珠",
-    "description": "伤害转水，水系伤害增幅增加 30 点。水伤叠加减速，满五层后再叠即冰冻。",
+    "description": "伤害转水，按耗灵提高水系增伤和减速层数。减速满 50 层后再叠，冰冻 2 秒。",
     "kind": "material",
     "category": "material",
     "tier": 5,
@@ -1867,7 +1867,7 @@
   {
     "id": "item.fabao-fantianyin",
     "name": "翻天印",
-    "description": "自身每消耗 1 点灵力，获得 1 点护盾。",
+    "description": "自身消耗灵力时获得护盾，转化率随印中耗灵提高。",
     "kind": "material",
     "category": "material",
     "tier": 5,
@@ -1878,7 +1878,7 @@
   {
     "id": "item.fabao-wanjianxia",
     "name": "万剑匣",
-    "description": "满灵时放出十二剑，每剑以物攻与三成术攻之和独立攻击。",
+    "description": "满灵时放出十二剑，每剑独立攻击，威力随耗灵提高。",
     "kind": "material",
     "category": "material",
     "tier": 5,
@@ -1889,7 +1889,7 @@
   {
     "id": "item.fabao-dangmoling",
     "name": "荡魔铃",
-    "description": "开启时及其后每 3 秒响铃，为每位友方清除一个减益，驱散每位敌方一个增益。",
+    "description": "开启时响铃，此后每消耗 3 万法宝灵力再响一次，每秒至多一次。每名友方清除一个减益，每名敌方驱散一个增益。",
     "kind": "material",
     "category": "material",
     "tier": 5,
@@ -1900,7 +1900,7 @@
   {
     "id": "item.fabao-shixuefan",
     "name": "嗜血幡",
-    "description": "全场任意单位受伤时，恢复其实际气血损失的 10%。",
+    "description": "全场任意单位实际损失气血时，按法宝耗灵决定自身回复比例。",
     "kind": "material",
     "category": "material",
     "tier": 5,

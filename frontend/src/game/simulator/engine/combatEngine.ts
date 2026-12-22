@@ -1,7 +1,7 @@
 import { regenerateMana } from './fabaoMana.ts'
 import {
   FIRE_COVER, MIRROR, SWORDS, actionPaused, convertBurn, dispelOne, expireSummons, healingReceivedMultiplier,
-  onFabaoDamage, onManaSpent, requireDecision, resolveUnitElement, stun, summon, tickFabao,
+  onFabaoDamage, onManaSpent, requireDecision, resolveUnitElement, stopFabao, stun, summon, tickFabao,
 } from './fabaoCombat.ts'
 export { chargeFabao, healingReceivedMultiplier, onManaSpent, resolveUnitElement } from './fabaoCombat.ts'
 import { refreshDebuffs, trialBuff } from './jindanTrial.ts'
@@ -750,6 +750,11 @@ export function applyCombatDamage(
   elemental = true,
   healthCost = false,
 ): { damage: number; actual: number } {
+  // 镜像乘区在同刻分支之前只结算一次，不能折入本体面板的增减伤点数。
+  if (!healthCost) {
+    if (attacker.mirrorMana > 0) damage *= attacker.mirrorMana / (attacker.mirrorMana + 165_000)
+    if (target.mirrorMana > 0) damage *= 1 + 495_000 / target.mirrorMana
+  }
   const wave = getActiveWave(encounter)
   if (wave) {
     return wave.recordDamage(
@@ -4043,8 +4048,9 @@ function activateFabao(encounter: CombatEncounterState, unit: CombatantState, ev
     const delta = unit.buffStacks('buff.ganlu') - before
     if (delta > 0) applySecondHeal(unit, encounter.statsBook, delta)
   }
-  if (activation === MIRROR) summon(encounter, unit, MIRROR, null, basicAttackSeconds)
-  if (activation !== SWORDS) return
+  if (!activation) return
+  if (activation.id === MIRROR) return summon(encounter, unit, MIRROR, null, basicAttackSeconds, activation.paid)
+  const power = 2 * activation.paid / (activation.paid + 165_000)
   const side = symmetricUnitSide(encounter.seed, unit.side, unit.sideIndex)
   const opponents = encounter.opponentsOf(unit)
   for (let i = 0; i < 12 && unit.isAlive; i++) {
@@ -4052,7 +4058,7 @@ function activateFabao(encounter: CombatEncounterState, unit: CombatantState, ev
     if (!target) break
     const s = unit.effectiveStats
     resolveAttack(encounter, unit, target, side, encounter.elapsedSeconds, events,
-      { ...s, attackPower: s.attackPower + 0.3 * s.spellAttack, damageKind: CombatDamageKind.Physical }, null, SWORDS)
+      { ...s, attackPower: (s.attackPower + 0.3 * s.spellAttack) * power, damageKind: CombatDamageKind.Physical }, null, SWORDS)
   }
 }
 
@@ -4425,7 +4431,8 @@ function registerNewlyDownedAllies(
     if (ally.isSummon || ally.isAlive || Number.isFinite(ally.respawnAtSeconds)) {
       continue
     }
-    ally.removeBuffsWhere(b => b.buffId === 'action.replan' || b.buffId === ally.fabao?.fabaoItemId)
+    if (ally.fabao?.fabaoItemId) stopFabao(ally)
+    ally.removeBuffsWhere(b => b.buffId === 'action.replan')
     ally.respawnAtSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds
     ally.respawnDeadlineSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds * 2
     if (encounter.isAllAlliesDowned) interruptAllCasts(encounter)

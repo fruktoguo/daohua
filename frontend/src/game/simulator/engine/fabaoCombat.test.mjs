@@ -5,9 +5,10 @@ import { buildSimulatorCatalogPayload } from '../../../../../scripts/gen-simulat
 import { buildGameDataCatalog } from './catalog.ts'
 import { addRanhunStacks, advanceCombatTo, applyCombatDamage, decideInitialActions, resolveUnitElement } from './combatEngine.ts'
 import { CombatEncounterState as Battle } from './combatModels.ts'
+import { tickFabao } from './fabaoCombat.ts'
 import { carryAllies } from './resourceBoundaries.ts'
 import { BuffIds, CombatElement, createCombatantStats, TraitIds } from './rules.ts'
-import { validateAbility } from './validator.ts'
+import { validateAbility, validateMember } from './validator.ts'
 
 import { createDefaultProfile, listCombatNodeIds, runSimulation } from './simulatorRunner.ts'
 import { restoreToState } from './attributeResolver.ts'
@@ -20,22 +21,23 @@ const template = (ids = [], mods = {}) => ({ stats: { ...stats, ...mods }, skill
   validateAbility(ability)
   return { abilityId: ability.id, ability, level: 1, triggers: [] }
 }) })
-const equip = (unit, name, balance = 10000, threshold = -1) => {
-  unit.fabao = { fabaoItemId: `item.fabao-${name}`, fabaoEnabled: true, fabaoThreshold: threshold,
-    fabaoMana: balance, maxFabaoMana: 10000, jindanThreshold: 50, jindanMana: 300, maxJindanMana: 500_000 }
+const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≠ ${expected}`)
+const equip = (unit, name, balance = 165000, threshold = -1, capacity = 165000) => {
+  unit.fabao = { fabaoItemId: `item.fabao-${name}`, fabaoEnabled: true, fabaoEnhancementLevel: 0, fabaoThreshold: threshold,
+    fabaoMana: balance, maxFabaoMana: capacity, jindanThreshold: 50, jindanMana: 300, maxJindanMana: 500_000 }
 }
 const battle = (hero = template(), enemy = template()) => Battle.create('fabao', 7n, hero, [enemy])
 
 test('翻天印：供灵先于发动，实付只结算一次；五秒先回灵再供灵', () => {
   const b = battle(template([], { mpRegen: 100 }))
-  equip(b.player, 'fantianyin', 0, 0)
+  equip(b.player, 'fantianyin', 0, 0, 10000)
   b.player.manapoints = 3000
   decideInitialActions(b)
   advanceCombatTo(b, 2)
   assert.equal(b.player.shield, 0)
   assert.equal(b.player.fabao.fabaoMana, 400)
   advanceCombatTo(b, 5)
-  assert.equal(b.player.shield, 1500)
+  close(b.player.shield, 1500 * 1.5 * 600 / 5600)
   assert.equal(b.player.fabao.fabaoMana, 100)
   assert.equal(b.player.manapoints, 900)
   assert.equal(b.player.fabao.jindanMana, 100)
@@ -43,7 +45,7 @@ test('翻天印：供灵先于发动，实付只结算一次；五秒先回灵�
 
 test('万剑匣满灵十二剑独立命中；嗜血幡只计实际损血，葫芦半血严格下界', () => {
   const b = battle()
-  equip(b.player, 'wanjianxia', 9500, 60)
+  equip(b.player, 'wanjianxia', 156750, 60)
   equip(b.enemies[0], 'shixuefan')
   decideInitialActions(b)
   const hits = advanceCombatTo(b, 1).events.filter(e => e.abilityId === 'item.fabao-wanjianxia')
@@ -60,10 +62,10 @@ test('万剑匣满灵十二剑独立命中；嗜血幡只计实际损血，葫�
   assert.equal(b.player.shield, 333)
   const hp = b.enemies[0].hitpoints
   applyCombatDamage(b, b.enemies[0], b.player, 433)
-  assert.equal(b.enemies[0].hitpoints, hp + 10)
+  close(b.enemies[0].hitpoints, hp + 100 * 0.15 * 9900 / 14900)
 })
 
-test('避火罩转化新旧燃烧，荡魔铃激活和第四拍各驱散一次', () => {
+test('避火罩转化新旧燃烧，荡魔铃首拍即响，后续累计实付触发并保留余数', () => {
   const b = battle()
   equip(b.player, 'bihuozhao')
   b.player.hitpoints -= 5
@@ -75,14 +77,16 @@ test('避火罩转化新旧燃烧，荡魔铃激活和第四拍各驱散一次',
   assert.equal(b.player.buffStacks(BuffIds.Ranhun), 0)
   assert.equal(b.player.buffStacks('buff.ganlu'), 0)
   addRanhunStacks(b.enemies[0], b.player, 7, 1, b)
-  advanceCombatTo(b, 3)
-  assert.equal(b.player.buffStacks('buff.ganlu'), 7)
   advanceCombatTo(b, 4)
+  assert.equal(b.player.buffStacks('buff.ganlu'), 7)
+  assert.equal(b.enemies[0].fabaoBellCarry, 29700)
+  advanceCombatTo(b, 5)
+  assert.equal(b.enemies[0].fabaoBellCarry, 9600)
   assert.equal(b.player.buffStacks('buff.ganlu'), 0)
   assert.equal(b.player.effectiveStats.fireDamageReductionPoints, 100)
 })
 
-test('玄冰珠优先转水且护盾不叠层，第六击只暂停读条；截流斩打断不退吞日实付', () => {
+test('玄冰珠优先转水且护盾不叠层，满五十层再命中只暂停读条；截流斩打断不退吞日实付', () => {
   const b = battle(template([], { traits: [TraitIds.Huoshen] }), template(['tunri']))
   equip(b.player, 'xuanbingzhu')
   decideInitialActions(b)
@@ -90,8 +94,9 @@ test('玄冰珠优先转水且护盾不叠层，第六击只暂停读条；截�
   const enemy = b.enemies[0]
   assert.equal(resolveUnitElement(b.player, CombatElement.Fire), CombatElement.Water)
   enemy.shield = 1
-  for (let i = 0; i < 6; i++) applyCombatDamage(b, b.player, enemy, 1)
-  assert.equal(enemy.buffStacks('buff.jiansu'), 5)
+  for (let i = 0; i < 51; i++) applyCombatDamage(b, b.player, enemy, 1)
+  assert.equal(enemy.buffStacks('buff.jiansu'), 50)
+  assert.equal(enemy.effectiveStats.actionSpeedPoints, -50)
   applyCombatDamage(b, b.player, enemy, 1)
   const cd = enemy.skillCooldownUntil[0]
   advanceCombatTo(b, 4)
@@ -206,7 +211,84 @@ test('同刻波：逐影普攻汲取与嗜血幡按实际损血各自入账，�
   const events = advanceCombatTo(b, 1.5).events
   assert.equal(events.find(e => e.attackerId === b.player.id && e.damage > 0).damage, 140)
   assert.equal(events.find(e => e.attackerId === b.player.id && e.healing && e.abilityId === null).healing, 14)
-  assert.equal(events.filter(e => e.abilityId === 'item.fabao-shixuefan').reduce((n, e) => n + e.healing, 0), 24)
+  close(events.filter(e => e.abilityId === 'item.fabao-shixuefan').reduce((n, e) => n + e.healing, 0), 240 * 0.15 * 9900 / 14900)
   assert.equal(b.playerAllies.length, 3)
   assert.equal(b.playerAllies[2].hitpoints, 400000)
+})
+
+test('档案 v3 按法宝物品等级而非角色等级取期望灵力，保留强化小数且拒绝越界', () => {
+  const cfg = { ...profile.fabao, fabaoItemId: 'item.fabao-wanjianxia', fabaoEnhancementLevel: 20 }
+  const member = { ...profile, fabao: cfg }
+  assert.equal(member.formatVersion, 3)
+  validateMember(member, 0, catalog)
+  const state = restoreToState(member, 0, nodeId, environment.nodes.find(n => n.nodeId === nodeId), catalog, 1000)
+  assert.equal(state.fabao.maxFabaoMana, 165000 * 1.05 ** 20)
+  for (const level of [-1, 0.5, 21, undefined]) {
+    assert.throws(() => validateMember({ ...member, fabao: { ...cfg, fabaoEnhancementLevel: level } }, 0, catalog), /法宝/)
+  }
+  assert.throws(() => validateMember({ ...member, fabao: { ...cfg, fabaoItemId: '' } }, 0, catalog), /法宝/)
+})
+
+test('两倍容量只经本拍实付放大效果：水火单层固定、减速封顶、甘露进位、剑与镜独立乘区', () => {
+  const b = battle()
+  const capacity = 330000
+  const power = 39600 / 29800
+  equip(b.player, 'xuanbingzhu', capacity, -1, capacity)
+  equip(b.enemies[0], 'bihuozhao', capacity, -1, capacity)
+  decideInitialActions(b)
+  advanceCombatTo(b, 2)
+  assert.equal(b.player.effectiveStats.waterDamageBonusPoints, Math.ceil(30 * power))
+  assert.equal(b.enemies[0].effectiveStats.fireDamageReductionPoints, Math.ceil(100 * power))
+  addRanhunStacks(b.player, b.enemies[0], 7, 2, b)
+  assert.equal(b.enemies[0].buffStacks('buff.ganlu'), Math.ceil(7 * power))
+  for (let i = 0; i < 25; i++) applyCombatDamage(b, b.player, b.enemies[0], 1)
+  assert.equal(b.enemies[0].buffStacks('buff.jiansu'), 50)
+  const c = battle(template([], { totalDamageBonusPoints: 50, damageAbsorptionPoints: 20 }))
+  equip(c.player, 'sanshengjing', capacity, -1, capacity)
+  equip(c.enemies[0], 'wanjianxia', capacity, -1, capacity)
+  decideInitialActions(c)
+  const hits = advanceCombatTo(c, 1).events.filter(e => e.abilityId === 'item.fabao-wanjianxia')
+  const mirror = c.playerAllies[1]
+  assert.equal(mirror.stats.totalDamageBonusPoints, 50)
+  assert.equal(mirror.stats.damageAbsorptionPoints, 20)
+  close(applyCombatDamage(c, mirror, c.enemies[0], 90).damage, 60)
+  close(applyCombatDamage(c, c.enemies[0], mirror, 90).damage, 225)
+  assert.ok(hits.some(hit => hit.targetId === c.player.id))
+  for (const hit of hits) close(hit.damage, (160 * 4 / 3) / 1.2 * (hit.targetId === c.player.id ? 1 : 2.5))
+})
+
+test('所有强化等级的万剑匣均在第二十拍满灵，末拍按实际缺口扣款', () => {
+  for (let level = 0; level <= 20; level++) {
+    const b = battle()
+    const capacity = 165000 * 1.05 ** level
+    equip(b.player, 'wanjianxia', 0, 0, capacity)
+    b.player.fabao.fabaoEnhancementLevel = level
+    decideInitialActions(b)
+    advanceCombatTo(b, 19)
+    assert.equal(b.player.attackCount, 0)
+    const last = capacity - b.player.fabao.fabaoMana
+    const before = b.player.manapoints
+    const hits = advanceCombatTo(b, 20).events.filter(e => e.abilityId === 'item.fabao-wanjianxia')
+    assert.equal(hits.length, 12, `+${level}`)
+    assert.equal(b.player.fabao.fabaoMana, 0)
+    assert.equal(b.player.manapoints, before - last)
+    close(hits[0].damage, 160 * (2 * capacity / (capacity + 165000)))
+  }
+})
+
+test('满槽足额供灵的持续法宝在各强化等级均维持 95 拍，末拍定额实付且余额归零', () => {
+  for (let level = 0; level <= 20; level++) {
+    const b = battle(template([], { maxManapoints: 3_000_000 }))
+    const capacity = 165000 * 1.05 ** level
+    equip(b.player, 'dangmoling', capacity, 0, capacity)
+    b.player.fabao.fabaoEnhancementLevel = level
+    for (let tick = 1; tick <= 95; tick++) {
+      tickFabao(b, b.player)
+      assert.equal(b.player.fabaoPaidMana, capacity * 0.06, `+${level} 第${tick}拍`)
+    }
+    assert.equal(b.player.fabao.fabaoMana, 0)
+    tickFabao(b, b.player)
+    assert.equal(b.player.fabaoPaidMana, 0)
+    assert.equal(b.player.fabaoBellCarry, 0)
+  }
 })

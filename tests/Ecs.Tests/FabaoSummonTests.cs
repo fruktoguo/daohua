@@ -62,11 +62,14 @@ public sealed class FabaoSummonTests
     {
         var caster = new CombatantTemplate(Panel with
         {
-            Effects = new CombatEffectProfile(HpDrainPoints: 50), EquipmentPassives = EquipmentPassives.Elei
+            Effects = new CombatEffectProfile(HpDrainPoints: 50), EquipmentPassives = EquipmentPassives.Elei,
+            TotalDamageBonusPoints = 50, DamageAbsorptionPoints = 25
         });
         var battle = DeterministicCombatEngine.Start("mirror", 9, caster, [Enemy]);
         battle.Player.FabaoItemId = Mirror;
-        battle.Player.FabaoMana = FabaoRules.Capacity;
+        battle.Player.FabaoEnhancementLevel = 20;
+        var cost = FabaoRules.MaxMana(Mirror, 20);
+        battle.Player.FabaoMana = cost;
         battle.Player.FabaoThreshold = -1;
         var result = DeterministicCombatEngine.AdvanceTo(battle, 2.1);
         Assert.Equal(0, battle.Player.FabaoMana);
@@ -79,11 +82,19 @@ public sealed class FabaoSummonTests
             Assert.Empty(clone.FabaoItemId);
             Assert.Equal(EquipmentPassives.None, clone.Stats.EquipmentPassives);
             Assert.Equal(CombatEffectProfile.Empty, clone.Stats.Effects);
-            Assert.Equal(-300, clone.Stats.DamageAbsorptionPoints);
+            Assert.Equal(25, clone.Stats.DamageAbsorptionPoints);
+            Assert.Equal(50, clone.Stats.TotalDamageBonusPoints);
+            Assert.Equal(cost, clone.MirrorMana);
             var hit = Assert.Single(result.Events, e => e.AttackerId == clone.Id);
             Assert.Equal(CombatDamageKind.Physical, hit.DamageKind);
-            Assert.Equal(650, hit.Damage, 6);
+            Assert.Equal(1300 * 1.5 * cost / (cost + 165000), hit.Damage, 6);
         });
+        var resumed = CombatEncounterState.Restore(battle.EncounterId, battle.Seed, caster,
+            CombatEncounterState.Snapshot(battle.Player), [Enemy], [CombatEncounterState.Snapshot(battle.Enemies[0])],
+            battle.ElapsedSeconds, battle.Outcome, battle.Sequence);
+        var target = resumed.PlayerAllies[1];
+        var actual = CombatDamageSettlement.Apply(resumed, resumed.Enemies[0], target, 100).Actual;
+        Assert.Equal(100 * (1 + 495000 / cost), actual, 6);
     }
 
     [Fact]

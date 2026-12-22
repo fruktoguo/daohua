@@ -595,6 +595,8 @@ export function validateMember(
   }
   const config = profile.fabao
   if (!config || typeof config.fabaoItemId !== 'string' || typeof config.fabaoEnabled !== 'boolean' ||
+      !Number.isInteger(config.fabaoEnhancementLevel) || config.fabaoEnhancementLevel < 0 || config.fabaoEnhancementLevel > MAX_ENHANCEMENT_LEVEL ||
+      (config.fabaoItemId === '' && config.fabaoEnhancementLevel !== 0) ||
       (config.fabaoItemId !== '' && (profile.realmLevel < 43 || !config.fabaoItemId.startsWith('item.fabao-') || !gameData.items.has(config.fabaoItemId))) ||
       ![config.jindanThreshold, config.fabaoThreshold].every(n => n === -1 || (Number.isFinite(n) && n >= 0 && n <= 100))) {
     throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员法宝配置无效。`);

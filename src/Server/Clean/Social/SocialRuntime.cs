@@ -2412,8 +2412,9 @@ public sealed class SocialRuntime
         var balancesRead = new Dictionary<Domain.Economy.AssetKey, AssetBalanceRecord>();
         PlayerLoadoutPresetApplication? loadout = null;
         PlayerAggregate? boss = null, duel = null;
-        if (member.ReadyPreset is { } preset)
+        if (member.ReadyPreset is not null || aggregate.Loadout.FabaoItemId.Length > 0)
         {
+            var preset = member.ReadyPreset ?? PlayerLoadoutPresets.Empty with { UseCurrent = true };
             var wallet = (await _assetBalances!.LoadBalancesAsync(member.PlayerId, cancellationToken))
                 .ToDictionary(row => new Domain.Economy.AssetKey(new ItemId(row.AssetId), row.Variant));
             double Balance(Domain.Economy.AssetKey key)
@@ -2422,18 +2423,27 @@ public sealed class SocialRuntime
                 balancesRead.TryAdd(key, row);
                 return row.Quantity + projected.GetValueOrDefault(key);
             }
+            // 法宝是物品变体，未选择预设时也要锁定当前法宝的验资证据。
+            void CheckFabao(PlayerAggregate target)
+            {
+                var slot = target.Loadout;
+                if (slot.FabaoItemId.Length > 0 && Balance(EnhancementRules.KeyFor(new ItemId(slot.FabaoItemId), slot.FabaoEnhancementLevel)) < 1)
+                    throw new DomainException(DomainErrorCode.Conflict, "法宝库存不足，请重新装配。");
+            }
             PlayerLoadoutPresetApplication ApplyCandidate(PlayerAggregate target, PlayerLoadoutPresetConfig config)
             {
                 var resolved = PlayerLoadoutPresets.Resolve(target, config, _gameData, Balance);
                 foreach (var equipped in resolved.Config.Equipment)
                     Balance(EnhancementRules.KeyFor(new ItemId(equipped.ItemId), (int)equipped.EnhancementLevel));
                 PlayerLoadoutPresets.Apply(target, resolved, _gameData);
+                CheckFabao(target);
                 PlayerAttributeResolver.Apply(target, _gameData);
                 return resolved;
             }
             // 只有普通装配进入个人回执；两套临时装配独立继承普通候选，缺件回退和条件跟随不能串场。
             if (!preset.UseCurrent)
                 loadout = ApplyCandidate(aggregate, preset with { BossPreset = null, DuelPreset = null });
+            else CheckFabao(aggregate);
             PlayerAggregateState? normal = null;
             PlayerAggregate? SpecialCandidate(PlayerLoadoutPresetConfig? special)
             {

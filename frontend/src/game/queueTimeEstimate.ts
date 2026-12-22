@@ -1,3 +1,4 @@
+import { isFabao } from './fabaoAssets'
 import type {
   ActionDefinition,
   CombatEquipmentDefinition,
@@ -47,6 +48,7 @@ export interface CalculateQueueActionEstimateInput {
   action?: ActionDefinition
   inventory: readonly InventoryItem[]
   combatEquipment?: readonly EquippedItem[]
+  fabaoKey?: string
   queueEntries?: readonly QueueEntry[]
   equipmentCatalog?: readonly CombatEquipmentDefinition[]
   stats?: QueueEstimateStats | null
@@ -139,7 +141,7 @@ function getAvailableInventoryAmount(
   equipmentMap: ReadonlyMap<string, CombatEquipmentDefinition>,
   occupiedCounts: ReadonlyMap<string, number>,
 ): number {
-  const isEquipment = equipmentMap.has(itemId) || itemId.startsWith('equipment.')
+  const isEquipment = equipmentMap.has(itemId) || (isFabao(itemId) || itemId.startsWith('equipment.'))
   let owned = 0
   for (const inv of inventory) {
     if (inv.itemId !== itemId || inv.amount <= 0) continue
@@ -160,6 +162,7 @@ function resolveResourceBound({
   action,
   inventory,
   combatEquipment,
+  fabaoKey,
   queueEntries,
   equipmentCatalog,
   stats,
@@ -175,7 +178,7 @@ function resolveResourceBound({
   const eqCatalog = equipmentCatalog ?? []
   const equipmentMap = getEquipmentMap(eqCatalog)
   const resolvedOccupied = deps.needsInventory
-    ? getOccupiedEquipmentCounts(combatEquipment, queueEntries)
+    ? getOccupiedEquipmentCounts(combatEquipment, queueEntries, fabaoKey)
     : EMPTY_OCCUPIED_COUNTS
 
   // 装备强化：按当前目标等级对应的单轮灵石（含万机之神的赐福灵石翻倍，及触发保护时的保护材料）估算最大可执行次数

@@ -1226,7 +1226,7 @@ if (processRole == ServerProcessRole.Api)
             return Results.BadRequest(Problem(400, "INVALID_INSTRUMENT", "市场品种无效。"));
         if (EnhancementRules.ParseLevel(variant ?? string.Empty) is not { } variantLevel
             || variantLevel > EnhancementRules.MaxLevel
-            || (variantLevel > 0 && !gameData.RawEquipments.ContainsKey(assetId)))
+            || (variantLevel > 0 && !EnhancementRules.CanEnhance(gameData, assetId)))
             return Results.BadRequest(Problem(400, "INVALID_VARIANT", "市场变体无效。"));
         var instrument = new MarketInstrument(new ItemId(assetId),
             EnhancementRules.KeyFor(new ItemId(assetId), variantLevel).Variant);
@@ -1305,7 +1305,7 @@ if (processRole == ServerProcessRole.Api)
             return Results.BadRequest(Problem(400, "ITEM_NOT_TRADABLE", "该物品不可交易。"));
         if (EnhancementRules.ParseLevel(request.Variant ?? string.Empty) is not { } variantLevel
             || variantLevel > EnhancementRules.MaxLevel
-            || (variantLevel > 0 && !gameData.RawEquipments.ContainsKey(request.AssetId)))
+            || (variantLevel > 0 && !EnhancementRules.CanEnhance(gameData, request.AssetId)))
             return Results.BadRequest(Problem(400, "INVALID_VARIANT", "订单变体无效。"));
         var instrument = new MarketInstrument(new ItemId(request.AssetId),
             EnhancementRules.KeyFor(new ItemId(request.AssetId), variantLevel).Variant);

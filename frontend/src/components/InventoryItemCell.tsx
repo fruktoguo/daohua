@@ -1,3 +1,5 @@
+import { isFabao } from '../game/fabaoAssets'
+import { fabaoConfig } from '../game/loadoutPresets'
 import { memo, useId, useState } from 'react'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
@@ -269,7 +271,8 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   unitPrice: number
 }): React.JSX.Element {
   const t = useT()
-  const equipLocked = combatLoadoutLocked && equipmentDef !== undefined && !equipmentDef.slot.startsWith('tool-')
+  const fabao = isFabao(item.itemId)
+  const equipLocked = combatLoadoutLocked && (fabao || (equipmentDef !== undefined && !equipmentDef.slot.startsWith('tool-')))
   const enhancementLevel = parseEnhancementVariant(item.variant)
   // 钱包持存含已装备/锁定件数：背包可支配数量需扣除同级已占用件；全数占用时不可直接使用/回收。
   const occupied = occupiedCount >= item.amount
@@ -291,7 +294,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   const isSuilingPill = item.itemId === 'item.suiling-pill'
   const isGanwu = item.itemId === 'item.ganwu'
   const isManual = item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
-  const usable = !occupied && (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || isSuilingPill || isGanwu || equipmentDef !== undefined)
+  const usable = !occupied && (fabao || isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || isSuilingPill || isGanwu || equipmentDef !== undefined)
   const tradable = equipmentDef !== undefined || definition?.isTradable === true
   const discardable = definition?.isDiscardable !== false
   const recyclable = !occupied
@@ -308,7 +311,6 @@ export const InventoryItemCell = memo(function InventoryItemCell({
       setDialog('use')
       return
     }
-    if (!equipmentDef) return
     const { combat, equipment, stats, setNotice } = useGameStore.getState()
     if (equipLocked) {
       setNotice(t('app.partyLoadout.locked'))
@@ -316,6 +318,14 @@ export const InventoryItemCell = memo(function InventoryItemCell({
     }
     if (!combat) return
     const realmLevel = stats?.realmLevel ?? 1
+    if (fabao) {
+      if (realmLevel < 43) return setNotice(t('app.inventoryPanel.equipmentRealmTooLow', { level: 43 }))
+      gameClient.sendCommand('fabao.configure', {
+        ...fabaoConfig(useGameStore.getState().fabao), fabaoItemId: item.itemId, fabaoEnhancementLevel: enhancementLevel,
+      })
+      return
+    }
+    if (!equipmentDef) return
     const reqLevel = equipmentDef.level ?? 1
     const isAlreadyEquipped = (combat.equipment ?? []).some(entry => entry.itemId === item.itemId)
     if (!isAlreadyEquipped && !meetsEquipmentRequirement(equipmentDef, realmLevel, combat.techniqueExperiences)) {
@@ -362,7 +372,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
         <FloatingMenuItem
           disabled={equipLocked}
           hint={equipLocked ? t('app.partyLoadout.locked') : undefined}
-          label={equipmentDef ? t('app.inventoryPanel.useEquip') : isMingshi ? t('app.inventoryPanel.useMingshi') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : isGanwu ? t('app.inventoryPanel.useGanwu') : isSuilingPill ? t('app.inventoryPanel.useSuilingPill') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
+          label={fabao || equipmentDef ? t('app.inventoryPanel.useEquip') : isMingshi ? t('app.inventoryPanel.useMingshi') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : isGanwu ? t('app.inventoryPanel.useGanwu') : isSuilingPill ? t('app.inventoryPanel.useSuilingPill') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
           onClick={use}
           tone="jade"
         />

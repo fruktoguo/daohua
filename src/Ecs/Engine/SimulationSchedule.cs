@@ -189,7 +189,7 @@ public static class SimulationSchedule
         {
             if (action?.Expedition?.Phase != CombatExpeditionPhase.Duel && player.Progression.RealmLevel >= 43)
             {
-                var chargeIn = FabaoResources.NextChargeIn(player);
+                var chargeIn = FabaoResources.NextChargeIn(player, gameData);
                 if (double.IsFinite(chargeIn)) Consider(chargeIn);
                 if (player.Resources.JindanMana < FabaoRules.MaxJindanMana(player, player.Resources.MaxManapoints))
                     Consider(Math.Max(0, 5 - player.Resources.RegenCarrySeconds));

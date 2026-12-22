@@ -204,7 +204,7 @@ internal static partial class ActionExecutionRules
                         {
                             e.Battle.State.Player.RefreshStats(PlayerAttributeResolver.ResolveForCombat(e.Player, e.Catalog,
                                 e.Battle.State.Player.TraitState).ToCombatant(e.Player.Progression.CombatExperience));
-                            FabaoResources.Enter(e.Player, e.Battle.State.Player);
+                            FabaoResources.Enter(e.Player, e.Battle.State.Player, e.Catalog);
                             CombatTriggerSurface.Sync(e.Entity, e.Battle.State.Player);
                             e.Battle.AttributeRevision = revision;
                         }

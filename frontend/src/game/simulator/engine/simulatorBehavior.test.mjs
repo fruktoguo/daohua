@@ -2163,7 +2163,12 @@ test('直伤符箓接入纯命中闪避检定：与服务端通道26同构、不
   assert.deepEqual(activateInstantConsumables(player, liveCatalog, wallet, atTicks, eventTail, null, battle), [])
   battle.player.hitpoints = casterStats.maxHitpoints
   player.state.hitpoints = 0
+  battle.player.fabao = { ...player.state.fabao, fabaoItemId: 'item.fabao-fantianyin' }
+  battle.player.fabaoPaidMana = 9900
+  const beforeMana = battle.player.manapoints
   const deltas = activateInstantConsumables(player, liveCatalog, wallet, atTicks, eventTail, null, battle)
+  assert.ok(battle.player.shield > 0)
+  assert.ok(Math.abs(battle.player.shield - (beforeMana - battle.player.manapoints) * 1.5 * 9900 / 14900) < 1e-9)
   assert.equal(deltas.length, 2)
   assert.equal(battle.enemies[0].hitpoints, 20_000)
   assert.ok(eventTail.view.some((e) => e.message.includes('雷击符') && e.message.includes('被目标闪避')))
@@ -3296,6 +3301,7 @@ test('GA-FIX-20261212-35: 冷快照瞬发消耗品受击反制、参战快照过
       buffs: [],
       consumableTriggers: { 'item.leiji-talisman': [] },
     })
+    coldPlayer.state.fabao = { ...sampleState.fabao, fabaoItemId: 'item.fabao-fantianyin' }
     coldPlayer.actions.push({
       id: 'act-cold-strike',
       actionId: realCombatAction.id,
@@ -3369,7 +3375,11 @@ test('GA-FIX-20261212-35: 冷快照瞬发消耗品受击反制、参战快照过
       new Map([[assetKeyString('item.leiji-talisman', ''), 2]]),
     )
     const events = new SimEventTail()
+    coldPlayer.actions[0].expedition.playerState.fabaoPaidMana = 9900
     const deltas = activateInstantConsumables(coldPlayer, liveCatalog, wallet, ticksFromUnixSeconds(1010), events, null, null)
+    const payer = coldPlayer.actions[0].expedition.playerState
+    assert.ok(payer.shield > 0)
+    assert.ok(Math.abs(payer.shield - (500 - coldPlayer.state.manapoints) * 1.5 * 9900 / 14900) < 1e-9)
     const updatedEnemyBuffs = coldPlayer.actions[0].expedition?.enemies?.[0]?.state.buffs ?? []
     assert.ok(
       updatedEnemyBuffs.some(b => b.buffId === 'buff.test-counter-guard' && b.stacks === 2),

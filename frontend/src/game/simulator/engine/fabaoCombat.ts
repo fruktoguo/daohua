@@ -15,20 +15,30 @@ export const FIRE_COVER = 'item.fabao-bihuozhao'
 const ICE_ORB = 'item.fabao-xuanbingzhu'
 
 export function chargeFabao(fabao: FabaoState | undefined, mana: number, maximum: number): number {
-  if (!fabao?.fabaoItemId || fabao.fabaoThreshold < 0 || mana * 100 < maximum * fabao.fabaoThreshold) return 0
-  const amount = Math.max(0, Math.min(mana, fabao.maxFabaoMana * 0.05, fabao.maxFabaoMana - fabao.fabaoMana))
+  if (!fabao?.fabaoItemId || fabao.fabaoThreshold < 0 || mana <= 0 || mana * 100 < maximum * fabao.fabaoThreshold) return 0
+  const capacity = fabao.maxFabaoMana
+  const remaining = capacity - fabao.fabaoMana
+  if (remaining <= 0) return 0
+  // 第二十拍按缺口实扣，避免小数容量因浮点尾差晚一拍发动。
+  const amount = Math.min(mana, remaining <= capacity * (0.05 + 1e-12) ? remaining : capacity * 0.05)
   fabao.fabaoMana += amount
   return amount
 }
 
 export function onManaSpent(unit: CombatantState, amount: number, wave?: SimultaneousCombatWave | null): void {
-  if (amount <= 0 || unit.fabao?.fabaoItemId !== SEAL || !unit.buffStacks(SEAL)) return
-  if (wave) wave.addShieldGain(unit, amount)
-  else unit.shield += amount
+  if (amount <= 0 || unit.fabao?.fabaoItemId !== SEAL || unit.fabaoPaidMana <= 0) return
+  const paid = unit.fabaoPaidMana
+  const shield = amount * (1.5 * paid / (paid + 5_000))
+  if (wave) wave.addShieldGain(unit, shield)
+  else unit.shield += shield
 }
 
 export function resolveUnitElement(unit: CombatantState, element: CombatElement): CombatElement {
   return unit.buffTotal(Channel.WaterDamageBonusPoints) > 0 ? CombatElement.Water : resolveDamageElement(unit.stats.traits, element)
+}
+
+function sustainedPower(paid: number): number {
+  return 2 * paid / (paid + 10_000)
 }
 
 export function convertBurn(unit: CombatantState): void {
@@ -37,7 +47,7 @@ export function convertBurn(unit: CombatantState): void {
   if (!burn) return
   const dew = unit.buffs.find(b => b.buffId === 'buff.ganlu')
   unit.removeBuffsWhere(b => b === burn)
-  unit.setBuff({ ...trialBuff('buff.ganlu', '甘露', Math.max(burn.stacks, dew?.stacks ?? 0),
+  unit.setBuff({ ...trialBuff('buff.ganlu', '甘露', Math.max(Math.ceil(burn.stacks * sustainedPower(unit.fabaoPaidMana)), dew?.stacks ?? 0),
     [{channel: Channel.HpRegenPerSecond, value: 1}], mergeBuffExpiry(dew?.expiresAtSeconds, burn.expiresAtSeconds)),
     sourceUnitId: unit.id, resetOnWave: false })
 }
@@ -58,14 +68,21 @@ export function dispelOne(unit: CombatantState): boolean {
   return true
 }
 
-export function tickFabao(encounter: CombatEncounterState, unit: CombatantState): typeof MIRROR | typeof SWORDS | undefined {
+export function stopFabao(unit: CombatantState): void {
+  unit.fabaoPaidMana = 0
+  unit.fabaoBellCarry = 0
+  unit.removeBuffsWhere(b => b.buffId.startsWith('item.fabao-'))
+}
+
+/** 只把本次扣除的余额交给一次性法宝，持续态另存上一次实付以响应下一拍供灵。 */
+export function tickFabao(encounter: CombatEncounterState, unit: CombatantState): { id: typeof MIRROR | typeof SWORDS; paid: number } | undefined {
   const f = unit.fabao!
   const id = f.fabaoItemId
   const cost = chargeFabao(f, unit.manapoints, unit.stats.maxManapoints)
   unit.manapoints -= cost
   onManaSpent(unit, cost)
   if (!f.fabaoEnabled) {
-    unit.removeBuffsWhere(b => b.buffId === id)
+    stopFabao(unit)
     return
   }
   if (id === 'item.fabao-zijinhulu') {
@@ -77,28 +94,43 @@ export function tickFabao(encounter: CombatEncounterState, unit: CombatantState)
   }
   if (id === MIRROR || id === SWORDS) {
     if (f.fabaoMana < f.maxFabaoMana || !encounter.opponentsOf(unit).some(u => u.isAlive)) return
+    const paid = f.fabaoMana
     f.fabaoMana = 0
-    return id
+    return { id, paid }
   }
-  if (f.fabaoMana < 600) {
-    unit.removeBuffsWhere(b => b.buffId === id)
+  const paid = f.maxFabaoMana * 0.06
+  // 满槽持续供灵应维持 95 拍，消除小数容量反复加减形成的尾差。
+  const epsilon = f.maxFabaoMana * 1e-12
+  if (f.fabaoMana + epsilon < paid) {
+    stopFabao(unit)
     return
   }
-  f.fabaoMana -= 600
-  const previous = unit.buffStacks(id)
-  if (previous && id !== BELL) return
-  const phase = id === BELL ? previous % 3 + 1 : 1
+  const balance = f.fabaoMana - paid
+  f.fabaoMana = Math.abs(balance) <= epsilon ? 0 : balance
+  const previous = unit.fabaoPaidMana
+  unit.fabaoPaidMana = paid
+  if (previous !== paid) activateSustained(unit, id, paid)
+  if (id !== BELL) return
+  if (previous) {
+    unit.fabaoBellCarry += paid
+    if (unit.fabaoBellCarry < 30_000) return
+    unit.fabaoBellCarry %= 30_000
+  } else unit.fabaoBellCarry = 0
+  for (const ally of encounter.alliesOf(unit)) if (ally.isAlive) ally.cleanseDebuffs(1, false)
+  for (const enemy of encounter.opponentsOf(unit)) if (enemy.isAlive) dispelOne(enemy)
+}
+
+function activateSustained(unit: CombatantState, id: string, paid: number): void {
   const name = activeNames[id]
   if (!name) throw new Error(`未知法宝：${id}`)
-  const effects = id === FIRE_COVER ? [{ channel: Channel.FireDamageReductionPoints, value: 100 }]
-    : id === ICE_ORB ? [{ channel: Channel.WaterDamageBonusPoints, value: 30 }] : []
-  unit.setBuff(trialBuff(id, name, phase, effects, BATTLE_LIFETIME_SECONDS))
+  const stacks = id === FIRE_COVER ? Math.ceil(100 * sustainedPower(paid))
+    : id === ICE_ORB ? Math.ceil(30 * sustainedPower(paid)) : 1
+  const effects = id === FIRE_COVER ? [{ channel: Channel.FireDamageReductionPoints, value: 1 }]
+    : id === ICE_ORB ? [{ channel: Channel.WaterDamageBonusPoints, value: 1 }] : []
+  unit.setBuff(trialBuff(id, name, stacks, effects, BATTLE_LIFETIME_SECONDS))
   if (id === FIRE_COVER) convertBurn(unit)
-  if (id === BELL && phase === 1) {
-    for (const ally of encounter.alliesOf(unit)) if (ally.isAlive) ally.cleanseDebuffs(1, false)
-    for (const enemy of encounter.opponentsOf(unit)) if (enemy.isAlive) dispelOne(enemy)
-  }
 }
+
 const activeNames: Record<string, string> = { [FIRE_COVER]: '避火罩', [ICE_ORB]: '玄冰珠', [BELL]: '荡魔铃', [BANNER]: '嗜血幡', [SEAL]: '翻天印' }
 
 export function actionPaused(unit: CombatantState): boolean {
@@ -136,15 +168,19 @@ export function onFabaoDamage(encounter: CombatEncounterState, attacker: Combata
   if (actual <= 0) return
   if (elemental && target.isAlive && attacker.buffTotal(Channel.WaterDamageBonusPoints) > 0 && !target.buffStacks('buff.bingdong')) {
     const stacks = target.buffStacks('buff.jiansu')
-    if (stacks >= 5) {
+    if (stacks >= 50) {
       target.removeBuffsWhere(b => b.buffId === 'buff.jiansu')
       pause(target, 'buff.bingdong', '冰冻', encounter.elapsedSeconds + 2)
-    } else target.setBuff(trialBuff('buff.jiansu', '减速', stacks + 1, [{channel: Channel.ActionSpeedPoints, value: -5}], encounter.elapsedSeconds + 5))
+    } else {
+      const next = Math.min(50, stacks + Math.ceil(sustainedPower(attacker.fabaoPaidMana)))
+      target.setBuff(trialBuff('buff.jiansu', '减速', next, [{ channel: Channel.ActionSpeedPoints, value: -1 }], encounter.elapsedSeconds + 5))
+    }
   }
   for (const side of [encounter.sideA, encounter.sideB]) {
     for (const holder of side) {
-      if (holder.fabao?.fabaoItemId !== BANNER || !holder.isAlive || !holder.buffStacks(BANNER)) continue
-      const amount = actual * 0.1 * healingReceivedMultiplier(holder)
+      if (holder.fabao?.fabaoItemId !== BANNER || !holder.isAlive || holder.fabaoPaidMana <= 0) continue
+      const paid = holder.fabaoPaidMana
+      const amount = actual * (0.15 * paid / (paid + 5_000)) * healingReceivedMultiplier(holder)
       if (wave) {
         wave.recordHeal(holder, holder, amount, BANNER)
         continue
@@ -176,7 +212,7 @@ function summonPanel(owner: CombatantState, id: string): CombatantStats {
     threatBonusPoints: s.threatBonusPoints + owner.threatBonusPoints + owner.buffTotal(Channel.ThreatPoints),
     hpRegen: (s.hpRegen + owner.buffTotal(Channel.HpRegen)) * (1 + owner.buffTotal(Channel.HpRegenPostRatio)),
     mpRegen: (s.mpRegen + owner.buffTotal(Channel.MpRegen)) * (1 + owner.buffTotal(Channel.MpRegenPostRatio)) }
-  if (id === MIRROR) return { ...stats, totalDamageBonusPoints: stats.totalDamageBonusPoints - 100, damageAbsorptionPoints: stats.damageAbsorptionPoints - 300 }
+  if (id === MIRROR) return stats
   if (id === 'ability.huanchaojia') return { ...stats, maxHitpoints: s.maxHitpoints * 0.4, defense: s.defense * 1.5, attackPower: s.attackPower * 0.25, element: CombatElement.Water }
   if (id === 'ability.zhaoyingya') return { ...stats, maxHitpoints: s.maxHitpoints * 0.2, defense: s.defense * 0.5, attackPower: s.spellAttack * 0.35, attackSpeedPoints: stats.attackSpeedPoints + 80, element: CombatElement.Metal }
   throw new Error(`未知召唤来源：${id}`)
@@ -189,7 +225,7 @@ export function summonName(key: string): string {
 }
 
 export function summon(encounter: CombatEncounterState, owner: CombatantState, id: string, wave: SimultaneousCombatWave | null,
-  basicSeconds: (unit: CombatantState) => number): void {
+  basicSeconds: (unit: CombatantState) => number, mirrorMana = 0): void {
   const stats = summonPanel(owner, id)
   const enter = () => {
     for (const old of [...owner.summons ?? []]) if (old.summonSourceId === id) encounter.removeSummon(old)
@@ -197,6 +233,7 @@ export function summon(encounter: CombatEncounterState, owner: CombatantState, i
       const key = `summon:${owner.side}:${owner.sideIndex}:${id}:${i}`
       const unit = new CombatantState(key, stats, [], owner.side, CombatantKind.Summon)
       unit.summonSourceId = id
+      unit.mirrorMana = mirrorMana
       unit.summonExpiresAtSeconds = encounter.elapsedSeconds + 12
       if (id === 'ability.huanchaojia') unit.threat += 300
       unit.pendingActionDurationSeconds = basicSeconds(unit)

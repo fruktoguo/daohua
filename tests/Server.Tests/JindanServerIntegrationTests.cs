@@ -83,8 +83,10 @@ public sealed class JindanServerIntegrationTests
         player.Progression.RealmLevel = 42;
         player.RecordJindanTribulationClear(JindanRules.PathXumi, 5);
         player.Progression.RealmLevel = 43;
-        player.ConfigureFabao("item.fabao-zijinhulu", 35, 80, true);
+        player.ConfigureFabao("item.fabao-zijinhulu", 35, 80, true, 20, Catalog);
         var full = ProtocolSnapshotMapper.ToSnapshot(ToRuntimeSnapshot(player), Catalog.Fingerprint, Catalog);
+        Assert.Equal(20, full.Fabao.FabaoEnhancementLevel);
+        Assert.Equal(FabaoRules.MaxMana("item.fabao-zijinhulu", 20, Catalog), full.Fabao.MaxFabaoMana);
         player.Resources.JindanMana = 19;
         player.Resources.FabaoMana = 710;
         var delta = ProtocolSnapshotMapper.BuildDelta(ToRuntimeSnapshot(player), Catalog.Fingerprint, Catalog,
@@ -93,6 +95,7 @@ public sealed class JindanServerIntegrationTests
         Assert.Equal(full.Fabao with { JindanMana = 19, FabaoMana = 710 }, delta.Fabao);
         Assert.DoesNotContain(delta.ChangedSections, section => section.Section == "loadout");
         var profile = SimulatorProfileCapture.Capture(player.ExportState(), [], Catalog);
+        Assert.Equal(3, profile.FormatVersion);
         Assert.Equal(full.Fabao with { JindanMana = player.Resources.MaxManapoints * 2 }, profile.Fabao);
     }
 

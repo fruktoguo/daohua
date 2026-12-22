@@ -161,7 +161,9 @@ public sealed record DuelPlaybackUnit(
     double Manapoints,
     IReadOnlyList<PlayerAbilitySlot>? Skills = null,
     IReadOnlyList<PlayerEquipmentSlot>? Equipment = null,
-    double Shield = 0)
+    double Shield = 0,
+    string FabaoItemId = "",
+    int FabaoEnhancementLevel = 0)
 {
     /// <summary>校验单名斗法参战单位镜像不变量。</summary>
     public bool IsValid => !string.IsNullOrWhiteSpace(PlayerId) && PlayerId.Length <= 64
@@ -175,6 +177,7 @@ public sealed record DuelPlaybackUnit(
         && double.IsFinite(Manapoints) && Manapoints >= -1e-9
         && Manapoints <= Stats.MaxManapoints + Math.Max(1e-9, Stats.MaxManapoints * 1e-12)
         && double.IsFinite(Shield) && Shield >= 0
+        && FabaoRules.IsValidConfiguration(FabaoItemId, -1, -1, FabaoEnhancementLevel)
         && (Skills is null || (Skills.Count <= 16 && Skills.All(slot => slot is not null
             && (slot.AbilityId?.Length ?? 0) <= 128
             && double.IsFinite(slot.Level) && slot.Level >= 1)))
@@ -193,7 +196,9 @@ public sealed record DuelPlaybackUnit(
         combatant.Skills
             .Select(slot => new PlayerAbilitySlot(JsonRead.Text(slot.Ability, "id"), slot.Level))
             .ToArray(),
-        combatant.Equipment);
+        combatant.Equipment,
+        FabaoItemId: combatant.FabaoItemId,
+        FabaoEnhancementLevel: combatant.FabaoEnhancementLevel);
 }
 
 /// <summary>
@@ -281,7 +286,7 @@ public sealed record DuelPlaybackState(
         && Events is not null && Events.Count <= 200_000
         && Events.All(frame => frame is not null
             && (frame.JindanManaAfter is not { } jindan || double.IsFinite(jindan) && jindan >= 0)
-            && (frame.FabaoManaAfter is not { } fabao || fabao is >= 0 and <= FabaoRules.Capacity)
+            && (frame.FabaoManaAfter is not { } fabao || double.IsFinite(fabao) && fabao >= 0)
             && (frame.ActionDurationSeconds is not { } seconds
             || double.IsFinite(seconds) && seconds >= 0))
         && SelfStagedSnapshot is not null && OpponentStagedSnapshot is not null
@@ -410,4 +415,5 @@ public sealed record DuelCombatant(
     string FabaoItemId = "",
     double JindanThreshold = 50,
     double FabaoThreshold = 60,
-    bool FabaoEnabled = true);
+    bool FabaoEnabled = true,
+    int FabaoEnhancementLevel = 0);

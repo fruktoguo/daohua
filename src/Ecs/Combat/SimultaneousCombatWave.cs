@@ -11,7 +11,7 @@ namespace DaoHua.Ecs;
 /// </summary>
 internal sealed class SimultaneousCombatWave
 {
-    internal List<(CombatantState Owner, string Id, CombatantStats Stats)>? Summons { get; set; }
+    internal List<(CombatantState Owner, string Id, CombatantStats Stats, double MirrorMana)>? Summons { get; set; }
     private List<(CombatantState Target, double Seconds)>? _stuns;
 
     internal void RecordStun(CombatantState target, double seconds) => (_stuns ??= []).Add((target, seconds));
@@ -614,7 +614,7 @@ internal sealed class SimultaneousCombatWave
             foreach (var (target, seconds) in _stuns)
                 FabaoCombat.Stun(encounter, target, seconds);
         if (Summons is not null)
-            foreach (var (owner, id, stats) in Summons)
-                Combat.FabaoSummons.Enter(encounter, owner, id, stats);
+            foreach (var (owner, id, stats, mirrorMana) in Summons)
+                Combat.FabaoSummons.Enter(encounter, owner, id, stats, mirrorMana);
     }
 }

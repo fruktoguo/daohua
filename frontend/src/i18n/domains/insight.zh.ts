@@ -4,6 +4,17 @@
 export const insightZh = {
   insight: {
     fabao: {
+      capacity: '容量 {capacity} · 每秒供灵上限 {charge}（5%）',
+      upkeep: '每秒耗灵 {cost}（6%），不足即停。',
+      fire: '火减 +{stacks} 点；燃烧层数 ×{factor} 向上取整转为甘露。',
+      ice: '水增伤 +{stacks} 点；每次水伤造成气血损失叠 {slow} 层减速，每层行动速度 −1，刷新至 5 秒。冰冻中不叠层。',
+      seal: '自身实付灵力的 {ratio}% 转为护盾，法宝自身支出除外。',
+      banner: '回复全场实际损血的 {ratio}%，献祭除外。',
+      bell: '累计余量保留，停用清零。',
+      gourd: '消耗余灵等量转盾，最高 {shield}。',
+      swords: '满灵耗尽，按仇恨逐剑选敌。每剑物理威力为（物攻 + 30% 术攻）×{ratio}%。',
+      mirror: '满灵耗尽，分身持续 12 秒，普攻物理威力为物攻 + 50% 术攻，造成 {dealt}% 伤害，承受 {taken}% 伤害。',
+      preview: '目标 +{level} 威能',
       auto: '自动发动',
       charge: '供灵 ≥',
       jindan: '金丹',

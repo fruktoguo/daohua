@@ -1,3 +1,4 @@
+import { fabaoKey, isFabao, resolvePresetFabaoKey } from '../game/fabaoAssets'
 import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { computeDisassemblyReturns, ROOT_ASPECT_LABEL_KEYS } from '../game/actionCalculations'
@@ -64,7 +65,7 @@ export function collectSecretArtCandidates(
 
     const eqDef = findEquipmentInCatalog(equipment, inv.itemId)
     const level = parseEnhancementVariant(inv.variant)
-    const occupied = eqDef ? (occupiedCounts.get(`${inv.itemId}#${level}`) ?? 0) : 0
+    const occupied = eqDef || isFabao(inv.itemId) ? (occupiedCounts.get(`${inv.itemId}#${level}`) ?? 0) : 0
     const available = inv.amount - occupied
     if (available <= 0) continue
 
@@ -75,7 +76,7 @@ export function collectSecretArtCandidates(
       const unitPrice = resolveInventoryItemUnitPrice(inv.itemId, inv.variant, items, equipment)
       if (unitPrice <= 0) continue
     } else if (operation === 'disassemble') {
-      if (!eqDef && inv.variant) continue
+      if (!eqDef && !isFabao(inv.itemId) && inv.variant) continue
       const returns = computeDisassemblyReturns(inv.itemId, actions, items, equipment)
       if (returns.length === 0) continue
     } else {
@@ -119,6 +120,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const items = useGameStoreWhenVisible(hidden, state => state.items)
   const equipment = useGameStoreWhenVisible(hidden, state => state.equipment)
   const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
+  const currentFabao = useGameStoreWhenVisible(hidden, state => fabaoKey(state.fabao))
   const presets = useGameStoreWhenVisible(hidden, state => state.combat?.presets)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1) ?? 1
   const queueLockedCounts = useGameStoreWhenVisible(
@@ -208,12 +210,14 @@ export const SecretArtOperations = memo(function SecretArtOperations({
         : combatEquipment,
     [combatEquipment, equipment, inventory, presetTechniqueLevels, queueLockedCounts, realmLevel, selectedPreset],
   )
+  const wornFabao = resolvePresetFabaoKey(currentFabao, selectedPreset?.config, inventory, queueLockedCounts, realmLevel)
+  const disposalLocks = useGameStoreWhenVisible(hidden, state => getOccupiedEquipmentCounts(undefined, state.queue.entries, wornFabao))
   const occupied = useMemo(
     () =>
       hidden
         ? new Map<string, number>()
-        : mergeWornAndQueueOccupiedCounts(wornAtSelection, queueLockedCounts),
-    [hidden, queueLockedCounts, wornAtSelection],
+        : mergeWornAndQueueOccupiedCounts(wornAtSelection, disposalLocks),
+    [hidden, disposalLocks, wornAtSelection],
   )
   const candidates = useMemo(
     () => (hidden ? [] : collectSecretArtCandidates(operation, inventory, items, equipment, occupied, actions, t)),

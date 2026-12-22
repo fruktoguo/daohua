@@ -2723,11 +2723,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             || !double.IsFinite(price) || price <= 0 || price != Math.Floor(price)
                             || !double.IsFinite(quantity) || quantity <= 0 || quantity != Math.Floor(quantity))
                             return new PlayerCommandResult(false, "INVALID_ORDER", "订单品种、方向、价格或数量无效。", before);
-                        // 强化变体校验："+N" 独立盘口仅限装备且等级不超上限；
+                        // 强化变体校验："+N" 独立盘口仅限装备或法宝且等级不超上限；
                         // "+0"/空白归一为基础簿，"+03" 等非规范写法归一为 "+N"，避免同一簿被异形键拆串。
                         if (EnhancementRules.ParseLevel(variant) is not { } variantLevel
                             || variantLevel > EnhancementRules.MaxLevel
-                            || (variantLevel > 0 && !gameData.RawEquipments.ContainsKey(assetId)))
+                            || (variantLevel > 0 && !EnhancementRules.CanEnhance(gameData, assetId)))
                             return new PlayerCommandResult(false, "INVALID_VARIANT", "订单变体无效。", before);
                         // 品种必须真实存在于配表（物品或装备）：幻影品种会在撮合器催生永不回收的幽灵盘口簿。
                         if (!gameData.Items.ContainsKey(new ItemId(assetId)) && !gameData.RawEquipments.ContainsKey(assetId))
@@ -2840,11 +2840,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             || disposeQuantity != Math.Floor(disposeQuantity))
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "物品或数量无效。", before);
                         var hasItemDefinition = gameData.Items.TryGetValue(new ItemId(disposeItemId), out var disposeDefinition);
-                        var isEquipment = gameData.RawEquipments.ContainsKey(disposeItemId);
+                        var isEquipment = EnhancementRules.CanEnhance(gameData, disposeItemId);
                         if (!hasItemDefinition && !isEquipment)
                             return new PlayerCommandResult(false, "ITEM_NOT_FOUND", "物品不存在。", before);
 
-                        // 强化变体校验与归一化：装备按 "+N" 解析，普通物品不允许非空变体
+                        // 强化变体校验与归一化：装备、法宝按 "+N" 解析，其余物品不允许非空变体。
                         var variantLevel = 0;
                         if (isEquipment)
                         {

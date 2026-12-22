@@ -107,6 +107,7 @@ public sealed partial class EcsPlayerRuntimeAdapter
                 FabaoItemId: loadout.FabaoItemId,
                 JindanThreshold: loadout.JindanThreshold,
                 FabaoThreshold: loadout.FabaoThreshold,
-                FabaoEnabled: loadout.FabaoEnabled);
+                FabaoEnabled: loadout.FabaoEnabled,
+                FabaoEnhancementLevel: loadout.FabaoEnhancementLevel);
         }).ToArray();
 }

@@ -5,7 +5,7 @@ using Domain.Player;
 
 namespace DaoHua.Ecs;
 
-/// <summary>法宝由战斗整秒相位驱动；持续态与铃声相位随战内 Buff 一同保存。</summary>
+/// <summary>法宝由战斗整秒相位驱动；只有扣费步骤读取容量，效果由实付量决定。</summary>
 internal static partial class FabaoCombat
 {
     private const string Mirror = "item.fabao-sanshengjing";
@@ -13,7 +13,9 @@ internal static partial class FabaoCombat
     internal const string Banner = "item.fabao-shixuefan";
     private const string Seal = "item.fabao-fantianyin";
     private const string Bell = "item.fabao-dangmoling";
-    private const double Upkeep = 600;
+    private const double RingCost = 30000;
+
+    private static double Power(double paid) => 2 * paid / (paid + 10000);
 
     internal static void Tick(CombatEncounterState encounter, CombatantState unit)
     {
@@ -35,51 +37,75 @@ internal static partial class FabaoCombat
                 return;
             case Mirror:
             case Swords:
-                if (unit.FabaoMana < FabaoRules.MaxMana(id) || !DeterministicCombatEngine.AnyAlive(encounter.OpponentsOf(unit))) return;
+                if (unit.FabaoMana < unit.MaxFabaoMana || !DeterministicCombatEngine.AnyAlive(encounter.OpponentsOf(unit))) return;
+                var spent = unit.FabaoMana;
                 unit.FabaoMana = 0;
-                if (id == Mirror) FabaoSummons.Summon(encounter, unit, Mirror);
-                else Strike(encounter, unit);
+                if (id == Mirror) FabaoSummons.Summon(encounter, unit, Mirror, spent);
+                else Strike(encounter, unit, spent);
                 return;
         }
-        if (unit.FabaoMana < Upkeep)
+        var capacity = unit.MaxFabaoMana;
+        var paid = capacity * 0.06;
+        // 连续供灵与维持叠加舍入尾差，末拍按容量相对误差归零，威能仍按定额计算。
+        var tolerance = capacity * 1e-12;
+        if (unit.FabaoMana + tolerance < paid)
         {
             Stop(unit);
             return;
         }
-        unit.FabaoMana -= Upkeep;
+        var remaining = unit.FabaoMana - paid;
+        unit.FabaoMana = Math.Abs(remaining) <= tolerance ? 0 : remaining;
         // 法宝整秒消费，上一秒的效果一直保留到本拍供灵完成（翻天印也计本次供灵）。
-        var previous = unit.BuffStacks(id);
-        if (id != Bell && previous > 0) return;
-        var phase = id == Bell ? previous % 3 + 1 : 1;
-        var active = id switch
+        var first = unit.FabaoPaidMana == 0;
+        var refresh = unit.FabaoPaidMana != paid;
+        unit.FabaoPaidMana = paid;
+        if (refresh) Activate(unit, id, paid);
+        if (id != Bell) return;
+        if (!first)
         {
-            "item.fabao-bihuozhao" => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, 1, "避火罩", true,
-                Effects: [new(BuffEffectChannel.FireDamageReductionPoints, 100)]),
-            "item.fabao-xuanbingzhu" => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, 1, "玄冰珠", true,
-                Effects: [new(BuffEffectChannel.WaterDamageBonusPoints, 30)]),
-            Banner => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, 1, "嗜血幡", true),
-            Seal => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, 1, "翻天印", true),
-            Bell => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, phase, "荡魔铃", true),
-            _ => throw new InvalidOperationException($"未知法宝：{id}")
-        };
-        unit.SetBuff(active);
-        if (id == "item.fabao-bihuozhao") ConvertBurn(unit);
-        if (id != Bell || phase != 1) return;
+            unit.FabaoBellCarry += paid;
+            if (unit.FabaoBellCarry < RingCost) return;
+            unit.FabaoBellCarry %= RingCost;
+        }
         foreach (var ally in encounter.AlliesOf(unit))
             if (ally.IsAlive) ally.CleanseDebuffs(1, false);
         foreach (var enemy in encounter.OpponentsOf(unit))
             if (enemy.IsAlive) DispelOne(enemy);
     }
 
+    private static void Activate(CombatantState unit, string id, double paid)
+    {
+        var active = id switch
+        {
+            "item.fabao-bihuozhao" => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, Math.Ceiling(100 * Power(paid)), "避火罩", true,
+                Effects: [new(BuffEffectChannel.FireDamageReductionPoints, 1)]),
+            "item.fabao-xuanbingzhu" => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, Math.Ceiling(30 * Power(paid)), "玄冰珠", true,
+                Effects: [new(BuffEffectChannel.WaterDamageBonusPoints, 1)]),
+            Banner => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, 1, "嗜血幡", true),
+            Seal => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, 1, "翻天印", true),
+            Bell => new CombatBuffState(id, CombatTraitRules.BattleLifetimeSeconds, 1, "荡魔铃", true),
+            _ => throw new InvalidOperationException($"未知法宝：{id}")
+        };
+        unit.SetBuff(active);
+        if (id == "item.fabao-bihuozhao") ConvertBurn(unit);
+    }
+
     internal static void Stop(CombatantState unit)
-        => unit.RemoveBuffsWhere(static b => FabaoRules.IsFabao(b.BuffId));
+    {
+        unit.FabaoPaidMana = 0;
+        unit.FabaoBellCarry = 0;
+        unit.RemoveBuffsWhere(static b => FabaoRules.IsFabao(b.BuffId));
+    }
+
+    internal static double SealShield(double paidMana, double amount) => amount * (1.5 * paidMana / (paidMana + 5000));
 
     /// <summary>只在自身实付时结算，不包括夺灵、法宝槽消费或回复。波次内护盾与其他护盾一同提交。</summary>
     internal static void OnManaSpent(CombatantState unit, double amount, SimultaneousCombatWave? wave = null)
     {
-        if (amount <= 0 || unit.FabaoItemId != Seal || unit.BuffStacks(Seal) <= 0) return;
-        if (wave is null) unit.Shield += amount;
-        else wave.AddShieldGain(unit, amount);
+        if (amount <= 0 || unit.FabaoItemId != Seal || unit.FabaoPaidMana <= 0) return;
+        var shield = SealShield(unit.FabaoPaidMana, amount);
+        if (wave is null) unit.Shield += shield;
+        else wave.AddShieldGain(unit, shield);
     }
 
     internal static CombatElement ResolveElement(CombatantState unit, CombatElement element)
@@ -98,7 +124,8 @@ internal static partial class FabaoCombat
         if (burn is null) return;
         unit.RemoveBuffsWhere(static b => b.BuffId == CombatTraitRules.RanhunBuffId);
         unit.SetBuff(new CombatBuffState("buff.ganlu", CombatTraitRules.MergeBuffExpiry(dew?.ExpiresAtSeconds, burn.ExpiresAtSeconds),
-            Math.Max(burn.Stacks, dew?.Stacks ?? 0), "甘露", Effects: [new(BuffEffectChannel.HpRegenPerSecond, 1)], SourceUnitId: unit.Id));
+            Math.Max(Math.Ceiling(burn.Stacks * Power(unit.FabaoPaidMana)), dew?.Stacks ?? 0), "甘露",
+            Effects: [new(BuffEffectChannel.HpRegenPerSecond, 1)], SourceUnitId: unit.Id));
     }
 
     /// <summary>同净化顺序：先层数后时长；不驱散天象、固有状态、引导进度与阵盘。</summary>
@@ -125,8 +152,9 @@ internal static partial class FabaoCombat
         return false;
     }
 
-    private static void Strike(CombatEncounterState encounter, CombatantState unit)
+    private static void Strike(CombatEncounterState encounter, CombatantState unit, double paid)
     {
+        var multiplier = 2 * paid / (paid + 165000);
         var side = CombatActSystem.SymmetricUnitSide(encounter.Seed, unit.Side, unit.SideIndex);
         var opponents = encounter.OpponentsOf(unit);
         for (var i = 0; i < 12 && unit.IsAlive; i++)
@@ -134,7 +162,7 @@ internal static partial class FabaoCombat
             var target = DeterministicCombatEngine.SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, 120, encounter: encounter);
             if (target is null) break;
             var stats = unit.EffectiveStats;
-            var attack = stats with { AttackPower = stats.AttackPower + 0.3 * stats.SpellAttack, DamageKind = CombatDamageKind.Physical };
+            var attack = stats with { AttackPower = (stats.AttackPower + 0.3 * stats.SpellAttack) * multiplier, DamageKind = CombatDamageKind.Physical };
             encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, unit, DuelRecordActionKind.Item, Swords);
             try
             {

@@ -1,3 +1,5 @@
+import { describeFabao } from '../game/fabaoPreview'
+import { fabaoKey, isFabao, resolvePresetFabaoKey } from '../game/fabaoAssets'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getItemAmount, ROOT_ASPECT_LABEL_KEYS } from '../game/actionCalculations'
 import {
@@ -56,7 +58,7 @@ function collectEquipmentCandidates(
   const heldCounts = new Map<string, { itemId: string; level: number; amount: number }>()
   for (const inv of inventory) {
     const eqDef = findEquipmentInCatalog(equipmentCatalog, inv.itemId)
-    if (!eqDef) continue
+    if (!eqDef && !isFabao(inv.itemId)) continue
     const level = parseEnhancementVariant(inv.variant)
     const key = `${inv.itemId}#${level}`
     const existing = heldCounts.get(key)
@@ -74,16 +76,16 @@ function collectEquipmentCandidates(
     if (available <= 0) continue
 
     const eqDef = findEquipmentInCatalog(equipmentCatalog, held.itemId)
-    if (!eqDef) continue
     const itemDef = findItemInCatalog(itemCatalog, held.itemId)
-    const baseName = resolveAssetName(t, held.itemId, itemDef?.name, eqDef.name)
+    if (!eqDef && !itemDef) continue
+    const baseName = resolveAssetName(t, held.itemId, itemDef?.name, eqDef?.name)
     candidates.push({
       itemId: held.itemId,
       name: held.level > 0 ? `${baseName} +${held.level}` : baseName,
       amount: available,
-      tier: itemDef?.tier ?? eqDef.tier,
+      tier: itemDef?.tier ?? eqDef!.tier,
       category: resolveItemCategoryLabel(resolveItemSubCategory(held.itemId, itemDef, eqDef), t),
-      description: itemDef?.description ?? eqDef.description ?? '',
+      description: itemDef?.description ?? eqDef?.description ?? '',
       definition: itemDef,
       equipmentDefinition: eqDef,
       variant: held.level > 0 ? `+${held.level}` : null,
@@ -135,6 +137,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const items = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
+  const currentFabao = useGameStoreWhenVisible(hidden, state => fabaoKey(state.fabao))
   const presets = useGameStoreWhenVisible(hidden, state => state.combat?.presets)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1) ?? 1
   const queueLockedCounts = useGameStoreWhenVisible(
@@ -212,12 +215,14 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     if (hidden) setPickerAnchor(null)
   }, [hidden])
 
+  const wornFabao = resolvePresetFabaoKey(currentFabao, selectedPreset?.config, inventory, queueLockedCounts, realmLevel)
+  const disposalLocks = useGameStoreWhenVisible(hidden, state => getOccupiedEquipmentCounts(undefined, state.queue.entries, wornFabao))
   const occupiedCounts = useMemo(
     () =>
       hidden
         ? new Map<string, number>()
-        : mergeWornAndQueueOccupiedCounts(wornAtSelection, queueLockedCounts),
-    [hidden, queueLockedCounts, wornAtSelection],
+        : mergeWornAndQueueOccupiedCounts(wornAtSelection, disposalLocks),
+    [hidden, disposalLocks, wornAtSelection],
   )
   const candidates = useMemo(
     () => (hidden ? [] : collectEquipmentCandidates(inventory, occupiedCounts, equipmentCatalog, items, t)),
@@ -259,7 +264,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     if (userSelected) {
       lastSelectedRef.current = { itemId: userSelected.itemId, level: currentLevel }
     } else if (userSelectedKey) {
-      if (lastSelectedRef.current) {
+      if (lastSelectedRef.current && !isFabao(lastSelectedRef.current.itemId)) {
         const sameItemCandidates = candidates.filter(c => c.itemId === lastSelectedRef.current!.itemId)
         if (sameItemCandidates.length > 0) {
           const nextCandidate = sameItemCandidates.find(c => (c.enhancementLevel ?? 0) >= lastSelectedRef.current!.level)
@@ -297,7 +302,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const getAvailableProtectionAmount = useCallback((id: string) => {
     const rawAmount = getItemAmount(inventory, id)
     const eqDef = findEquipmentInCatalog(equipmentCatalog, id)
-    if (!eqDef) return rawAmount
+    if (!eqDef && !isFabao(id)) return rawAmount
     const occupied = occupiedCounts.get(`${id}#0`) ?? 0
     return Math.max(0, rawAmount - occupied)
   }, [occupiedCounts, equipmentCatalog, inventory])
@@ -455,7 +460,10 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
             }}
           />
           <div className="enhancement-target-config">
-            <span className="setting-label">{t('app.enhancement.targetLevel')}</span>
+            {selected && isFabao(selected.itemId)
+              ? <TermHint term={t('insight.fabao.preview', { level: targetLevel })}
+                  hint={describeFabao(t, selected.itemId, itemLevel, targetLevel).join(' ')} />
+              : <span className="setting-label">{t('app.enhancement.targetLevel')}</span>}
             <QuantitySelector
               ariaLabel={t('app.enhancement.targetLevelAria')}
               disabled={!selected || maxedOut}

@@ -1,3 +1,4 @@
+import { isFabao } from '../game/fabaoAssets.ts'
 import type { LogEvent } from '../game/types'
 
 /** 日志分组频道（与服务端 Protocol.LogChannels 严格一致） */
@@ -112,7 +113,7 @@ export function parseLogTemplate(template: string): readonly LogSegment[] {
     const extra = match[4]
     let amount: number | undefined
     let enhancementLevel: number | undefined
-    if (kind === 'item' && id.startsWith('equipment.') && label) {
+    if (kind === 'item' && (isFabao(id) || id.startsWith('equipment.')) && label) {
       const labelEnh = label.match(LABEL_ENHANCEMENT_PATTERN)
       if (labelEnh) {
         const parsedLvl = Number(labelEnh[2])
@@ -130,7 +131,7 @@ export function parseLogTemplate(template: string): readonly LogSegment[] {
       }
     }
     let end = match.index + match[0].length
-    if (kind === 'item' && id.startsWith('equipment.') && enhancementLevel === undefined) {
+    if (kind === 'item' && (isFabao(id) || id.startsWith('equipment.')) && enhancementLevel === undefined) {
       const trailingEnh = template.slice(end).match(TRAILING_ENHANCEMENT_PATTERN)
       if (trailingEnh) {
         const parsedLvl = Number(trailingEnh[1])

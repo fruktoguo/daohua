@@ -41,6 +41,6 @@ internal static class ArenaProfileMapper
             JsonSerializer.SerializeToElement(attributes, JsonSerializerOptions.Web),
             [.. unit.Equipment.Select(item => new PlayerCardEquipmentDto(item.ItemId, item.EnhancementLevel))],
             [.. abilities.OrderBy(s => s.Slot)], [.. consumables],
-            ProtocolSnapshotMapper.ToFabaoDto(frozen, unit.Stats.MaxManapoints, independent: true));
+            ProtocolSnapshotMapper.ToFabaoDto(frozen, unit.Stats.MaxManapoints, data, independent: true));
     }
 }

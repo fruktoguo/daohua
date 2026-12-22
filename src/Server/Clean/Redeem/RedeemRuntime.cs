@@ -153,7 +153,7 @@ public sealed class RedeemRuntime(
             if (itemId.Length == 0)
                 throw new RedeemOperationException(RedeemOperationFailure.InvalidArgument, "奖励物品 ID 不能为空。");
 
-            var isEquipment = gameData.RawEquipments.ContainsKey(itemId);
+            var isEquipment = EnhancementRules.CanEnhance(gameData, itemId);
             var isKnownItem = gameData.Items.ContainsKey(new ItemId(itemId)) || gameData.RawItems.ContainsKey(itemId) || isEquipment;
             if (!isKnownItem)
                 throw new RedeemOperationException(RedeemOperationFailure.InvalidArgument, $"奖励物品不存在于当前配表：{itemId}");

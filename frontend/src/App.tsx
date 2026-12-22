@@ -1,3 +1,4 @@
+import { fabaoKey } from './game/fabaoAssets'
 import { FabaoPanel } from './components/FabaoPanel'
 import { useZongmenStore } from './game/zongmenStore'
 import { useArenaTitles } from './arena/ArenaTitle'
@@ -233,7 +234,9 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
   const unlockedTraits = useGameStore(state => (deps.needsEnhancementTraits ? (state.stats?.unlockedTraits ?? EMPTY_QUEUE_ESTIMATE_UNLOCKED_TRAITS) : EMPTY_QUEUE_ESTIMATE_UNLOCKED_TRAITS))
   const lastQueueSyncPerformanceTime = useGameStore(state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
 
+  const occupiedFabao = useGameStore(state => deps.needsInventory ? fabaoKey(state.fabao) : '')
   const estimate = useMemo(() => calculateQueueActionEstimate({
+    fabaoKey: occupiedFabao,
     entry,
     action,
     inventory,
@@ -246,6 +249,7 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
   }), [
     action,
     combatEquipment,
+    occupiedFabao,
     deps.needsEnhancementTraits,
     deps.needsFoundation,
     deps.needsInventory,
@@ -2464,7 +2468,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
   const actionInputIds = useMemo(() => Object.keys(action.inputs ?? {}), [action.inputs])
   const occupiedSignature = useGameStore(state => {
     if (startsImmediately || actionInputIds.length === 0) return ''
-    const counts = getOccupiedEquipmentCounts(state.combat?.equipment, state.queue.entries)
+    const counts = getOccupiedEquipmentCounts(state.combat?.equipment, state.queue.entries, fabaoKey(state.fabao))
     let sig = ''
     for (let i = 0; i < actionInputIds.length; i++) {
       const id = actionInputIds[i]

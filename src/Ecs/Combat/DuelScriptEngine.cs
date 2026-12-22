@@ -141,8 +141,8 @@ public static partial class DuelScriptEngine
         var encounter = CombatEncounterState.CreateSymmetricRoster("duel", seed,
             BuildTemplates(sideACombatants),
             BuildTemplates(sideBCombatants));
-        var trackManaA = InitializeMana(encounter.SideA, sideACombatants);
-        var trackManaB = InitializeMana(encounter.SideB, sideBCombatants);
+        var trackManaA = InitializeMana(encounter.SideA, sideACombatants, gameData);
+        var trackManaB = InitializeMana(encounter.SideB, sideBCombatants, gameData);
         if (arena) encounter.ArenaEffectiveDamage = new double[2];
         using var entities = new DuelTagBattle(fiber, encounter);
         var battle = entities.Battle;
@@ -386,7 +386,8 @@ public static partial class DuelScriptEngine
         return arr;
     }
 
-    private static bool InitializeMana(IReadOnlyList<CombatantState> units, IReadOnlyList<DuelCombatant> mirrors)
+    private static bool InitializeMana(IReadOnlyList<CombatantState> units, IReadOnlyList<DuelCombatant> mirrors,
+        GameDataCatalog? gameData)
     {
         var active = false;
         for (var i = 0; i < mirrors.Count; i++)
@@ -396,8 +397,9 @@ public static partial class DuelScriptEngine
             unit.MaxJindanMana = source.MaxJindanMana;
             unit.JindanMana = Math.Min(source.JindanMana, source.MaxJindanMana);
             unit.FabaoItemId = source.FabaoItemId;
-            unit.FabaoMana = source.FabaoItemId.Length == 0 ? source.FabaoMana
-                : Math.Min(source.FabaoMana, FabaoRules.MaxMana(source.FabaoItemId));
+            unit.FabaoEnhancementLevel = source.FabaoEnhancementLevel;
+            unit.ResolvedFabaoCapacity = FabaoRules.MaxMana(source.FabaoItemId, source.FabaoEnhancementLevel, gameData);
+            unit.FabaoMana = source.FabaoItemId.Length == 0 ? source.FabaoMana : Math.Min(source.FabaoMana, unit.MaxFabaoMana);
             unit.JindanThreshold = source.JindanThreshold;
             unit.FabaoThreshold = source.FabaoThreshold;
             unit.FabaoEnabled = source.FabaoEnabled;

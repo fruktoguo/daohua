@@ -51,6 +51,55 @@ public sealed class JindanRulesTests
     }
 
     [Fact]
+    public void Fabao_ExactVariantAndEnhancementLocksControlPresetAvailability()
+    {
+        var player = CreateLevel42Player();
+        player.Progression.RealmLevel = 43;
+        const string item = "item.fabao-fantianyin";
+        player.ConfigureFabao(item, 50, 60, true, 7);
+        var preset = PlayerLoadoutPresets.Capture(player, Catalog);
+        var wanted = EnhancementRules.KeyFor(new ItemId(item), 7);
+        Assert.Equal(7, preset.FabaoEnhancementLevel);
+        var filtered = PlayerLoadoutPresets.Capture(player, Catalog, key => key == wanted ? 0 : 1);
+        Assert.Empty(filtered.FabaoItemId);
+        Assert.Equal(0, filtered.FabaoEnhancementLevel);
+        player.ConfigureFabao(item, 50, 60, true, 1);
+        player.Enqueue(new ActionIntent(new ActionId(EnhancementRules.ActionId), 1, TargetItemId: item,
+            Parameters: new Dictionary<string, double> { [EnhancementRules.InitialLevelParameter] = 7 }), BaseTime, Catalog.Actions);
+        var locked = PlayerLoadoutPresets.Resolve(player, preset, Catalog, _ => 1);
+        Assert.Contains(item, locked.Skipped);
+        Assert.Equal(1, locked.Config.FabaoEnhancementLevel);
+        var spare = PlayerLoadoutPresets.Resolve(player, preset, Catalog, key => key == wanted ? 2 : 0);
+        Assert.Empty(spare.Skipped);
+        Assert.Equal(7, spare.Config.FabaoEnhancementLevel);
+    }
+
+    [Fact]
+    public void Fabao_TemporaryRestoreDoesNotClampToEditedLevel_ButPermanentApplyDoes()
+    {
+        var player = CreateLevel42Player();
+        player.Progression.RealmLevel = 43;
+        const string item = "item.fabao-dangmoling";
+        player.ConfigureFabao(item, 50, 60, true);
+        var plain = PlayerLoadoutPresets.Capture(player, Catalog);
+        var full = FabaoRules.MaxMana(item, 20, Catalog);
+        using (CombatLoadouts.Enter(player, plain with { FabaoEnhancementLevel = 20 }, Catalog))
+        {
+            Assert.Equal(20, player.Loadout.FabaoEnhancementLevel);
+            player.Resources.FabaoMana = full;
+        }
+        Assert.Equal(0, player.Loadout.FabaoEnhancementLevel);
+        Assert.Equal(full, player.Resources.FabaoMana);
+        player.ConfigureFabao("", 50, 60, true);
+        var restored = PlayerAggregate.Restore(player.ExportState());
+        Assert.Equal(full, restored.Resources.FabaoMana);
+        PlayerLoadoutPresets.Apply(restored, new(plain, []), Catalog);
+        Assert.Equal(FabaoRules.MaxMana(item, 0, Catalog), restored.Resources.FabaoMana);
+        Assert.Throws<DomainException>(() => restored.ConfigureFabao("", 50, 60, true, 1));
+        Assert.Throws<DomainException>(() => restored.ConfigureFabao(item, 50, 60, true, 21));
+    }
+
+    [Fact]
     public void Fabao_PresetAndFrozenWaveSwapConfiguration_NotBalances()
     {
         var player = CreateLevel42Player();
@@ -303,9 +352,9 @@ public sealed class JindanRulesTests
         Assert.Empty(player.Progression.TraitIds);
 
         player.Progression.RealmLevel = 43;
-        player.ConfigureFabao("item.fabao-xuanbingzhu", -1, 75.5, false);
+        player.ConfigureFabao("item.fabao-xuanbingzhu", -1, 75.5, false, 18);
         player.Resources.JindanMana = 85;
-        player.Resources.FabaoMana = 900;
+        player.Resources.FabaoMana = 300_000;
         var combat = player.CaptureSectionCheckpoint(Domain.Player.PlayerSectionKind.Combat);
         var loadout = player.CaptureSectionCheckpoint(Domain.Player.PlayerSectionKind.Loadout);
         player.ConfigureFabao("", 50, 60, true);
@@ -330,7 +379,8 @@ public sealed class JindanRulesTests
         Assert.Equal(9, restored.Progression.Jindan.GradeOf(JindanRules.PathTianzhu));
         Assert.Equal(9, restored.Progression.Jindan.GradeOf(JindanRules.PathHongjun));
         Assert.Equal(85, restored.Resources.JindanMana);
-        Assert.Equal(900, restored.Resources.FabaoMana);
+        Assert.Equal(300_000, restored.Resources.FabaoMana);
+        Assert.Equal(18, restored.Loadout.FabaoEnhancementLevel);
         Assert.Equal("item.fabao-xuanbingzhu", restored.Loadout.FabaoItemId);
         Assert.Equal(-1, restored.Loadout.JindanThreshold);
         Assert.Equal(75.5, restored.Loadout.FabaoThreshold);

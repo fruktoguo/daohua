@@ -94,17 +94,18 @@ public static class ProtocolSnapshotMapper
             head,
             sections,
             MapAssets(runtime),
-            ToFabaoDto(state, state.Combat.MaxManapoints));
+            ToFabaoDto(state, state.Combat.MaxManapoints, gameData));
     }
 
     /// <summary>实时快照保留角色双槽余额；竞技场及预演从金丹满、法宝空起步。</summary>
-    public static FabaoDto ToFabaoDto(PlayerAggregateState state, double maxMana, bool independent = false)
+    public static FabaoDto ToFabaoDto(PlayerAggregateState state, double maxMana, GameDataCatalog gameData, bool independent = false)
     {
         var slot = state.Loadout;
         var capacity = FabaoRules.MaxJindanMana(state.Progression, maxMana);
         return new(slot.FabaoItemId, slot.JindanThreshold, slot.FabaoThreshold, slot.FabaoEnabled,
             independent ? capacity : state.Combat.JindanMana, capacity,
-            independent ? 0 : state.Combat.FabaoMana, FabaoRules.MaxMana(slot.FabaoItemId));
+            independent ? 0 : state.Combat.FabaoMana,
+            FabaoRules.MaxMana(slot.FabaoItemId, slot.FabaoEnhancementLevel, gameData), slot.FabaoEnhancementLevel);
     }
 
     /// <summary>运行时钱包余额投影为协议资产数组；全量快照与增量共用同一映射。</summary>
@@ -173,7 +174,7 @@ public static class ProtocolSnapshotMapper
             runtime.StateVersion,
             runtime.LastSimulatedAt,
             changed ?? [],
-            ToFabaoDto(state, state.Combat.MaxManapoints),
+            ToFabaoDto(state, state.Combat.MaxManapoints, gameData),
             changedAssets.Count == 0 ? null : changedAssets,
             runtime.DisplayName);
     }
@@ -731,6 +732,7 @@ public static class ProtocolSnapshotMapper
                 targetItemId = action.Intent.TargetItemId,
                 auxItemId = action.Intent.AuxItemId,
                 enhancementCurrentLevel = action.EnhancementCurrentLevel,
+                frozenFabaoKeys = FrozenFabaoKeys(action, state),
                 status = (byte)action.Status,
                 progressSeconds = action.ProgressSeconds,
                 durationSeconds,
@@ -766,6 +768,32 @@ public static class ProtocolSnapshotMapper
             };
         }
         return result;
+    }
+
+    /// <summary>只公开本人的已开场占用，不能把队友或未开场预设算进库存。</summary>
+    private static List<string>? FrozenFabaoKeys(QueuedActionState action, PlayerAggregateState? state)
+    {
+        List<string>? keys = null;
+        void Add(string id, int level)
+        {
+            if (id.Length == 0) return;
+            var key = FormattableString.Invariant($"{id}#{level}");
+            if (keys is null || !keys.Contains(key)) (keys ??= []).Add(key);
+        }
+        if (action.FrozenLoadout is { } normal)
+        {
+            Add(normal.FabaoItemId, normal.FabaoEnhancementLevel);
+            if (normal.BossPreset is { } boss) Add(boss.FabaoItemId, boss.FabaoEnhancementLevel);
+            if (normal.DuelPreset is { } duel) Add(duel.FabaoItemId, duel.FabaoEnhancementLevel);
+        }
+        if (state is not null && action.Participation?.Spec is { } spec && spec.SelfIndexOf(state.PlayerId) is >= 0 and var index)
+        {
+            var self = spec.Members[index];
+            Add(self.FabaoItemId, self.FabaoEnhancementLevel);
+            if (self.BossLoadout is { } boss) Add(boss.FabaoItemId, boss.FabaoEnhancementLevel);
+            if (self.DuelLoadout is { } duel) Add(duel.FabaoItemId, duel.FabaoEnhancementLevel);
+        }
+        return keys;
     }
 
     /// <summary>世界边里程：优先取图边几何距离，配表缺失时退回通行耗时（距离与耗时同构）。</summary>
@@ -828,7 +856,8 @@ public static class ProtocolSnapshotMapper
             expedition.PlayerHitpoints, expedition.PlayerManapoints,
             playerFabao = expedition.PlayerState is { } self
                 ? new FabaoDto(self.FabaoItemId, self.JindanThreshold, self.FabaoThreshold, self.FabaoEnabled,
-                    self.JindanMana, self.MaxJindanMana, self.FabaoMana, FabaoRules.MaxMana(self.FabaoItemId)) : null,
+                    self.JindanMana, self.MaxJindanMana, self.FabaoMana,
+                    FabaoRules.MaxMana(self.FabaoItemId, self.FabaoEnhancementLevel, gameData), self.FabaoEnhancementLevel) : null,
             playerSummons = ToSummonsDto(expedition.PlayerState),
             playerShield = expedition.Phase == CombatExpeditionPhase.Combat
                 ? (expedition.PlayerState?.Shield ?? 0d)
@@ -947,8 +976,8 @@ public static class ProtocolSnapshotMapper
                 member.DisplayName,
                 avatar = member.Avatar,
                 state.Hitpoints, state.Manapoints,
-                member.FabaoItemId, member.MaxJindanMana,
-                maxFabaoMana = FabaoRules.MaxMana(member.FabaoItemId),
+                member.FabaoItemId, member.FabaoEnhancementLevel, member.MaxJindanMana,
+                maxFabaoMana = FabaoRules.MaxMana(member.FabaoItemId, member.FabaoEnhancementLevel, gameData),
                 jindanMana = live?.JindanMana ?? selfResources?.JindanMana ?? member.InitialJindanMana,
                 fabaoMana = live?.FabaoMana ?? selfResources?.FabaoMana ?? member.InitialFabaoMana,
                 summons = ToSummonsDto(live),
@@ -1267,7 +1296,9 @@ public static class ProtocolSnapshotMapper
                     maxManapoints = u.Stats.MaxManapoints,
                     attributes = attrs,
                     skills = inspectThis ? u.Skills : null,
-                    equipment = inspectThis ? u.Equipment : null
+                    equipment = inspectThis ? u.Equipment : null,
+                    fabaoItemId = inspectThis ? u.FabaoItemId : null,
+                    fabaoEnhancementLevel = inspectThis ? u.FabaoEnhancementLevel : (int?)null
                 };
             }
         }
@@ -1294,7 +1325,9 @@ public static class ProtocolSnapshotMapper
                     maxManapoints = u.Stats.MaxManapoints,
                     attributes = attrs,
                     skills = inspectThis ? u.Skills : null,
-                    equipment = inspectThis ? u.Equipment : null
+                    equipment = inspectThis ? u.Equipment : null,
+                    fabaoItemId = inspectThis ? u.FabaoItemId : null,
+                    fabaoEnhancementLevel = inspectThis ? u.FabaoEnhancementLevel : (int?)null
                 };
             }
         }

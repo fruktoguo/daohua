@@ -1,6 +1,7 @@
+import { fabaoKey } from '../game/fabaoAssets'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
-import { INVENTORY_GROUP_ORDER, calculateEquipmentSellPrice, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveInventoryGroup, resolveProtectionUnitPrice, type InventoryGroupKey } from '../game/ids'
+import { INVENTORY_GROUP_ORDER, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveInventoryItemUnitPrice, resolveInventoryGroup, type InventoryGroupKey } from '../game/ids'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
 import { isExternalLocaleActive, localeParens, resolveAssetName } from '../game/entityNames'
 import { useUncertainAwakening } from '../game/traitAwakeningSettlement'
@@ -27,7 +28,7 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
   const inventory = useGameStore(state => state.inventory)
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
-  const occupiedCounts = useGameStore(state => getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries))
+  const occupiedCounts = useGameStore(state => getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries, fabaoKey(state.fabao)))
   const inventoryFocusTarget = useUiStore(state => state.inventoryFocusTarget)
   const clearInventoryFocus = useUiStore(state => state.clearInventoryFocus)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -103,15 +104,8 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
           const definition = itemMap.get(item.itemId)
           const equipmentDef = eqMap.get(item.itemId)
           const enhancementLevel = parseEnhancementVariant(item.variant)
-          const occupiedCount = equipmentDef
-            ? (occupiedCounts.get(`${item.itemId}#${enhancementLevel}`) ?? 0)
-            : 0
-          const isEquipment = equipmentDef !== undefined || item.itemId.startsWith('equipment.')
-          const eqBasePrice = isEquipment ? resolveEquipmentBaseSellPrice(item.itemId, equipmentDef) : 0
-          const protectionPrice = eqBasePrice > 0 ? resolveProtectionUnitPrice(eqBasePrice, equipmentDef, items, equipment) : 0
-          const unitPrice = eqBasePrice > 0
-            ? calculateEquipmentSellPrice(eqBasePrice, protectionPrice, enhancementLevel)
-            : (definition?.sellPrice ?? 0)
+          const occupiedCount = occupiedCounts.get(`${item.itemId}#${enhancementLevel}`) ?? 0
+          const unitPrice = resolveInventoryItemUnitPrice(item.itemId, item.variant, itemMap, eqMap)
           return { item, definition, equipmentDef, occupiedCount, unitPrice }
         })
         return {

@@ -273,9 +273,9 @@ public static class BuffEffectRegistry
         new(BuffEffectChannel.DelayedFlatHealOnExpire, "delayedFlatHealOnExpire",
             BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.WaterDamageBonusPoints, "waterDamageBonusPoints",
-            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.FireDamageReductionPoints, "fireDamageReductionPoints",
-            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.PauseAction, "pauseAction",
             BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];

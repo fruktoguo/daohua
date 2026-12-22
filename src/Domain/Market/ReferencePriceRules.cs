@@ -98,7 +98,7 @@ public static class ReferencePriceRules
         var level = EnhancementRules.ParseLevel(variant);
         var isEnhanced = level is > 0;
 
-        var isEquipment = (gameData is not null && gameData.RawEquipments.ContainsKey(assetId))
+        var isEquipment = (gameData is not null && EnhancementRules.CanEnhance(gameData, assetId))
             || assetId.StartsWith("equipment.", StringComparison.Ordinal);
 
         if (isEnhanced || (isEquipment && level is > 0))
@@ -239,7 +239,7 @@ public static class ReferencePriceRules
         if (gameData is null || string.IsNullOrWhiteSpace(assetId))
             return AbsoluteFloor;
 
-        if (gameData.RawEquipments.ContainsKey(assetId))
+        if (EnhancementRules.CanEnhance(gameData, assetId))
         {
             var level = EnhancementRules.ParseLevel(variant ?? string.Empty) ?? 0;
             var equipSellPrice = EnhancementRules.ComputeEquipmentSellPrice(gameData, assetId, level);

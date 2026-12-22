@@ -70,7 +70,7 @@ public sealed class ArenaGrowthTests
         var id = Guid.NewGuid();
         var config = PlayerLoadoutPresets.Empty with
         {
-            FabaoItemId = item, JindanPathId = JindanRules.PathTianzhu, FabaoThreshold = 78, FabaoEnabled = false
+            FabaoItemId = item, FabaoEnhancementLevel = 7, JindanPathId = JindanRules.PathTianzhu, FabaoThreshold = 78, FabaoEnabled = false
         };
         var live = start with
         {
@@ -80,8 +80,12 @@ public sealed class ArenaGrowthTests
             Loadout = start.Loadout with { Presets = [new(id, "法宝", config)] }
         };
         Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(live, id.ToString(), [], Data));
-        var mirror = ArenaBattles.Freeze(live, id.ToString(), [new(live.PlayerId.Value, item, "", 1, 1)], Data);
+        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(live, id.ToString(), [new(live.PlayerId.Value, item, "", 1, 1)], Data));
+        var mirror = ArenaBattles.Freeze(live, id.ToString(), [new(live.PlayerId.Value, item, "+7", 1, 1)], Data);
         Assert.Equal(item, mirror.Unit.FabaoItemId);
+        Assert.Equal(7, mirror.Unit.FabaoEnhancementLevel);
+        Assert.Equal(7, mirror.Profile!.Fabao.FabaoEnhancementLevel);
+        Assert.Equal(FabaoRules.MaxMana(item, 7, Data), mirror.Profile.Fabao.MaxFabaoMana);
         Assert.Equal(78, mirror.Unit.FabaoThreshold);
         Assert.False(mirror.Unit.FabaoEnabled);
         Assert.Equal(mirror.Unit.Stats.MaxManapoints * 2, mirror.Profile!.Fabao.JindanMana);

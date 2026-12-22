@@ -159,7 +159,8 @@ public sealed record PlayerLoadoutDocument(
     string FabaoItemId = "",
     double JindanThreshold = 50,
     double FabaoThreshold = 60,
-    bool FabaoEnabled = true)
+    bool FabaoEnabled = true,
+    int FabaoEnhancementLevel = 0)
 {
     /// <summary>离线名片、竞技场等直接读取装配文档，不经过聚合恢复；槽位缓存须与当前经验表对齐。</summary>
     internal PlayerLoadoutDocument WithCurrentAbilityLevels()
@@ -297,7 +298,7 @@ public sealed partial class PlayerLoadoutState
             _cachedTechniqueExperiences,
             _cachedAbilityTriggers,
             _cachedConsumableTriggers,
-            _cachedPresets, FabaoItemId, JindanThreshold, FabaoThreshold, FabaoEnabled);
+            _cachedPresets, FabaoItemId, JindanThreshold, FabaoThreshold, FabaoEnabled, FabaoEnhancementLevel);
         _exportedDocument = document;
         _exportedRevision = ExportRevision;
         return document;
@@ -310,7 +311,7 @@ public sealed partial class PlayerLoadoutState
     {
         ArgumentNullException.ThrowIfNull(document);
         var core = document.CoreAttributes;
-        if (!FabaoRules.IsValidConfiguration(document.FabaoItemId, document.JindanThreshold, document.FabaoThreshold)
+        if (!FabaoRules.IsValidConfiguration(document.FabaoItemId, document.JindanThreshold, document.FabaoThreshold, document.FabaoEnhancementLevel)
             || core is null || document.AbilitySlots is null || document.Equipment is null
             || new[] { core.StaminaExp, core.MeridiansExp, core.AttackExp, core.BoneExp, core.AgilityExp, core.ConsciousnessExp }
                 .Any(value => !double.IsFinite(value) || value < 0)
@@ -326,7 +327,7 @@ public sealed partial class PlayerLoadoutState
             || (document.ConsumableTriggers?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null
                 || pair.Value.Any(trigger => trigger.ValueKind != JsonValueKind.Object)) ?? false))
             throw new DomainException(DomainErrorCode.InvalidArgument, "装配快照无效。");
-        SetFabao(document.FabaoItemId, document.JindanThreshold, document.FabaoThreshold, document.FabaoEnabled);
+        SetFabao(document.FabaoItemId, document.JindanThreshold, document.FabaoThreshold, document.FabaoEnabled, document.FabaoEnhancementLevel);
         CoreAttributes = core;
         AbilitySlots.Clear();
         AbilitySlots.AddRange(document.AbilitySlots);

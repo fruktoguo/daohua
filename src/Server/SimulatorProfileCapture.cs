@@ -68,7 +68,7 @@ public static class SimulatorProfileCapture
             assets.ToArray(),
             (int)state.Settings.RespawnPolicy,
             state.Settings.RespawnTargetPlayerId?.ToString("D"),
-            Clean.ProtocolSnapshotMapper.ToFabaoDto(state, combat.MaxManapoints, independent: true),
+            Clean.ProtocolSnapshotMapper.ToFabaoDto(state, combat.MaxManapoints, catalog, independent: true),
             progression.GenjiPoints,
             progression.JindanActivePathId,
             progression.JindanPathGrades is null ? null : new Dictionary<string, int>(progression.JindanPathGrades, StringComparer.Ordinal));

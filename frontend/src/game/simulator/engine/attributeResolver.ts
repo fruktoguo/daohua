@@ -656,7 +656,7 @@ export function buildingEffectsFromDto(
 export function createDefaultProfile(catalog: GameDataCatalog): SimulatorProfileDto {
   return {
     formatVersion: SIMULATOR_PROFILE_VERSION,
-    fabao: { fabaoItemId: '', fabaoEnabled: true, fabaoThreshold: 60, jindanThreshold: 50 },
+    fabao: { fabaoItemId: '', fabaoEnhancementLevel: 0, fabaoEnabled: true, fabaoThreshold: 60, jindanThreshold: 50 },
     gameDataFingerprint: catalog.fingerprint,
     sourcePlayerId: null,
     displayName: '自定义角色',
@@ -1038,10 +1038,13 @@ export function restoreToState(
   if (state.realmLevel >= 43) {
     const grade = resolveJindanActiveGrade(state.jindanActivePathId, state.jindanPathGrades);
     const capacity = grade > 0 ? state.maxManapoints * (1 + (grade - 1) * 0.25) : 0;
-    const config = profile.fabao!;
+    const config = profile.fabao;
+    const maxFabaoMana = config.fabaoItemId
+      ? catalog.expectedAttributes.at(Number(catalog.rawItems.get(config.fabaoItemId)!.level)).mp * Math.pow(1.05, config.fabaoEnhancementLevel)
+      : 0;
     state.fabao = {
       ...config, jindanMana: capacity, maxJindanMana: capacity,
-      fabaoMana: 0, maxFabaoMana: config.fabaoItemId ? 10000 : 0,
+      fabaoMana: 0, maxFabaoMana,
     };
   }
   return state;

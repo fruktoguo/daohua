@@ -350,7 +350,7 @@ public sealed class CoreFixesRegressionTests
             await runtime.RunPlayerOnceAsync(id, SeedTime.AddSeconds(5));
 
             Assert.Equal(ActionQueueStatus.Blocked, runtime.ExportSnapshot(id).State.Actions[0].Status);
-            Assert.Contains(runtime.DrainSimulationEvents(id), e => e.Code == "action.blocked" && e.Message == "只有装备可指定强化等级。");
+            Assert.Contains(runtime.DrainSimulationEvents(id), e => e.Code == "action.blocked" && e.Message == "只有装备或法宝可指定强化等级。");
 
             runtime.MutatePlayer(id, p => p.RemoveAction(p.Actions[0].Id));
             runtime.EnqueueActionIntent(id, new ActionIntent(
@@ -361,7 +361,7 @@ public sealed class CoreFixesRegressionTests
             await runtime.RunPlayerOnceAsync(id, SeedTime.AddSeconds(10));
 
             Assert.Equal(ActionQueueStatus.Blocked, runtime.ExportSnapshot(id).State.Actions[0].Status);
-            Assert.Contains(runtime.DrainSimulationEvents(id), e => e.Code == "action.blocked" && e.Message == "只有装备可指定强化等级。");
+            Assert.Contains(runtime.DrainSimulationEvents(id), e => e.Code == "action.blocked" && e.Message == "只有装备或法宝可指定强化等级。");
         }
 
         // 4. 残卷转化：失败分支动态 2x 残卷 sellPrice、成功分支产出秘籍、富文本日志与跨区域逐位一致

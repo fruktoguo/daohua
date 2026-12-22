@@ -10,16 +10,16 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const bytesSql = bytes => `decode('${bytes.toString('hex')}', 'hex')`;
 
 // 锁定期间以 ctid 精确定位原行，包括同一玩家同一分段的多条排队版本。不会跨事务保存行地址。
-const cursor = kinds => `DECLARE targets NO SCROLL CURSOR FOR
+const cursor = (kinds, partyFilter, inboxFilter) => `DECLARE targets NO SCROLL CURSOR FOR
   SELECT json_build_array('section', ctid, codec, raw_bytes, checksum, encode(payload,'hex'))::text
     FROM game.player_state_sections WHERE section_kind IN (${kinds})
   UNION ALL SELECT json_build_array('queue', ctid, codec, raw_bytes, checksum, encode(payload,'hex'))::text
     FROM platform.section_flush_queue WHERE section_kind IN (${kinds})
   UNION ALL SELECT json_build_array('party', ctid, null, null, null,
       encode(convert_to(jsonb_build_array(spec, runtime_state)::text,'UTF8'),'hex'))::text
-    FROM social.party_sessions WHERE spec::text LIKE '%buff.shuangji-%' OR runtime_state::text LIKE '%buff.shuangji-%'
+    FROM social.party_sessions WHERE ${partyFilter}
   UNION ALL SELECT json_build_array('inbox', ctid, null, null, null, encode(convert_to(payload::text,'UTF8'),'hex'))::text
-    FROM social.party_session_inbox WHERE consumed_at IS NULL AND payload::text LIKE '%buff.shuangji-%';`;
+    FROM social.party_session_inbox WHERE consumed_at IS NULL AND (${inboxFilter});`;
 
 function update([kind, tid, codec, size, checksum, hex], convert) {
   const stored = Buffer.from(hex, 'hex');
@@ -48,7 +48,11 @@ function update([kind, tid, codec, size, checksum, hex], convert) {
   return `UPDATE ${table} SET payload = ${bytesSql(payload)}, raw_bytes = ${bytes.length}, checksum = '${sha(bytes)}'${length} ${where}`;
 }
 
-export async function migrate(from, targetSection, kinds, convert) {
+export async function migrate(from, targetSection, kinds, convert, {
+  partyFilter = "spec::text LIKE '%buff.shuangji-%' OR runtime_state::text LIKE '%buff.shuangji-%'",
+  inboxFilter = "payload::text LIKE '%buff.shuangji-%'",
+  marker = 'shuangji_converted',
+} = {}) {
   if (typeof JSON.rawJSON !== 'function') throw new Error('需要 Node.js 22 或更新版本');
   const to = from + 1;
   const step = String(to).padStart(4, '0');
@@ -56,10 +60,12 @@ export async function migrate(from, targetSection, kinds, convert) {
   const [before, after] = sql.split(`-- ${step} 离线转换入口`);
   if (!after) throw new Error('缺少配套 SQL 迁移入口');
   const env = process.env;
+  const host = env.DB_HOST || '127.0.0.1';
+  if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('迁移仅允许回环 DB_HOST');
   const args = ['-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', '-U', env.DB_USER ?? 'daohua', '-d', env.DB_NAME ?? 'daohua'];
   const child = env.DB_CONTAINER
     ? spawn('docker', ['exec', '-i', env.DB_CONTAINER, 'psql', ...args])
-    : spawn('psql', ['-h', '127.0.0.1', '-p', env.DB_PORT ?? '5432', ...args]);
+    : spawn('psql', ['-h', host, '-p', env.DB_PORT ?? '5432', ...args]);
   // 不输出 psql 原始错误（可能含存档）；失败时关闭连接，未提交的写入全部回滚。
   child.stderr.resume();
   let phase = '连接或停写、版本、提交头检查';
@@ -76,10 +82,10 @@ export async function migrate(from, targetSection, kinds, convert) {
     for await (const line of lines) {
       if (line === String(from)) {
         phase = '载荷读取、校验与改写';
-        child.stdin.write(`${cursor(kinds)}\n${fetch}`);
+        child.stdin.write(`${cursor(kinds, partyFilter, inboxFilter)}\n${fetch}`);
       } else if (line === String(to) || (line === 'BATCH' && count < 32)) {
         phase = '提交头更新、标签推进或提交';
-        child.stdin.end(`SET LOCAL daohua.shuangji_converted = 'yes';\n${after}\nSELECT 'COMMITTED';\n`);
+        child.stdin.end(`SET LOCAL daohua.${marker} = 'yes';\n${after}\nSELECT 'COMMITTED' FROM platform.schema_version HAVING max(version) = ${to};\n`);
       } else if (line === 'BATCH') {
         count = 0;
         child.stdin.write(fetch);
@@ -94,7 +100,7 @@ export async function migrate(from, targetSection, kinds, convert) {
       }
     }
     if (await exit !== 0 || !committed) throw new Error('未确认提交');
-    console.log(`数据库 v${to} / 玩家载荷 v${targetSection} 已提交，改写 ${changed} 行双极载荷。`);
+    console.log(`数据库 v${to} / 玩家载荷 v${targetSection} 已提交，改写 ${changed} 行载荷。`);
   } catch (error) {
     child.stdin.destroy();
     child.kill();

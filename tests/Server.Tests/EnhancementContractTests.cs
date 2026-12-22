@@ -18,6 +18,42 @@ namespace Server.Tests;
 /// </summary>
 public sealed class EnhancementContractTests
 {
+    [Fact]
+    public async Task Fabao_MarketFloorAndVendorUseExactVariant_AndOnlyWornLevelIsReserved()
+    {
+        const string item = "item.fabao-zijinhulu";
+        var id = Guid.NewGuid();
+        var data = GameDataCatalog.LoadEmbedded();
+        var economy = new RecordingEconomy();
+        var repo = new FakeRepository(id, player =>
+        {
+            player.Progression.RealmLevel = 43;
+            player.ConfigureFabao(item, 50, 60, true, 5);
+        });
+        await using var runtime = EcsRuntimeFactory.Create(repo, new VariantAssets(id, (item, "+5"), (item, "+20")),
+            economy, data, marketRuntime: MarketVariantTests.UnstartedMarket());
+        var basePrice = data.Items[new ItemId(item)].SellPrice;
+        var price = EnhancementRules.CalculateEquipmentSellPrice(basePrice, basePrice, 20);
+        Assert.Equal(price, SecretArtRules.ResolveRecycleUnitPrice(data, item, 20));
+        Assert.Equal(1, SecretArtRules.ComputeDisassemblyReturns(data, item)![new ItemId("item.yunling-stone")]);
+        async Task<string> Place(string variant, double offer)
+        {
+            var payload = JsonSerializer.SerializeToElement(new { orderId = Guid.NewGuid(), itemId = item, variant, side = "sell", price = offer, quantity = 1 });
+            return (await runtime.ExecuteAsync(id, "market.place", payload, 0, Guid.NewGuid())).Code;
+        }
+        Assert.Equal("ITEM_EQUIPPED", await Place("+5", price));
+        Assert.Equal("INVALID_VARIANT", await Place("+21", price));
+        Assert.Equal("PRICE_BELOW_VENDOR_FLOOR", await Place("+20", price - 1));
+        Assert.Equal("MARKET_UNAVAILABLE", await Place("+20", price));
+        var sell = JsonSerializer.SerializeToElement(new { itemId = item, variant = "+20", quantity = 1 });
+        var result = await runtime.ExecuteAsync(id, "item.sell", sell, 0, Guid.NewGuid());
+        Assert.True(result.Success, result.Message);
+        var debit = Assert.Single(economy.LastRequest!.Deltas, d => d.AssetId == item);
+        Assert.Equal("+20", debit.Variant);
+        Assert.Equal(-1, debit.Delta);
+        Assert.Equal(price, Assert.Single(economy.LastRequest.Deltas, d => d.AssetId == EnhancementRules.SpiritStoneItemId).Delta);
+    }
+
     /// <summary>enqueue 载荷新字段写入意图并入队；快照队列行顶层字段与 intent 内嵌字段双通道透出。</summary>
     [Fact]
     public async Task ActionEnqueue_TargetAndAuxItemIds_FlowIntoIntentAndQueueRow()

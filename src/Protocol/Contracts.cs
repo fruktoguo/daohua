@@ -477,7 +477,7 @@ public sealed record PlayerSectionDto(
 
 /// <summary>法宝槽配置与角色共享储灵。卸下时法宝上限为零，余额保留。</summary>
 public sealed record FabaoDto(string FabaoItemId, double JindanThreshold, double FabaoThreshold, bool FabaoEnabled,
-    double JindanMana, double MaxJindanMana, double FabaoMana, double MaxFabaoMana);
+    double JindanMana, double MaxJindanMana, double FabaoMana, double MaxFabaoMana, int FabaoEnhancementLevel = 0);
 
 /// <summary>玩家全量快照 DTO（包含全部分段及资产钱包列表）</summary>
 /// <param name="PlayerId">玩家唯一标识</param>

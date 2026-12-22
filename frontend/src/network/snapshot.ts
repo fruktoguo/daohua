@@ -394,6 +394,7 @@ function mapExpeditionDuel(value: unknown, actionId: string): ExpeditionDuel | n
           : mapCombatAttributes(u.attributes, `${label}.attributes`),
         skills: mapUnitSkillSlots(u.skills, `${label}.skills`),
         equipment: mapEquippedItems(u.equipment, `${label}.equipment`),
+        ...(u.fabaoItemId != null && mapFabaoSlot(u)),
       }
     })
   }
@@ -834,7 +835,13 @@ function mapQueue(value: unknown, settingsValue?: JsonObject, base?: QueueState)
               : finiteNumber(session.endsAtUnixSeconds, `行动 ${actionId} 的 participation.endsAtUnixSeconds`),
           }
         })()
+    const frozenFabaoKeys = row.frozenFabaoKeys
+    if (frozenFabaoKeys != null && (!Array.isArray(frozenFabaoKeys) ||
+      frozenFabaoKeys.some(key => typeof key !== 'string' || !/^item\.fabao-[a-z0-9-]+#(?:[0-9]|1[0-9]|20)$/.test(key)))) {
+      throw new Error(`行动 ${actionId} 的冻结法宝变体无效。`)
+    }
     const entry: QueueEntry = {
+      ...(frozenFabaoKeys != null && { frozenFabaoKeys }),
       entryId,
       actionId,
       actionName,
@@ -1107,22 +1114,29 @@ function mapTriggers(value: unknown): CombatTrigger[] {
   })
 }
 
+function mapFabaoSlot(row: JsonObject) {
+  if (typeof row.fabaoItemId !== 'string') throw new Error('法宝标识无效。')
+  const level = finiteInteger(row.fabaoEnhancementLevel, 'fabao.fabaoEnhancementLevel')
+  if (level > 20 || (!row.fabaoItemId && level !== 0)) throw new Error('法宝强化等级无效。')
+  return { fabaoItemId: row.fabaoItemId, fabaoEnhancementLevel: level }
+}
+
 function mapFabaoConfig(row: JsonObject) {
   const threshold = (value: unknown) => {
     const n = finiteNumber(value, 'fabao.threshold', -1)
     if ((n < 0 && n !== -1) || n > 100) throw new Error('储灵条件无效。')
     return n
   }
-  if (typeof row.fabaoItemId !== 'string' || typeof row.fabaoEnabled !== 'boolean') throw new Error('法宝配置无效。')
+  if (typeof row.fabaoEnabled !== 'boolean') throw new Error('法宝配置无效。')
   return {
-    fabaoItemId: row.fabaoItemId, fabaoEnabled: row.fabaoEnabled,
+    ...mapFabaoSlot(row), fabaoEnabled: row.fabaoEnabled,
     jindanThreshold: threshold(row.jindanThreshold), fabaoThreshold: threshold(row.fabaoThreshold),
   }
 }
 
 function mapFabaoResources(row: JsonObject) {
   return {
-    fabaoItemId: stringValue(row.fabaoItemId),
+    ...mapFabaoSlot(row),
     jindanMana: finiteNumber(row.jindanMana, 'fabao.jindanMana'),
     maxJindanMana: finiteNumber(row.maxJindanMana, 'fabao.maxJindanMana'),
     fabaoMana: finiteNumber(row.fabaoMana, 'fabao.fabaoMana'),

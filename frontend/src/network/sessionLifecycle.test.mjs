@@ -208,7 +208,7 @@ test('坏首快照立即重连；有效全量、合法跳版本和同版本资�
   await socket.deliver(Wire.SnapshotDelta, delta(16))
   assert.equal(useGameStore.getState().hasReceivedSnapshot, false)
   const full = snapshot(account().playerId)
-  full.fabao = { fabaoItemId: 'item.fabao-sanshengjing', jindanThreshold: 50, fabaoThreshold: -1,
+  full.fabao = { fabaoEnhancementLevel: 7, fabaoItemId: 'item.fabao-sanshengjing', jindanThreshold: 50, fabaoThreshold: -1,
     fabaoEnabled: false, jindanMana: 250, maxJindanMana: 1000, fabaoMana: 125, maxFabaoMana: 10000 }
   await decodePlayerSnapshotDto(full)
   await socket.deliver(Wire.Snapshot, full)

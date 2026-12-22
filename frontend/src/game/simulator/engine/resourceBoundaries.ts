@@ -335,6 +335,8 @@ export function applyResourceAttributesRuntime(
   if (r.hitpoints > capHp) r.hitpoints = capHp
   if (r.manapoints > capMp) r.manapoints = capMp
   if (r.fabao) {
+    const storage = sessionMember?.fabao ?? r.fabao
+    if (storage.fabaoItemId) r.fabao.fabaoMana = Math.min(r.fabao.fabaoMana, storage.maxFabaoMana)
     const grade = resolveJindanActiveGrade(r.jindanActivePathId, r.jindanPathGrades)
     r.fabao.maxJindanMana = sessionMember?.fabao?.maxJindanMana ?? (grade ? capMp * (1 + (grade - 1) * 0.25) : 0)
     r.fabao.jindanMana = Math.min(r.fabao.jindanMana, r.fabao.maxJindanMana)
@@ -840,6 +842,7 @@ export function syncConsumableResourcesToBattle(
   liveBattle: CombatEncounterState | null,
   combatMaxHitpoints?: number,
   combatMaxManapoints?: number,
+  shield?: number,
 ): void {
   if (liveBattle) {
     const caster = liveBattle.player
@@ -863,6 +866,7 @@ export function syncConsumableResourcesToBattle(
           ...snap.playerState,
           hitpoints: clampedHp,
           manapoints: clampedMp,
+          shield: shield ?? snap.playerState.shield,
           buffs: syncDerivedBuffStacks(snap.playerState.buffs, effectiveMaxHp, clampedHp),
         }
       : null,
@@ -893,7 +897,10 @@ function buildConsumableEvalUnits(
       )
     : playerAttributesToCombatantStats(player.resolveAttributes(catalog), player.state.combatExperience)
   const caster = new CombatantState('player', casterStats)
-  if (combatPlayerState) caster.fabao = player.state.fabao
+  if (combatPlayerState) {
+    caster.fabao = player.state.fabao
+    caster.fabaoPaidMana = combatPlayerState.fabaoPaidMana ?? 0
+  }
   caster.hitpoints = player.state.hitpoints
   caster.manapoints = player.state.manapoints
   caster.shield = combatPlayerState?.shield ?? 0
@@ -1587,12 +1594,14 @@ export function activateInstantConsumables(
       }
 
       const hpBeforeStrikeCost = player.state.hitpoints
-      player.state.manapoints = Math.max(0, player.state.manapoints - manaCost)
+      const mpBeforeStrikeCost = player.state.manapoints
+      player.state.manapoints = Math.max(0, mpBeforeStrikeCost - manaCost)
       player.state.hitpoints = Math.max(0, player.state.hitpoints - hpCost)
       const hpSpentStrikeCost = hpBeforeStrikeCost - player.state.hitpoints
       const strikeCaster = evalCaster as ActiveCaster | null
-      if (strikeCaster && manaCost > 0) onManaSpent(strikeCaster, manaCost)
-      syncConsumableResourcesToBattle(player, head, liveBattle, strikeCaster?.stats.maxHitpoints, strikeCaster?.stats.maxManapoints)
+      const payer = liveBattle?.player ?? strikeCaster
+      if (payer && manaCost > 0) onManaSpent(payer, mpBeforeStrikeCost - player.state.manapoints)
+      syncConsumableResourcesToBattle(player, head, liveBattle, strikeCaster?.stats.maxHitpoints, strikeCaster?.stats.maxManapoints, payer?.shield)
       if (hpSpentStrikeCost > 0 && liveBattle) {
         onUnitHpLost(liveBattle, liveBattle.player, hpSpentStrikeCost, liveBattle.elapsedSeconds, true)
         interruptDeadUnits(liveBattle)
@@ -1818,6 +1827,7 @@ export function activateInstantConsumables(
       liveBattle,
       targetCombatUnit?.stats.maxHitpoints,
       targetCombatUnit?.stats.maxManapoints,
+      targetCombatUnit?.shield,
     )
     if (totalHpRestore > 1e-9 && targetCombatUnit) {
       if (liveBattle && liveBattle.outcome === CombatOutcome.Running) {

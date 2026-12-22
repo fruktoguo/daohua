@@ -281,7 +281,7 @@ public static class PlayerAttributeResolver
     public static long InputRevision(PlayerProgression progression, PlayerWorldState world,
         PlayerBuffState buffs, PlayerLoadoutState loadout)
         => progression.RealmLevelVersion + world.AttributeInputVersion + buffs.Active.Version
-            + loadout.EquippedItemIds.Version + loadout.Equipment.Version + loadout.CoreAttributesVersion
+            + loadout.EquippedItemIds.Version + loadout.Equipment.Version + loadout.CoreAttributesVersion + loadout.FabaoVersion
             + loadout.AbilityExperiences.Version
             + loadout.TechniqueExperiences.Version
             + progression.TraitIds.Version + progression.UnlockedTraits.Version + loadout.AbilitySlots.Version
@@ -671,8 +671,12 @@ public static class PlayerAttributeResolver
         var clampedHitpoints = Math.Min(r.Hitpoints, r.MaxHitpoints);
         var clampedManapoints = Math.Min(r.Manapoints, r.MaxManapoints);
         var reserve = Math.Min(r.JindanMana, FabaoRules.MaxJindanMana(player, r.MaxManapoints));
-        if (r.Hitpoints != clampedHitpoints || r.Manapoints != clampedManapoints || r.JindanMana != reserve)
+        // 冻结装配在实际入场时按该波变体截断，编辑中的普通装配不能提前改变余额。
+        var stored = player.Actions.Count > 0 && player.Actions[0].FrozenLoadout is not null
+            ? r.FabaoMana : FabaoRules.ClampBalance(r.FabaoMana, player.Loadout.FabaoItemId, player.Loadout.FabaoEnhancementLevel, catalog);
+        if (r.Hitpoints != clampedHitpoints || r.Manapoints != clampedManapoints || r.JindanMana != reserve || r.FabaoMana != stored)
             player.MarkDirty(PlayerSectionKind.Combat);
+        r.FabaoMana = stored;
         r.JindanMana = reserve;
         r.Hitpoints = clampedHitpoints;
         r.Manapoints = clampedManapoints;

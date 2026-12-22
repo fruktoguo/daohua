@@ -28,7 +28,7 @@ import { useT } from '../i18n'
 import { ConditionedTile } from './ConditionedTile'
 import { resolveAbilityAsideCards } from './EffectTooltip'
 import { FloatingInfoCard, FloatingPopover } from './FloatingPopover'
-import { BonusAsideList, ItemDropReference, ItemTile, ItemTooltipTarget, extractBuffBonusItems } from './ItemDisplay'
+import { BonusAsideList, ItemReference, ItemDropReference, ItemTile, ItemTooltipTarget, extractBuffBonusItems } from './ItemDisplay'
 import { StatGlyph } from './StatGlyph'
 import { TraitBarItem } from './TraitBarItem'
 
@@ -78,6 +78,8 @@ export interface UnitLoadoutView {
   skills?: readonly CombatAbilitySlot[] | null
   /** 已穿戴装备清单；未提供时装备分组不渲染（怪物等无装备概念的单位） */
   equipment?: readonly EquippedItem[] | null
+  fabaoItemId?: string
+  fabaoEnhancementLevel?: number
   /** 单位自身各功法参悟经验映射；仅查看本人等具备个人成长上下文时传入，严禁回退读取全局玩家经验 */
   abilityExperiences?: Readonly<Record<string, number>> | null
 }
@@ -460,12 +462,13 @@ const UnitLoadoutSection = memo(function UnitLoadoutSection({
   const traitCatalog = useTraitCatalogValue(hasUnknownStaticTrait(attributes.traits))
   const traits = resolveCatalogEquippedTraitViews(traitCatalog, attributes.traits, attributes.traitLevels)
 
-  if (skills.length === 0 && equipment.length === 0 && traits.length === 0) {
+  if (skills.length === 0 && equipment.length === 0 && !loadout.fabaoItemId && traits.length === 0) {
     return <p className="nearby-empty">{t('insight.combat.loadoutEmpty')}</p>
   }
 
   return (
     <div className="insight-base-layout">
+      {loadout.fabaoItemId && <ItemReference itemId={loadout.fabaoItemId} enhancementLevel={loadout.fabaoEnhancementLevel} />}
       {skills.length > 0 && (
         <div className="insight-pill-group">
           <h4 className="insight-pill-group-title">{t('insight.combat.loadoutAbilities')}</h4>

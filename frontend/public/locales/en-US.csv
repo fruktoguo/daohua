@@ -4712,21 +4712,21 @@ game.item.item.duanjie-tong.description,追忆·古道断界的稀有主材，�
 game.item.item.duanjie-tong.label,断界铜,Rift Bronze
 game.item.item.duanlian-jin.description,斩断海锁后留下的金屑。,Gold flakes shed by a broken sea chain.
 game.item.item.duanlian-jin.label,断链金,Chain Gold
-game.item.item.fabao-bihuozhao.description,火系伤害减免增加 100 点，将自身燃烧化为甘露。,Gain 100 fire resistance points and convert Burning into Dew.
+game.item.item.fabao-bihuozhao.description,按耗灵提升火系减伤，将自身燃烧转化为甘露。,Reduce fire damage based on drain and convert Burning into Dew.
 game.item.item.fabao-bihuozhao.label,避火罩,Fire Ward
-game.item.item.fabao-dangmoling.description,开启时及其后每 3 秒响铃，为每位友方清除一个减益，驱散每位敌方一个增益。,"On activation and every 3 seconds, cleanse one debuff per ally and dispel one buff per enemy."
+game.item.item.fabao-dangmoling.description,开启时响铃，此后每消耗 3 万法宝灵力再响一次，每秒至多一次。每名友方清除一个减益，每名敌方驱散一个增益。,"Ring on activation and every 30000 mana spent, at most once per second. Cleanse one debuff per ally and dispel one buff per enemy."
 game.item.item.fabao-dangmoling.label,荡魔铃,Demon Bell
-game.item.item.fabao-fantianyin.description,自身每消耗 1 点灵力，获得 1 点护盾。,Gain 1 shield per mana spent.
+game.item.item.fabao-fantianyin.description,自身消耗灵力时获得护盾，转化率随印中耗灵提高。,Spending mana grants a shield. Conversion scales with artifact drain.
 game.item.item.fabao-fantianyin.label,翻天印,Heaven Seal
-game.item.item.fabao-sanshengjing.description,满灵时召出两具分身，仅以物攻和一半术攻作物理普攻。,"At full charge, summon two copies. Their physical attacks use physical attack plus half spell attack."
+game.item.item.fabao-sanshengjing.description,满灵时召出两具仅普攻的分身，耗灵越多，分身伤害和生存能力越强。,At full charge summon two basic-attacking clones. More mana spent improves damage and survival.
 game.item.item.fabao-sanshengjing.label,三生镜,Three Lives Mirror
-game.item.item.fabao-shixuefan.description,全场任意单位受伤时，恢复其实际气血损失的 10%。,Recover 10% of the actual HP lost whenever any unit takes damage.
+game.item.item.fabao-shixuefan.description,全场任意单位实际损失气血时，按法宝耗灵决定自身回复比例。,"Recover a share of HP lost by any combatant, scaling with artifact drain."
 game.item.item.fabao-shixuefan.label,嗜血幡,Blood Banner
-game.item.item.fabao-wanjianxia.description,满灵时放出十二剑，每剑以物攻与三成术攻之和独立攻击。,"At full charge, launch twelve attacks using physical attack plus 30% spell attack."
+game.item.item.fabao-wanjianxia.description,满灵时放出十二剑，每剑独立攻击，威力随耗灵提高。,At full charge unleash twelve independent sword strikes. Power scales with mana spent.
 game.item.item.fabao-wanjianxia.label,万剑匣,Sword Casket
-game.item.item.fabao-xuanbingzhu.description,伤害转水，水系伤害增幅增加 30 点。水伤叠加减速，满五层后再叠即冰冻。,Convert damage to water and gain 30 water damage points. Water hits slow; another hit after five stacks freezes.
+game.item.item.fabao-xuanbingzhu.description,伤害转水，按耗灵提高水系增伤和减速层数。减速满 50 层后再叠，冰冻 2 秒。,Convert damage to water. Water damage and Slow stacks scale with drain. A further application at 50 stacks freezes for 2s.
 game.item.item.fabao-xuanbingzhu.label,玄冰珠,Deep Ice Pearl
-game.item.item.fabao-zijinhulu.description,气血不足一半时，耗尽葫中灵力，化为等量护盾。,"Below half HP, spend all stored mana to gain an equal shield."
+game.item.item.fabao-zijinhulu.description,气血不足一半时，耗尽葫中灵力，化为等量护盾。,Spend all stored mana for an equal shield below half HP.
 game.item.item.fabao-zijinhulu.label,紫金葫芦,Violet Gold Gourd
 game.item.item.fentian-formation-disk.description,"离火倾穹焚八荒。
 每 5 秒消耗 4% 最大灵力，对敌方全体造成 120% 术法攻击 + 10% 最大灵力的火属性术法伤害，阵势持续 300 秒。","Fire pours from the heavens and burns the eight wilds.
@@ -6251,12 +6251,23 @@ insight.combat.woodBoostReduceTooltip,"增加自身造成的木系伤害
 Reduces Wood damage taken."
 insight.currentExp,当前修为,Current Cultivation
 insight.fabao.auto,自动发动,Auto
+insight.fabao.banner,回复全场实际损血的 {ratio}%，献祭除外。,"Recover {ratio}% of HP lost across the battlefield, excluding sacrifices."
+insight.fabao.bell,累计余量保留，停用清零。,Excess drain carries over until deactivation.
+insight.fabao.capacity,容量 {capacity} · 每秒供灵上限 {charge}（5%）,Capacity {capacity} · Charge up to {charge}/s (5%)
 insight.fabao.charge,供灵 ≥,Charge ≥
+insight.fabao.fire,火减 +{stacks} 点；燃烧层数 ×{factor} 向上取整转为甘露。,"Fire reduction +{stacks}; convert Burning stacks ×{factor} into Dew, rounded up."
+insight.fabao.gourd,消耗余灵等量转盾，最高 {shield}。,Convert all stored mana into a shield of up to {shield}.
+insight.fabao.ice,水增伤 +{stacks} 点；每次水伤造成气血损失叠 {slow} 层减速，每层行动速度 −1，刷新至 5 秒。冰冻中不叠层。,"Water damage +{stacks}. Each water hit that reduces HP adds {slow} Slow stacks (−1 speed each), refreshing duration to 5s. No stacks while frozen."
 insight.fabao.jindan,金丹,Jindan
+insight.fabao.mirror,满灵耗尽，分身持续 12 秒，普攻物理威力为物攻 + 50% 术攻，造成 {dealt}% 伤害，承受 {taken}% 伤害。,Spend a full charge for 12s clones. Basic power: ATK + 50% MATK. Deal {dealt}% and take {taken}% damage.
+insight.fabao.preview,目标 +{level} 威能,Power at +{level}
 insight.fabao.refill,回补 <,Refill <
+insight.fabao.seal,自身实付灵力的 {ratio}% 转为护盾，法宝自身支出除外。,"Gain a shield equal to {ratio}% of mana spent, excluding artifact drain."
 insight.fabao.stored,法宝余灵,Stored mana
+insight.fabao.swords,满灵耗尽，按仇恨逐剑选敌。每剑物理威力为（物攻 + 30% 术攻）×{ratio}%。,Spend a full charge. Each sword picks a target by threat and deals physical power equal to (ATK + 30% MATK) ×{ratio}%.
 insight.fabao.title,装配法宝,Equip artifact
 insight.fabao.undo,撤销,Undo
+insight.fabao.upkeep,每秒耗灵 {cost}（6%），不足即停。,Spends {cost}/s (6%); stops if short.
 insight.foundation.combatExp,战斗经验,Combat EXP
 insight.foundation.combatExpTooltip,击杀与讨伐战斗中按基础量同步积累实战经验，打坐修炼等日常修行不增加。战斗中双方战斗经验对抗：倍数最高按 10 倍计，命中/闪避等效最高提升或降低 2 倍（如 5 倍经验→命中 150%、对方闪避 75%）。,"Accumulated from slaying monsters and Crusades (not from daily meditation). In combat, Combat EXP difference scales up to 10x, adjusting effective Accuracy and Evasion up or down by up to 2x (e.g., 5x EXP → 150% Accuracy, 75% enemy Evasion)."
 insight.foundation.reserve,底蕴,Foundation

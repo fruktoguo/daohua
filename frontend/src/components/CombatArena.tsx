@@ -2390,7 +2390,13 @@ interface EnemyDisplayState {
 }
 
 /** 己方盟友展示态（§21.13 组队讨伐）：按 memberIndex 序铺位，倒地灰显、复活读条由 wire 帧合成。 */
+function inspectedFabao(unit?: Pick<UnitLoadoutView, 'fabaoItemId' | 'fabaoEnhancementLevel'> | null) {
+  return { fabaoItemId: unit?.fabaoItemId, fabaoEnhancementLevel: unit?.fabaoEnhancementLevel }
+}
+
 interface AllyDisplayState {
+  fabaoItemId?: string
+  fabaoEnhancementLevel?: number
   memberIndex: number
   playerId: string
   actorKey: string
@@ -2817,7 +2823,7 @@ export const CombatArena = memo(function CombatArena({
     for (const ally of expedition?.allies ?? []) {
       if (ally.attributes) cache.set(`ally:${ally.playerId}`, ally.attributes)
       if (ally.skills || ally.equipment)
-        loadoutCache.set(`ally:${ally.playerId}`, { skills: ally.skills, equipment: ally.equipment })
+        loadoutCache.set(`ally:${ally.playerId}`, { skills: ally.skills, equipment: ally.equipment, ...inspectedFabao(ally) })
       if (ally.attributes || ally.skills || ally.equipment) {
         setInspectedSnapshot(prev => {
           if (prev && prev.role === 'player' && prev.targetKey.startsWith(`ally:${ally.memberIndex}:`)) {
@@ -2828,6 +2834,7 @@ export const CombatArena = memo(function CombatArena({
                 ? {
                     skills: ally.skills ?? prev.loadout?.skills ?? [],
                     equipment: ally.equipment ?? prev.loadout?.equipment ?? null,
+                    ...inspectedFabao(ally),
                     abilityExperiences: prev.loadout?.abilityExperiences,
                   }
                 : prev.loadout,
@@ -2862,7 +2869,7 @@ export const CombatArena = memo(function CombatArena({
               ...prev,
               attributes: unit.attributes ?? null,
               loadout: (unit.skills || unit.equipment)
-                ? { skills: unit.skills ?? prev.loadout?.skills ?? [], equipment: unit.equipment ?? prev.loadout?.equipment ?? null }
+                ? { skills: unit.skills ?? prev.loadout?.skills ?? [], equipment: unit.equipment ?? prev.loadout?.equipment ?? null, ...inspectedFabao(unit) }
                 : prev.loadout,
             }
           }
@@ -2870,7 +2877,7 @@ export const CombatArena = memo(function CombatArena({
         })
       }
       if (unit.skills || unit.equipment) {
-        loadoutCache.set(key, { skills: unit.skills, equipment: unit.equipment })
+        loadoutCache.set(key, { skills: unit.skills, equipment: unit.equipment, ...inspectedFabao(unit) })
       }
     }
     for (const [idx, unit] of (expedition?.duel?.selfUnits ?? []).entries()) {
@@ -2883,7 +2890,7 @@ export const CombatArena = memo(function CombatArena({
               ...prev,
               attributes: unit.attributes ?? null,
               loadout: (unit.skills || unit.equipment)
-                ? { skills: unit.skills ?? prev.loadout?.skills ?? [], equipment: unit.equipment ?? prev.loadout?.equipment ?? null }
+                ? { skills: unit.skills ?? prev.loadout?.skills ?? [], equipment: unit.equipment ?? prev.loadout?.equipment ?? null, ...inspectedFabao(unit) }
                 : prev.loadout,
             }
           }
@@ -2891,7 +2898,7 @@ export const CombatArena = memo(function CombatArena({
         })
       }
       if (unit.skills || unit.equipment) {
-        loadoutCache.set(key, { skills: unit.skills, equipment: unit.equipment })
+        loadoutCache.set(key, { skills: unit.skills, equipment: unit.equipment, ...inspectedFabao(unit) })
       }
     }
   }, [expedition, encounters, maps])
@@ -3051,6 +3058,7 @@ export const CombatArena = memo(function CombatArena({
         attributes: unit.attributes ?? null,
         skills: unit.skills ?? null,
         equipment: unit.equipment ?? null,
+        ...inspectedFabao(unit),
         buffs: undefined,
       }))
     }
@@ -3085,6 +3093,7 @@ export const CombatArena = memo(function CombatArena({
         attributes: ally.attributes ?? null,
         skills: ally.skills ?? null,
         equipment: ally.equipment ?? null,
+        ...inspectedFabao(ally),
         buffs: ally.buffs?.map(buff => combatBuffToBuff(buff, battleElapsed, anchorServerMs, freezeCombatBuffs)),
       }))
   }, [expedition?.allies, expedition?.duel, expedition?.selfIndex, expedition?.battleElapsedSeconds, expedition?.phase, expedition?.encounterId, expedition?.playerRespawnDurationSeconds, encounters, abilities, queueServerTimeMs, freezeCombatBuffs, t])
@@ -3338,6 +3347,7 @@ export const CombatArena = memo(function CombatArena({
       loadout: {
         skills: liveCombat?.abilitySlots ?? [],
         equipment: liveCombat?.equipment ?? [],
+        ...inspectedFabao(expedition?.playerFabao ?? useGameStore.getState().fabao),
         abilityExperiences: liveCombat?.abilityExperiences ?? {},
       },
       drops: undefined,
@@ -3370,6 +3380,7 @@ export const CombatArena = memo(function CombatArena({
       loadout: {
         skills: ally.skills ?? cachedLoadout?.skills ?? [],
         equipment: ally.equipment ?? cachedLoadout?.equipment ?? null,
+        ...inspectedFabao(ally.fabaoItemId != null ? ally : cachedLoadout),
         abilityExperiences: ally.isSelf ? (liveCombat?.abilityExperiences ?? {}) : undefined,
       },
       drops: undefined,
@@ -3397,6 +3408,7 @@ export const CombatArena = memo(function CombatArena({
       const loadout: UnitLoadoutView = {
         skills: duelUnit?.skills ?? (index === 0 ? expedition?.duel?.opponentSkills : undefined) ?? cachedLoadout?.skills ?? [],
         equipment: duelUnit?.equipment ?? (index === 0 ? expedition?.duel?.opponentEquipment : undefined) ?? cachedLoadout?.equipment ?? null,
+        ...inspectedFabao(duelUnit?.fabaoItemId != null ? duelUnit : cachedLoadout),
       }
       setInspectedSnapshot({
         targetKey: entry.actorKey,

@@ -157,32 +157,38 @@ public sealed class DuelSimulationTests
     [Fact]
     public void 真实斗法按回放进度回写本人的双槽而非预支整场余额()
     {
-        var catalog = CreateCatalog();
+        var embedded = GameDataCatalog.LoadEmbedded();
+        var fabao = new ItemId("item.fabao-wanjianxia");
+        var catalog = CreateCatalog(items: new Dictionary<ItemId, ItemDefinition> { [fabao] = embedded.Items[fabao] },
+            expectedAttributes: embedded.ExpectedAttributes);
         var duelId = Guid.NewGuid();
         var (player, _) = PreparePendingSeeker(catalog, "甲", p =>
         {
             p.Progression.RealmLevel = FabaoRules.UnlockLevel;
             p.Progression.Jindan.RecordGrade(JindanRules.PathQisha, 1, out _);
-            p.ConfigureFabao("item.fabao-wanjianxia", -1, 0, false);
+            p.ConfigureFabao(fabao.Value, -1, 0, false, 1, catalog);
         });
         var (other, _) = PreparePendingSeeker(catalog, "乙");
         player.Resources.JindanMana = 12;
         player.Resources.FabaoMana = 100;
         Assert.True(player.TryReserveDuel(duelId, NowUnix()));
-        var stats = CombatantStats.Create(100000, 1, 0, 2) with { MaxManapoints = 5000, MpRegen = 10 };
+        var stats = CombatantStats.Create(100000, 1, 0, 2) with { MaxManapoints = 100000, MpRegen = 10 };
         var a = player.BuildDuelMirror(catalog) with { Stats = stats };
         var b = other.BuildDuelMirror(catalog) with { Stats = stats };
         Assert.Equal(12, a.JindanMana);
         Assert.Equal(100, a.FabaoMana);
         Assert.True(a.MaxJindanMana > 22);
-        var script = DuelScriptEngine.Resolve(a, b, 42, catalog.Duel with { MaxDuelSeconds = 8 });
-        player.AttachDuel(DuelPlaybackState.ForViewer(script, duelId.ToString("N"), a, b, true));
+        var script = DuelScriptEngine.Resolve(a, b, 42, catalog.Duel with { MaxDuelSeconds = 8 }, catalog);
+        var playback = DuelPlaybackState.ForViewer(script, duelId.ToString("N"), a, b, true);
+        Assert.Equal(1, playback.SelfUnits![0].FabaoEnhancementLevel);
+        Assert.Equal(a.FabaoItemId, playback.SelfUnits[0].FabaoItemId);
+        player.AttachDuel(playback);
         var start = player.LastSimulatedAt;
         SimulationEngine.AdvanceTo(player, start.AddSeconds(1.5), catalog);
-        Assert.Equal(600, player.Resources.FabaoMana);
+        Assert.Equal(8762.5, player.Resources.FabaoMana);
         Assert.Equal(12, player.Resources.JindanMana);
         SimulationEngine.AdvanceTo(player, start.AddSeconds(5.5), catalog);
-        Assert.Equal(2600, player.Resources.FabaoMana);
+        Assert.Equal(43412.5, player.Resources.FabaoMana);
         Assert.Equal(22, player.Resources.JindanMana);
     }
 
@@ -1024,7 +1030,8 @@ public sealed class DuelSimulationTests
         RealmProgressionCatalog? realmProgression = null,
         IReadOnlyDictionary<string, System.Text.Json.JsonElement>? rawEquipments = null,
         IReadOnlyDictionary<ItemId, ItemDefinition>? items = null,
-        IReadOnlyDictionary<string, System.Text.Json.JsonElement>? rawItems = null)
+        IReadOnlyDictionary<string, System.Text.Json.JsonElement>? rawItems = null,
+        BaseAttributeCatalog? expectedAttributes = null)
     {
         var actionId = new ActionId("combat.test");
         var actions = new ActionCatalog([
@@ -1074,6 +1081,7 @@ public sealed class DuelSimulationTests
             combatMonsters: new Dictionary<string, CombatMonsterDefinition> { [monster.Id] = monster },
             combatEncounters: new Dictionary<string, CombatEncounterDefinition> { [encounter.Id] = encounter },
             baseAttributes: baseAttributes,
+            expectedAttributes: expectedAttributes,
             duel: duel,
             realmProgression: realmProgression);
     }

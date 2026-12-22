@@ -1,3 +1,4 @@
+import { isFabao } from './fabaoAssets'
 /**
  * 行动产出、持续消耗品加成与动态加成解算器
  */
@@ -775,7 +776,7 @@ export function computeDisassemblyReturns(
   }
 
   const isEquipmentTarget =
-    targetItemId.startsWith('equipment.') ||
+    (isFabao(targetItemId) || targetItemId.startsWith('equipment.')) ||
     (equipment ? Boolean(findEquipmentInCatalog(equipment, targetItemId)) : false)
   const baseMats = collect(targetItemId, 0)
   if (isEquipmentTarget) {

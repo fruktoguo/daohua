@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Domain.Common;
+using Domain.Economy;
 using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
@@ -21,6 +22,27 @@ public sealed class LoadoutRealmRequirementTests
     private const string Fabao = "item.fabao-zijinhulu";
 
     [Fact]
+    public void 法宝装配只使用同强化等级未锁定的副本()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "强化中", DateTimeOffset.UnixEpoch, data.Fingerprint);
+        player.Progression.RealmLevel = FabaoRules.UnlockLevel;
+        var intent = new ActionIntent(new ActionId(EnhancementRules.ActionId), TargetItemId: Fabao,
+            Parameters: new Dictionary<string, double> { [EnhancementRules.InitialLevelParameter] = 7 });
+        player.Enqueue(intent, DateTimeOffset.UnixEpoch, data.Actions);
+        var wallet = new AssetWallet(player.PlayerId);
+        var key = EnhancementRules.KeyFor(new ItemId(Fabao), 7);
+        wallet.Credit(key, 1, "强化锁定");
+        wallet.Credit(EnhancementRules.KeyFor(new ItemId(Fabao), 0), 1, "白板");
+        var payload = JsonSerializer.SerializeToElement(new { fabaoItemId = Fabao, fabaoEnhancementLevel = 7,
+            jindanThreshold = 50, fabaoThreshold = 60, fabaoEnabled = true });
+        Assert.Throws<DomainException>(() => LoadoutCommand.ConfigureFabao(payload, player, wallet, data));
+        wallet.Credit(key, 1, "额外副本");
+        LoadoutCommand.ConfigureFabao(payload, player, wallet, data);
+        Assert.Equal(7, player.Loadout.FabaoEnhancementLevel);
+    }
+
+    [Fact]
     public void FrozenFabao_ReservesOnePerKindAcrossSuspendedAndOwnPartyLoadouts()
     {
         var data = GameDataCatalog.LoadEmbedded();
@@ -29,7 +51,7 @@ public sealed class LoadoutRealmRequirementTests
         var member = player.CaptureActionParticipantSnapshot(data);
         var peer = member with { PlayerId = Guid.NewGuid().ToString(), FabaoItemId = "item.fabao-shixuefan" };
         var self = member with { FabaoItemId = "item.fabao-bihuozhao",
-            BossLoadout = member with { FabaoItemId = "item.fabao-wanjianxia" },
+            BossLoadout = member with { FabaoItemId = "item.fabao-wanjianxia", FabaoEnhancementLevel = 19 },
             DuelLoadout = member with { FabaoItemId = "item.fabao-fantianyin" } };
         var spec = new ActionParticipationSpec("party", "encounter", "node", 1, 0, 0, [peer, self]);
         var frozen = PlayerLoadoutPresets.Empty with { FabaoItemId = Fabao,
@@ -42,8 +64,15 @@ public sealed class LoadoutRealmRequirementTests
         var state = player.ExportState() with { Actions = [action,
             action with { Id = Guid.NewGuid(), Participation = null, FrozenLoadout = frozen }] };
         foreach (var id in new[] { Fabao, frozen.BossPreset.FabaoItemId, frozen.DuelPreset.FabaoItemId,
-            self.FabaoItemId, self.BossLoadout.FabaoItemId, self.DuelLoadout.FabaoItemId })
+            self.FabaoItemId, self.DuelLoadout.FabaoItemId })
             Assert.Equal(1, EnhancementRules.CountEquipped(state, id, 0));
+        Assert.Equal(1, EnhancementRules.CountEquipped(state, self.BossLoadout.FabaoItemId, 19));
+        Assert.Equal(0, EnhancementRules.CountEquipped(state, self.BossLoadout.FabaoItemId, 0));
+        var queue = JsonSerializer.SerializeToElement(ProtocolSnapshotMapper.ToActionQueueSection(state.Actions, data, state: state));
+        Assert.Equal(new[] { "item.fabao-bihuozhao#0", "item.fabao-wanjianxia#19", "item.fabao-fantianyin#0" },
+            queue[0].GetProperty("frozenFabaoKeys").Deserialize<string[]>());
+        Assert.Equal(new[] { Fabao + "#0", "item.fabao-xuanbingzhu#0", "item.fabao-dangmoling#0" },
+            queue[1].GetProperty("frozenFabaoKeys").Deserialize<string[]>());
         Assert.Equal(0, EnhancementRules.CountEquipped(state, peer.FabaoItemId, 0));
         Assert.Equal(0, EnhancementRules.CountEquipped(state, saved.FabaoItemId, 0));
         Assert.Equal(1, EnhancementRules.CountEquipped(state with { Loadout = state.Loadout with { FabaoItemId = Fabao } }, Fabao, 0));
@@ -76,16 +105,19 @@ public sealed class LoadoutRealmRequirementTests
         await using var runtime = EcsRuntimeFactory.Create(
             new FakeRepository(id, p => p.Progression.RealmLevel = FabaoRules.UnlockLevel),
             new EquipmentAssets(id), new NoopEconomy(), data, marketRuntime: MarketVariantTests.UnstartedMarket());
-        static JsonElement Configure(string fabaoItemId) => JsonSerializer.SerializeToElement(new
+        static JsonElement Configure(string fabaoItemId, int fabaoEnhancementLevel = 0) => JsonSerializer.SerializeToElement(new
         {
-            fabaoItemId, jindanThreshold = -1, fabaoThreshold = 67.5, fabaoEnabled = false, fabaoMana = 9999
+            fabaoItemId, fabaoEnhancementLevel, jindanThreshold = -1, fabaoThreshold = 67.5, fabaoEnabled = false, fabaoMana = 9999
         });
+        var missing = JsonSerializer.SerializeToElement(new { fabaoItemId = Fabao, jindanThreshold = -1, fabaoThreshold = 67.5, fabaoEnabled = false });
+        Assert.False((await runtime.ExecuteAsync(id, "fabao.configure", missing, 0, Guid.NewGuid())).Success);
+        Assert.False((await runtime.ExecuteAsync(id, "fabao.configure", Configure(Fabao, 1), 0, Guid.NewGuid())).Success);
         var unheld = await runtime.ExecuteAsync(id, "fabao.configure", Configure("item.fabao-xuanbingzhu"), 0, Guid.NewGuid());
         Assert.False(unheld.Success);
         var worn = await runtime.ExecuteAsync(id, "fabao.configure", Configure(Fabao), 0, Guid.NewGuid());
         Assert.True(worn.Success, worn.Message);
         var snapshot = ProtocolSnapshotMapper.ToSnapshot(worn.Snapshot, data.Fingerprint, data);
-        Assert.Equal(new FabaoDto(Fabao, -1, 67.5, false, 0, 0, 0, FabaoRules.MaxMana(Fabao)), snapshot.Fabao);
+        Assert.Equal(new FabaoDto(Fabao, -1, 67.5, false, 0, 0, 0, FabaoRules.MaxMana(Fabao, 0, data)), snapshot.Fabao);
         var discard = JsonSerializer.SerializeToElement(new { itemId = Fabao, quantity = 1 });
         var blocked = await runtime.ExecuteAsync(id, "item.discard", discard, 0, Guid.NewGuid());
         Assert.Equal("ITEM_EQUIPPED", blocked.Code);

@@ -27,6 +27,12 @@ internal static class CombatDamageSettlement
     {
         // 进入伤害裁决即是攻击；同刻目标先行倒地、未命中或零伤也要区别于纯增益和治疗。
         if (arena is not null) arena.HpLost = arena.ShieldAbsorbed = 0;
+        // 三生镜倍率不进面板，落伤前仅应用一次，同刻波次的预览与提交沿用同一结果。
+        if (!isHealthCost)
+        {
+            if (attacker.MirrorMana > 0) damage *= attacker.MirrorMana / (attacker.MirrorMana + 165000);
+            if (target.MirrorMana > 0) damage *= 1 + 495000 / target.MirrorMana;
+        }
         if (encounter?.ArenaEffectiveDamage is not null && attacker.Side != target.Side)
             damage *= ArenaBattle.DamageMultiplier(encounter.ElapsedSeconds);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)

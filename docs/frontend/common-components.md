@@ -837,7 +837,7 @@
 
 ---
 
-- 法宝装配、金丹回补与法宝供灵阈值：战斗详情、配装预设、离线预演共用 `FabaoEditor` 与 `ItemGridPicker`；内视和战斗详情共用 `FabaoMeters`，战斗召唤物用 `SummonStrip`，三生镜复用主人的 `CharacterAvatar`。源码：[FabaoPanel.tsx](../../frontend/src/components/FabaoPanel.tsx)、[fabao.css](../../frontend/src/styles/fabao.css)。
+- 法宝装配、金丹回补与法宝供灵阈值：战斗详情、配装预设、离线预演共用 `FabaoEditor` 与 `ItemGridPicker` 按强化等级选择；物品详情与强化目标共用 [describeFabao](../../frontend/src/game/fabaoPreview.ts) 预览对应等级的容量与威能；内视和战斗详情共用 `FabaoMeters`，战斗召唤物用 `SummonStrip`，三生镜复用主人的 `CharacterAvatar`。源码：[FabaoPanel.tsx](../../frontend/src/components/FabaoPanel.tsx)、[fabao.css](../../frontend/src/styles/fabao.css)。
 
 ## 51. 青玉莲灯少女 Live2D 悬浮看板娘 (`MascotWidget` / `Live2DAtlasEngine`)
 

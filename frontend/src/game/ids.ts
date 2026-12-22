@@ -1,3 +1,4 @@
+import { isFabao } from './fabaoAssets'
 import { getT, hasTranslation, type TFunction } from '../i18n'
 import { calculateAbilityLevelAndProgress, ENHANCE_ACTION_ID, ENHANCE_MAX_LEVEL } from './combatConstants'
 import { isDefaultDongfuResidenceLabel, isDefaultZongmenResidenceLabel, isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
@@ -413,7 +414,7 @@ export function resolveInventoryGroup(
   items: readonly { itemId: string; kind?: string; category?: string }[],
   equipment: readonly { equipmentId: string }[],
 ): InventoryGroupKey {
-  if (itemId.startsWith('equipment.') || findEquipmentInCatalog(equipment, itemId) !== undefined) return 'equipment'
+  if (isFabao(itemId) || itemId.startsWith('equipment.') || findEquipmentInCatalog(equipment, itemId) !== undefined) return 'equipment'
   if (itemId.startsWith('item.tome.') || itemId.startsWith('item.fragment.')) return 'manual'
   if (itemId.startsWith('currency.') || itemId === 'item.awakening-stone' || itemId === 'item.monthly-card' || itemId === 'item.mingshi' || itemId.startsWith('item.storage-bag')) return 'important'
   const definition = findItemInCatalog(items, itemId)
@@ -1331,6 +1332,7 @@ export function getItemReferencePrice(
   if (itemsCatalog) {
     const def = itemsCatalog.find(i => i.itemId === itemId)
     if (def?.sellPrice && def.sellPrice > 0) {
+      if (isFabao(itemId)) return calculateEquipmentSellPrice(def.sellPrice, def.sellPrice, enhancementLevel)
       return def.sellPrice
     }
   }
@@ -1386,6 +1388,7 @@ export function resolveInventoryItemUnitPrice(
     ? (itemMap instanceof Map ? itemMap.get(itemId) : findItemInCatalog(itemMap, itemId))
     : undefined
   if (itemDef?.sellPrice && itemDef.sellPrice > 0) {
+    if (isFabao(itemId)) return calculateEquipmentSellPrice(itemDef.sellPrice, itemDef.sellPrice, parseEnhancementVariant(variant))
     return itemDef.sellPrice
   }
 
@@ -1502,10 +1505,35 @@ function occupiedMapsEqual(left: ReadonlyMap<string, number>, right: ReadonlyMap
   return true
 }
 
+const fabaoOccupied = new WeakMap<Map<string, number>, Map<string, Map<string, number>>>()
+
+/** 省略法宝键时只查装备与强化锁（装配允许复用冻结件）；处置须传键，空槽传空串。 */
+
 export function getOccupiedEquipmentCounts(
   combatEquipment?: readonly EquippedItem[],
   queueEntries?: readonly QueueEntry[],
+  fabaoKey?: string,
 ): Map<string, number> {
+  if (fabaoKey !== undefined) {
+    const base = getOccupiedEquipmentCounts(combatEquipment, queueEntries)
+    // 多场战斗与现穿戴可共用一件；强化锁仍需独占额外件数。
+    const keys = new Set<string>()
+    if (fabaoKey) keys.add(fabaoKey)
+    for (const entry of queueEntries ?? []) {
+      for (const key of entry.frozenFabaoKeys ?? []) keys.add(key)
+    }
+    if (!keys.size) return base
+    // 现穿戴、开场预设可能同时订阅同一基表，分别保持选择器结果引用稳定。
+    const signature = [...keys].sort().join('|')
+    let cache = fabaoOccupied.get(base)
+    if (!cache) fabaoOccupied.set(base, cache = new Map())
+    const cached = cache.get(signature)
+    if (cached) return cached
+    const counts = new Map(base)
+    for (const key of keys) counts.set(key, (base.get(key) ?? 0) + 1)
+    cache.set(signature, counts)
+    return counts
+  }
   if (combatEquipment === undefined) {
     if (queueEntries === occupiedQueueOnlySlot.queueRef && occupiedQueueOnlySlot.equipmentRef === undefined) {
       return occupiedQueueOnlySlot.counts

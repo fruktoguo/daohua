@@ -922,7 +922,7 @@ internal static partial class ActionExecutionRules
         var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(player.Settings.AutoUseSlots, gameData);
         var prep = EnhancementRules.Resolve(player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
             out var check, out var reason, action.EnhancementCurrentLevel, enhancementBonus,
-            player.Actions, action.Id, spiritStoneMultiplier);
+            player.Actions, action.Id, spiritStoneMultiplier, player.PlayerId);
         if (prep is null)
         {
             // 轮间状态漂移（材料被消耗/装备被移除/目标已达成）：按开轮准入同语义回退为阻塞或提前完成，
@@ -1085,7 +1085,7 @@ internal static partial class ActionExecutionRules
                 return false;
             }
             var held = holdings.GetValueOrDefault(targetKey);
-            var occupiedCount = EnhancementRules.CountOccupied(candidateLoadout ?? player.Loadout, player.Actions, targetItemId, initialLevel, action.Id);
+            var occupiedCount = EnhancementRules.CountOccupied(candidateLoadout ?? player.Loadout, player.Actions, targetItemId, initialLevel, action.Id, player.PlayerId);
             if (held - occupiedCount < 1)
             {
                 reason = held >= 1 && occupiedCount > 0
@@ -1102,13 +1102,13 @@ internal static partial class ActionExecutionRules
             var returns = SecretArtRules.ComputeDisassemblyReturns(gameData, targetItemId);
             if (returns is null || returns.Count == 0)
             {
-                reason = gameData.RawEquipments.ContainsKey(targetItemId)
+                reason = EnhancementRules.CanEnhance(gameData, targetItemId)
                     ? "该装备无可分解原料。"
                     : "该物品无法分解。";
                 return false;
             }
             var held = holdings.GetValueOrDefault(targetKey);
-            var occupiedCount = EnhancementRules.CountOccupied(candidateLoadout ?? player.Loadout, player.Actions, targetItemId, initialLevel, action.Id);
+            var occupiedCount = EnhancementRules.CountOccupied(candidateLoadout ?? player.Loadout, player.Actions, targetItemId, initialLevel, action.Id, player.PlayerId);
             if (held - occupiedCount < 1)
             {
                 reason = held >= 1 && occupiedCount > 0
@@ -1149,7 +1149,7 @@ internal static partial class ActionExecutionRules
             var effectiveHeld = gameData is null
                 ? double.PositiveInfinity
                 : assetBalances.GetValueOrDefault(new AssetKey(input.Key));
-            var occupied = EnhancementRules.CountOccupied(effectiveLoadout, player.Actions, input.Key.Value, 0);
+            var occupied = EnhancementRules.CountOccupied(effectiveLoadout, player.Actions, input.Key.Value, 0, playerId: player.PlayerId);
             if (effectiveHeld - occupied < input.Value)
             {
                 if (effectiveHeld >= input.Value && occupied > 0)
@@ -1191,11 +1191,11 @@ internal static partial class ActionExecutionRules
             initialLevel = (int)initialParam;
         }
 
-        // 仅装备资产允许携带 +N 强化等级变体，普通材料/残卷传 initialLevel > 0 一律拒绝。
-        var isEquipment = gameData is not null && gameData.RawEquipments.ContainsKey(targetItemId);
+        // 仅装备与法宝允许携带 +N 强化变体，普通材料和残卷不能指定正等级。
+        var isEquipment = gameData is not null && EnhancementRules.CanEnhance(gameData, targetItemId);
         if (initialLevel > 0 && ((gameData is not null && !isEquipment) || definition.Id.Value == SecretArtRules.ConvertActionId))
         {
-            reason = "只有装备可指定强化等级。";
+            reason = "只有装备或法宝可指定强化等级。";
             return false;
         }
 
@@ -1221,7 +1221,7 @@ internal static partial class ActionExecutionRules
         {
             var effectiveHeld = (assets?.Get(new AssetKey(input.Key)) ?? (gameData is null ? double.PositiveInfinity : 0))
                 + (deltas?.GetValueOrDefault(new AssetKey(input.Key)) ?? 0);
-            var occupied = EnhancementRules.CountOccupied(effectiveLoadout, player.Actions, input.Key.Value, 0);
+            var occupied = EnhancementRules.CountOccupied(effectiveLoadout, player.Actions, input.Key.Value, 0, playerId: player.PlayerId);
             if (effectiveHeld - occupied < input.Value)
             {
                 if (effectiveHeld >= input.Value && occupied > 0)

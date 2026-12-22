@@ -1,5 +1,6 @@
 using Domain.Combat;
 using Domain.Player;
+using Domain.GameData;
 using Domain.Simulation;
 
 namespace DaoHua.Ecs;
@@ -7,15 +8,23 @@ namespace DaoHua.Ecs;
 /// <summary>战内和战外共用的金丹提取、回补与法宝供灵规则。调用方拥有推进时钟。</summary>
 internal static class FabaoResources
 {
-    internal static void Enter(IPlayerResourceContext player, CombatantState unit)
+    internal static void Enter(IPlayerResourceContext player, CombatantState unit, GameDataCatalog catalog)
     {
         var member = Member(player);
         unit.MaxJindanMana = member?.MaxJindanMana ?? FabaoRules.MaxJindanMana(player, unit.Stats.MaxManapoints);
         unit.JindanMana = Math.Min(player.Resources.JindanMana, unit.MaxJindanMana);
-        unit.FabaoMana = player.Resources.FabaoMana;
         var itemId = member?.FabaoItemId ?? player.Loadout.FabaoItemId;
         var enabled = member?.FabaoEnabled ?? player.Loadout.FabaoEnabled;
-        if (unit.FabaoItemId != itemId || !enabled) FabaoCombat.Stop(unit);
+        var enhancement = member?.FabaoEnhancementLevel ?? player.Loadout.FabaoEnhancementLevel;
+        if (unit.FabaoItemId != itemId || unit.FabaoEnhancementLevel != enhancement || !enabled) FabaoCombat.Stop(unit);
+        unit.FabaoEnhancementLevel = enhancement;
+        unit.ResolvedFabaoCapacity = FabaoRules.MaxMana(itemId, enhancement, catalog);
+        unit.FabaoMana = itemId.Length == 0 ? player.Resources.FabaoMana : Math.Min(player.Resources.FabaoMana, unit.MaxFabaoMana);
+        if (unit.FabaoMana != player.Resources.FabaoMana)
+        {
+            player.Resources.FabaoMana = unit.FabaoMana;
+            player.MarkDirty(PlayerSectionKind.Combat);
+        }
         unit.FabaoItemId = itemId;
         unit.FabaoEnabled = enabled;
         unit.JindanThreshold = member?.JindanThreshold ?? player.Loadout.JindanThreshold;
@@ -55,30 +64,38 @@ internal static class FabaoResources
             regen, unit.JindanMana, unit.MaxJindanMana, unit.JindanThreshold);
     }
 
-    internal static double Transfer(double mana, double maximum, double stored, string itemId, double threshold)
+    internal static double Transfer(IPlayerResourceContext player, ActionParticipantSnapshot? member, double mana,
+        double maximum, GameDataCatalog catalog)
     {
-        if (threshold < 0 || mana <= 0 || mana * 100 < maximum * threshold || string.IsNullOrEmpty(itemId)) return 0;
-        var capacity = FabaoRules.MaxMana(itemId);
-        return Math.Max(0, Math.Min(mana, Math.Min(capacity * 0.05, capacity - stored)));
+        var capacity = FabaoRules.MaxMana(member?.FabaoItemId ?? player.Loadout.FabaoItemId,
+            member?.FabaoEnhancementLevel ?? player.Loadout.FabaoEnhancementLevel, catalog);
+        return Transfer(mana, maximum, player.Resources.FabaoMana, capacity, member?.FabaoThreshold ?? player.Loadout.FabaoThreshold);
+    }
+
+    private static double Transfer(double mana, double maximum, double stored, double capacity, double threshold)
+    {
+        if (threshold < 0 || mana <= 0 || mana * 100 < maximum * threshold || stored >= capacity) return 0;
+        // 强化后的容量含小数，第二十拍按剩余缺口扣款，避免浮点尾差延迟满灵发动。
+        var remaining = capacity - stored;
+        return Math.Min(mana, remaining <= capacity * (0.05 + 1e-12) ? remaining : capacity * 0.05);
     }
 
     internal static void Charge(CombatantState unit)
     {
         if (!unit.IsAlive) return;
-        var cost = Transfer(unit.Manapoints, unit.Stats.MaxManapoints, unit.FabaoMana, unit.FabaoItemId, unit.FabaoThreshold);
+        var cost = Transfer(unit.Manapoints, unit.Stats.MaxManapoints, unit.FabaoMana, unit.MaxFabaoMana, unit.FabaoThreshold);
         if (cost <= 0) return;
         unit.Manapoints -= cost;
         unit.FabaoMana += cost;
         FabaoCombat.OnManaSpent(unit, cost);
     }
 
-    internal static double NextChargeIn(IPlayerResourceContext player)
+    internal static double NextChargeIn(IPlayerResourceContext player, GameDataCatalog catalog)
     {
         var resources = player.Resources;
         if (resources.Hitpoints <= 0) return double.PositiveInfinity;
         var member = Member(player);
-        var amount = Transfer(resources.Manapoints, member?.Stats.MaxManapoints ?? resources.MaxManapoints,
-            resources.FabaoMana, member?.FabaoItemId ?? player.Loadout.FabaoItemId, member?.FabaoThreshold ?? player.Loadout.FabaoThreshold);
+        var amount = Transfer(player, member, resources.Manapoints, member?.Stats.MaxManapoints ?? resources.MaxManapoints, catalog);
         if (amount <= 0) return double.PositiveInfinity;
         var carry = resources.RegenCarrySeconds;
         return Math.Floor(carry + 1e-9) + 1 - carry;

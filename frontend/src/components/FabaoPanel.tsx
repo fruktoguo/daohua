@@ -1,3 +1,5 @@
+import { isFabao } from '../game/fabaoAssets'
+import { getOccupiedEquipmentCounts, parseEnhancementVariant } from '../game/ids'
 import { useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { fabaoConfig } from '../game/loadoutPresets'
@@ -7,7 +9,7 @@ import type { ExpeditionProgress, FabaoConfig, FabaoResources } from '../game/ty
 import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
 import { ItemIcon, ItemReference } from './ItemDisplay'
-import { ItemGridPicker } from './ItemGridPicker'
+import { ItemGridPicker, itemPickerEntryKey } from './ItemGridPicker'
 import { UnitNumber } from './UnitNumber'
 import '../styles/fabao.css'
 
@@ -15,7 +17,7 @@ export function FabaoMeters({ state }: { state: FabaoResources }) {
   const t = useT()
   return <div className="fabao-line">
     <strong>{t('insight.fabao.jindan')} <UnitNumber value={state.jindanMana} /> / <UnitNumber value={state.maxJindanMana} /></strong>
-    <span>{state.fabaoItemId ? <ItemReference itemId={state.fabaoItemId} /> : t('insight.fabao.stored')} <UnitNumber value={state.fabaoMana} />
+    <span>{state.fabaoItemId ? <ItemReference itemId={state.fabaoItemId} enhancementLevel={state.fabaoEnhancementLevel} /> : t('insight.fabao.stored')} <UnitNumber value={state.fabaoMana} />
       {state.maxFabaoMana > 0 && <> / <UnitNumber value={state.maxFabaoMana} /></>}</span>
   </div>
 }
@@ -54,6 +56,7 @@ export function FabaoEditor({ config, disabled, simulation, onChange }: {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const catalog = useGameStore(s => s.items)
   const inventory = useGameStore(s => anchor && !simulation ? s.inventory : null)
+  const locked = useGameStore(s => anchor && !simulation ? getOccupiedEquipmentCounts(undefined, s.queue.entries) : null)
   const update = (change: Partial<FabaoConfig>) => onChange({ ...fabaoConfig(config), ...change })
   const threshold = (key: 'jindanThreshold' | 'fabaoThreshold', label: string, initial: number) => (
     <label>
@@ -67,16 +70,26 @@ export function FabaoEditor({ config, disabled, simulation, onChange }: {
   const title = t('insight.fabao.title')
   return <div className="fabao-line">
     <button type="button" className="ghost-button" disabled={disabled} onClick={e => setAnchor(e.currentTarget)}>{title}</button>
-    {config.fabaoItemId && <ItemReference itemId={config.fabaoItemId} />}
+    {config.fabaoItemId && <ItemReference itemId={config.fabaoItemId} enhancementLevel={config.fabaoEnhancementLevel} />}
+    {simulation && config.fabaoItemId && <label>{t('app.enhancement.targetLevel')} +
+      <input type="number" min={0} max={20} disabled={disabled} value={config.fabaoEnhancementLevel}
+        onFocus={e => e.target.select()} onChange={e => update({ fabaoEnhancementLevel: Math.min(20, Math.max(0, Math.floor(Number(e.target.value)))) })} />
+    </label>}
     <label><input type="checkbox" disabled={disabled} checked={config.fabaoEnabled}
       onChange={e => update({ fabaoEnabled: e.target.checked })} />{t('insight.fabao.auto')}</label>
     {threshold('jindanThreshold', t('insight.fabao.refill'), 50)}
     {threshold('fabaoThreshold', t('insight.fabao.charge'), 60)}
     {anchor && !disabled && <ItemGridPicker open anchor={anchor} title={title} allowEmpty ignoreQuantity={simulation}
-      items={catalog.filter(item => item.itemId.startsWith('item.fabao-')).map(item => ({
-        ...item, definition: item, amount: inventory?.find(row => row.itemId === item.itemId)?.amount ?? 0,
-      }))} value={config.fabaoItemId || null} onClose={() => setAnchor(null)}
-      onSelect={id => { update({ fabaoItemId: id ?? '' }); setAnchor(null) }} />}
+      items={catalog.filter(item => isFabao(item.itemId)).flatMap(item => {
+        const rows = inventory?.filter(row => row.itemId === item.itemId)
+        return (rows?.length ? rows : [{ amount: 0, variant: null }]).map(({ amount, variant }) => {
+          const enhancementLevel = parseEnhancementVariant(variant)
+          const reserved = locked?.get(`${item.itemId}#${enhancementLevel}`) ?? 0
+          return { ...item, definition: item, amount: Math.max(0, amount - reserved), variant, enhancementLevel,
+            name: enhancementLevel > 0 ? `${item.name} +${enhancementLevel}` : item.name }
+        })
+      })} value={itemPickerEntryKey(config.fabaoItemId, !simulation && config.fabaoEnhancementLevel ? `+${config.fabaoEnhancementLevel}` : null) || null} onClose={() => setAnchor(null)}
+      onSelect={(id, entry) => { update({ fabaoItemId: id ?? '', fabaoEnhancementLevel: entry?.enhancementLevel ?? 0 }); setAnchor(null) }} />}
   </div>
 }
 

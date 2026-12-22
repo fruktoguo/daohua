@@ -32,7 +32,7 @@ public sealed partial class PlayerAggregate
             || !double.IsFinite(settlement.Hitpoints) || settlement.Hitpoints < 0
             || !double.IsFinite(settlement.Manapoints) || settlement.Manapoints < 0
             || !double.IsFinite(settlement.JindanMana) || settlement.JindanMana < 0
-            || !double.IsFinite(settlement.FabaoMana) || settlement.FabaoMana is < 0 or > FabaoRules.Capacity
+            || !double.IsFinite(settlement.FabaoMana) || settlement.FabaoMana < 0
             || !double.IsFinite(settlement.RegenCarrySeconds) || settlement.RegenCarrySeconds < 0
             || settlement.RegenCarrySeconds >= 5
             || !double.IsFinite(settlement.CompletedRepeats) || settlement.CompletedRepeats < 0
@@ -392,6 +392,7 @@ public sealed partial class PlayerAggregate
             InitialFabaoMana = Resources.FabaoMana,
             MaxJindanMana = FabaoRules.MaxJindanMana(this, attributes.MaxManapoints),
             FabaoItemId = Loadout.FabaoItemId,
+            FabaoEnhancementLevel = Loadout.FabaoEnhancementLevel,
             JindanThreshold = Loadout.JindanThreshold,
             FabaoThreshold = Loadout.FabaoThreshold,
             FabaoEnabled = Loadout.FabaoEnabled,
@@ -648,6 +649,7 @@ public sealed partial record ActionParticipantSnapshot
             InitialFabaoMana = state.Combat.FabaoMana,
             MaxJindanMana = FabaoRules.MaxJindanMana(state.Progression, attributes.MaxManapoints),
             FabaoItemId = loadout.FabaoItemId,
+            FabaoEnhancementLevel = loadout.FabaoEnhancementLevel,
             JindanThreshold = loadout.JindanThreshold,
             FabaoThreshold = loadout.FabaoThreshold,
             FabaoEnabled = loadout.FabaoEnabled,

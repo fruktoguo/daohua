@@ -1,3 +1,4 @@
+import { fabaoKey } from '../../game/fabaoAssets'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { QuantitySelector } from '../QuantitySelector'
 import { formatNumber } from '../../game/format'
@@ -141,12 +142,12 @@ export const MarketOrderModal = memo(function MarketOrderModal({
   // 选定强化等级下的已穿戴（含工具）与强化队列锁定件数（用于可卖量扣除）
   const occupiedCount = useGameStore(state => (
     open && isEquipment && instrument !== null
-      ? (getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries).get(`${instrument.itemId}#${level}`) ?? 0)
+      ? (getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries, fabaoKey(state.fabao)).get(`${instrument.itemId}#${level}`) ?? 0)
       : 0
   ))
   const equippedCount = useGameStore(state => {
     if (!open || !isEquipment || instrument === null) return 0
-    let count = 0
+    let count = fabaoKey(state.fabao) === `${instrument.itemId}#${level}` ? 1 : 0
     const equipment = state.combat?.equipment
     if (equipment) {
       for (let i = 0; i < equipment.length; i++) {

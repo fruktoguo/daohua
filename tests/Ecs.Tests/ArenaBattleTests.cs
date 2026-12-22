@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DaoHua.Ecs;
 using Domain.Combat;
+using Domain.Player;
 using Xunit;
 
 namespace Ecs.Tests;
@@ -13,7 +14,8 @@ public sealed class ArenaBattleTests
         var stats = CombatantStats.Create(100000, 100, 0, 1, accuracy: 1000000);
         var a = DuelTagFixture.Make(3, stats) with
         {
-            FabaoMana = 10000, FabaoItemId = "item.fabao-sanshengjing", FabaoThreshold = -1
+            FabaoMana = FabaoRules.MaxMana("item.fabao-sanshengjing", 20), FabaoEnhancementLevel = 20,
+            FabaoItemId = "item.fabao-sanshengjing", FabaoThreshold = -1
         };
         var b = DuelTagFixture.Make(1, stats);
         var script = DuelScriptEngine.Resolve(a, b, 31, DuelTagFixture.Settings with { MaxDuelSeconds = 6 });
@@ -28,18 +30,18 @@ public sealed class ArenaBattleTests
     public void 独立镜像每局金丹满法宝空且不改原身()
     {
         using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
-        var stats = CombatantStats.Create(1000, 100, 0, 1) with { MaxManapoints = 1000 };
+        var stats = CombatantStats.Create(1000, 100, 0, 1) with { MaxManapoints = 100000 };
         var a = DuelTagFixture.Make(3, stats) with
         {
             JindanMana = 100, MaxJindanMana = 1500, FabaoMana = 7000,
-            FabaoItemId = "item.fabao-wanjianxia", FabaoThreshold = 60, FabaoEnabled = false
+            FabaoItemId = "item.fabao-wanjianxia", FabaoEnhancementLevel = 1, FabaoThreshold = 60, FabaoEnabled = false
         };
         var b = DuelTagFixture.Make(1, stats);
         foreach (var seed in new[] { 31, 32 })
         {
             var frames = runtime.ResolveArena(a, b, seed).Events.Where(e => e.TargetIsInitiator && e.IsResourceSync).ToArray();
             Assert.Contains(frames, e => e.AtSeconds == 0 && e.JindanManaAfter == 1500 && e.FabaoManaAfter == 0);
-            Assert.Contains(frames, e => e.AtSeconds == 1 && e.FabaoManaAfter == 500);
+            Assert.Contains(frames, e => e.AtSeconds == 1 && e.FabaoManaAfter == 8662.5);
         }
         Assert.Equal(100, a.JindanMana);
         Assert.Equal(7000, a.FabaoMana);

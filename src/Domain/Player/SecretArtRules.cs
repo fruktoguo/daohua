@@ -123,7 +123,7 @@ public static class SecretArtRules
     /// <summary>解析普通物品或装备当前变体的系统商店回收单价；不可回收时返回 0。</summary>
     public static double ResolveRecycleUnitPrice(GameDataCatalog gameData, string itemId, int enhancementLevel)
     {
-        if (gameData.RawEquipments.ContainsKey(itemId))
+        if (EnhancementRules.CanEnhance(gameData, itemId))
         {
             return EnhancementRules.ComputeEquipmentSellPrice(gameData, itemId, enhancementLevel) ?? 0;
         }
@@ -140,7 +140,7 @@ public static class SecretArtRules
     /// </summary>
     public static IReadOnlyDictionary<ItemId, double>? ComputeDisassemblyReturns(GameDataCatalog gameData, string targetItemId)
     {
-        if (gameData.RawEquipments.ContainsKey(targetItemId))
+        if (EnhancementRules.CanEnhance(gameData, targetItemId))
         {
             var requirements = ComputeBaseMaterials(gameData, targetItemId, 0);
             if (requirements is null) return null;

@@ -163,7 +163,7 @@ test('decodePlayerSnapshotDeltaDto：loadout 仅经验跳变时复用 prevCombat
     id: 'preset-hunt-1',
     name: '讨伐一套',
     config: {
-      fabaoItemId: '', jindanThreshold: 50, fabaoThreshold: 60, fabaoEnabled: true,
+      fabaoEnhancementLevel: 0, fabaoItemId: '', jindanThreshold: 50, fabaoThreshold: 60, fabaoEnabled: true,
       equipment: [{ slot: 'weapon', itemId: 'equipment.qingfeng-sword', enhancementLevel: 3 }],
       abilitySlots: ['ability.heavy-slash', null, null, null, null],
       traitIds: ['trait.jinshen'],

@@ -1,3 +1,4 @@
+import { isFabao } from '../game/fabaoAssets'
 import { memo, useMemo } from 'react'
 import { ENHANCE_MAX_LEVEL } from '../game/combatConstants'
 import {
@@ -37,7 +38,7 @@ const ChatOrderReference = memo(function ChatOrderReference({
   const t = useT()
   const definition = useGameStore((state) => findItemInCatalog(state.items, order.itemId))
   const equipmentDef = useGameStore((state) => findEquipmentInCatalog(state.equipment, order.itemId))
-  const isEquip = Boolean(equipmentDef) || (!definition && order.itemId.startsWith('equipment.'))
+  const isEquip = Boolean(equipmentDef) || isFabao(order.itemId) || (!definition && order.itemId.startsWith('equipment.'))
   const effectiveEnhancementLevel = isEquip ? Math.max(0, Math.floor(order.enhancementLevel ?? 0)) : 0
   const baseLabel = resolveAssetName(t, order.itemId, definition?.name, equipmentDef?.name)
   const displayLabel = effectiveEnhancementLevel > 0 ? `${baseLabel} +${effectiveEnhancementLevel}` : baseLabel

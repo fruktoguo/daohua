@@ -99,7 +99,7 @@ internal static partial class ActionExecutionRules
             && !player.Settings.QueuePaused
             && headAction is { Participation: null, Status: not ActionQueueStatus.Blocked, Expedition.Phase: CombatExpeditionPhase.Combat };
         if (!waitsForSession && !inSoloActiveCombat && headAction?.Expedition?.Phase != CombatExpeditionPhase.Duel)
-            naturalStep = Math.Min(naturalStep, FabaoResources.NextChargeIn(player));
+            naturalStep = Math.Min(naturalStep, FabaoResources.NextChargeIn(player, gameData));
         step = Math.Min(step, naturalStep);
         var inSoloSearchOrRespawn = !waitsForSession
             && player is not PlayerAggregate { IsParticipationSessionContainer: true }
@@ -303,8 +303,11 @@ internal static partial class ActionExecutionRules
         var nextHp = Math.Min(r.Hitpoints, sessionMember?.Stats.MaxHitpoints ?? r.MaxHitpoints);
         var nextMp = Math.Min(r.Manapoints, sessionMember?.Stats.MaxManapoints ?? r.MaxManapoints);
         var reserve = Math.Min(r.JindanMana, sessionMember?.MaxJindanMana ?? FabaoRules.MaxJindanMana(player, r.MaxManapoints));
-        if (nextHp != r.Hitpoints || nextMp != r.Manapoints || reserve != r.JindanMana)
+        var stored = FabaoRules.ClampBalance(r.FabaoMana, sessionMember?.FabaoItemId ?? player.Loadout.FabaoItemId,
+            sessionMember?.FabaoEnhancementLevel ?? player.Loadout.FabaoEnhancementLevel, gameData);
+        if (nextHp != r.Hitpoints || nextMp != r.Manapoints || reserve != r.JindanMana || stored != r.FabaoMana)
         {
+            r.FabaoMana = stored;
             r.JindanMana = reserve;
             r.Hitpoints = nextHp;
             r.Manapoints = nextMp;
@@ -386,8 +389,8 @@ internal static partial class ActionExecutionRules
             if (!second || !ownsMana || resources.Hitpoints <= 0) return false;
             using var scope = CombatActionRules.EnterLoadout(player, gameData);
             var member = FabaoResources.Member(player);
-            var cost = FabaoResources.Transfer(resources.Manapoints, member?.Stats.MaxManapoints ?? resources.MaxManapoints,
-                resources.FabaoMana, member?.FabaoItemId ?? player.Loadout.FabaoItemId, member?.FabaoThreshold ?? player.Loadout.FabaoThreshold);
+            var cost = FabaoResources.Transfer(player, member, resources.Manapoints,
+                member?.Stats.MaxManapoints ?? resources.MaxManapoints, gameData);
             if (cost <= 0) return false;
             resources.FabaoMana += cost;
             resources.Manapoints -= cost;
@@ -482,8 +485,7 @@ internal static partial class ActionExecutionRules
             if (baseHp > 0)
             {
                 var available = entering ? Math.Min(nextBaseMp, manapoints + nextBaseMp - baseMp) : nextBaseMp;
-                var amount = FabaoResources.Transfer(available, maxManapoints, oldCharge,
-                    participant?.FabaoItemId ?? player.Loadout.FabaoItemId, participant?.FabaoThreshold ?? player.Loadout.FabaoThreshold);
+                var amount = FabaoResources.Transfer(player, participant, available, maxManapoints, gameData);
                 nextBaseMp -= amount;
                 resources.FabaoMana += amount;
             }
@@ -1228,6 +1230,8 @@ internal static partial class ActionExecutionRules
             Manapoints = activeCombatPlayer?.Manapoints ?? player.Resources.Manapoints,
             Shield = activeCombatPlayer?.Shield ?? 0,
             FabaoItemId = activeCombatPlayer?.FabaoItemId ?? "",
+            FabaoEnhancementLevel = activeCombatPlayer?.FabaoEnhancementLevel ?? 0,
+            FabaoPaidMana = activeCombatPlayer?.FabaoPaidMana ?? 0,
             BonusAbsorptionPoints = activeCombatPlayer?.BonusAbsorptionPoints ?? 0
         };
         if (player.Actions[0].Expedition?.PlayerState?.Buffs is { } battleBuffs) caster.ReplaceBuffs(battleBuffs);

@@ -181,6 +181,9 @@ export interface CombatantTemplate {
 
 export interface CombatantSnapshot {
   fabao?: import('../../fabaoTypes').FabaoState
+  fabaoPaidMana?: number
+  fabaoBellCarry?: number
+  mirrorMana?: number
   tunriMana?: number
   summons?: { id: string; stats: CombatantStats; sourceId: string; expires: number; sideIndex: number; state: CombatantSnapshot }[]
   hitpoints: number
@@ -255,6 +258,9 @@ const CHANNEL_INFO_LIST = BUFF_CHANNELS.map((c) => BUFF_CHANNEL_BY_KEY.get(c.con
 
 export class CombatantState {
   fabao?: import('../../fabaoTypes').FabaoState
+  fabaoPaidMana = 0
+  fabaoBellCarry = 0
+  mirrorMana = 0
   tunriMana = 0
   summons?: CombatantState[]
   summonerIndex = -1
@@ -1720,6 +1726,9 @@ export class CombatEncounterState {
   static snapshot(state: CombatantState): CombatantSnapshot {
     return {
       fabao: state.fabao && { ...state.fabao },
+      fabaoPaidMana: state.fabaoPaidMana,
+      fabaoBellCarry: state.fabaoBellCarry,
+      mirrorMana: state.mirrorMana,
       tunriMana: state.tunriMana,
       summons: state.summons?.filter(u => u.isAlive).map(u => ({ id: u.id, stats: u.stats,
         sourceId: u.summonSourceId, expires: u.summonExpiresAtSeconds, sideIndex: u.sideIndex,
@@ -1771,6 +1780,9 @@ export class CombatEncounterState {
     maxManapoints: number,
   ): void {
     state.fabao = snap.fabao && { ...snap.fabao }
+    state.fabaoPaidMana = snap.fabaoPaidMana ?? 0
+    state.fabaoBellCarry = snap.fabaoBellCarry ?? 0
+    state.mirrorMana = snap.mirrorMana ?? 0
     state.tunriMana = snap.tunriMana ?? 0
     state.hitpoints = Math.max(0, Math.min(snap.hitpoints, maxHitpoints))
     state.manapoints = Math.max(0, Math.min(snap.manapoints, maxManapoints))

@@ -122,6 +122,8 @@ try {
     const decoded = await decodePlayerSnapshotDto(fixture, fixtureBytes)
     assert.equal(decoded.combat.learnedAbilityIds[0], 'ability.heavy-slash')
     assert.equal(decoded.combat.abilitySlots[0].abilityId, 'ability.heavy-slash')
+    assert.equal(decoded.fabao.fabaoEnhancementLevel, 7)
+    assert.equal(decoded.fabao.maxFabaoMana, fixture.fabao.maxFabaoMana)
     assert.ok(decoded.combatAttributes.hpRegenPerFiveSeconds > 0)
   }
   // 角色卡沿用真实信封解析路径；普通钱包数量不可与不可售的离线储备相加。
@@ -410,7 +412,7 @@ try {
       id: '00000000-0000-0000-0000-000000000001',
       name: '开场',
       config: {
-        fabaoItemId: 'item.fabao-fantianyin', jindanThreshold: 45, fabaoThreshold: 75, fabaoEnabled: false,
+        fabaoItemId: 'item.fabao-fantianyin', fabaoEnhancementLevel: 7, jindanThreshold: 45, fabaoThreshold: 75, fabaoEnabled: false,
         equipment: [{ slot: 'weapon', itemId: 'equipment.test', enhancementLevel: 2 }],
         abilitySlots: [null, 'ability.test'],
         traitIds: ['trait.test'],
@@ -428,6 +430,7 @@ try {
   const triggerPatch = await decodePlayerSnapshotDeltaDto(triggerDelta, current, Buffer.from(JSON.stringify(triggerDelta)))
   const preset = triggerPatch.combat.presets[0].config
   assert.equal(preset.fabaoItemId, 'item.fabao-fantianyin')
+  assert.equal(preset.fabaoEnhancementLevel, 7)
   assert.equal(preset.jindanThreshold, 45)
   assert.equal(preset.fabaoThreshold, 75)
   assert.equal(preset.fabaoEnabled, false)

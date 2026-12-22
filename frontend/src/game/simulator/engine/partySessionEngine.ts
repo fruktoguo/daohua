@@ -1226,8 +1226,9 @@ export class ActionParticipationSessionEngine {
       } else if (target === null || !target.isAlive) {
         return false
       }
-      caster.manapoints = Math.max(0, caster.manapoints - manaCost)
-      onManaSpent(caster, manaCost)
+      const mpBeforeStrikeCost = caster.manapoints
+      caster.manapoints = Math.max(0, mpBeforeStrikeCost - manaCost)
+      onManaSpent(caster, mpBeforeStrikeCost - caster.manapoints)
       const hpBeforeStrikeCost = caster.hitpoints
       caster.hitpoints = Math.max(0, caster.hitpoints - hpCost)
       const hpSpentStrikeCost = hpBeforeStrikeCost - caster.hitpoints
@@ -1369,7 +1370,7 @@ export class ActionParticipationSessionEngine {
       if (totalManaCost > 0) {
         if (caster !== null) {
           caster.manapoints = Math.max(0, caster.manapoints - totalManaCost)
-          onManaSpent(caster, totalManaCost)
+          onManaSpent(caster, availMp - caster.manapoints)
         } else {
           this._members[memberIndex].state.manapoints = Math.max(
             0,

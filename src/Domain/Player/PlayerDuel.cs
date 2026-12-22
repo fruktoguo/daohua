@@ -864,7 +864,8 @@ public sealed partial class PlayerAggregate
             FabaoItemId: Loadout.FabaoItemId,
             JindanThreshold: Loadout.JindanThreshold,
             FabaoThreshold: Loadout.FabaoThreshold,
-            FabaoEnabled: Loadout.FabaoEnabled);
+            FabaoEnabled: Loadout.FabaoEnabled,
+            FabaoEnhancementLevel: Loadout.FabaoEnhancementLevel);
     }
 
     /// <summary>斗法调参当前生效值；由模拟推进在配表上下文中刷新。</summary>

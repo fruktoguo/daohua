@@ -493,7 +493,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                   value={Math.min(MAX_REALM_LEVEL, Math.max(1, Math.round(member.realmLevel)))}
                   onChange={e => {
                     const realmLevel = integerOr(e.target.value, member.realmLevel)
-                    patch({ realmLevel, ...(realmLevel < 43 && { fabao: { ...fabaoConfig(member.fabao), fabaoItemId: '' } }) })
+                    patch({ realmLevel, ...(realmLevel < 43 && { fabao: { ...fabaoConfig(member.fabao), fabaoItemId: '', fabaoEnhancementLevel: 0 } }) })
                   }}
                 >
                   {realmOptions.map(opt => (

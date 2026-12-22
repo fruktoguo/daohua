@@ -1221,6 +1221,13 @@ internal static class CombatActionRules
             battleState.Enemies[i].DefinitionId = waveEnemies[i].EnemyId;
         if (tribulationTrial is not null)
             battleState.TribulationTrial = tribulationTrial;
+        for (var i = 0; i < battleState.MemberCount; i++)
+        {
+            var unit = battleState.PlayerAllies[i];
+            unit.ResolvedFabaoCapacity = FabaoRules.MaxMana(unit.FabaoItemId, unit.FabaoEnhancementLevel, gameData);
+            if (unit.FabaoItemId.Length > 0 && unit.FabaoMana > unit.MaxFabaoMana)
+                throw new DomainException(DomainErrorCode.InvariantViolation, "战斗快照法宝灵力超过装配容量。");
+        }
         AttachCombatStats(player, action, battleState, action.Participation?.Spec, gameData);
         return battleState;
     }
@@ -1577,7 +1584,7 @@ internal static class CombatActionRules
             preEntryMp = Math.Clamp(player.Resources.Manapoints, 0, player.Resources.MaxManapoints);
             battle.Player.Hitpoints = preEntryHp.Value;
             battle.Player.Manapoints = preEntryMp.Value;
-            FabaoResources.Enter(player, battle.Player);
+            FabaoResources.Enter(player, battle.Player, gameData);
             var entryUnix = entryAt.ToUnixTimeMilliseconds() / 1000d;
             battle.Player.ExternalBuffStacks = buffId
                 => ActionExecutionRules.SumUnmergedActiveBuffStacks(battle.Player, player.Buffs.Active, buffId,

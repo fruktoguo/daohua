@@ -32,6 +32,8 @@ usage() {
 
 环境变量（默认值对齐本地 compose.yaml）:
   DB_CONTAINER  本地数据库容器名，默认 daohua-local-db
+  DB_HOST       本机 psql 回环地址，默认 127.0.0.1，也可为 localhost 或 ::1
+  DB_PORT       本机 psql 端口，默认 5432
   DB_USER       数据库角色，默认 daohua
   DB_NAME       数据库名，默认 daohua
 
@@ -57,9 +59,14 @@ case "$DB_HOST" in
   *) printf '错误: migrate-local-db.sh 仅允许回环 DB_HOST，拒绝远程地址: %s\n' "$DB_HOST" >&2; exit 1 ;;
 esac
 DB_PASSWORD="${DB_PASSWORD:-daohua-local-dev}"
+# 固定探测时的连接方式。中途容器退出时必须失败，不可转去迁移同名本机库。
+use_container=0
+if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -Fxq -- "$DB_CONTAINER"; then
+  use_container=1
+fi
+
 psql_exec() {
-  if command -v docker >/dev/null 2>&1 \
-      && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$DB_CONTAINER"; then
+  if (( use_container )); then
     docker exec -i "$DB_CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME"
   elif command -v psql >/dev/null 2>&1; then
     PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME"
@@ -69,8 +76,7 @@ psql_exec() {
 }
 
 psql_scalar() {
-  if command -v docker >/dev/null 2>&1 \
-      && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$DB_CONTAINER"; then
+  if (( use_container )); then
     docker exec -i "$DB_CONTAINER" psql -X -t -A -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -c "$1"
   elif command -v psql >/dev/null 2>&1; then
     PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -X -t -A -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -c "$1"
@@ -159,15 +165,35 @@ $roles$;
 EOSQL
       roles_ensured=1
     fi
-    psql_exec < "$next_file"
+    if [[ "$next_file" == "migrations/0103_v102_to_v103.sql" ]]; then
+      # 法宝持续态可能在 Brotli 分段内；同一事务转换载荷、提交头和标签，不可只跑 SQL。
+      if (( use_container )); then
+        DB_CONTAINER="$DB_CONTAINER" DB_USER="$DB_USER" DB_NAME="$DB_NAME" node "${next_file%.sql}.mjs"
+      else
+        DB_CONTAINER='' DB_USER="$DB_USER" DB_NAME="$DB_NAME" DB_HOST="$DB_HOST" DB_PORT="$DB_PORT" \
+          PGPASSWORD="$DB_PASSWORD" node "${next_file%.sql}.mjs"
+      fi
+    else
+      psql_exec < "$next_file"
+    fi
   fi
   current="$next_version"
   applied=$((applied + 1))
 done
 
-if (( applied == 0 )); then
-  printf '本地库已是 migrations/ 覆盖到的最新版本，无需迁移。\n'
+if (( DRY_RUN )); then
+  printf '预演结束，预计 schema 版本: %s（未写入）\n' "$current"
 else
+  actual="$(psql_scalar 'SELECT max(version) FROM platform.schema_version;')"
+  if [[ "$actual" != "$current" ]]; then
+    printf '错误: 原数据库复查版本为 v%s，预期 v%s，拒绝确认迁移成功。\n' "$actual" "$current" >&2
+    exit 1
+  fi
+fi
+
+if (( DRY_RUN == 0 && applied == 0 )); then
+  printf '本地库已是 migrations/ 覆盖到的最新版本，无需迁移。\n'
+elif (( DRY_RUN == 0 )); then
   printf '迁移完成，当前 schema 版本: %s\n' "$current"
 fi
 
@@ -179,6 +205,6 @@ if [[ -n "$required" && "$current" != "$required" ]]; then
   exit 1
 fi
 
-if [[ -n "$required" ]]; then
+if [[ -n "$required" && "$DRY_RUN" == 0 ]]; then
   printf '版本对账通过：本地库 v%s = 代码要求 v%s。\n' "$current" "$required"
 fi

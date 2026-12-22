@@ -201,14 +201,15 @@ public sealed partial class ActionParticipationSessionEngine
         BuildWakeMasks();
     }
 
-    private static void ConfigureMember(PlayerAggregate member, ActionParticipantSnapshot frozen)
+    private void ConfigureMember(PlayerAggregate member, ActionParticipantSnapshot frozen)
     {
         member.Resources.MaxHitpoints = frozen.Stats.MaxHitpoints;
         member.Resources.MaxManapoints = frozen.Stats.MaxManapoints;
-        member.Loadout.SetFabao(frozen.FabaoItemId, frozen.JindanThreshold, frozen.FabaoThreshold, frozen.FabaoEnabled);
+        member.Loadout.SetFabao(frozen.FabaoItemId, frozen.JindanThreshold, frozen.FabaoThreshold,
+            frozen.FabaoEnabled, frozen.FabaoEnhancementLevel);
         member.Resources.JindanMana = Math.Min(member.Resources.JindanMana, frozen.MaxJindanMana);
-        if (frozen.FabaoItemId.Length > 0)
-            member.Resources.FabaoMana = Math.Min(member.Resources.FabaoMana, FabaoRules.MaxMana(frozen.FabaoItemId));
+        member.Resources.FabaoMana = FabaoRules.ClampBalance(member.Resources.FabaoMana,
+            frozen.FabaoItemId, frozen.FabaoEnhancementLevel, _catalog);
         member.Loadout.ConsumableTriggers.Clear();
         if (frozen.ConsumableTriggers is { } consumableTriggers)
             foreach (var pair in consumableTriggers)
@@ -568,7 +569,7 @@ public sealed partial class ActionParticipationSessionEngine
             || document.MemberRegenCarrySeconds.Any(value => !double.IsFinite(value) || value < 0 || value >= 5)
             || document.MemberMana is null || document.MemberMana.Count != document.Spec.Members.Count
             || document.MemberMana.Any(value => !double.IsFinite(value.JindanMana) || value.JindanMana < 0
-                || !double.IsFinite(value.FabaoMana) || value.FabaoMana is < 0 or > FabaoRules.Capacity)
+                || !double.IsFinite(value.FabaoMana) || value.FabaoMana < 0)
             || !double.IsFinite(document.CompletedRepeats) || document.CompletedRepeats < 0
             || document.CombatStats is null
             || (document.Expedition.Allies?.Count ?? 0) != document.Spec.Members.Count - 1
@@ -1557,7 +1558,7 @@ public sealed partial class ActionParticipationSessionEngine
             member.Resources.Manapoints,
             frozen.ExternalBuffs,
             carried);
-        FabaoResources.Enter(member, caster);
+        FabaoResources.Enter(member, caster, _catalog);
         return caster;
     }
 
@@ -1673,7 +1674,7 @@ public sealed partial class ActionParticipationSessionEngine
         foreach (var member in _members)
         {
             next = Math.Min(next, 5 - member.Resources.RegenCarrySeconds);
-            if (_battle is null) next = Math.Min(next, FabaoResources.NextChargeIn(member));
+            if (_battle is null) next = Math.Min(next, FabaoResources.NextChargeIn(member, _catalog));
         }
         return next;
     }
@@ -1861,7 +1862,7 @@ public sealed partial class ActionParticipationSessionEngine
     internal void EnterBattleResources(CombatEncounterState battle)
     {
         for (var i = 0; i < _members.Length; i++)
-            FabaoResources.Enter(_members[i], battle.PlayerAllies[i]);
+            FabaoResources.Enter(_members[i], battle.PlayerAllies[i], _catalog);
     }
 
     private void ExitBattleResources(CombatEncounterState battle)
@@ -2131,12 +2132,16 @@ public sealed partial class ActionParticipationSessionEngine
                 var frozen = _spec.Members[ally.MemberIndex];
                 var state = ally.State;
                 if (state.JindanMana == member.Resources.JindanMana && state.FabaoMana == member.Resources.FabaoMana
-                    && state.MaxJindanMana == frozen.MaxJindanMana && state.FabaoItemId == frozen.FabaoItemId) continue;
+                    && state.MaxJindanMana == frozen.MaxJindanMana && state.FabaoItemId == frozen.FabaoItemId
+                    && state.FabaoEnhancementLevel == frozen.FabaoEnhancementLevel
+                    && state.FabaoPaidMana == 0 && state.FabaoBellCarry == 0) continue;
                 updated ??= allies.ToArray();
                 updated[i] = ally with { State = state with
                 {
                     JindanMana = member.Resources.JindanMana, MaxJindanMana = frozen.MaxJindanMana,
-                    FabaoMana = member.Resources.FabaoMana, FabaoItemId = frozen.FabaoItemId
+                    FabaoMana = member.Resources.FabaoMana, FabaoItemId = frozen.FabaoItemId,
+                    FabaoEnhancementLevel = frozen.FabaoEnhancementLevel,
+                    FabaoPaidMana = 0, FabaoBellCarry = 0
                 } };
             }
             if (updated is not null) canonical = canonical with { Allies = updated };
@@ -2176,7 +2181,8 @@ public sealed partial class ActionParticipationSessionEngine
             canonical.PlayerThreat, RespawnAtSeconds: canonical.PlayerRespawnAtSeconds)
         {
             JindanMana = leaderMana.JindanMana, MaxJindanMana = canonicalSpec.MaxJindanMana,
-            FabaoMana = leaderMana.FabaoMana, FabaoItemId = canonicalSpec.FabaoItemId
+            FabaoMana = leaderMana.FabaoMana, FabaoItemId = canonicalSpec.FabaoItemId,
+            FabaoEnhancementLevel = canonicalSpec.FabaoEnhancementLevel
         };
         var projectedLeader = ProjectSnapshot(previousSelf, memberIndex);
         var inCombat = canonical.Phase == CombatExpeditionPhase.Combat;

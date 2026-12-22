@@ -60,14 +60,15 @@ internal static partial class FabaoCombat
             && target.BuffStacks("buff.bingdong") == 0)
         {
             var stacks = target.BuffStacks("buff.jiansu");
-            if (stacks >= 5)
+            if (stacks >= 50)
             {
                 target.RemoveBuffsWhere(static b => b.BuffId == "buff.jiansu");
                 Pause(target, "buff.bingdong", "冰冻", encounter.ElapsedSeconds + 2);
             }
             else
-                target.SetBuff(new("buff.jiansu", encounter.ElapsedSeconds + 5, stacks + 1, "减速", true,
-                    Effects: [new(BuffEffectChannel.ActionSpeedPoints, -5)]));
+                target.SetBuff(new("buff.jiansu", encounter.ElapsedSeconds + 5,
+                    Math.Min(50, stacks + Math.Ceiling(Power(attacker.FabaoPaidMana))), "减速", true,
+                    Effects: [new(BuffEffectChannel.ActionSpeedPoints, -1)]));
         }
         HealHolders(encounter.SideA);
         HealHolders(encounter.SideB);
@@ -77,8 +78,10 @@ internal static partial class FabaoCombat
             for (var i = 0; i < side.Count; i++)
             {
                 var holder = side[i];
-                if (holder.FabaoItemId != Banner || !holder.IsAlive || holder.BuffStacks(Banner) <= 0) continue;
-                var heal = PvpSettlement.FinalAmount(encounter, actual * 0.1 * DeterministicCombatEngine.HealingReceivedMultiplier(holder));
+                var paid = holder.FabaoPaidMana;
+                if (holder.FabaoItemId != Banner || !holder.IsAlive || paid <= 0) continue;
+                var heal = PvpSettlement.FinalAmount(encounter, actual * (0.15 * paid / (paid + 5000))
+                    * DeterministicCombatEngine.HealingReceivedMultiplier(holder));
                 if (wave is not null)
                 {
                     wave.RecordHeal(encounter, holder, holder, DuelRecordEffectKind.Heal, heal, Banner, action: action);

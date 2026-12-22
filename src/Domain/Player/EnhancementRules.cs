@@ -108,39 +108,69 @@ public static class EnhancementRules
         IReadOnlyDictionary<AssetKey, double> holdings)
         => CurrentLevel(loadout, itemId, holdings, MaxLevel, null);
 
-    /// <summary>统计已穿戴装备槽（含战斗装备与 tool-* 技艺工具）中指定物品与强化等级的件数。</summary>
+    /// <summary>法宝指定的是唯一资产变体；非法等级不能当作未指定而自动挑选其他法宝。</summary>
+    internal static int? InitialLevel(ActionIntent intent)
+    {
+        if (intent.Parameters is null || !intent.Parameters.TryGetValue(InitialLevelParameter, out var value)) return null;
+        if (intent.TargetItemId is { } id && FabaoRules.IsFabao(id)
+            && (value is not (>= 0 and <= MaxLevel) || value != Math.Floor(value))) return -1;
+        return double.IsFinite(value) && value >= 0 ? (int)Math.Floor(value) : null;
+    }
+
+    /// <summary>法宝保留物品目录与原 ID，仅资产变体、强化及处置采用装备规则。</summary>
+    public static bool CanEnhance(GameDataCatalog data, string id) => TryGetTarget(data, id, out _);
+
+    private static bool TryGetTarget(GameDataCatalog data, string id, out System.Text.Json.JsonElement target)
+        => data.RawEquipments.TryGetValue(id, out target)
+            || (FabaoRules.IsFabao(id) && data.RawItems.TryGetValue(id, out target));
+
+    /// <summary>统计实际穿戴的精确变体，法宝与普通装备分槽。</summary>
     public static int CountEquipped(PlayerLoadoutState loadout, string itemId, int enhancementLevel)
-        => CountEquipped(loadout.Equipment, loadout.FabaoItemId, itemId, enhancementLevel);
+        => CountEquipped(loadout.Equipment, loadout.FabaoItemId, loadout.FabaoEnhancementLevel, itemId, enhancementLevel);
 
-    /// <summary>统计装配快照中已穿戴装备槽（含战斗装备与 tool-* 技艺工具）的指定物品与强化等级件数。</summary>
     public static int CountEquipped(PlayerLoadoutDocument loadout, string itemId, int enhancementLevel)
-        => CountEquipped(loadout.Equipment, loadout.FabaoItemId, itemId, enhancementLevel);
+        => CountEquipped(loadout.Equipment, loadout.FabaoItemId, loadout.FabaoEnhancementLevel, itemId, enhancementLevel);
 
-    /// <summary>资产处置按当前穿戴与已开场的冻结装配取并集。法宝按品种占一件，不锁尚待开场验资的预设。</summary>
+    /// <summary>同品种同等级占一件，不锁尚待开场验资的预设。</summary>
     public static int CountEquipped(PlayerAggregateState state, string itemId, int enhancementLevel)
     {
         var equipped = CountEquipped(state.Loadout, itemId, enhancementLevel);
-        if (equipped > 0 || enhancementLevel != 0 || !FabaoRules.IsFabao(itemId)) return equipped;
-        // 组队会暂挂原个人行动，不能只看队首。
+        if (equipped > 0 || !FabaoRules.IsFabao(itemId)) return equipped;
         foreach (var action in state.Actions)
-        {
-            if (action.FrozenLoadout is { } frozen && (frozen.FabaoItemId == itemId
-                || frozen.BossPreset?.FabaoItemId == itemId || frozen.DuelPreset?.FabaoItemId == itemId)) return 1;
-            if (action.Participation is not { } binding) continue;
-            // 存档只持会话引用；命令对账应已装回权威规格，缺失时不能据此放行出售。
-            var index = binding.Spec?.SelfIndexOf(state.PlayerId) ?? -1;
-            if (index < 0)
-                throw new DomainException(DomainErrorCode.Conflict, "组队配装尚未同步，请稍后重试。");
-            var self = binding.Spec!.Members[index];
-            if (self.FabaoItemId == itemId || self.BossLoadout?.FabaoItemId == itemId
-                || self.DuelLoadout?.FabaoItemId == itemId) return 1;
-        }
+            if ((FrozenLevels(action.FrozenLoadout, action.Participation, state.PlayerId, itemId) & (1 << enhancementLevel)) != 0)
+                return 1;
         return 0;
     }
 
-    private static int CountEquipped(IReadOnlyList<PlayerEquipmentSlot> equipment, string fabao, string itemId, int enhancementLevel)
+    // +0～+20 各占一位：同一变体跨配置去重，组队时还要保留被挂起的个人行动。
+    private static int FrozenLevels(PlayerLoadoutPresetConfig? frozen, ActionParticipationBinding? binding,
+        PlayerId playerId, string itemId)
     {
-        var count = enhancementLevel == 0 && fabao.Length != 0 && fabao == itemId ? 1 : 0;
+        int Preset(PlayerLoadoutPresetConfig? p) => p?.FabaoItemId == itemId ? 1 << p.FabaoEnhancementLevel : 0;
+        int Party(ActionParticipantSnapshot? p) => p?.FabaoItemId == itemId ? 1 << p.FabaoEnhancementLevel : 0;
+        var levels = Preset(frozen) | Preset(frozen?.BossPreset) | Preset(frozen?.DuelPreset);
+        if (binding is null) return levels;
+        var index = binding.Spec?.SelfIndexOf(playerId) ?? -1;
+        if (index < 0)
+            throw new DomainException(DomainErrorCode.Conflict, "组队配装尚未同步，请稍后重试。");
+        var self = binding.Spec!.Members[index];
+        return levels | Party(self) | Party(self.BossLoadout) | Party(self.DuelLoadout);
+    }
+
+    private static int OccupiedFabaoLevels(PlayerLoadoutState loadout, IEnumerable<IPlayerActionState>? actions,
+        PlayerId playerId, string itemId)
+    {
+        var levels = loadout.FabaoItemId == itemId ? 1 << loadout.FabaoEnhancementLevel : 0;
+        if (actions is not null)
+            foreach (var action in actions)
+                levels |= FrozenLevels(action.FrozenLoadout, action.Participation, playerId, itemId);
+        return levels;
+    }
+
+    private static int CountEquipped(IReadOnlyList<PlayerEquipmentSlot> equipment, string fabao, int fabaoLevel,
+        string itemId, int enhancementLevel)
+    {
+        var count = enhancementLevel == fabaoLevel && fabao.Length != 0 && fabao == itemId ? 1 : 0;
         for (var i = 0; i < equipment.Count; i++)
         {
             var slot = equipment[i];
@@ -215,22 +245,30 @@ public static class EnhancementRules
 
     /// <summary>统计指定物品与强化等级的不可动用总件数（已穿戴件数 + 其他强化队列锁定件数）。</summary>
     public static int CountOccupied(PlayerLoadoutState loadout, IEnumerable<IPlayerActionState>? actions,
-        string itemId, int enhancementLevel, Guid? excludeActionId = null)
-        => CountEquipped(loadout, itemId, enhancementLevel)
+        string itemId, int enhancementLevel, Guid? excludeActionId = null, PlayerId playerId = default)
+        => (FabaoRules.IsFabao(itemId)
+            ? (OccupiedFabaoLevels(loadout, actions, playerId, itemId) >> enhancementLevel) & 1
+            : CountEquipped(loadout, itemId, enhancementLevel))
             + CountEnhanceLocked(actions, itemId, enhancementLevel, excludeActionId);
 
     /// <summary>
     /// 目标装备当前强化等级：仅取背包内未穿戴且未被其他强化队列锁定的可用件；
-    /// 若指定了 preferredLevel 且持存可用，优先使用 preferredLevel；
+    /// 法宝显式指定等级时只允许该等级；普通装备仍按优先等级选择；
     /// 装备中、挂售中、其他强化队列锁定中均不可作为强化目标；背包内无可用件时返回 -1。
     /// </summary>
     public static int CurrentLevel(PlayerLoadoutState loadout, ItemId itemId,
         IReadOnlyDictionary<AssetKey, double> holdings, int targetCap, int? preferredLevel = null,
-        IReadOnlyList<IPlayerActionState>? actions = null, Guid? excludeActionId = null)
+        IReadOnlyList<IPlayerActionState>? actions = null, Guid? excludeActionId = null, PlayerId playerId = default)
     {
         var level = -1;
         Span<int> occupiedCounts = stackalloc int[MaxLevel + 1];
         occupiedCounts.Clear();
+        if (FabaoRules.IsFabao(itemId.Value))
+        {
+            var levels = OccupiedFabaoLevels(loadout, actions, playerId, itemId.Value);
+            for (var i = 0; i <= MaxLevel && levels != 0; i++, levels >>= 1)
+                occupiedCounts[i] = levels & 1;
+        }
         for (var i = 0; i < loadout.Equipment.Count; i++)
         {
             var slot = loadout.Equipment[i];
@@ -269,6 +307,7 @@ public static class EnhancementRules
             if (prefAvailable >= 1)
                 return pref;
         }
+        if (preferredLevel.HasValue && FabaoRules.IsFabao(itemId.Value)) return -1;
 
         foreach (var (asset, quantity) in holdings)
         {
@@ -327,7 +366,7 @@ public static class EnhancementRules
         IReadOnlyDictionary<AssetKey, double> holdings, GameDataCatalog? gameData,
         double techniqueLevel, out Check check, out string reason, int? currentTrackedLevel = null,
         double consumableBonus = 0, IReadOnlyList<IPlayerActionState>? actions = null, Guid? excludeActionId = null,
-        double spiritStoneMultiplier = 1.0)
+        double spiritStoneMultiplier = 1.0, PlayerId playerId = default)
     {
         check = Check.Blocked;
         reason = "强化材料不足，行动受阻。";
@@ -337,7 +376,7 @@ public static class EnhancementRules
             return null;
         }
         var itemId = new ItemId(targetText);
-        if (gameData is null || !itemId.IsValid || !gameData.RawEquipments.TryGetValue(targetText, out var equipment))
+        if (gameData is null || !itemId.IsValid || !TryGetTarget(gameData, targetText, out var equipment))
         {
             reason = "强化目标装备无效。";
             return null;
@@ -386,7 +425,7 @@ public static class EnhancementRules
                 return null;
             }
             var heldKey = KeyFor(itemId, tracked);
-            var occupiedCount = CountOccupied(loadout, actions, itemId.Value, tracked, excludeActionId);
+            var occupiedCount = CountOccupied(loadout, actions, itemId.Value, tracked, excludeActionId, playerId);
             if (holdings.GetValueOrDefault(heldKey) - occupiedCount < 1)
             {
                 reason = "未持有可用目标装备，强化受阻。";
@@ -396,16 +435,13 @@ public static class EnhancementRules
         }
         else
         {
-            int? preferredLevel = null;
-            if (intent.Parameters is not null
-                && intent.Parameters.TryGetValue(InitialLevelParameter, out var initialParameter)
-                && double.IsFinite(initialParameter) && initialParameter >= 0)
-                preferredLevel = (int)Math.Floor(initialParameter);
-
-            current = CurrentLevel(loadout, itemId, holdings, targetCap, preferredLevel, actions, excludeActionId);
+            var preferredLevel = InitialLevel(intent);
+            current = CurrentLevel(loadout, itemId, holdings, targetCap, preferredLevel, actions, excludeActionId, playerId);
             if (current < 0)
             {
-                var maxHeld = CurrentLevel(loadout, itemId, holdings, MaxLevel + 1, null, actions, excludeActionId);
+                // 达标判定与开轮使用同一变体，不能因另有满强化法宝而移除缺件行动。
+                var maxHeld = CurrentLevel(loadout, itemId, holdings, MaxLevel + 1,
+                    FabaoRules.IsFabao(targetText) ? preferredLevel : null, actions, excludeActionId, playerId);
                 if (maxHeld >= targetCap)
                 {
                     check = Check.TargetReached;
@@ -437,7 +473,7 @@ public static class EnhancementRules
         {
             var protectionKey = new AssetKey(protectionId);
             // 保护材料仅限背包内未穿戴且未被其他强化队列锁定的 0 级件
-            var occupiedProtection = CountOccupied(loadout, actions, protectionId.Value, 0, excludeActionId);
+            var occupiedProtection = CountOccupied(loadout, actions, protectionId.Value, 0, excludeActionId, playerId);
             var availableProtection = holdings.GetValueOrDefault(protectionKey) - occupiedProtection;
             // 保护材料恒为无强化基础件；当保护材料即目标装备且当前等级为 0 时，
             // 本体与代护件共用同一资产键，需 ≥2（1 本体 + 1 代护）；触发 3 倍保护需 ≥4（1 本体 + 3 代护）。
@@ -612,7 +648,7 @@ public static class EnhancementRules
         double baseSellPrice, IDictionary<string, double>? costCache = null)
     {
         if (baseSellPrice <= 0 || !double.IsFinite(baseSellPrice)) return 0;
-        if (!gameData.RawEquipments.TryGetValue(equipmentId, out var equipment)) return baseSellPrice;
+        if (!TryGetTarget(gameData, equipmentId, out var equipment)) return baseSellPrice;
         var allowed = ReadProtectionItems(equipment);
         if (allowed is null) return baseSellPrice;
         var min = double.PositiveInfinity;
@@ -707,12 +743,15 @@ public static class EnhancementRules
     }
 
     /// <summary>
-    /// 装备白板商店基础回收售价 V0（总纲 §4.6.1 制造翻倍铁律：原料总成本 * 2.0）。
-    /// 若配方不存在或材料无回收价，返回 null。
+    /// 白板回收价 V0：法宝取物品定价；其余装备按总纲 §4.6.1 取原料成本的两倍。
+    /// 若无法定价，返回 null。
     /// </summary>
     public static double? ComputeEquipmentBaseSellPrice(GameDataCatalog gameData, string equipmentId,
         IDictionary<string, double>? costCache = null)
     {
+        // 法宝是已有可回收物品，白板沿用原定价；只在此基础上加强化折旧。
+        if (FabaoRules.IsFabao(equipmentId))
+            return gameData.Items.TryGetValue(new ItemId(equipmentId), out var item) && item.SellPrice > 0 ? item.SellPrice : null;
         if (ComputeEquipmentMaterialCost(gameData, equipmentId, costCache, 0) is { } cost)
             return cost * 2.0;
         return null;

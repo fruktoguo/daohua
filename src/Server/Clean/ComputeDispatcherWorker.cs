@@ -517,7 +517,7 @@ public sealed class ComputeDispatcherWorker(
         if (!id.IsValid) return false;
         if (variant.Length == 0)
             return catalog.Items.ContainsKey(id) || catalog.RawEquipments.ContainsKey(assetId);
-        if (!catalog.RawEquipments.ContainsKey(assetId)) return false;
+        if (!Domain.Player.EnhancementRules.CanEnhance(catalog, assetId)) return false;
         var level = Domain.Player.EnhancementRules.ParseLevel(variant);
         return level is > 0 and <= Domain.Player.EnhancementRules.MaxLevel
             && variant == "+" + level.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);

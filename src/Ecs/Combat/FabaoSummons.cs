@@ -11,7 +11,7 @@ internal static class FabaoSummons
     private const string Crab = "ability.huanchaojia";
     private const string Crow = "ability.zhaoyingya";
 
-    internal static void Summon(CombatEncounterState encounter, CombatantState unit, string id)
+    internal static void Summon(CombatEncounterState encounter, CombatantState unit, string id, double mirrorMana = 0)
     {
         var panel = CombatantState.ResolveDisplayStats(unit.Stats, unit.Buffs, unit.ThreatBonusPoints, unit.BonusAbsorptionPoints) with
         {
@@ -23,11 +23,7 @@ internal static class FabaoSummons
         };
         var stats = id switch
         {
-            Mirror => panel with
-            {
-                TotalDamageBonusPoints = panel.TotalDamageBonusPoints - 100,
-                DamageAbsorptionPoints = panel.DamageAbsorptionPoints - 300
-            },
+            Mirror when mirrorMana > 0 => panel,
             Crab => panel with
             {
                 MaxHitpoints = panel.MaxHitpoints * 0.4,
@@ -47,12 +43,12 @@ internal static class FabaoSummons
         };
         // 同刻出手不能抢先撤掉仍待结算的旧单位，也不能让新召唤物抢走本波已选定的目标。
         if (encounter.ActiveWave is SimultaneousCombatWave wave)
-            (wave.Summons ??= []).Add((unit, id, stats));
+            (wave.Summons ??= []).Add((unit, id, stats, mirrorMana));
         else
-            Enter(encounter, unit, id, stats);
+            Enter(encounter, unit, id, stats, mirrorMana);
     }
 
-    internal static void Enter(CombatEncounterState encounter, CombatantState owner, string id, CombatantStats stats)
+    internal static void Enter(CombatEncounterState encounter, CombatantState owner, string id, CombatantStats stats, double mirrorMana)
     {
         if (owner.Summons is { } existing)
             for (var i = existing.Count - 1; i >= 0; i--)
@@ -67,6 +63,7 @@ internal static class FabaoSummons
                 Name = id switch { Crab => "潮甲蟹", Crow => "影鸦", _ => $"分身{slot + 1}" },
                 SummonerIndex = owner.SideIndex,
                 SummonSourceId = id,
+                MirrorMana = mirrorMana,
                 SummonExpiresAtSeconds = encounter.ElapsedSeconds + 12
             };
             if (id == Crab) summon.Threat += 300;

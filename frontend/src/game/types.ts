@@ -408,6 +408,8 @@ export interface ActionDefinition {
  * 处于玩家队列中的单个行动条目
  */
 export interface QueueEntry {
+  /** 开场快照仍在使用的法宝变体；阻止处置，不阻止重新装配。 */
+  frozenFabaoKeys?: string[]
   /** 条目唯一实例 ID */
   entryId: string
   /** 关联的行动配置 ID */
@@ -1076,6 +1078,8 @@ export interface ExpeditionDuelEvent {
  * 多方斗法回放中的单个参战玩家镜像（原生支持 1~5 vs 1~5）
  */
 export interface ExpeditionDuelUnit {
+  fabaoItemId?: string
+  fabaoEnhancementLevel?: number
   playerId: string
   displayName: string
   avatar: string

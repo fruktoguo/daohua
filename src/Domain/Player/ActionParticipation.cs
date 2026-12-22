@@ -67,7 +67,8 @@ public sealed partial record ActionParticipantSnapshot(
     string FabaoItemId = "",
     double JindanThreshold = 50,
     double FabaoThreshold = 60,
-    bool FabaoEnabled = true)
+    bool FabaoEnabled = true,
+    int FabaoEnhancementLevel = 0)
 {
     private bool ValidVariant(ActionParticipantSnapshot? variant) => variant is null
         || variant is { BossLoadout: null, DuelLoadout: null } && variant.PlayerId == PlayerId && variant.IsValid;
@@ -86,9 +87,9 @@ public sealed partial record ActionParticipantSnapshot(
         && double.IsFinite(InitialHitpoints) && InitialHitpoints >= 0
         && double.IsFinite(InitialManapoints) && InitialManapoints >= 0
         && double.IsFinite(InitialJindanMana) && InitialJindanMana >= 0
-        && double.IsFinite(InitialFabaoMana) && InitialFabaoMana is >= 0 and <= FabaoRules.Capacity
+        && double.IsFinite(InitialFabaoMana) && InitialFabaoMana >= 0
         && double.IsFinite(MaxJindanMana) && MaxJindanMana >= 0
-        && FabaoRules.IsValidConfiguration(FabaoItemId, JindanThreshold, FabaoThreshold)
+        && FabaoRules.IsValidConfiguration(FabaoItemId, JindanThreshold, FabaoThreshold, FabaoEnhancementLevel)
         && double.IsFinite(RegenCarrySeconds) && RegenCarrySeconds >= 0 && RegenCarrySeconds < 5
         && InitialTiliValue >= 0 && InitialTiliValue <= DungeonEnergyRules.MaxEnergy
         && double.IsFinite(InitialTiliUpdatedAtUnixSeconds) && InitialTiliUpdatedAtUnixSeconds >= 0

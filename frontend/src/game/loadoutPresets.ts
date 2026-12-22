@@ -107,8 +107,8 @@ export function configForSave(config: LoadoutPresetConfig): LoadoutPresetConfig 
 }
 
 export function fabaoConfig(value?: FabaoConfig): FabaoConfig {
-  const { fabaoItemId = '', jindanThreshold = 50, fabaoThreshold = 60, fabaoEnabled = true } = value ?? {}
-  return { fabaoItemId, jindanThreshold, fabaoThreshold, fabaoEnabled }
+  const { fabaoItemId = '', fabaoEnhancementLevel = 0, jindanThreshold = 50, fabaoThreshold = 60, fabaoEnabled = true } = value ?? {}
+  return { fabaoItemId, fabaoEnhancementLevel, jindanThreshold, fabaoThreshold, fabaoEnabled }
 }
 
 export interface CaptureCurrentLoadoutInput {
@@ -182,6 +182,9 @@ export function captureCurrentLoadoutPresetConfig(input: CaptureCurrentLoadoutIn
     abilityTriggers: {},
     consumableTriggers: {},
     ...fabaoConfig(input.fabao),
+    ...(input.fabao?.fabaoItemId && input.availableEquipmentQuantity &&
+      input.availableEquipmentQuantity(input.fabao.fabaoItemId, input.fabao.fabaoEnhancementLevel) < 1
+      ? { fabaoItemId: '', fabaoEnhancementLevel: 0 } : {}),
     jindanPathId: input.jindanPathId ?? null,
   })
 }

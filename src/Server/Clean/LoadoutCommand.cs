@@ -8,19 +8,25 @@ namespace Server.Clean;
 /// <summary>客户端只能装配自己持有的装备与已经习得的功法，不能修改成长数据。</summary>
 public static class LoadoutCommand
 {
-    /// <summary>独立法宝槽只允许选择钱包中的普通成品；储灵余额不接受客户端写入。</summary>
+    /// <summary>仅允许装配钱包中未锁定的精确强化变体；储灵余额不接受客户端写入。</summary>
     public static void ConfigureFabao(JsonElement payload, PlayerAggregate player, AssetWallet wallet, GameDataCatalog catalog)
     {
         if (payload.ValueKind != JsonValueKind.Object
             || !payload.TryGetProperty("fabaoItemId", out var item) || item.ValueKind != JsonValueKind.String
+            || !payload.TryGetProperty("fabaoEnhancementLevel", out var enhancement) || enhancement.ValueKind != JsonValueKind.Number
+            || !enhancement.TryGetInt32(out var level) || level is < 0 or > EnhancementRules.MaxLevel
             || !payload.TryGetProperty("jindanThreshold", out var jindan) || jindan.ValueKind != JsonValueKind.Number
             || !payload.TryGetProperty("fabaoThreshold", out var fabao) || fabao.ValueKind != JsonValueKind.Number
             || !payload.TryGetProperty("fabaoEnabled", out var enabled) || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new DomainException(DomainErrorCode.InvalidArgument, "法宝配置字段缺失或类型无效。");
         var id = item.GetString()!;
-        if (id.Length > 0 && (!catalog.RawItems.ContainsKey(id) || wallet.Get(new AssetKey(new ItemId(id))) < 1))
-            throw new DomainException(DomainErrorCode.InvalidArgument, "未持有该法宝。");
-        player.ConfigureFabao(id, jindan.GetDouble(), fabao.GetDouble(), enabled.GetBoolean());
+        if (id.Length > 0)
+        {
+            if (!catalog.RawItems.ContainsKey(id) || wallet.Get(EnhancementRules.KeyFor(new ItemId(id), level))
+                - EnhancementRules.CountEnhanceLocked(player.Actions, id, level) < 1)
+                throw new DomainException(DomainErrorCode.InvalidArgument, "未持有该强化等级的可用法宝。");
+        }
+        player.ConfigureFabao(id, jindan.GetDouble(), fabao.GetDouble(), enabled.GetBoolean(), level, catalog);
     }
 
     /// <summary>

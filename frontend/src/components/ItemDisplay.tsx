@@ -1,3 +1,5 @@
+import { isFabao } from '../game/fabaoAssets'
+import { describeFabao } from '../game/fabaoPreview'
 import { memo, type ReactNode, useCallback } from 'react'
 import { calculateRealmInfo, ENHANCE_MAX_LEVEL, getTraitLevelScale } from '../game/combatConstants'
 import {
@@ -209,14 +211,14 @@ function ItemTooltipCardContent({
 
   // 主卡片只展示直接基础效果与秘籍修习说明，装备攻防数值与加成全面解耦至独立 Aside 悬浮副窗
   const effectLines = [
-    ...describeItemEffects(itemDef),
+    ...describeItemEffects(itemDef, { enhancementLevel }),
     ...describeManualEffects(itemId, abilityCatalog),
     ...describeStorageBagEffects(itemId),
   ]
 
   const isEquipment = eqDef !== undefined || itemId.startsWith('equipment.')
   const effectiveEnhanceLvl =
-    isEquipment && Number.isFinite(enhancementLevel)
+    (isEquipment || isFabao(itemId)) && Number.isFinite(enhancementLevel)
       ? Math.min(ENHANCE_MAX_LEVEL, Math.max(0, Math.floor(enhancementLevel)))
       : 0
   const playerRealmLevel = useGameStore((state) => state.stats?.realmLevel) ?? 1
@@ -228,8 +230,8 @@ function ItemTooltipCardContent({
   const stats: { label: string; value: ReactNode; tone?: FloatingTone }[] = [
     { label: t('market.tooltip.category'), value: resolveItemCategoryLabel(metadata.category, t), tone: 'muted' },
   ]
-  if (isEquipment) {
-    const requiredLevel = eqDef
+  if (isEquipment || isFabao(itemId)) {
+    const requiredLevel = isFabao(itemId) ? 43 : eqDef
       ? resolveEquipmentRequiredLevel(eqDef)
       : (metadata.level && metadata.level > 0 ? metadata.level : 1)
     const realmInfo = calculateRealmInfo(0, requiredLevel)
@@ -516,10 +518,13 @@ function formatFormationCoefficient(base: number, scale: number): string {
 
 export function describeItemEffects(
   definition?: ItemDefinition,
-  options?: { formationDamageBonusPoints?: number },
+  options?: { formationDamageBonusPoints?: number; enhancementLevel?: number },
 ): ReactNode[] {
   if (!definition) return []
   const t = getT()
+  if (isFabao(definition.itemId) && definition.level) {
+    return describeFabao(t, definition.itemId, definition.level, options?.enhancementLevel ?? 0)
+  }
   const lines: ReactNode[] = []
   const formationScale = resolveFormationDamageScale(options?.formationDamageBonusPoints)
   if (definition.hitpointRestore > 0) {
@@ -2051,7 +2056,7 @@ function resolveMarketStatsAsideCard(
     ? resolveProtectionUnitPrice(eqBasePrice, eqDef, gameState.items, gameState.equipment)
     : 0
   const vendorPrice = itemDef?.sellPrice && itemDef.sellPrice > 0
-    ? itemDef.sellPrice
+    ? (isFabao(itemId) ? calculateEquipmentSellPrice(itemDef.sellPrice, itemDef.sellPrice, enhancementLevel) : itemDef.sellPrice)
     : eqBasePrice > 0
       ? calculateEquipmentSellPrice(eqBasePrice, protectionPrice, enhancementLevel)
       : (computeManualFallbackSellPrice(itemId) || null)
@@ -3080,7 +3085,7 @@ export function ItemReference({
     equipmentDefinition: equipmentDef,
     t,
   })
-  const isEquipment = Boolean(equipmentDef || itemId.startsWith('equipment.'))
+  const isEquipment = Boolean(equipmentDef || isFabao(itemId) || itemId.startsWith('equipment.'))
   const rawLvl = typeof enhancementLevel === 'number' && Number.isFinite(enhancementLevel)
     ? Math.floor(enhancementLevel)
     : 0

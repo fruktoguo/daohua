@@ -526,7 +526,7 @@ public sealed partial class PlayerAggregate
             !double.IsFinite(state.Combat.MaxHitpoints) || state.Combat.MaxHitpoints <= 0
                 || (!hasParticipationReference && state.Combat.Hitpoints > state.Combat.MaxHitpoints + hpTolerance) ||
             !double.IsFinite(state.Combat.JindanMana) || state.Combat.JindanMana < 0 ||
-            !double.IsFinite(state.Combat.FabaoMana) || state.Combat.FabaoMana is < 0 or > FabaoRules.Capacity ||
+            !double.IsFinite(state.Combat.FabaoMana) || state.Combat.FabaoMana < 0 ||
             !double.IsFinite(state.Combat.Manapoints) || state.Combat.Manapoints < -1e-9 ||
             !double.IsFinite(state.Combat.MaxManapoints) || state.Combat.MaxManapoints <= 0
                 || (!hasParticipationReference && state.Combat.Manapoints > state.Combat.MaxManapoints + mpTolerance) ||
@@ -688,6 +688,7 @@ public sealed partial class PlayerAggregate
             : Math.Clamp(state.Combat.Manapoints, 0.0, state.Combat.MaxManapoints);
         aggregate.Resources.MaxManapoints = state.Combat.MaxManapoints;
         aggregate.Resources.JindanMana = state.Combat.JindanMana;
+        // 恢复时没有生效配表；容量由后续属性结算按实际装配裁决，不能套用内嵌目录。
         aggregate.Resources.FabaoMana = state.Combat.FabaoMana;
         aggregate.Combat.AttackPower = state.Combat.AttackPower;
         aggregate.Combat.Defense = state.Combat.Defense;

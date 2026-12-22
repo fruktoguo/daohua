@@ -28,6 +28,8 @@ public sealed class FrontendContractTests
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "协议契约", DateTimeOffset.UtcNow, catalog.Fingerprint);
         player.LearnAbility(new AbilityId("ability.heavy-slash"));
         player.ReplaceCombatSlots([new("ability.heavy-slash", 1)], []);
+        player.Progression.RealmLevel = FabaoRules.UnlockLevel;
+        player.ConfigureFabao("item.fabao-fantianyin", 50, 60, true, 7, catalog);
         var restored = PlayerAggregate.Restore(player.ExportState());
         Assert.Equal("ability.heavy-slash", restored.Loadout.AbilitySlots[0].AbilityId);
         Assert.Equal(0, restored.Loadout.CoreAttributes.Levels(catalog.RealmProgression).Stamina);

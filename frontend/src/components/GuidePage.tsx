@@ -1,3 +1,4 @@
+import { isFabao } from '../game/fabaoAssets'
 import '../styles/guide.css'
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -129,7 +130,7 @@ function buildGuideExcerptCatalogOptions(
 ): GuideExcerptPlainTextOptions {
   return {
     isEquipmentItem: itemId =>
-      itemId.startsWith('equipment.') || Boolean(findEquipmentInCatalog(equipment, itemId)),
+      (isFabao(itemId) || itemId.startsWith('equipment.')) || Boolean(findEquipmentInCatalog(equipment, itemId)),
     resolveCatalogItemName: itemId =>
       findItemInCatalog(items, itemId)?.name ?? findEquipmentInCatalog(equipment, itemId)?.name,
     resolveCatalogNodeName: nodeId => {

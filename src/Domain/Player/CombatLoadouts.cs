@@ -105,6 +105,7 @@ public static class CombatLoadouts
         var loadout = player.Loadout;
         if (loadout.Equipment.Count != config.Equipment.Count || loadout.AbilitySlots.Count != config.AbilitySlots.Count
             || loadout.FabaoItemId != config.FabaoItemId || loadout.FabaoEnabled != config.FabaoEnabled
+            || loadout.FabaoEnhancementLevel != config.FabaoEnhancementLevel
             || loadout.JindanThreshold != config.JindanThreshold || loadout.FabaoThreshold != config.FabaoThreshold
             || player.Progression.Jindan.ActivePathId != config.JindanPathId
             || !player.Progression.TraitIds.SequenceEqual(config.TraitIds)) return false;
@@ -150,7 +151,7 @@ public static class CombatLoadouts
             traits.AddRange(config.TraitIds);
             player.MarkDirty(PlayerSectionKind.Progression);
         }
-        PlayerLoadoutPresets.Apply(player, new(config, []), data);
+        PlayerLoadoutPresets.Apply(player, new(config, []), data, temporary: true);
         // 预设缺键表示跟随，而战斗快照缺键表示当时无条件，不能漏入后来编辑的触发条件。
         void Replace(VersionedDictionary<string, JsonElement[]> current, IReadOnlyDictionary<string, JsonElement[]>? desired)
         {

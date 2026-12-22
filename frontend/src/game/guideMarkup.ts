@@ -1,3 +1,4 @@
+import { isFabao } from './fabaoAssets'
 import type { TFunction } from '../i18n/index.ts'
 import { clampChatEnhancementLevel } from './chatMarkup.ts'
 import {
@@ -609,7 +610,7 @@ function flattenGuideInlinesToPlainText(
       case 'item': {
         const isEquip = options?.isEquipmentItem
           ? options.isEquipmentItem(node.itemId)
-          : node.itemId.startsWith('equipment.')
+          : (isFabao(node.itemId) || node.itemId.startsWith('equipment.'))
         const effectiveLvl = isEquip ? Math.min(20, Math.max(0, node.enhancementLevel)) : 0
         const itemLabel = resolveEnhancedAssetDisplayLabel(
           t,

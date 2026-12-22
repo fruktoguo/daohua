@@ -158,8 +158,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         IReadOnlyDictionary<string, int>? candidateTechniqueTraits = null;
         if (candidate is not null)
         {
-            candidateLoadout = new PlayerLoadoutState();
-            candidateLoadout.Equipment.AddRange(candidate.Config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
+            candidateLoadout = PreviewAssetLoadout(candidate.Config);
             if (definition.ExecutionKind == ActionExecutionKind.Timed)
             {
                 candidateAutoUse = PreviewPresetAutoUse(player, candidate.Config, gameData);
@@ -202,7 +201,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 var spiritStoneMultiplier = CombatTraitRules.EnhancementSpiritStoneMultiplier(effectiveTraits);
                 var prep = EnhancementRules.Resolve(candidateLoadout ?? player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
                         out var check, out var reason, action.EnhancementCurrentLevel, enhancementBonus,
-                        player.Actions, action.Id, spiritStoneMultiplier);
+                        player.Actions, action.Id, spiritStoneMultiplier, player.PlayerId);
                 if (prep is null)
                 {
                     if (check == EnhancementRules.Check.TargetReached)
@@ -283,6 +282,14 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
         action.Status = ActionQueueStatus.Running;
         return true;
+    }
+
+    private static PlayerLoadoutState PreviewAssetLoadout(PlayerLoadoutPresetConfig config)
+    {
+        var loadout = new PlayerLoadoutState();
+        loadout.Equipment.AddRange(config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
+        loadout.SetFabao(config.FabaoItemId, config.JindanThreshold, config.FabaoThreshold, config.FabaoEnabled, config.FabaoEnhancementLevel);
+        return loadout;
     }
 
     private static bool CanCommitDungeonLoadoutHandoff(
@@ -394,15 +401,12 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                     player,
                     action.Intent.LoadoutPreset,
                     gameData,
-                    key => player.Loadout.Equipment.Any(
-                        e => EnhancementRules.KeyFor(new ItemId(e.ItemId), (int)e.EnhancementLevel) == key) ? 1d : 0d);
+                    key => EnhancementRules.CountEquipped(player.Loadout, key.ItemId.Value, EnhancementRules.ParseLevel(key.Variant)!.Value));
             }
 
             if (candidate is not null)
             {
-                candidateLoadout = new PlayerLoadoutState();
-                candidateLoadout.Equipment.AddRange(
-                    candidate.Config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
+                candidateLoadout = PreviewAssetLoadout(candidate.Config);
                 candidateAutoUse = PreviewPresetAutoUse(player, candidate.Config, gameData);
                 candidateTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(
                     candidate.Config.TraitIds, player.Progression.UnlockedTraits);
@@ -445,7 +449,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                         enhancementBonus,
                         player.Actions,
                         action.Id,
-                        spiritStoneMultiplier);
+                        spiritStoneMultiplier, player.PlayerId);
                     if (prep is null)
                         return true;
                 }

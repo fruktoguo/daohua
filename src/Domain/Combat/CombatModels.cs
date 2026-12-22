@@ -426,6 +426,15 @@ public sealed class CombatantState
     public double MaxJindanMana { get; internal set; }
     public double FabaoMana { get; internal set; }
     public string FabaoItemId { get; internal set; } = "";
+    public int FabaoEnhancementLevel { get; internal set; }
+    internal double? ResolvedFabaoCapacity { get; set; }
+    public double MaxFabaoMana => ResolvedFabaoCapacity ?? Domain.Player.FabaoRules.MaxMana(FabaoItemId, FabaoEnhancementLevel);
+    /// <summary>本次维持已扣的法宝灵力。下一秒供灵仍读取本拍实付，停用清零。</summary>
+    public double FabaoPaidMana { get; internal set; }
+    /// <summary>荡魔铃上次响铃后的累计消耗余数。</summary>
+    public double FabaoBellCarry { get; internal set; }
+    /// <summary>分身定格的祭镜消耗，只作用于自身的伤害与承伤乘区。</summary>
+    public double MirrorMana { get; internal set; }
     public double JindanThreshold { get; internal set; } = 50;
     public double FabaoThreshold { get; internal set; } = 60;
     public bool FabaoEnabled { get; internal set; } = true;
@@ -1144,6 +1153,7 @@ public sealed record CombatSummonSnapshot(string Id, string Name, string SourceI
         && Stats is { DamageKind: CombatDamageKind.Physical, EquipmentPassives: EquipmentPassives.None }
         && Stats.Effects == CombatEffectProfile.Empty && Stats.Traits is not { Count: > 0 }
         && State is { Summons: null, Hitpoints: > 0, RespawnAtSeconds: null, FabaoItemId: "", PendingSkillIndex: -1 }
+        && (SourceId == "item.fabao-sanshengjing") == (State.MirrorMana > 0)
         && State.IsValid && State.Traits.Ids.Count == 0;
 }
 
@@ -1175,6 +1185,13 @@ public sealed record CombatantSnapshot(
     public double MaxJindanMana { get; init; }
     public double FabaoMana { get; init; }
     public string FabaoItemId { get; init; } = "";
+    public int FabaoEnhancementLevel { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double FabaoPaidMana { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double FabaoBellCarry { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double MirrorMana { get; init; }
     public double JindanThreshold { get; init; } = 50;
     public double FabaoThreshold { get; init; } = 60;
     public bool FabaoEnabled { get; init; } = true;
@@ -1214,8 +1231,13 @@ public sealed record CombatantSnapshot(
     internal bool IsValid => Traits is not null && Traits.IsValid && double.IsFinite(Hitpoints) && Hitpoints >= 0
         && double.IsFinite(Manapoints) && Manapoints >= 0
         && double.IsFinite(MaxJindanMana) && JindanMana >= 0 && JindanMana <= MaxJindanMana
-        && FabaoMana is >= 0 and <= Domain.Player.FabaoRules.Capacity
-        && Domain.Player.FabaoRules.IsValidConfiguration(FabaoItemId, JindanThreshold, FabaoThreshold)
+        && double.IsFinite(FabaoMana) && FabaoMana >= 0
+        && Domain.Player.FabaoRules.IsValidConfiguration(FabaoItemId, JindanThreshold, FabaoThreshold, FabaoEnhancementLevel)
+        && double.IsFinite(FabaoPaidMana) && FabaoPaidMana >= 0
+        && (FabaoPaidMana == 0 || FabaoEnabled && FabaoItemId is "item.fabao-bihuozhao" or "item.fabao-xuanbingzhu"
+            or "item.fabao-shixuefan" or "item.fabao-fantianyin" or "item.fabao-dangmoling")
+        && FabaoBellCarry is >= 0 and < 30000 && (FabaoBellCarry == 0 || FabaoItemId == "item.fabao-dangmoling" && FabaoPaidMana > 0)
+        && double.IsFinite(MirrorMana) && MirrorMana >= 0
         && double.IsFinite(TunriMana) && TunriMana >= 0
         && (Summons is null || (Summons.Length is > 0 and <= 4 && Summons.All(static summon => summon is { IsValid: true })))
         && double.IsFinite(Shield) && Shield >= 0
@@ -1860,6 +1882,10 @@ public sealed class CombatEncounterState
             MaxJindanMana = state.MaxJindanMana,
             FabaoMana = state.FabaoMana,
             FabaoItemId = state.FabaoItemId,
+            FabaoEnhancementLevel = state.FabaoEnhancementLevel,
+            FabaoPaidMana = state.FabaoPaidMana,
+            FabaoBellCarry = state.FabaoBellCarry,
+            MirrorMana = state.MirrorMana,
             JindanThreshold = state.JindanThreshold,
             FabaoThreshold = state.FabaoThreshold,
             FabaoEnabled = state.FabaoEnabled,
@@ -1884,7 +1910,7 @@ public sealed class CombatEncounterState
 
     private static void ApplySnapshot(CombatantState state, CombatantSnapshot snapshot, double maxHitpoints, double maxManapoints)
     {
-        if (!snapshot.IsValid)
+        if (!snapshot.IsValid || (state.SummonSourceId == "item.fabao-sanshengjing") != (snapshot.MirrorMana > 0))
             throw new DomainException(DomainErrorCode.InvalidArgument, "持久化战斗单位状态无效。");
         // 上限来自恢复时点解析面板，随装备/Buff/境界/配表漂移；历史快照可合法超出，越界按上限钳制。
         state.Hitpoints = Math.Max(0, Math.Min(snapshot.Hitpoints, maxHitpoints));
@@ -1896,6 +1922,10 @@ public sealed class CombatEncounterState
         state.MaxJindanMana = snapshot.MaxJindanMana;
         state.FabaoMana = snapshot.FabaoMana;
         state.FabaoItemId = snapshot.FabaoItemId;
+        state.FabaoEnhancementLevel = snapshot.FabaoEnhancementLevel;
+        state.FabaoPaidMana = snapshot.FabaoPaidMana;
+        state.FabaoBellCarry = snapshot.FabaoBellCarry;
+        state.MirrorMana = snapshot.MirrorMana;
         state.JindanThreshold = snapshot.JindanThreshold;
         state.FabaoThreshold = snapshot.FabaoThreshold;
         state.FabaoEnabled = snapshot.FabaoEnabled;

@@ -788,7 +788,7 @@ public static partial class SimulationEngine
                 {
                     battleState.Player.RefreshStats(PlayerAttributeResolver.ResolveForCombat(player, gameData,
                         battleState.Player.TraitState).ToCombatant(player.Progression.CombatExperience));
-                    FabaoResources.Enter(player, battleState.Player);
+                    FabaoResources.Enter(player, battleState.Player, gameData);
                     session.AttributeRevision = player.AttributeInputRevision;
                 }
                 var wallAnchorUnix = target.AddSecondsExact(-remainingSeconds).ToUnixTimeMilliseconds() / 1000d - battleState.ElapsedSeconds;

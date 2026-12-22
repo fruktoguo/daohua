@@ -11,7 +11,7 @@ export interface SimulatorActiveBuffDto { buffId: string; expiresAtUnixSeconds: 
 export interface SimulatorAutoUseSlotDto { actionType: string; slotIndex: number; itemId: string | null; quantity: number; enabled: boolean; remainingDurationSeconds: number; cooldownUntilUnixSeconds: number; group: string }
 export interface SimulatorAssetDto { itemId: string; variant: string; quantity: number }
 export interface SimulatorProfileDto {
-  fabao?: import('../fabaoTypes').FabaoConfig
+  fabao: import('../fabaoTypes').FabaoConfig
   formatVersion: number; gameDataFingerprint: string
   sourcePlayerId: string | null; displayName: string; avatar: string
   capturedAtUnixSeconds: number
@@ -89,5 +89,5 @@ export interface SimulatorRunResultDto { trial?: import('./engine/jindanTrial.ts
 export interface SimulatorResolvedProfileDto { memberIndex: number; playerId: string; displayName: string; attributes: Record<string, unknown>; combatantStats: Record<string, unknown> }
 export interface SimulatorResolveRequestDto { formatVersion: number; nodeId: string; members: SimulatorProfileDto[]; environment: SimulatorEnvironmentDto }
 export interface SimulatorResolveResultDto { formatVersion: number; nodeId: string; members: SimulatorResolvedProfileDto[] }
-export const SIMULATOR_PROFILE_VERSION = 2
+export const SIMULATOR_PROFILE_VERSION = 3
 export const SIMULATOR_FORMAT_VERSION = 1
