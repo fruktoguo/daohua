@@ -10,7 +10,7 @@
         "name": "逆潮渡",
         "description": "渡船倒挂栈桥下，潮甲蟹沿倒流的海水攀上船舷。",
         "x": 136,
-        "y": -193,
+        "y": -258,
         "cultivationMultiplier": 1.45,
         "availableActionIds": [
           "explore.gather-chaosheng-zao",
@@ -25,8 +25,8 @@
         "id": "node.chitao-haiyao",
         "name": "赤陶海窑",
         "description": "海底窑火不熄，衔炭鸦将火种送入螭巢。",
-        "x": 110,
-        "y": -221,
+        "x": 84,
+        "y": -314,
         "cultivationMultiplier": 1.5,
         "availableActionIds": [
           "explore.gather-huohuan-sha",
@@ -41,8 +41,8 @@
         "id": "node.chenxing-jinglang",
         "name": "沉星镜廊",
         "description": "廊柱只余水下倒影，鲛人抱镜而歌，镜蛾绕梁不散。",
-        "x": 162,
-        "y": -221,
+        "x": 188,
+        "y": -314,
         "cultivationMultiplier": 1.55,
         "availableActionIds": [
           "explore.mine-chenxing-jingsha",
@@ -58,7 +58,7 @@
         "name": "倒悬鲸庭",
         "description": "倒悬的巨鲸驮着山岳，鲸骨之间遍生灵草。东方水面隐现不夜城。",
         "x": 136,
-        "y": -249,
+        "y": -370,
         "cultivationMultiplier": 1.6,
         "availableActionIds": [
           "explore.gather-jingxu-cao",
@@ -74,7 +74,7 @@
         "name": "镇海锁台",
         "description": "镇海巨链绷直如弦，守关的剑俑应声而动。",
         "x": 136,
-        "y": -289,
+        "y": -450,
         "cultivationMultiplier": 1.65,
         "availableActionIds": [
           "explore.mine-zhenhai-xuantie",
@@ -90,7 +90,7 @@
         "name": "封海眼",
         "description": "海眼深处滴水不存。抬头望去，整片海底尽是印文。",
         "x": 136,
-        "y": -331,
+        "y": -534,
         "cultivationMultiplier": 1.7,
         "availableActionIds": [
           "combat.sweep-xuanhai-tianguan"
@@ -109,43 +109,43 @@
         "id": "edge.tianshu-terrace-nichao-du",
         "fromNodeId": "node.tianshu-terrace",
         "toNodeId": "node.nichao-du",
-        "durationSeconds": 65
+        "durationSeconds": 130
       },
       {
         "id": "edge.nichao-du-chitao-haiyao",
         "fromNodeId": "node.nichao-du",
         "toNodeId": "node.chitao-haiyao",
-        "durationSeconds": 38
+        "durationSeconds": 76
       },
       {
         "id": "edge.nichao-du-chenxing-jinglang",
         "fromNodeId": "node.nichao-du",
         "toNodeId": "node.chenxing-jinglang",
-        "durationSeconds": 38
+        "durationSeconds": 76
       },
       {
         "id": "edge.chitao-haiyao-daoxuan-jingting",
         "fromNodeId": "node.chitao-haiyao",
         "toNodeId": "node.daoxuan-jingting",
-        "durationSeconds": 38
+        "durationSeconds": 76
       },
       {
         "id": "edge.chenxing-jinglang-daoxuan-jingting",
         "fromNodeId": "node.chenxing-jinglang",
         "toNodeId": "node.daoxuan-jingting",
-        "durationSeconds": 38
+        "durationSeconds": 76
       },
       {
         "id": "edge.daoxuan-jingting-zhenhai-suotai",
         "fromNodeId": "node.daoxuan-jingting",
         "toNodeId": "node.zhenhai-suotai",
-        "durationSeconds": 40
+        "durationSeconds": 80
       },
       {
         "id": "edge.zhenhai-suotai-fenghai-yan",
         "fromNodeId": "node.zhenhai-suotai",
         "toNodeId": "node.fenghai-yan",
-        "durationSeconds": 42
+        "durationSeconds": 84
       }
     ]
   }
