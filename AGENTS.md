@@ -317,6 +317,8 @@ scripts/docker-build-prod.sh --push
 
 ## 14. 数据、备份与安全
 
+- 含真实玩家标识、聊天、交易、上下线或风控取证的反馈与运维记录统一存放在仓库根目录 `data/private-ops/audits/`（论坛待裁定台账为 `forum-bugs-pending.md`），针对具体玩家的一次性修复脚本放在 `data/private-ops/scripts/`。该目录由 Git 和 Docker 忽略，禁止强制入库；公开文档、任务记录和测试只使用脱敏摘要或虚构数据。
+
 - 生产数据操作前先确认精确卷名、容器状态、PostgreSQL 健康和备份路径。
 - 删除、恢复、覆盖生产数据必须获得用户单独明确许可；恢复前应先新建当前状态备份并验证目标归档。
 - 自动备份使用远端 `/opt/daohua/backup.sh`：每小时生成 PostgreSQL custom dump 压缩归档与 SHA-256 校验文件；支持环境变量控制留存，主服配合本地计算节点异地备份拉取（`deploy/backup-pull-sync.sh`）收窄热备窗口（hourly 保留 6 份、daily 保留 3 份、base 保留 1 份），由本地计算节点承担全量长期灾备存储与 SHA-256 自动对账。

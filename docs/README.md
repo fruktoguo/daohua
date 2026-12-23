@@ -87,7 +87,7 @@ docs/
 | [deep-risk-analysis-20260919.md](audits/deep-risk-analysis-20260919.md) | **最新**：六路并行深度风险分析总报告（高10/中19/低23，含证据行号与处置优先级）。 |
 | [doc-vs-implementation-20260919.md](audits/doc-vs-implementation-20260919.md) | 文档与实现一致性审计（2026-09-19，现行口径）。 |
 | [model-fork-audit-20260923.md](audits/model-fork-audit-20260923.md) | 普攻/吟唱统一时间线模型分叉审计（2026-09-23）。 |
-| [forum-bugs-pending.md](audits/forum-bugs-pending.md) | 论坛玩家反馈与产品诉求待裁定台账。 |
+| 论坛玩家反馈与产品诉求待裁定台账 | 仅保存在本地，存放规则见 [AGENTS.md §14](../AGENTS.md#14-数据备份与安全)。 |
 
 > 已结题的 0914 / 0914-recheck / 0915 / 0916 四轮一致性审计归档于 [`archive/audits/`](archive/audits/)。
 
