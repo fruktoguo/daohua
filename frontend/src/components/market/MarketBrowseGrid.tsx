@@ -576,7 +576,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
     <div className={`market-browse${compactFilters ? ' is-compact' : ''}`}>
       <div className="market-browse-toolbar">
         <div className="market-category-bar">
-          {!compactFilters && (
+          {!compactFilters ? (
             <div className="market-category-chips" role="tablist" aria-label={t('market.browse.filterCategoryAria')}>
               {PRIMARY_TABS.map(tab => (
                 <button
@@ -591,6 +591,15 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
                 </button>
               ))}
             </div>
+          ) : (
+            <FilterDimension
+              ariaLabel={t('market.browse.filterCategoryAria')}
+              compact
+              label={t('market.browse.filter.categoryLabel')}
+              onChange={handlePrimaryTabChange}
+              options={primaryTabOptions}
+              value={primaryTab}
+            />
           )}
           <div
             aria-label={t('market.browse.amountMode.aria')}
@@ -663,17 +672,6 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
       )}
 
       <div className="filter-bar" role="toolbar" aria-label={t('market.browse.filterSubCategoryAria')}>
-        {compactFilters && (
-          <FilterDimension
-            ariaLabel={t('market.browse.filterCategoryAria')}
-            compact
-            label={t('market.browse.filter.categoryLabel')}
-            onChange={handlePrimaryTabChange}
-            options={primaryTabOptions}
-            value={primaryTab}
-          />
-        )}
-
         {compactFilters && primaryTab === 'material' && (
           <FilterDimension
             ariaLabel={t('market.browse.filterSubCategoryAria')}

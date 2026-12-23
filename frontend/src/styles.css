@@ -7464,23 +7464,25 @@ input[type="checkbox"] {
   cursor: not-allowed;
 }
 
-/* 竖屏/窄屏坊市浏览紧凑态：搜索与角标模式单行并排，全部分类与筛选下拉紧凑折行，释放物品网格空间 */
+/* 竖屏/窄屏坊市浏览紧凑态：分类与角标模式保持左侧主位，搜索框固定紧凑宽度靠右，避免抢位拉伸遮挡分类 */
 .market-browse.is-compact .market-browse-toolbar {
   gap: 6px;
   margin-bottom: 6px;
 }
 
 .market-browse.is-compact .market-browse-toolbar input {
-  order: -1;
-  flex: 1 1 90px;
-  width: auto;
-  min-width: 0;
+  flex: 0 1 120px;
+  width: 120px;
+  max-width: 100%;
+  min-width: 76px;
   height: 26px;
   padding: 2px 8px;
 }
 
 .market-browse.is-compact .market-category-bar {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 6px;
 }
 
 .market-browse.is-compact .market-amount-toggle-option {
