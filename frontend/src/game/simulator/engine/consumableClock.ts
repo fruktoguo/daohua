@@ -1,5 +1,5 @@
 import type { GameDataCatalog } from './catalog.ts'
-import { BUFF_CHANNELS, BuffEffectChannel, BuffEffectTickGroup, parseBuffEffects, type BuffEffect } from './rules.ts'
+import { BUFF_CHANNELS, BuffEffectChannel, BuffEffectTickGroup, parseConsumableEffects, type BuffEffect } from './rules.ts'
 
 /** 与正式战斗一致：显式声明优先，否则只有自然回复通道随寻怪时间推进。 */
 export function usesWallClock(effects: readonly BuffEffect[] | null | undefined, scope?: unknown): boolean {
@@ -8,11 +8,11 @@ export function usesWallClock(effects: readonly BuffEffect[] | null | undefined,
   return effects?.some(e => e.value !== 0 && BUFF_CHANNELS[e.channel].tickGroup === BuffEffectTickGroup.Regen5s) ?? false
 }
 
-export function recoveryBuffs(catalog: GameDataCatalog, itemId: string) {
+export function recoveryBuffs(catalog: GameDataCatalog, itemId: string, effectPoints = 0) {
   const consumable = catalog.rawItems.get(itemId)?.consumable as { buffs?: Record<string, unknown>[] } | undefined
   const result = []
   for (const buff of consumable?.buffs ?? []) {
-    const effects = parseBuffEffects(buff, 1)
+    const effects = parseConsumableEffects(buff, effectPoints, true)
     if (usesWallClock(effects, buff.clockScope)) {
       result.push({ buffId: String(buff.buffId), effects, teamWide: catalog.items.get(itemId)?.subCategory === 'formation' && buff.teamWide !== false })
     }

@@ -139,6 +139,11 @@ static void ValidateReferences(string directory)
     var equipments = CollectIds(directory, "equipment");
     var buildingIds = CollectIds(directory, "buildings");
     var percentPointKeys = PercentPointKeys();
+    var qiwuPointKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "travelSpeedPoints", "searchSpeedPoints", "consumableCooldownReductionPoints",
+        "consumableEffectPoints", "consumableSavePoints"
+    };
     var monsterModifierKeys = MonsterModifierKeys();
     var abilityBuffKeys = AbilityBuffKeys();
     var consumableBuffKeys = ConsumableBuffKeys();
@@ -271,7 +276,7 @@ static void ValidateReferences(string directory)
         }
     }
 
-    // 装备 flatStats 中 Points 结尾的键为百分比点数通道，与怪物 modifiers 共用同一授权词汇表；
+    // 装备 flatStats 中 Points 结尾的键为百分比点数通道，除奇物专属点数外与怪物 modifiers 共用授权词汇表；
     // 同时要求所有装备显式声明正整数穿戴等级 level，杜绝回退等阶换算；校验技艺工具 techniqueBonus 块。
     var techniqueVocabulary = TechniqueVocabulary();
     foreach (var file in JsonFiles(directory, "equipment"))
@@ -287,7 +292,7 @@ static void ValidateReferences(string directory)
                 Require(items.Contains(protItemId) || equipments.Contains(protItemId),
                     $"{Rel(directory, file)} 装备 {eqId} 的 enhanceProtectionItems 引用了不存在的物品或装备 {protItemId}。");
             foreach (var key in ObjectKeys(Property(equipment, "flatStats")).Where(name => name.EndsWith("Points", StringComparison.Ordinal)))
-                Require(percentPointKeys.Contains(key),
+                Require(percentPointKeys.Contains(key) || (Text(equipment, "slot") == "qiwu" && qiwuPointKeys.Contains(key)),
                     $"{Rel(directory, file)} 装备 {eqId} 的 flatStats.{key} 不在授权词汇表内。");
             var techniqueBonus = Property(equipment, "techniqueBonus");
             if (techniqueBonus.ValueKind == JsonValueKind.Object)

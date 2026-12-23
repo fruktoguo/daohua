@@ -140,6 +140,7 @@ export type EquipmentSlot =
   | 'ring'
   | 'neck'
   | 'trinket'
+  | 'qiwu'
   | 'talisman'
   | 'tool-alchemy'
   | 'tool-forging'
@@ -493,6 +494,8 @@ export interface AutoUseSlot {
   enabled: boolean
   /** 已开启的持续消耗品剩余有效秒数（银河奶牛式） */
   remainingDurationSeconds?: number
+  /** 成功使用时定格，换装不影响剩余时长内的增益。 */
+  consumableEffectPoints?: number
   /** 栏位分组：战斗域分 potion（药品栏）与 general（通用栏），其余行动域恒为 general */
   group?: 'potion' | 'general'
 }

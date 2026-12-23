@@ -1729,7 +1729,7 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
     actionTechnique ? (state.combat?.techniqueExperiences?.[actionTechnique] ?? 0) : 0,
   )
   const combatEquipment = useGameStoreWhenVisible(hidden, state =>
-    actionTechnique ? state.combat?.equipment : undefined,
+    actionTechnique || actionAutoUseBar ? state.combat?.equipment : undefined,
   )
 
   const watchedItemIds = useMemo(() => {

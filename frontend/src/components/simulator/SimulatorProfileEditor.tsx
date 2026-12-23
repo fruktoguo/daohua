@@ -88,11 +88,12 @@ const EQUIPMENT_SLOTS: readonly { slot: EquipmentSlot; labelKey: string; match: 
   { slot: 'head', labelKey: 'app.equipmentPanel.slotHead', match: ['head'] },
   { slot: 'armor', labelKey: 'app.equipmentPanel.slotArmor', match: ['armor'] },
   { slot: 'legs', labelKey: 'app.equipmentPanel.slotLegs', match: ['legs'] },
+  { slot: 'qiwu', labelKey: 'app.equipmentPanel.slotQiwu', match: ['qiwu'] },
   { slot: 'trinket', labelKey: 'app.equipmentPanel.slotTrinket', match: ['ring', 'neck', 'trinket', 'talisman'] },
 ]
 
 const LEFT_EQUIP_SLOTS: readonly EquipmentSlot[] = ['weapon', 'head', 'legs']
-const RIGHT_EQUIP_SLOTS: readonly EquipmentSlot[] = ['off-hand', 'armor', 'trinket']
+const RIGHT_EQUIP_SLOTS: readonly EquipmentSlot[] = ['off-hand', 'armor', 'trinket', 'qiwu']
 
 export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   member,

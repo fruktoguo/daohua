@@ -110,6 +110,7 @@ public sealed partial class ActionParticipationSessionEngine
             }
             var wallet = PrepareDuelWallet(i);
             var mutation = new ActionMutationBatch();
+            var statsStart = _collectors[i].Stats.Count;
             var step = CombatActionRules.AdvanceCombatPreparation(member, action, _catalog.Actions.Get(_spec.ActionId),
                 _catalog, wallet, from, target, remaining, mutation);
             left = step.RemainingSeconds;
@@ -117,7 +118,7 @@ public sealed partial class ActionParticipationSessionEngine
             // 单人规则以无变体钱包回放；扣件按会话库存来源和变体顺序执行，缴获仍由成员收件箱入账。
             foreach (var (asset, amount) in mutation.ItemDeltas)
             {
-                var used = _collectors[i].Stats.Sum(s => s.Delta.LostItem == asset.ItemId ? s.Delta.LostQuantity : 0);
+                var used = _collectors[i].Stats.Skip(statsStart).Sum(s => s.Delta.LostItem == asset.ItemId ? s.Delta.LostQuantity : 0);
                 for (var n = 0; n < used; n++) SpendBalance(i, asset.ItemId.Value);
                 if (amount + used > 0) _collectors[i].Assets[asset] = amount + used;
             }
@@ -180,7 +181,7 @@ public sealed partial class ActionParticipationSessionEngine
         {
             if (row.MemberIndex != index || !ContainsSlot(frozen.DuelLoadout ?? frozen, row)) continue;
             member.Settings.AutoUseSlots.Add(new(AutoUseBar.Combat, row.SlotIndex, row.ItemId, 1, true,
-                row.SustainedRemainingSeconds, row.CooldownUntilUnixSeconds, row.Group));
+                row.SustainedRemainingSeconds, row.CooldownUntilUnixSeconds, row.Group, row.ConsumableEffectPoints));
             var key = new AssetKey(new ItemId(row.ItemId));
             var available = AvailableQuantity(index, row.ItemId);
             if (available > 0 && wallet.Get(key) == 0) wallet.Credit(key, available, "simulation");
@@ -196,7 +197,7 @@ public sealed partial class ActionParticipationSessionEngine
             var s = Array.FindIndex(_consumables, row => row.MemberIndex == index && row.ItemId == slot.ItemId
                 && row.Group == slot.Group && row.SlotIndex == slot.SlotIndex);
             _consumables[s] = _consumables[s] with { CooldownUntilUnixSeconds = slot.CooldownUntilUnixSeconds,
-                SustainedRemainingSeconds = slot.RemainingDurationSeconds };
+                SustainedRemainingSeconds = slot.RemainingDurationSeconds, ConsumableEffectPoints = slot.ConsumableEffectPoints };
         }
     }
 

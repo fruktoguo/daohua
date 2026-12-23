@@ -87,6 +87,14 @@ public sealed record PlayerAttributes(
     public double AttackSpeedPoints { get; init; }
     /// <summary>行动速度点数（NonLinear：缩短战斗内普攻与技能吟唱读条，不影响波间寻怪时长）。</summary>
     public double ActionSpeedPoints { get; init; }
+    /// <summary>大地图旅行速度点数。</summary>
+    public double TravelSpeedPoints { get; init; }
+    /// <summary>消耗品冷却缩减（独立于技能冷却）点数。</summary>
+    public double ConsumableCooldownReductionPoints { get; init; }
+    /// <summary>消耗品增效点数。</summary>
+    public double ConsumableEffectPoints { get; init; }
+    /// <summary>消耗品免耗概率点数。</summary>
+    public double ConsumableSavePoints { get; init; }
     /// <summary>寻敌速度点数（NonLinear：波间搜寻时长除数；独立通道，由水灵根等专属渠道注入，与行动速度解耦）。</summary>
     public double SearchSpeedPoints { get; init; }
     /// <summary>冷却缩减点数（NonLinear：缩短全部冷却）。</summary>
@@ -155,6 +163,9 @@ public sealed record PlayerAttributes(
             FixedSpellDamageReduction = FixedSpellDamageReduction,
             AttackSpeedPoints = AttackSpeedPoints,
             ActionSpeedPoints = ActionSpeedPoints,
+            ConsumableCooldownReductionPoints = ConsumableCooldownReductionPoints,
+            ConsumableEffectPoints = ConsumableEffectPoints,
+            ConsumableSavePoints = ConsumableSavePoints,
             CooldownReductionPoints = CooldownReductionPoints,
             Effects = Effects,
             Traits = Traits,
@@ -307,9 +318,15 @@ public static class PlayerAttributeResolver
             TechniqueCatalog.LevelFor(talismanExp, catalog.RealmProgression));
         var techniqueFormationDamagePoints = TechniqueCatalog.DamageBonusPoints(
             TechniqueCatalog.LevelFor(formationExp, catalog.RealmProgression));
+        var qiwu = QiwuRules.Resolve(level, loadout.Equipment, catalog);
         if (catalog.BaseAttributes is null)
             return new(combat.MaxHitpoints, combat.MaxManapoints, combat.AttackPower, 0, combat.Defense, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1)
             {
+                TravelSpeedPoints = qiwu.TravelSpeedPoints,
+                SearchSpeedPoints = qiwu.SearchSpeedPoints,
+                ConsumableCooldownReductionPoints = qiwu.ConsumableCooldownReductionPoints,
+                ConsumableEffectPoints = qiwu.ConsumableEffectPoints,
+                ConsumableSavePoints = qiwu.ConsumableSavePoints,
                 TalismanDamageBonusPoints = techniqueTalismanDamagePoints,
                 FormationDamageBonusPoints = techniqueFormationDamagePoints,
                 Traits = traits,
@@ -405,8 +422,9 @@ public static class PlayerAttributeResolver
         }
         foreach (var id in equipment)
         {
-            // 配表历史删项或未知装备优雅跳过，不提供加成但拒绝阻断玩家加载与模拟
-            if (!catalog.RawEquipments.TryGetValue(id.Value, out var item))
+            // 奇物已由共享规则按槽位与境界解析，不能再次累加寻怪点数。
+            if (id.Value.StartsWith(QiwuRules.ItemPrefix, StringComparison.Ordinal)
+                || !catalog.RawEquipments.TryGetValue(id.Value, out var item))
                 continue;
             var enhancement = loadout.Equipment.FirstOrDefault(slot => slot.ItemId == id.Value)?.EnhancementLevel ?? 0;
             // 强化总倍率 = 1.05^等级（总纲 §4.2 指数成长，+20 ≈ 2.653×）
@@ -601,7 +619,11 @@ public static class PlayerAttributeResolver
             FixedSpellDamageReduction = flat.GetValueOrDefault("fixedSpellDamageReduction") + P("fixedSpellDamageReduction"),
             AttackSpeedPoints = P("attackSpeedPoints"),
             ActionSpeedPoints = P("actionSpeedPoints"),
-            SearchSpeedPoints = P("searchSpeedPoints"),
+            TravelSpeedPoints = qiwu.TravelSpeedPoints,
+            SearchSpeedPoints = P("searchSpeedPoints") + qiwu.SearchSpeedPoints,
+            ConsumableCooldownReductionPoints = qiwu.ConsumableCooldownReductionPoints,
+            ConsumableEffectPoints = qiwu.ConsumableEffectPoints,
+            ConsumableSavePoints = qiwu.ConsumableSavePoints,
             CooldownReductionPoints = P("cooldownReductionPoints"),
             DropBonusPoints = P("dropBonusPoints"),
             CultivationExpBonusPoints = P("cultivationExpBonusPoints"),

@@ -74,7 +74,8 @@ public sealed record SimulatorAutoUseSlotDto(
     bool Enabled,
     double RemainingDurationSeconds = 0,
     double CooldownUntilUnixSeconds = 0,
-    string Group = "general");
+    string Group = "general",
+    double ConsumableEffectPoints = 0);
 
 /// <summary>普通钱包资产余额。</summary>
 public sealed record SimulatorAssetDto(string ItemId, string Variant, double Quantity);

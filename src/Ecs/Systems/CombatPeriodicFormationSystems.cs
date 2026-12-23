@@ -106,7 +106,8 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
             FabaoCombat.OnManaSpent(caster, manaCost, wave);
 
             var eff = caster.EffectiveStats;
-            var rawDamage = (eff.AttackPower * 1.80 + 25.0) * formationMult;
+            var rawDamage = (eff.AttackPower * 1.80 + 25.0) * formationMult
+                * CombatConsumables.FormationMultiplier(caster, "formation.gengjin");
             var strikeElement = FabaoCombat.ResolveElement(caster, CombatElement.Metal);
             var strikeStats = eff with
             {
@@ -193,7 +194,8 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
             FabaoCombat.OnManaSpent(caster, manaCost, wave);
 
             var eff = caster.EffectiveStats;
-            var rawDamage = (eff.SpellAttack * 1.20 + caster.Stats.MaxManapoints * 0.10) * formationMult;
+            var rawDamage = (eff.SpellAttack * 1.20 + caster.Stats.MaxManapoints * 0.10) * formationMult
+                * CombatConsumables.FormationMultiplier(caster, "formation.fentian");
             var strikeElement = FabaoCombat.ResolveElement(caster, CombatElement.Fire);
             var strikeStats = eff with
             {
@@ -259,7 +261,7 @@ internal sealed class CombatZhenyueShieldTickSystem : CombatBuffEffectSystem, IC
 
         var manaCost = caster.Stats.MaxManapoints * 0.02;
         var availMana = wave is not null ? wave.GetEffectiveMana(caster) : caster.Manapoints;
-        var shieldGain = caster.Stats.MaxHitpoints * 0.05;
+        var shieldGain = caster.Stats.MaxHitpoints * 0.05 * CombatConsumables.FormationMultiplier(caster, "formation.zhenyue");
         if (shieldGain > 0 && availMana >= manaCost - 1e-9)
         {
             if (wave is not null) wave.AddManaDelta(caster, -manaCost);

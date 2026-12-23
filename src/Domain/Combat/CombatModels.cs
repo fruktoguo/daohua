@@ -180,6 +180,12 @@ public sealed record CombatantStats(
     public double AttackSpeedPoints { get; init; }
     /// <summary>行动速度点数（NonLinear：缩短全部读条时间；普攻上与攻速乘算双重除数）。</summary>
     public double ActionSpeedPoints { get; init; }
+    /// <summary>消耗品冷却缩减（独立于技能冷却）点数。</summary>
+    public double ConsumableCooldownReductionPoints { get; init; }
+    /// <summary>消耗品增效点数。</summary>
+    public double ConsumableEffectPoints { get; init; }
+    /// <summary>消耗品免耗概率点数。</summary>
+    public double ConsumableSavePoints { get; init; }
     /// <summary>冷却缩减点数（NonLinear：缩短全部冷却时间）。</summary>
     public double CooldownReductionPoints { get; init; }
     /// <summary>威胁增幅点数（Linear：有效威胁 = 累计威胁 ×(1+点数/100)）。</summary>

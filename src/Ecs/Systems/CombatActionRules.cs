@@ -1921,12 +1921,12 @@ internal static class CombatActionRules
                 {
                     var eventAt = WallAt(duelEvent.AtSeconds);
                     var use = new DuelPlaybackItemUse(action.Id, sustainedItem, sustainedConsumable,
-                        eventAt.ToUnixTimeMilliseconds() / 1000d, endUnix);
+                        eventAt.ToUnixTimeMilliseconds() / 1000d, endUnix, duelEvent);
                     if (ConsumeDuelPlaybackItem(execution, player, gameData, assetBalances, use, ref deltas))
                     {
                         (events ??= new()).Add(new SimulationEvent(eventAt, "auto-use.activated",
                             $"自动使用 {sustainedItem.Name}，可生效 {sustainedConsumable.DurationSeconds:0.######} 秒。",
-                            null, new Dictionary<ItemId, double> { [sustainedItem.Id] = -1d }));
+                            null, duelEvent.ConsumableSaved ? null : new Dictionary<ItemId, double> { [sustainedItem.Id] = -1d }));
                     }
                 }
                 continue;
@@ -1968,10 +1968,10 @@ internal static class CombatActionRules
                 if (IsSelfActor(duelEvent))
                 {
                     var use = new DuelPlaybackItemUse(action.Id, instantItem, instantConsumable,
-                        eventAt.ToUnixTimeMilliseconds() / 1000d, endUnix);
+                        eventAt.ToUnixTimeMilliseconds() / 1000d, endUnix, duelEvent);
                     if (ConsumeDuelPlaybackItem(execution, player, gameData, assetBalances, use, ref deltas))
                         RecordDuelInstantItem(ref events, instantItem, instantConsumable, eventAt,
-                            totalStrikeDamage, anyStrikeHit, anyStrikeCrit);
+                            totalStrikeDamage, anyStrikeHit, anyStrikeCrit, duelEvent.ConsumableSaved);
                 }
                 else if (instantConsumable.Strike is not null)
                 {
@@ -2129,22 +2129,26 @@ internal static class CombatActionRules
     internal static bool TryApplyDuelPlaybackItem(IPlayerResourceContext player, GameDataCatalog gameData,
         AssetWallet? wallet, DuelPlaybackItemUse use, ref Dictionary<AssetKey, double>? deltas)
     {
-        var (actionId, item, consumable, eventUnix, endUnix) = use;
+        var (actionId, item, consumable, eventUnix, endUnix, frame) = use;
         var key = new AssetKey(item.Id);
         var available = (wallet?.Get(key) ?? 0d) + (deltas?.GetValueOrDefault(key) ?? 0d);
         if (available < 1d) return false;
-        AddDelta(deltas ??= new Dictionary<AssetKey, double>(), item.Id, -1d);
-        player.RecordStats(actionId, eventUnix, new PlayerStatsDelta { LostItem = item.Id, LostQuantity = 1 });
+        // 回放只兑现剧本已冻结的判定，群攻多帧共一次扣件；免耗仍须持有并写回时钟。
+        if (!frame.ConsumableSaved)
+        {
+            AddDelta(deltas ??= new Dictionary<AssetKey, double>(), item.Id, -1d);
+            player.RecordStats(actionId, eventUnix, new PlayerStatsDelta { LostItem = item.Id, LostQuantity = 1 });
+        }
         if (consumable.IsContinuous)
-            ApplyDuelSustainedSlot(player, gameData, item, consumable);
+            ApplyDuelSustainedSlot(player, gameData, item, consumable, frame.ConsumableEffectPoints);
         else
-            ApplyDuelInstantItemState(player, gameData, item, consumable, eventUnix, endUnix);
+            ApplyDuelInstantItemState(player, gameData, item, consumable, eventUnix, endUnix, frame);
         return true;
     }
 
     /// <summary>点亮持续消耗品对应的战斗自动使用槽位：优先选剩余时长归零的空闲槽，否则覆写首个匹配槽。</summary>
     private static void ApplyDuelSustainedSlot(IPlayerResourceContext player, GameDataCatalog gameData,
-        ItemDefinition item, ConsumableDefinition consumable)
+        ItemDefinition item, ConsumableDefinition consumable, double effectPoints)
     {
         var matchIndex = -1;
         for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
@@ -2158,7 +2162,7 @@ internal static class CombatActionRules
         {
             player.Settings.AutoUseSlots[matchIndex] = player.Settings.AutoUseSlots[matchIndex] with
             {
-                RemainingDurationSeconds = consumable.DurationSeconds
+                RemainingDurationSeconds = consumable.DurationSeconds, ConsumableEffectPoints = effectPoints
             };
             player.MarkDirty(PlayerSectionKind.Settings);
         }
@@ -2166,17 +2170,9 @@ internal static class CombatActionRules
 
     /// <summary>写入一次性消耗品冷却，并把持续时间超出回放窗口的战外 Buff 按最长过期时刻合并写回。</summary>
     private static void ApplyDuelInstantItemState(IPlayerResourceContext player, GameDataCatalog gameData,
-        ItemDefinition item, ConsumableDefinition consumable, double eventUnix, double endUnix)
+        ItemDefinition item, ConsumableDefinition consumable, double eventUnix, double endUnix, DuelScriptEvent frame)
     {
-        Dictionary<string, int>? traitLevels = null;
-        if (player.Progression.UnlockedTraits.Count > 0)
-        {
-            traitLevels = new Dictionary<string, int>(player.Progression.UnlockedTraits.Count, StringComparer.Ordinal);
-            foreach (var kv in player.Progression.UnlockedTraits)
-                traitLevels[kv.Key] = kv.Value.Level;
-        }
-        var effectiveCooldown = DeterministicCombatEngine.ResolveConsumableCooldownSeconds(
-            item, consumable, player.Progression.TraitIds, traitLevels);
+        var effectiveCooldown = frame.ConsumableCooldownSeconds ?? consumable.CooldownSeconds;
         var cooldownUntil = eventUnix + effectiveCooldown;
         var uniqueEffect = consumable.UniqueEffect;
         var settingsTouched = false;
@@ -2216,7 +2212,7 @@ internal static class CombatActionRules
         {
             foreach (var buff in buffsEl.EnumerateArray())
             {
-                var effects = BuffEffectParser.Parse(buff, 1.0);
+                var effects = BuffEffectParser.ParseSustained(buff, frame.ConsumableEffectPoints);
                 // 仅携带战外回复通道（WallClock）的消耗品 Buff 落入战外 Active 池；纯战斗符咒 Buff（CombatClock）不污染战外墙钟。
                 if (BuffEffectRegistry.ResolveClockScope(buff, effects) != BuffClockScope.WallClock)
                     continue;
@@ -2245,7 +2241,7 @@ internal static class CombatActionRules
     }
 
     private static void RecordDuelInstantItem(ref SimulationEventTail? events, ItemDefinition item,
-        ConsumableDefinition consumable, DateTimeOffset eventAt, double totalStrikeDamage, bool anyStrikeHit, bool anyStrikeCrit)
+        ConsumableDefinition consumable, DateTimeOffset eventAt, double totalStrikeDamage, bool anyStrikeHit, bool anyStrikeCrit, bool saved)
     {
         events ??= new SimulationEventTail();
         var hasDirectStrikeDamage = consumable.Strike is { } st
@@ -2257,7 +2253,7 @@ internal static class CombatActionRules
                 : $"自动使用 {item.Name}，被目标闪避。"
             : $"自动使用 {item.Name}。";
         events.Add(new SimulationEvent(eventAt, "auto-use.activated", logText,
-            null, new Dictionary<ItemId, double> { [item.Id] = -1d }));
+            null, saved ? null : new Dictionary<ItemId, double> { [item.Id] = -1d }));
     }
 
     /// <summary>
@@ -2943,14 +2939,22 @@ internal static class CombatActionRules
             var available = (assetBalances?.Get(new AssetKey(itemId)) ?? 0d)
                 + (deltas?.GetValueOrDefault(new AssetKey(itemId)) ?? 0d);
             if (available < 1d) continue;
-            AddDelta(deltas ??= new Dictionary<AssetKey, double>(), itemId, -1d);
-            player.RecordStats(actionInstanceId, atUnix, new PlayerStatsDelta { LostItem = itemId, LostQuantity = 1 });
-            player.Settings.AutoUseSlots[index] = slot with { RemainingDurationSeconds = consumable.DurationSeconds };
+            var saved = CombatConsumables.Saved(battle, battle.Player, slot.SlotIndex, itemId.Value);
+            if (!saved)
+            {
+                AddDelta(deltas ??= new Dictionary<AssetKey, double>(), itemId, -1d);
+                player.RecordStats(actionInstanceId, atUnix, new PlayerStatsDelta { LostItem = itemId, LostQuantity = 1 });
+            }
+            player.Settings.AutoUseSlots[index] = slot with
+            {
+                RemainingDurationSeconds = consumable.DurationSeconds,
+                ConsumableEffectPoints = battle.Player.Stats.ConsumableEffectPoints
+            };
             player.MarkDirty(PlayerSectionKind.Settings);
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(at,
                 "auto-use.activated", $"自动使用 {item.Name}，可生效 {consumable.DurationSeconds:0.######} 秒。",
-                null, new Dictionary<ItemId, double> { [itemId] = -1d }));
+                null, saved ? null : new Dictionary<ItemId, double> { [itemId] = -1d }));
             recharged = true;
         }
         return recharged;
@@ -2991,8 +2995,12 @@ internal static class CombatActionRules
         bool? ExplicitTeamWide,
         string Name,
         IReadOnlyList<BuffEffect>? Effects,
-        BuffClockScope ClockScope)
+        BuffClockScope ClockScope,
+        JsonElement RawBuff)
     {
+        public IReadOnlyList<BuffEffect>? ResolveEffects(double points)
+            => points == 0 ? Effects : BuffEffectParser.ParseSustained(RawBuff, points);
+
         public bool IsTeamWide => BaseTeamWide && (ExplicitTeamWide ?? true);
     }
 
@@ -3037,7 +3045,7 @@ internal static class CombatActionRules
                 var scope = BuffEffectRegistry.ResolveClockScope(buff, effects);
                 if (scope == BuffClockScope.WallClock) isWallClock = true;
                 cache.AllBuffIds.Add(buffId);
-                (list ??= []).Add(new SustainedCombatBuffSpec(buffId, baseTeamWide, explicitTeamWide, name, effects, scope));
+                (list ??= []).Add(new SustainedCombatBuffSpec(buffId, baseTeamWide, explicitTeamWide, name, effects, scope, buff));
             }
 
             if (isWallClock)
@@ -3077,7 +3085,7 @@ internal static class CombatActionRules
             for (var k = 0; k < specs.Length; k++)
             {
                 var spec = specs[k];
-                if (spec.ClockScope != BuffClockScope.WallClock || spec.Effects is not { Count: > 0 } effects)
+                if (spec.ClockScope != BuffClockScope.WallClock || spec.ResolveEffects(slot.ConsumableEffectPoints) is not { Count: > 0 } effects)
                     continue;
                 seenBuffs ??= new HashSet<string>(StringComparer.Ordinal);
                 if (!seenBuffs.Add(spec.BuffId)) continue;
@@ -3153,7 +3161,7 @@ internal static class CombatActionRules
             return;
         }
 
-        var desired = new Dictionary<(int UnitIndex, string BuffId), (SustainedCombatBuffSpec Spec, double ExpiresAt)>(slots.Count);
+        var desired = new Dictionary<(int UnitIndex, string BuffId), (SustainedCombatBuffSpec Spec, double ExpiresAt, double EffectPoints)>(slots.Count);
         for (var index = 0; index < slots.Count; index++)
         {
             if (!TryGetCombatSustainedSlot(player, gameData, index, out var slot, out var item, out _)
@@ -3175,7 +3183,7 @@ internal static class CombatActionRules
                     if (!teamWide && !ReferenceEquals(unit, battle.Player)) continue;
                     var key = (u, spec.BuffId);
                     if (!desired.TryGetValue(key, out var prev) || expiresAt >= prev.ExpiresAt)
-                        desired[key] = (spec, prev.Spec.BuffId is null ? expiresAt : Math.Max(prev.ExpiresAt, expiresAt));
+                        desired[key] = (spec, expiresAt, slot.ConsumableEffectPoints);
                 }
             }
         }
@@ -3195,7 +3203,7 @@ internal static class CombatActionRules
                 else if (Math.Abs(existing.ExpiresAtSeconds - target.ExpiresAt) > 1e-9)
                 {
                     CombatBuffTags.Set(battle, unit, new CombatBuffState(target.Spec.BuffId,
-                        target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.Effects), entryOwner);
+                        target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.ResolveEffects(target.EffectPoints)), entryOwner);
                 }
             }
         }
@@ -3217,7 +3225,7 @@ internal static class CombatActionRules
             if (existing is null || (!existing.ResetOnWave && target.ExpiresAt > existing.ExpiresAtSeconds))
             {
                 CombatBuffTags.Set(battle, unit, new CombatBuffState(key.BuffId,
-                    target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.Effects), entryOwner);
+                    target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.ResolveEffects(target.EffectPoints)), entryOwner);
             }
         }
     }
@@ -3241,7 +3249,8 @@ internal static class CombatActionRules
             var remaining = slot.RemainingDurationSeconds - consumedBattleSeconds;
             // 亚 tick（<= 1e-7s = 100ns）尾差无法被 DateTimeOffset 推进，直接归零触发耗尽与续用，避免 0-tick 死循环。
             if (remaining <= 1e-7) remaining = 0d;
-            var updated = slot with { RemainingDurationSeconds = remaining };
+            var updated = slot with { RemainingDurationSeconds = remaining,
+                ConsumableEffectPoints = remaining > 0 ? slot.ConsumableEffectPoints : 0 };
             player.Settings.AutoUseSlots[index] = updated;
             player.MarkDirty(PlayerSectionKind.Settings);
             if (remaining > 0) continue;

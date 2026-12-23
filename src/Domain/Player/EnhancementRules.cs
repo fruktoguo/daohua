@@ -513,17 +513,19 @@ public static class EnhancementRules
             if (!string.Equals(slot.ActionType, Domain.GameData.AutoUseBar.Enhancement, StringComparison.OrdinalIgnoreCase)) continue;
             if (!gameData.Items.TryGetValue(new ItemId(slot.ItemId), out var item) || item.Consumable is null) continue;
             if (item.Consumable.EnhancementSuccessBonus <= 0) continue;
+            // 同类辅料仍按原强度择优，只放大获胜槽位在使用时定格的加成。
+            var effectiveBonus = item.Consumable.EnhancementSuccessBonus * (1 + slot.ConsumableEffectPoints / 100);
             if (item.Consumable.UniqueEffect != ConsumableUniqueEffect.None)
             {
                 uniqueWinners ??= [];
                 var rank = (item.Level, item.Tier, item.Consumable.EnhancementSuccessBonus);
                 if (!uniqueWinners.TryGetValue(item.Consumable.UniqueEffect, out var current)
                     || rank.CompareTo(current.Rank) > 0)
-                    uniqueWinners[item.Consumable.UniqueEffect] = (rank, item.Consumable.EnhancementSuccessBonus);
+                    uniqueWinners[item.Consumable.UniqueEffect] = (rank, effectiveBonus);
             }
             else
             {
-                bonus += item.Consumable.EnhancementSuccessBonus;
+                bonus += effectiveBonus;
             }
         }
         if (uniqueWinners is not null)

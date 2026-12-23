@@ -64,7 +64,8 @@ test('marketSort: 一级品类与二级子品类权重判定自洽', () => {
   assert.equal(getSubCategoryOrder('equipment', 'armor'), 4)
   assert.equal(getSubCategoryOrder('equipment', 'legs'), 5)
   assert.equal(getSubCategoryOrder('equipment', 'ring'), 6)
-  assert.equal(getSubCategoryOrder('equipment', 'tool'), 7)
+  assert.equal(getSubCategoryOrder('equipment', 'qiwu'), 7)
+  assert.equal(getSubCategoryOrder('equipment', 'tool'), 8)
 
   // 4. 材料细分排序权重
   assert.equal(getSubCategoryOrder('material', 'herb'), 1)

@@ -124,17 +124,15 @@ public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterCompone
                         e.WorkingWallet.Apply(delta);
                         e.Request.AddAsset(delta);
                     }
-                    e.Changed = true;
-                    e.Versions.MarkRequestChanged(true);
                 }
                 if (recharged)
                     progressed = true;
             }
             // 首趟且持续槽未注入新状态时按边界事实增量唤醒；级联自身变化只在后续全量复查时可见。
             var spent = ActionExecutionRules.ActivateInstantConsumables(e.Player, e.Catalog,
-                e.WorkingWallet, work.At, e.Core.EventTail ??= new(), liveState: encounter,
+                e.WorkingWallet, work.At, e.Core.EventTail ??= new(), out var activated, liveState: encounter,
                 wakeDelta: pass == 0 && !progressed ? work.WakeDelta : null);
-            if (spent.Count > 0)
+            if (progressed || activated)
             {
                 foreach (var delta in spent)
                 {
@@ -145,7 +143,7 @@ public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterCompone
                 e.Changed = true;
                 e.Versions.MarkRequestChanged(true);
             }
-            if (!progressed && spent.Count == 0) break;
+            else break;
         }
         context.PhaseConsumed = true;
     }

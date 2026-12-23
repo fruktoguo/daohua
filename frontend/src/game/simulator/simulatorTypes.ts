@@ -8,7 +8,7 @@ export interface SimulatorCombatSkillCooldownDto { abilityId: string; remainingS
 export interface SimulatorCombatSkillsDto { cooldowns: SimulatorCombatSkillCooldownDto[]; castingAbilityId: string | null; castRemainingSeconds: number; castCount: number }
 export interface SimulatorCombatBuffCarryDto { buffId: string; remainingSeconds: number; stacks: number; name: string; missingHitpointsPerStack: number; effects?: SimulatorBuffEffectDto[]; statRatios?: Record<string, number> }
 export interface SimulatorActiveBuffDto { buffId: string; expiresAtUnixSeconds: number; stacks: number; name: string; sourceItemId: string | null; effects?: SimulatorBuffEffectDto[]; statRatios?: Record<string, number> }
-export interface SimulatorAutoUseSlotDto { actionType: string; slotIndex: number; itemId: string | null; quantity: number; enabled: boolean; remainingDurationSeconds: number; cooldownUntilUnixSeconds: number; group: string }
+export interface SimulatorAutoUseSlotDto { actionType: string; slotIndex: number; itemId: string | null; quantity: number; enabled: boolean; remainingDurationSeconds: number; consumableEffectPoints?: number; cooldownUntilUnixSeconds: number; group: string }
 export interface SimulatorAssetDto { itemId: string; variant: string; quantity: number }
 export interface SimulatorProfileDto {
   fabao: import('../fabaoTypes').FabaoConfig

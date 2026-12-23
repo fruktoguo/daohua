@@ -295,6 +295,7 @@ export function resolveAttributesCore(
   for (const eqId of equippedItemIds) {
     const item = catalog.rawEquipments.get(eqId);
     if (!item) continue;
+    if (item.slot === 'qiwu' && level < Number(item.level)) continue;
     let enhancement = 0;
     for (const slot of equipmentSlots) {
       if (slot.itemId === eqId) {
@@ -554,6 +555,9 @@ export function resolveAttributesCore(
     attackSpeedPoints: P('attackSpeedPoints'),
     actionSpeedPoints: P('actionSpeedPoints'),
     searchSpeedPoints: P('searchSpeedPoints'),
+    consumableCooldownReductionPoints: P('consumableCooldownReductionPoints'),
+    consumableEffectPoints: P('consumableEffectPoints'),
+    consumableSavePoints: P('consumableSavePoints'),
     cooldownReductionPoints: P('cooldownReductionPoints'),
     dropBonusPoints: P('dropBonusPoints'),
     cultivationExpBonusPoints: P('cultivationExpBonusPoints'),
@@ -605,6 +609,9 @@ export function playerAttributesToCombatantStats(
       skillBonusPoints: attrs.skillBonusPoints,
       talismanDamageBonusPoints: attrs.talismanDamageBonusPoints,
       formationDamageBonusPoints: attrs.formationDamageBonusPoints,
+      consumableCooldownReductionPoints: attrs.consumableCooldownReductionPoints,
+      consumableEffectPoints: attrs.consumableEffectPoints,
+      consumableSavePoints: attrs.consumableSavePoints,
       physicalDamageReductionPoints: attrs.physicalDamageReductionPoints,
       spellDamageReductionPoints: attrs.spellDamageReductionPoints,
       metalDamageReductionPoints: attrs.metalDamageReductionPoints,
@@ -752,6 +759,7 @@ function autoUseSlotFromDto(
     quantity: dto.quantity,
     enabled: dto.enabled,
     remainingDurationSeconds: dto.remainingDurationSeconds,
+    consumableEffectPoints: dto.consumableEffectPoints ?? 0,
     cooldownUntilUnixSeconds: targetAtUnixSeconds + Math.max(0, remainingCooldown),
     group: dto.group,
   };

@@ -95,6 +95,14 @@ public sealed record DuelScriptEvent(
     double AttackerShieldAfter = 0,
     double TargetShieldAfter = 0)
 {
+    /// <summary>消耗品使用帧冻结判定结果；回放不得二次抽签或重新读取配装。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ConsumableSaved { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ConsumableEffectPoints { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ConsumableCooldownSeconds { get; init; }
+
     /// <summary>动作排定时的总时长（秒）；0 为衍生事件，null 为未记录。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? ActionDurationSeconds { get; init; }
@@ -392,7 +400,8 @@ public sealed record DuelConsumableSlotSnapshot(
     string Group,
     string ItemId,
     double InitialCooldownRemainingSeconds,
-    double InitialSustainedRemainingSeconds);
+    double InitialSustainedRemainingSeconds,
+    double ConsumableEffectPoints = 0);
 
 /// <summary>斗法剧本推演输入：一方开战瞬间的镜像快照（属性/技能/装备/暂存物/战斗消耗品在撮合时冻结）。</summary>
 public sealed record DuelCombatant(

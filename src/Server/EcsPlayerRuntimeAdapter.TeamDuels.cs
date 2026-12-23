@@ -94,7 +94,7 @@ public sealed partial class EcsPlayerRuntimeAdapter
                     && loadout.ConsumableSlots?.Any(slot => slot.Group == row.Group && slot.SlotIndex == row.SlotIndex
                         && slot.ItemId == row.ItemId) == true)
                 .Select(row => new DuelConsumableSlotSnapshot(row.SlotIndex, row.Group, row.ItemId,
-                    Math.Max(0, row.CooldownUntilUnixSeconds - now), row.SustainedRemainingSeconds)).ToArray();
+                    Math.Max(0, row.CooldownUntilUnixSeconds - now), row.SustainedRemainingSeconds, row.ConsumableEffectPoints)).ToArray();
             var inventory = balances.Where(row => row.PlayerId == playerId)
                 .GroupBy(row => row.AssetId, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.Sum(row => row.Quantity), StringComparer.Ordinal);

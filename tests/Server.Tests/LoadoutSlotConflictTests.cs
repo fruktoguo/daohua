@@ -47,6 +47,24 @@ public sealed class LoadoutSlotConflictTests
         return doc.RootElement.Clone();
     }
 
+    [Fact]
+    public void 奇物练气解锁且不同路线不能叠穿()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var (player, wallet) = CreateOwner(catalog);
+        const string leaf = "equipment.qiwu-chengfengzhuye";
+        const string shuttle = "equipment.qiwu-chiyufeisuo";
+        foreach (var id in new[] { leaf, shuttle })
+            wallet.Credit(new AssetKey(new ItemId(id)), 1, "奇物穿戴");
+        player.Progression.RealmLevel = 18;
+        Assert.Throws<DomainException>(() => LoadoutCommand.Apply(Payload(leaf), player, wallet, catalog));
+        player.Progression.RealmLevel = 19;
+        LoadoutCommand.Apply(Payload(leaf), player, wallet, catalog);
+        Assert.Throws<DomainException>(() => LoadoutCommand.Apply(Payload(leaf, shuttle), player, wallet, catalog));
+        Assert.Equal(leaf, Assert.Single(player.Loadout.Equipment).ItemId);
+        Assert.Equal(6, player.CaptureActionParticipantSnapshot(catalog).SearchSpeedPoints);
+    }
+
     /// <summary>单手武器与副手同时装配合法，二者分属不同槽位。</summary>
     [Fact]
     public void SingleHandWeaponAndOffHandCoexist()

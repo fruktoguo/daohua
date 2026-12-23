@@ -392,12 +392,13 @@ public static class DeterministicCombatEngine
             + strike.SpellAttackRatio * casterStats.SpellAttack
             + strike.PhysicalAttackRatio * casterStats.AttackPower
             + strike.FlatDamage;
+        basePower *= CombatConsumables.Multiplier(casterStats.ConsumableEffectPoints);
         if (!string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal))
             return basePower;
         return basePower * PercentValue.Multiplier(casterStats.TalismanDamageBonusPoints, PercentCurveMode.Linear);
     }
 
-    /// <summary>计算怒焰符类即时消耗品施加的燃烧层数（受符箓伤害增幅 Linear 放大并向下取整，保底 1 层）。</summary>
+    /// <summary>怒焰符按符箓伤害与奇物增效两乘区计算燃烧层数，最终向下取整，保底 1 层。</summary>
     internal static double ResolveConsumableRanhunStacks(
         Domain.GameData.ItemDefinition item,
         Domain.GameData.ConsumableStrike strike,
@@ -407,22 +408,25 @@ public static class DeterministicCombatEngine
         var rawStacks = Math.Max(0, casterStats.SpellAttack) * strike.RanhunSpellAttackRatio + strike.RanhunBaseStacks;
         if (string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal))
             rawStacks *= PercentValue.Multiplier(casterStats.TalismanDamageBonusPoints, PercentCurveMode.Linear);
+        rawStacks *= CombatConsumables.Multiplier(casterStats.ConsumableEffectPoints);
         return Math.Max(1, Math.Floor(rawStacks + 1e-9));
     }
 
-    /// <summary>计算消耗品实际冷却秒数（归属符箓时叠加「符法·疾」冷却加速 NonLinear 曲线）。</summary>
+    /// <summary>符箓先结算「符法·疾」，所有消耗品再按独立的奇物回转点数缩短冷却。</summary>
     internal static double ResolveConsumableCooldownSeconds(
         Domain.GameData.ItemDefinition item,
         Domain.GameData.ConsumableDefinition consumable,
         IReadOnlyList<string>? traits,
-        IReadOnlyDictionary<string, int>? traitLevels = null)
+        IReadOnlyDictionary<string, int>? traitLevels = null,
+        double cooldownPoints = 0)
     {
-        if (!string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal))
-            return consumable.CooldownSeconds;
-        var speedPoints = CombatTraitRules.TalismanCooldownSpeedPoints(traits, traitLevels);
-        return speedPoints != 0
-            ? consumable.CooldownSeconds * PercentValue.Multiplier(speedPoints, PercentCurveMode.NonLinear)
-            : consumable.CooldownSeconds;
+        var seconds = consumable.CooldownSeconds;
+        if (string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal))
+        {
+            var speedPoints = CombatTraitRules.TalismanCooldownSpeedPoints(traits, traitLevels);
+            seconds *= PercentValue.Multiplier(speedPoints, PercentCurveMode.NonLinear);
+        }
+        return seconds * PercentValue.Multiplier(cooldownPoints, PercentCurveMode.NonLinear);
     }
 
     /// <summary>计算消耗品实际灵力消耗（归属符箓且携带「符法·疾」时灵力消耗提升 300% 即 ×4.0）。</summary>

@@ -12,7 +12,7 @@ public interface IConsumeDuelPlaybackItem : ISystemTag;
 public interface IFinishDuelPlayback : ISystemTag;
 
 internal readonly record struct DuelPlaybackItemUse(Guid ActionId, ItemDefinition Item, ConsumableDefinition Consumable,
-    double AtUnix, double WindowEndUnix);
+    double AtUnix, double WindowEndUnix, DuelScriptEvent Frame);
 internal readonly record struct DuelPlaybackEnd(IPlayerActionState Action, CombatEncounterDefinition Encounter,
     long Seed, DuelPlaybackState Playback, double AtUnix, IReadOnlyList<CombatEvent>? RecentEvents);
 
@@ -20,7 +20,7 @@ internal readonly record struct DuelPlaybackEnd(IPlayerActionState Action, Comba
 [SystemOrder(100)]
 public sealed class DuelPlaybackItemConsumptionSystem : YuoSystem<EcsActionExecutionComponent>, IConsumeDuelPlaybackItem
 {
-    /// <summary>执行本次斗法回放物品帧的真实库存扣减与冷却写入，并返回是否扣件成功。</summary>
+    /// <summary>执行本次斗法回放物品帧的真实库存扣减与冷却写入，并返回是否使用成功。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         var applied = CombatActionRules.TryApplyDuelPlaybackItem(execution.Player, execution.Catalog,

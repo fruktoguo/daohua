@@ -14,7 +14,7 @@ import {
   type GameDataCatalog,
 } from './catalog.ts'
 import { summonName } from './fabaoCombat.ts'
-import { decideInitialActions } from './combatEngine.ts'
+import { combatConsumableSaved, decideInitialActions } from './combatEngine.ts'
 import {
   CombatEncounterState,
   CombatOutcome,
@@ -67,7 +67,7 @@ import {
   dungeonTotalRewardMultiplier,
   isAttackConversionBuff,
   mergeBuffExpiry,
-  parseBuffEffects,
+  parseConsumableEffects,
   percentMultiplier,
   trueFightBonusPoints,
   type BuffEffect,
@@ -715,11 +715,15 @@ export function rechargeCombatSustainedSlots(
     const available =
       (wallet ? wallet.get(item.id, '') : 0) + (deltas.get(`${item.id}\0`) ?? 0)
     if (available < 1) continue
-    addAssetDeltaMap(deltas, item.id, -1)
-    player.recordStats(atUnix, { lostItem: item.id, lostQuantity: 1 })
+    const saved = combatConsumableSaved(battle, battle.player, slot.slotIndex, item.id)
+    if (!saved) {
+      addAssetDeltaMap(deltas, item.id, -1)
+      player.recordStats(atUnix, { lostItem: item.id, lostQuantity: 1 })
+    }
     player.state.autoUseSlots[index] = {
       ...slot,
       remainingDurationSeconds: consumable.durationSeconds,
+      consumableEffectPoints: battle.player.stats.consumableEffectPoints,
     }
     player.markDirty(PlayerSectionKind.Settings)
     events.add({
@@ -727,7 +731,7 @@ export function rechargeCombatSustainedSlots(
       code: 'auto-use.activated',
       message: `自动使用 ${item.name}，可生效 ${formatTrimmedFixed(consumable.durationSeconds, 6)} 秒。`,
       actionId: null,
-      itemDeltas: { [item.id]: -1 },
+      itemDeltas: saved ? null : { [item.id]: -1 },
     })
     recharged = true
   }
@@ -798,7 +802,7 @@ export function injectSustainedCombatBuffs(
     for (const buff of rawBuffs) {
       const teamWide = baseTeamWide && buff.teamWide !== false
       const buffId = String(buff.buffId)
-      const effects = parseBuffEffects(buff, 1.0)
+      const effects = parseConsumableEffects(buff, slot.consumableEffectPoints, true)
       const name = typeof buff.name === 'string' ? buff.name : buffId
       for (let u = 0; u < battle.playerAllies.length; u++) {
         const unit = battle.playerAllies[u]
@@ -840,7 +844,7 @@ export function drainCombatSustainedSlots(
     if (slot.remainingDurationSeconds <= 0) continue
     let remaining = slot.remainingDurationSeconds - seconds
     if (preparing) {
-      const buffs = recoveryBuffs(catalog, item.id)
+      const buffs = recoveryBuffs(catalog, item.id, slot.consumableEffectPoints)
       if (!buffs.length) continue
       // 同刻先回复再耗尽；早于窗口末端耗尽的效果不计入该跳。
       if (remaining >= -1e-7) {
@@ -853,6 +857,7 @@ export function drainCombatSustainedSlots(
     player.state.autoUseSlots[index] = {
       ...slot,
       remainingDurationSeconds: remaining,
+      consumableEffectPoints: remaining > 0 ? slot.consumableEffectPoints : 0,
     }
     player.markDirty(PlayerSectionKind.Settings)
     if (remaining > 0) continue

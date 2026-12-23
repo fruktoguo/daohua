@@ -624,6 +624,7 @@ export function applyLoadoutPresetToSimulatorProfile(
       quantity,
       enabled,
       remainingDurationSeconds,
+      consumableEffectPoints: remainingDurationSeconds > 0 ? prevCombatSlotsByKey.get(`${group}:${slotIndex}`)?.consumableEffectPoints ?? 0 : 0,
       cooldownUntilUnixSeconds,
     })
     return true

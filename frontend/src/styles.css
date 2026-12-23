@@ -3143,7 +3143,7 @@ input[type="checkbox"] {
 }
 .equipment-slot-share-btn {
   position: absolute;
-  top: 2px;
+  bottom: 2px;
   right: 2px;
   z-index: 2;
   display: flex;
@@ -8699,6 +8699,7 @@ input[type="checkbox"] {
 }
 
 .equipment-slot-anchor {
+  position: relative;
   display: block;
   width: var(--item-slot-size, 64px);
   height: var(--item-slot-size, 64px);

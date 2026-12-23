@@ -206,6 +206,7 @@ function autoUseSlotToDto(slot: AutoUseSlotState): SimulatorAutoUseSlotDto {
     quantity: slot.quantity,
     enabled: slot.enabled,
     remainingDurationSeconds: slot.remainingDurationSeconds,
+    consumableEffectPoints: slot.consumableEffectPoints ?? 0,
     cooldownUntilUnixSeconds: slot.cooldownUntilUnixSeconds,
     group: slot.group,
   }

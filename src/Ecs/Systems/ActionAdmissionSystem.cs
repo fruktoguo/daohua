@@ -567,7 +567,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         }
         try
         {
-            var travelSpeed = WorldTravelRules.SpeedMultiplier(player.Progression.RealmLevel);
+            var travelSpeed = WorldTravelRules.SpeedMultiplier(player, gameData);
             plan = worldGraph.PlanFromPosition(player.World.EdgeId, player.World.EdgeProgress,
                 player.World.EffectiveWorldNodeId, anchor, travelSpeed);
         }

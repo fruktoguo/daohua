@@ -76,7 +76,7 @@ internal static partial class ActionExecutionRules
         => Domain.Simulation.TimedActionDurationRules.Calculate(player, action, definition, gameData, assets, deltas);
 
     /// <summary>本轮开始前补充持续用品并解析收益倍率；调用方已完成地点和材料准入。</summary>
-    public static double PrepareTimedAction(IPlayerActionContext player, IPlayerActionState action,
+    public static double PrepareTimedAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ActionMutationBatch mutations)
         => PrepareTimedActionCore(player, action, definition,
@@ -84,7 +84,7 @@ internal static partial class ActionExecutionRules
             ref mutations.Deltas, ref mutations.EventTail);
 
     /// <summary>执行计时行动轮前准备核心：锁定本轮技艺特质、补充持续消耗品并乘入修炼灵脉与节点建筑产出倍率。</summary>
-    internal static double PrepareTimedActionCore(IPlayerActionContext player, IPlayerActionState action,
+    internal static double PrepareTimedActionCore(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, bool isActionStart, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
     {
@@ -99,7 +99,7 @@ internal static partial class ActionExecutionRules
             player.MarkDirty(PlayerSectionKind.ActionQueue);
         }
         var multiplier = PrepareSustainedAutoUse(player, definition, isActionStart, gameData,
-            assets, at, action.Id, ref deltas, ref events);
+            assets, at, action, ref deltas, ref events);
         if (definition.Kind == ActionKind.Cultivation && gameData is not null)
             multiplier *= CultivationMultiplier(gameData, player.World.EffectiveWorldNodeId);
         multiplier *= 1 + player.World.EffectiveNodeBuildingEffects.OutputRatioFor(definition.Kind);
@@ -576,13 +576,13 @@ internal static partial class ActionExecutionRules
 
     /// <summary>在行动开轮时为匹配栏域的空持续槽自动扣件充能，并累乘所有存续持续消耗品的产出倍率。</summary>
     internal static double PrepareSustainedAutoUse(
-        IPlayerActionContext player,
+        IPlayerResourceContext player,
         ActionDefinition definition,
         bool isActionStart,
         GameDataCatalog? gameData,
         AssetWallet? assetBalances,
         DateTimeOffset at,
-        Guid actionInstanceId,
+        IPlayerActionState action,
         ref Dictionary<AssetKey, double>? deltas,
         ref SimulationEventTail? events)
     {
@@ -606,11 +606,15 @@ internal static partial class ActionExecutionRules
                 if (deltas is not null && deltas.TryGetValue(new AssetKey(item.Id), out var pendingDelta)) available += pendingDelta;
                 if (available + 1e-12 >= 1d)
                 {
-                    AddDelta(deltas ??= new Dictionary<AssetKey, double>(), new AssetKey(item.Id), -1d);
-                    // 自动消耗品扣件计入「失去」物品。
-                    player.RecordStats(actionInstanceId, at.ToUnixTimeMilliseconds() / 1000d,
-                        new PlayerStatsDelta { LostItem = item.Id, LostQuantity = 1 });
-                    slot = slot with { RemainingDurationSeconds = consumable.DurationSeconds };
+                    var qiwu = QiwuRules.Resolve(player, gameData);
+                    var saved = SavesConsumable(action.Id, item.Id, slot.SlotIndex, action.CompletedRepeats, qiwu.ConsumableSavePoints);
+                    if (!saved)
+                    {
+                        AddDelta(deltas ??= new Dictionary<AssetKey, double>(), new AssetKey(item.Id), -1d);
+                        player.RecordStats(action.Id, at.ToUnixTimeMilliseconds() / 1000d,
+                            new PlayerStatsDelta { LostItem = item.Id, LostQuantity = 1 });
+                    }
+                    slot = slot with { RemainingDurationSeconds = consumable.DurationSeconds, ConsumableEffectPoints = qiwu.ConsumableEffectPoints };
                     player.Settings.AutoUseSlots[i] = slot;
                     player.MarkDirty(PlayerSectionKind.Settings);
                     events ??= new SimulationEventTail();
@@ -619,12 +623,12 @@ internal static partial class ActionExecutionRules
                         "auto-use.activated",
                         $"自动使用 {item.Name}，可生效 {consumable.DurationSeconds:0.######} 秒。",
                         definition.Id,
-                        new Dictionary<ItemId, double> { [item.Id] = -1d }));
+                        saved ? null : new Dictionary<ItemId, double> { [item.Id] = -1d }));
                 }
             }
             if (slot.RemainingDurationSeconds <= 0) continue;
             var itemMultiplier = consumable.GetMultiplier(definition.Kind);
-            multiplier *= itemMultiplier;
+            multiplier *= itemMultiplier + Math.Max(0, itemMultiplier - 1) * slot.ConsumableEffectPoints / 100;
             if (!double.IsFinite(multiplier) || multiplier <= 0)
                 throw new DomainException(DomainErrorCode.InvariantViolation, "持续消耗品倍率无效。");
         }
@@ -649,7 +653,7 @@ internal static partial class ActionExecutionRules
                 || slot.RemainingDurationSeconds <= 0)
                 continue;
             var remaining = Math.Max(0d, slot.RemainingDurationSeconds - consumedSeconds);
-            var updated = slot with { RemainingDurationSeconds = remaining };
+            var updated = slot with { RemainingDurationSeconds = remaining, ConsumableEffectPoints = remaining > 0 ? slot.ConsumableEffectPoints : 0 };
             player.Settings.AutoUseSlots[i] = updated;
             player.MarkDirty(PlayerSectionKind.Settings);
             if (remaining > 0) continue;

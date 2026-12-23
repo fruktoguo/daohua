@@ -180,7 +180,8 @@ public static class CombatTriggerMath
 
             // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大耗蓝代价。
             var rawDamage = (ally.EffectiveStats.SpellAttack * 0.5 + 10)
-                * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
+                * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
+                * CombatConsumables.FormationMultiplier(ally, "formation.tianlei");
             var strikeElement = FabaoCombat.ResolveElement(ally, CombatElement.Wood);
             var strikeStats = ally.EffectiveStats with
             {
@@ -235,7 +236,8 @@ public static class CombatTriggerMath
 
             // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大自损气血代价，吸血按最终实伤自然联动。
             var rawDamage = (ally.Stats.MaxHitpoints * 0.10)
-                * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
+                * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
+                * CombatConsumables.FormationMultiplier(ally, "formation.xuesha");
             var strikeElement = FabaoCombat.ResolveElement(ally, CombatElement.None);
             var strikeStats = ally.EffectiveStats with
             {
@@ -333,7 +335,8 @@ public static class CombatTriggerMath
                 defender.LastZhenyueTriggerAtSeconds = context.AtSeconds;
                 var eff = defender.EffectiveStats;
                 var rawDamage = (eff.Defense * 0.60 + eff.MagicResistance * 0.40)
-                    * PercentValue.Multiplier(defender.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear);
+                    * PercentValue.Multiplier(defender.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
+                    * CombatConsumables.FormationMultiplier(defender, "formation.zhenyue");
                 if (rawDamage > 0)
                 {
                     var strikeElement = FabaoCombat.ResolveElement(defender, CombatElement.Earth);

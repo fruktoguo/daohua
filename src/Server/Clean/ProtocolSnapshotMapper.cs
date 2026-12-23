@@ -1247,7 +1247,7 @@ public static class ProtocolSnapshotMapper
                 foreach (var buff in buffs.EnumerateArray())
                 {
                     var buffId = buff.GetProperty("buffId").GetString()!;
-                    var effects = Domain.Combat.BuffEffectParser.Parse(buff, 1.0);
+                    var effects = Domain.Combat.BuffEffectParser.ParseSustained(buff, slot.ConsumableEffectPoints);
                     var buffName = buff.TryGetProperty("name", out var nameEl) && nameEl.ValueKind == System.Text.Json.JsonValueKind.String
                         ? nameEl.GetString()
                         : null;

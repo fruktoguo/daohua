@@ -21,6 +21,7 @@ import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { autoUseBarFor, findEquipmentInCatalog, findItemInCatalog, isGanwuCostAction, resolveWorldLocationName } from './ids'
 import { getT } from '../i18n'
 import { linggenTechniqueSpeedRatio } from './linggenCalculations'
+import { resolveQiwu, sustainedEffectScale } from './qiwu.ts'
 import { hasActiveSustainedEffect } from './sustainedConsumables'
 
 /**
@@ -224,6 +225,8 @@ interface CalculateActionParams {
   /** 装备目录（techniqueBonus 加成块的查询来源；缺省按无工具加成计） */
   equipmentCatalog?: readonly {
     equipmentId: string
+    flatStats?: Record<string, number>
+    level?: number
     name?: string
     slot?: string
     techniqueBonus?: { technique: string; speedRatio: number; enhancementSuccessBonus?: number } | null
@@ -371,6 +374,7 @@ export function calculateActionYieldPreview({
   const actionBar = autoUseBarFor(action)
   const slotsForType = actionBar ? (autoUseSlots?.[actionBar] ?? []) : []
   const reservedStock = new Map<string, number>()
+  const { consumableEffectPoints } = resolveQiwu(combat?.equipment, equipmentCatalog, stats?.realmLevel ?? 1)
   const activeSustainedSlots: Array<{ slot: AutoUseSlot; itemDef: ItemDefinition }> = []
   for (const slot of slotsForType) {
     if (!slot || !slot.enabled || !slot.itemId) continue
@@ -389,7 +393,7 @@ export function calculateActionYieldPreview({
     activeSustainedSlots.push({ slot, itemDef })
   }
 
-  for (const { itemDef } of activeSustainedSlots) {
+  for (const { slot, itemDef } of activeSustainedSlots) {
     let itemMult = 1.0
     if (actionType === 'cultivation' && itemDef.cultivationMultiplier && itemDef.cultivationMultiplier > 0) {
       itemMult = itemDef.cultivationMultiplier
@@ -399,8 +403,9 @@ export function calculateActionYieldPreview({
       itemMult = itemDef.alchemyMultiplier
     }
     if (itemMult !== 1.0) {
+      if (itemMult > 1) itemMult = 1 + (itemMult - 1) * sustainedEffectScale(slot, consumableEffectPoints)
       autoUseMultiplier *= itemMult
-      const percent = Math.round((itemMult - 1.0) * 100)
+      const percent = +((itemMult - 1) * 100).toFixed(2)
       const localizedItemName = resolveAssetName(t, itemDef.itemId, itemDef.name)
       bonuses.push({
         sourceName: localizedItemName,
@@ -517,10 +522,11 @@ export function calculateActionYieldPreview({
       }
     }
     // 持续消耗品通用百艺速度加成（与服务端 TimedActionDurationRules.EffectiveConsumableSpeedRatio 同口径）
-    for (const { itemDef } of activeSustainedSlots) {
+    for (const { slot, itemDef } of activeSustainedSlots) {
       if (itemDef.techniqueSpeedRatio && itemDef.techniqueSpeedRatio > 0) {
-        techniqueSpeedRatio += itemDef.techniqueSpeedRatio
-        const speedPercent = Math.round(itemDef.techniqueSpeedRatio * 100)
+        const speed = itemDef.techniqueSpeedRatio * sustainedEffectScale(slot, consumableEffectPoints)
+        techniqueSpeedRatio += speed
+        const speedPercent = +(speed * 100).toFixed(2)
         const localizedItemName = resolveAssetName(t, itemDef.itemId, itemDef.name)
         bonuses.push({
           sourceName: localizedItemName,

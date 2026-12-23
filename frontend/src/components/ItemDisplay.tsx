@@ -1,3 +1,4 @@
+import { consumableCooldown, resolveQiwu } from '../game/qiwu'
 import { isFabao } from '../game/fabaoAssets'
 import { describeFabao } from '../game/fabaoPreview'
 import { memo, type ReactNode, useCallback } from 'react'
@@ -526,6 +527,16 @@ export function describeItemEffects(
     return describeFabao(t, definition.itemId, definition.level, options?.enhancementLevel ?? 0)
   }
   const lines: ReactNode[] = []
+  const state = useGameStore.getState()
+  const qiwu = resolveQiwu(state.combat?.equipment, state.equipment, state.stats?.realmLevel ?? 1)
+  if (definition.category === 'consumable') {
+    if (qiwu.consumableSavePoints > 0) lines.push(
+      <PillBonusLabel key="qiwu-save" label={t('market.stat.consumableSave')} tone="jade" value={`${qiwu.consumableSavePoints.toFixed(2)}%`} />,
+    )
+    if (qiwu.consumableEffectPoints > 0) lines.push(
+      <PillBonusLabel key="qiwu-effect" label={t('market.stat.consumableEffect')} tone="gold" value={`+${qiwu.consumableEffectPoints.toFixed(2)}%`} />,
+    )
+  }
   const formationScale = resolveFormationDamageScale(options?.formationDamageBonusPoints)
   if (definition.hitpointRestore > 0) {
     lines.push(
@@ -1032,15 +1043,13 @@ export function describeItemEffects(
   }
   if (definition.cooldownSeconds > 0) {
     const fufajiCdPts = hasFufaji ? 400 * getTraitLevelScale(fufajiLevel) : 0
-    const effectiveCd = fufajiCdPts > 0
-      ? definition.cooldownSeconds * (100 / (100 + fufajiCdPts))
-      : definition.cooldownSeconds
+    const effectiveCd = consumableCooldown(consumableCooldown(definition.cooldownSeconds, fufajiCdPts), qiwu.consumableCooldownReductionPoints)
     lines.push(
       <PillBonusLabel
         key="item-cd"
         label={t('market.effect.cooldown')}
         tone="slate"
-        value={`${formatNumber(effectiveCd, { maxDecimals: 1 })}s`}
+        value={`${formatNumber(effectiveCd, { maxDecimals: 2, roundMode: 'round' })}s`}
       />
     )
   }
@@ -1356,7 +1365,8 @@ export function extractBuffBonusItems(buff: {
   const t = getT()
   const items: BonusAsideItem[] = []
   const stacks = buff.stacks && buff.stacks > 0 ? buff.stacks : 1
-  const formationScale = resolveFormationDamageScale(buff.formationDamageBonusPoints)
+  const formationPoints = buff.effects?.find(effect => effect.channel === 'formationEffectPoints')?.value ?? 0
+  const formationScale = resolveFormationDamageScale(buff.formationDamageBonusPoints) * (1 + formationPoints / 100)
 
   // 0. 阵法类战术 Buff 结构化专属解析
   if (buff.buffId === 'formation.tianlei') {
@@ -2540,6 +2550,11 @@ export const STAT_TONE_MAP: Record<string, PillTone> = {
   mp: 'cyan',
   manapointRegen: 'cyan',
   mpRegen: 'cyan',
+  travelSpeedPoints: 'jade',
+  searchSpeedPoints: 'jade',
+  consumableCooldownReductionPoints: 'cyan',
+  consumableEffectPoints: 'gold',
+  consumableSavePoints: 'emerald',
   cooldownReduction: 'cyan',
   cooldownSpeed: 'cyan',
   manaCostReduction: 'cyan',
@@ -2621,6 +2636,11 @@ const POINT_STAT_LABELS: Record<string, { label: string; curve: 'linear' | 'nonl
   damageAbsorptionPoints: { label: 'market.stat.damageReduction', curve: 'nonlinear' },
   attackSpeedPoints: { label: 'market.stat.attackSpeed', curve: 'rate' },
   actionSpeedPoints: { label: 'market.stat.actionSpeed', curve: 'rate' },
+  travelSpeedPoints: { label: 'market.stat.travelSpeed', curve: 'rate' },
+  searchSpeedPoints: { label: 'market.stat.searchSpeed', curve: 'rate' },
+  consumableCooldownReductionPoints: { label: 'market.stat.consumableCooldownReduction', curve: 'rate' },
+  consumableEffectPoints: { label: 'market.stat.consumableEffect', curve: 'linear' },
+  consumableSavePoints: { label: 'market.stat.consumableSave', curve: 'linear' },
   cooldownReductionPoints: { label: 'market.stat.cooldownReduction', curve: 'rate' },
   criticalDamageBonusPoints: { label: 'market.stat.criticalDamage', curve: 'linear' },
   threatBonusPoints: { label: 'market.stat.threatBonus', curve: 'linear' },
@@ -2743,7 +2763,10 @@ export function extractEquipmentBonusItems(
           glyph,
           label: isTemplate ? t(point.label, { n: effective }) : t(point.label),
           tone,
-          value: isTemplate ? '' : `${effective >= 0 ? '+' : ''}${effective}%`,
+          value: key === 'consumableCooldownReductionPoints'
+            ? t('market.stat.cooldownPoints', { points: scaled.toFixed(2) })
+            : equipment.slot === 'qiwu' ? `+${scaled.toFixed(2)}%`
+              : isTemplate ? '' : `${effective >= 0 ? '+' : ''}${effective}%`,
         })
         continue
       }
@@ -2834,6 +2857,11 @@ export function createEquipmentBonusAsideCard(
     : t('market.aside.equipmentStats')
   return createBonusAsideCard({
     id: `aside-eq-bonus-${equipment.slot || 'equip'}`,
+    subtitle: equipment.slot !== 'qiwu' ? undefined
+      : equipment.flatStats?.consumableCooldownReductionPoints ? t('market.stat.qiwuCooldown')
+      : equipment.flatStats?.consumableEffectPoints ? t('market.stat.qiwuEffect')
+      : equipment.flatStats?.consumableSavePoints ? t('market.stat.qiwuSave')
+      : t('market.stat.qiwuSpeed'),
     mark: t('market.aside.equipmentBonus'),
     title: formattedTitle,
     tone: 'gold',

@@ -2561,7 +2561,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 RemoveStaleTravel(aggregate);
                                 return;
                             }
-                            var travelSpeed = WorldTravelRules.SpeedMultiplier(aggregate.Progression.RealmLevel);
+                            var travelSpeed = WorldTravelRules.SpeedMultiplier(aggregate, gameData);
                             var plan = worldGraph.PlanFromPosition(aggregate.World.EdgeId,
                                 aggregate.World.EdgeProgress, aggregate.World.NodeId, targetNodeId, travelSpeed);
                             if (plan.Segments.Count == 0 && plan.TotalTravelSeconds <= 0)
@@ -3285,7 +3285,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     aggregate.RemoveAction(aggregate.Actions[i].Id);
                             }
                             var worldGraph = gameData.WorldGraph;
-                            var travelSpeed = WorldTravelRules.SpeedMultiplier(aggregate.Progression.RealmLevel);
+                            var travelSpeed = WorldTravelRules.SpeedMultiplier(aggregate, gameData);
                             var plan = worldGraph.PlanFromPosition(aggregate.World.EdgeId,
                                 aggregate.World.EdgeProgress, aggregate.World.NodeId, homeNodeId, travelSpeed);
                             if (plan.Segments.Count == 0 && plan.TotalTravelSeconds <= 0)

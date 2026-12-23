@@ -80,12 +80,13 @@ internal static partial class ActionExecutionRules
         changed |= ReconcileDurableBuffsAndAttributes(player, gameData, wallet, execution: execution);
         // 事件驱动：即时消耗品只在入场及战斗自然边界的用品相位判定；资源窗口只保留
         // 冷却/持续到期唤醒。PeriodicTick 参考口径继续在战外判定。
+        var activated = false;
         instantDeltas = consumableSchedule == ConsumableScheduleMode.EventDriven
             ? []
-            : ActivateInstantConsumables(player, gameData, wallet, now, events, live);
+            : ActivateInstantConsumables(player, gameData, wallet, now, events, out activated, live);
         // 即时消耗品扣件/注入 Buff/冷却回写是真实可见变更：不计 changed 会让资产已落库
         // 但 SimulationResult.Changed=false，推进推送跳过该玩家直到下一条命令。
-        changed |= instantDeltas.Count > 0;
+        changed |= activated;
         // 真实成员不推进回复余数；不能用被冻结的余数重复切个人资源窗口。
         var waitsForSession = player.Actions.Count > 0 && player.Actions[0].Participation is not null
             && player is not PlayerAggregate { IsParticipationSessionContainer: true };
@@ -642,6 +643,18 @@ internal static partial class ActionExecutionRules
     }
 
     /// <summary>
+    /// 节用独占随机通道。持续槽以行动轮次、即时槽以模拟时刻为游标，不依赖钱包余额或窗口切分。
+    /// </summary>
+    private static bool SavesConsumable(Guid actionId, ItemId item, int slotIndex, double cursor, double savePoints)
+    {
+        if (savePoints <= 0) return false;
+        Span<byte> bytes = stackalloc byte[16];
+        actionId.TryWriteBytes(bytes);
+        var seed = BitConverter.ToInt64(bytes) ^ (long)DeterministicSequence.HashText(item.Value);
+        return DeterministicRoll.Next(seed, (ulong)slotIndex, cursor, 0x11A9) < savePoints / 100;
+    }
+
+    /// <summary>
     /// 扫描玩家已启用的即时消耗品槽与术法栏符箓位，在满足栏域、冷却、触发条件与库存前提下即时激活，
     /// 同步扣减资源/施加伤害或恢复/写入冷却并返回本拍产生的资产增量列表。
     /// </summary>
@@ -652,7 +665,16 @@ internal static partial class ActionExecutionRules
         LiveCombatBattle? live = null, CombatEncounterState? liveState = null,
         IReadOnlyDictionary<AssetKey, double>? pendingSpends = null,
         CombatFactDelta? wakeDelta = null)
+        => ActivateInstantConsumables(player, catalog, wallet, at, events, out _, live, liveState, pendingSpends, wakeDelta);
+
+    /// <summary>节用命中仍算成功激活，级联唤醒和脏标记不能依赖是否产生扣件。</summary>
+    internal static List<AssetDelta> ActivateInstantConsumables(IPlayerResourceContext player,
+        GameDataCatalog catalog, AssetWallet wallet, DateTimeOffset at, SimulationEventTail events,
+        out bool activated, LiveCombatBattle? live = null, CombatEncounterState? liveState = null,
+        IReadOnlyDictionary<AssetKey, double>? pendingSpends = null,
+        CombatFactDelta? wakeDelta = null)
     {
+        activated = false;
         RuntimeInstrumentation.Count("consumable.eval_calls");
         if (player.Actions.Count == 0) return [];
         // 参与会话期间不激活即时消耗品：共享剧本的全部输入必须来自开打定格 spec
@@ -833,10 +855,13 @@ internal static partial class ActionExecutionRules
             {
                 EnsureLiveSynced();
             }
-            var cooldown = evalCaster is not null
-                ? DeterministicCombatEngine.ResolveConsumableCooldownSeconds(item, definition, evalCaster.Stats.Traits, evalCaster.Stats.TraitLevels)
-                : definition.CooldownSeconds;
-            void CommitSlotCooldown()
+            var stats = evalCaster?.Stats;
+            var qiwu = stats is null ? QiwuRules.Resolve(player, catalog) : default;
+            var effectPoints = stats?.ConsumableEffectPoints ?? qiwu.ConsumableEffectPoints;
+            var effectScale = 1 + effectPoints / 100;
+            var cooldown = DeterministicCombatEngine.ResolveConsumableCooldownSeconds(item, definition,
+                stats?.Traits, stats?.TraitLevels, stats?.ConsumableCooldownReductionPoints ?? qiwu.ConsumableCooldownReductionPoints);
+            IReadOnlyDictionary<ItemId, double>? CommitActivation()
             {
                 var cooldownUntil = now + cooldown;
                 var targetBar = isAbilityTalismanSlot ? Domain.GameData.AutoUseBar.Combat : slot.ActionType;
@@ -872,6 +897,12 @@ internal static partial class ActionExecutionRules
                         cooldownUntil);
                     player.MarkDirty(PlayerSectionKind.Combat);
                 }
+                RuntimeInstrumentation.Count("consumable.activations");
+                if (SavesConsumable(player.Actions[0].Id, id, isAbilityTalismanSlot ? abilitySlotIdx : slot.SlotIndex,
+                    now, stats?.ConsumableSavePoints ?? qiwu.ConsumableSavePoints)) return null;
+                (deltas ??= []).Add(new AssetDelta(player.PlayerId, new AssetKey(id), -1, "auto-use"));
+                player.RecordStats(player.Actions[0].Id, now, new PlayerStatsDelta { LostItem = id, LostQuantity = 1 });
+                return new Dictionary<ItemId, double> { [id] = -1 };
             }
             if (definition.Strike is { } strike)
             {
@@ -988,13 +1019,12 @@ internal static partial class ActionExecutionRules
                         player.Actions[0].Expedition = notifySnap with { Enemies = updated };
                     }
                 }
-                CommitSlotCooldown();
+                activated = true;
+                var strikeDeltas = CommitActivation();
                 player.MarkDirty(PlayerSectionKind.Combat);
                 player.MarkDirty(PlayerSectionKind.ActionQueue);
-                (deltas ??= []).Add(new AssetDelta(player.PlayerId, new AssetKey(id), -1, "auto-use"));
                 evalCaster = null;
                 liveSynced = false;
-                player.RecordStats(player.Actions[0].Id, now, new PlayerStatsDelta { LostItem = id, LostQuantity = 1 });
                 var strikeMsg = hasDirectDamage
                     ? anyHit
                         ? $"自动使用 {item.Name}，造成 {totalDamage:0.##} 点伤害{(anyCrit ? "（暴击）" : "")}。"
@@ -1003,7 +1033,7 @@ internal static partial class ActionExecutionRules
                         ? $"自动使用 {item.Name}，施加 {ranhunStacks:0.##} 层燃烧。"
                         : $"自动使用 {item.Name}。";
                 events.Add(new SimulationEvent(at, "auto-use.activated", strikeMsg,
-                    ItemDeltas: new Dictionary<ItemId, double> { [id] = -1 }));
+                    ItemDeltas: strikeDeltas));
                 continue;
             }
             var targetCombatUnit = liveBattle?.Player
@@ -1032,8 +1062,8 @@ internal static partial class ActionExecutionRules
                     }
                 }
             }
-            var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster);
-            var (healed, _) = CombatItemTags.RestoreMedicine(liveBattle, targetCombatUnit, player, totalHpRestore, mp);
+            var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster) * effectScale;
+            var (healed, _) = CombatItemTags.RestoreMedicine(liveBattle, targetCombatUnit, player, totalHpRestore, mp * effectScale);
             if (targetCombatUnit is not null)
             {
                 player.Resources.Hitpoints = targetCombatUnit.Hitpoints;
@@ -1078,7 +1108,7 @@ internal static partial class ActionExecutionRules
                 }
             }
             var shieldGain = shieldMaxHpRatio > 0 && evalCaster is not null
-                ? evalCaster.Stats.MaxHitpoints * shieldMaxHpRatio
+                ? evalCaster.Stats.MaxHitpoints * shieldMaxHpRatio * effectScale
                 : 0;
             if (shieldGain > 0)
             {
@@ -1129,7 +1159,7 @@ internal static partial class ActionExecutionRules
                     var duration = Read(buff, "durationSeconds");
                     var buffName = buff.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String
                         ? nameProp.GetString()! : buffId;
-                    var effects = BuffEffectParser.Parse(buff, 1.0);
+                    var effects = BuffEffectParser.ParseSustained(buff, effectPoints);
                     var clockScope = BuffEffectRegistry.ResolveClockScope(buff, effects);
                     if (clockScope == BuffClockScope.WallClock)
                     {
@@ -1188,13 +1218,12 @@ internal static partial class ActionExecutionRules
                     }
                 }
             }
-            CommitSlotCooldown();
+            activated = true;
+            var itemDeltas = CommitActivation();
             if (activeBuffsTouched) player.MarkDirty(PlayerSectionKind.Buffs);
             player.MarkDirty(PlayerSectionKind.Combat);
-            (deltas ??= []).Add(new AssetDelta(player.PlayerId, new AssetKey(id), -1, "auto-use"));
             evalCaster = null;
             liveSynced = false;
-            player.RecordStats(player.Actions[0].Id, now, new PlayerStatsDelta { LostItem = id, LostQuantity = 1 });
             var potionMsg = hpRegenRatio > 0 && healed > 0
                 ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
                 : shieldGain > 0
@@ -1202,9 +1231,8 @@ internal static partial class ActionExecutionRules
                     : cleansedNames is { Count: > 0 }
                         ? $"自动使用 {item.Name}，解除 {string.Join("、", cleansedNames)}。"
                         : $"自动使用 {item.Name}。";
-            events.Add(new SimulationEvent(at, "auto-use.activated", potionMsg, ItemDeltas: new Dictionary<ItemId, double> { [id] = -1 }));
+            events.Add(new SimulationEvent(at, "auto-use.activated", potionMsg, ItemDeltas: itemDeltas));
         }
-        if (deltas is { Count: > 0 }) RuntimeInstrumentation.Count("consumable.activations", deltas.Count);
         return deltas ?? [];
     }
 
@@ -1800,9 +1828,11 @@ internal static partial class ActionExecutionRules
             {
                 var buffId = buff.GetProperty("buffId").GetString()!;
                 // durable buff 用 double.MaxValue 而非 +∞：Strict JSON 下 +∞ 不可序列化，MaxValue 永不触发过期且可落库。
-                desired.Add(new ActiveBuff(buffId, double.MaxValue, 1,
+                // 已激活阵盘沿用首次注入的效果，卸下再装才按当前奇物重新计算。
+                var frozen = activeBuffs.FirstOrDefault(b => b.BuffId == buffId && b.SourceItemId == id.Value && IsDurableManagedBuff(b));
+                desired.Add(frozen ?? new ActiveBuff(buffId, double.MaxValue, 1,
                     buff.TryGetProperty("name", out var nameEl) ? nameEl.GetString()! : item.Name,
-                    item.Id.Value, Effects: BuffEffectParser.Parse(buff, 1.0)));
+                    item.Id.Value, Effects: BuffEffectParser.ParseSustained(buff, QiwuRules.Resolve(player, gameData).ConsumableEffectPoints)));
             }
         }
         // durable 注入按标记全量接管：凡不在期望集合内的永不自然过期 buff 一律清除，

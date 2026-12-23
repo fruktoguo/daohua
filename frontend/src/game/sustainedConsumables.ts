@@ -1,3 +1,4 @@
+import { sustainedEffectScale } from './qiwu.ts'
 import { ENHANCE_ACTION_ID, TECHNIQUE_IDS } from './combatConstants'
 import type { ActionDefinition, AutoUseBarType, AutoUseSlot, CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition, QueueEntry } from './types'
 
@@ -51,6 +52,7 @@ export function resolveEffectiveEnhancementSuccessBonuses(
   slots: readonly AutoUseSlot[] | undefined,
   items: readonly ItemDefinition[],
   inventory: readonly InventoryItem[] | Readonly<Record<string, number>>,
+  effectPoints = 0,
 ): EffectiveEnhancementConsumables {
   if (!slots || slots.length === 0) return { totalBonus: 0, items: [] }
   const itemById = new Map(items.map(item => [item.itemId, item]))
@@ -88,7 +90,7 @@ export function resolveEffectiveEnhancementSuccessBonuses(
       uniqueEffectType: item.uniqueEffectType ?? 0,
       level: item.level ?? 1,
       tier: item.tier ?? 1,
-      entry: { itemId: item.itemId, name: item.name, bonus },
+      entry: { itemId: item.itemId, name: item.name, bonus: bonus * sustainedEffectScale(slot, effectPoints) },
     })
   }
 
@@ -127,6 +129,7 @@ export function resolveEffectiveConsumableSpeedBonuses(
   items: readonly ItemDefinition[],
   inventory: readonly InventoryItem[] | Readonly<Record<string, number>>,
   bar: AutoUseBarType = 'enhancement',
+  effectPoints = 0,
 ): EffectiveConsumableSpeedBonuses {
   if (!slots || slots.length === 0) return { totalRatio: 0, items: [] }
   const itemById = new Map(items.map(item => [item.itemId, item]))
@@ -152,8 +155,9 @@ export function resolveEffectiveConsumableSpeedBonuses(
       reservedByItem.set(item.itemId, reserved + 1)
     }
 
-    totalRatio += ratio
-    bonusItems.push({ itemId: item.itemId, name: item.name, ratio })
+    const effective = ratio * sustainedEffectScale(slot, effectPoints)
+    totalRatio += effective
+    bonusItems.push({ itemId: item.itemId, name: item.name, ratio: effective })
   }
 
   return { totalRatio, items: bonusItems }

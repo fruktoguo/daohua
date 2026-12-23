@@ -177,11 +177,12 @@ public sealed partial class PlayerAggregate
                 var slot = Settings.AutoUseSlots[index];
                 var remaining = Math.Max(0, clock.SustainedRemainingSeconds);
                 if (slot.CooldownUntilUnixSeconds == clock.CooldownUntilUnixSeconds
-                    && slot.RemainingDurationSeconds == remaining) continue;
+                    && slot.RemainingDurationSeconds == remaining && slot.ConsumableEffectPoints == clock.ConsumableEffectPoints) continue;
                 Settings.AutoUseSlots[index] = slot with
                 {
                     CooldownUntilUnixSeconds = clock.CooldownUntilUnixSeconds,
-                    RemainingDurationSeconds = remaining
+                    RemainingDurationSeconds = remaining,
+                    ConsumableEffectPoints = clock.ConsumableEffectPoints
                 };
                 slotsChanged = true;
             }
@@ -463,13 +464,13 @@ public sealed partial class PlayerAggregate
                 // 同槽位同 Buff 重复命中时后者覆盖（与战内 Buff 注入的 RemoveAll+Add 语义一致）。
                 list ??= [];
                 list.RemoveAll(entry => entry.BuffId == buffId);
-                // 效果键按注册表解析（持续消耗品定格无等级成长，乘区恒 1）；statRatios 沿用既有定格口径不采集。
+                // 效果键按注册表解析（按激活时增效定格）；statRatios 沿用既有定格口径不采集。
                 list.Add(new ActionSustainedBuff(buffId, slot.RemainingDurationSeconds, 1,
                     JsonRead.Text(buff, "name") ?? buffId,
                     // 阵法类（subCategory=formation）持续消耗品 Buff 默认全队生效；若显式声明 teamWide: false 则仅个人独立生效。
                     TeamWide: string.Equals(item.SubCategory, Domain.GameData.AutoUseBar.Formation, StringComparison.Ordinal)
                         && (!buff.TryGetProperty("teamWide", out var tw) || tw.GetBoolean()),
-                    Effects: BuffEffectParser.Parse(buff, 1.0)));
+                    Effects: BuffEffectParser.ParseSustained(buff, slot.ConsumableEffectPoints)));
             }
         }
         return list;
@@ -503,7 +504,7 @@ public sealed partial class PlayerAggregate
                 : slot.CooldownUntilUnixSeconds;
             (list ??= []).Add(new ActionConsumableSlot(slot.ItemId, slot.ActionType, slot.Group, slot.SlotIndex,
                 slotCdUntil,
-                isSustained ? slot.RemainingDurationSeconds : 0));
+                isSustained ? slot.RemainingDurationSeconds : 0, isSustained ? slot.ConsumableEffectPoints : 0));
         }
         if (abilitySlots is not null)
         {

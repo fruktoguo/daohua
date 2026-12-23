@@ -422,7 +422,7 @@ export const combatZh = {
       travelSpeedLabel: '大地图移速',
       travelSpeedBase: '{percent}%',
       travelSpeedBoosted: '{percent}%（+{bonus}%）',
-      travelSpeedTooltip: '大地图移速 {percent}%（+{bonus}%）\n中境界 ×{mid}（+{midBonus}%）· 大境界 ×{major}（+{majorBonus}%）\n每中境界 +5%，每大境界 +30%',
+      travelSpeedTooltip: '大地图移速 {percent}%（+{bonus}%）\n中境界 ×{mid}（+{midBonus}%）· 大境界 ×{major}（+{majorBonus}%）\n奇物 +{qiwu}%',
       travelRoute: '途经路线',
       travelConfirmPrompt: '确认后将立即规划最短路线并启程前往。',
       travelConfirmBtn: '立即启程',

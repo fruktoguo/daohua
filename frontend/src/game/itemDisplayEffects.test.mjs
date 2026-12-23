@@ -364,6 +364,13 @@ test('extractBuffBonusItems: 阵法 Buff 范围简化为队伍与自身', () => 
   assert.equal(mizongItems[2].value, '+30%')
 })
 
+test('奇物强化卡区分冷却点数与线性百分比，保留两位', () => {
+  const values = flatStats => describeEquipmentEffects({ slot: 'qiwu', flatStats }, 20).map(line => line.props.value)
+  assert.deepEqual(values({ consumableCooldownReductionPoints: 18 }), ['+47.76 点'])
+  assert.deepEqual(values({ travelSpeedPoints: 250, searchSpeedPoints: 12 }), ['+663.32%', '+31.84%'])
+  assert.deepEqual(values({ consumableSavePoints: 9.5 }), ['+25.21%'])
+})
+
 test('describeEquipmentEffects: 强化技艺工具展示随强化缩放的秘法速度与固定强化成功率', () => {
   const hammer = {
     equipmentId: 'equipment.tool-zhenling-hammer',

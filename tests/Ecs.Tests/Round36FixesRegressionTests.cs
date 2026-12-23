@@ -414,6 +414,10 @@ public sealed class Round36FixesRegressionTests
         var replannedFast = ActionExecutionRules.PrepareTravelActionCore(player, travelAction, travelDef, catalog, Baseline, ref events)!;
         Assert.True(replannedFast.TotalDurationSeconds < baseDurationFromMid);
         Assert.Equal(baseDurationFromMid / WorldTravelRules.SpeedMultiplier(50), replannedFast.TotalDurationSeconds, 6);
+        // 配装更新必须触发相同的重规划；只对奇物增幅做强化，再与境界点数相加。
+        player.Loadout.Equipment.Add(new("equipment.qiwu-chengfengzhuye", 3));
+        var flying = ActionExecutionRules.PrepareTravelActionCore(player, travelAction, travelDef, catalog, Baseline, ref events)!;
+        Assert.Equal(baseDurationFromMid / (WorldTravelRules.SpeedMultiplier(50) + Math.Pow(1.05, 3)), flying.TotalDurationSeconds, 6);
         _ = durationAtRealm1;
     }
 

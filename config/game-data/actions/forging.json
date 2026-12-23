@@ -3772,5 +3772,575 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "forge.qiwu-chengfengzhuye",
+    "name": "乘风竹叶",
+    "description": "炼制奇物乘风竹叶。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 19,
+    "durationSeconds": 13,
+    "inputs": {
+      "item.spirit-pine-crystal": 6,
+      "item.fire-feather": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-chengfengzhuye",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-chiyufeisuo",
+    "name": "赤羽飞梭",
+    "description": "炼制奇物赤羽飞梭。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 19,
+    "durationSeconds": 13,
+    "inputs": {
+      "item.refined-copper": 6,
+      "item.fire-feather": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-chiyufeisuo",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-dishuitonglou",
+    "name": "滴水铜漏",
+    "description": "炼制奇物滴水铜漏。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 19,
+    "durationSeconds": 13,
+    "inputs": {
+      "item.refined-copper": 4,
+      "item.spirit-pine-crystal": 2,
+      "item.morning-dew": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-dishuitonglou",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-wenyuyaochu",
+    "name": "温玉药杵",
+    "description": "炼制奇物温玉药杵。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 19,
+    "durationSeconds": 13,
+    "inputs": {
+      "item.banling-essence": 5,
+      "item.refined-copper": 2,
+      "item.morning-dew": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-wenyuyaochu",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-cangxiangnang",
+    "name": "藏香囊",
+    "description": "炼制奇物藏香囊。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 19,
+    "durationSeconds": 13,
+    "inputs": {
+      "item.banling-essence": 5,
+      "item.spirit-pine-crystal": 2,
+      "item.beast-hide": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-cangxiangnang",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-tingfengzhiyuan",
+    "name": "听风纸鸢",
+    "description": "炼制奇物听风纸鸢。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.qiwu-chengfengzhuye": 2,
+      "item.spirit-pine-crystal": 10,
+      "item.fire-feather": 8,
+      "item.soul-talisman": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-tingfengzhiyuan",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-lueyingqingzhou",
+    "name": "掠影轻舟",
+    "description": "炼制奇物掠影轻舟。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.qiwu-chiyufeisuo": 2,
+      "item.refined-copper": 6,
+      "item.spirit-pine-crystal": 4,
+      "item.fire-feather": 12
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-lueyingqingzhou",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-liushakelou",
+    "name": "流沙刻漏",
+    "description": "炼制奇物流沙刻漏。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.qiwu-dishuitonglou": 2,
+      "item.refined-copper": 10,
+      "item.soul-talisman": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-liushakelou",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-ningluyuzhan",
+    "name": "凝露玉盏",
+    "description": "炼制奇物凝露玉盏。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.qiwu-wenyuyaochu": 2,
+      "item.banling-essence": 10,
+      "item.spirit-pine-crystal": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-ningluyuzhan",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-suoxianghulu",
+    "name": "锁香葫芦",
+    "description": "炼制奇物锁香葫芦。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.qiwu-cangxiangnang": 2,
+      "item.spirit-pine-crystal": 8,
+      "item.banling-essence": 5
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-suoxianghulu",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-xunshanyunhe",
+    "name": "巡山云鹤",
+    "description": "炼制奇物巡山云鹤。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 19,
+    "inputs": {
+      "equipment.qiwu-tingfengzhiyuan": 2,
+      "item.qingming-wood-crystal": 6,
+      "item.cangwu-brocade": 4,
+      "item.chixiao-feather": 8
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-xunshanyunhe",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-poyunjianzhou",
+    "name": "破云剑舟",
+    "description": "炼制奇物破云剑舟。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 19,
+    "inputs": {
+      "equipment.qiwu-lueyingqingzhou": 2,
+      "item.refined-hanxuan-iron": 6,
+      "item.qingming-wood-crystal": 4,
+      "item.chixiao-feather": 8
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-poyunjianzhou",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-xingyilouhu",
+    "name": "星移漏壶",
+    "description": "炼制奇物星移漏壶。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 19,
+    "inputs": {
+      "equipment.qiwu-liushakelou": 2,
+      "item.refined-hanxuan-iron": 6,
+      "item.xuanyu-essence": 4,
+      "item.ruin-seal": 8
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-xingyilouhu",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-yusuidanding",
+    "name": "玉髓丹鼎",
+    "description": "炼制奇物玉髓丹鼎。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 19,
+    "inputs": {
+      "equipment.qiwu-ningluyuzhan": 2,
+      "item.xuanyu-essence": 6,
+      "item.wuling-essence": 6,
+      "item.ruin-seal": 6
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-yusuidanding",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-yunwenbainaxia",
+    "name": "云纹百纳匣",
+    "description": "炼制奇物云纹百纳匣。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 19,
+    "inputs": {
+      "equipment.qiwu-suoxianghulu": 2,
+      "item.qingming-wood-crystal": 5,
+      "item.cangwu-brocade": 5,
+      "item.xuanjia-shell": 8
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-yunwenbainaxia",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-zhaohaikunyi",
+    "name": "照海鲲翼",
+    "description": "炼制奇物照海鲲翼。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 54,
+    "durationSeconds": 22,
+    "inputs": {
+      "equipment.qiwu-xunshanyunhe": 2,
+      "item.huohuan-sha": 40,
+      "item.chenxing-jingsha": 32,
+      "item.mo-ling": 20
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-zhaohaikunyi",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-zhurijinlun",
+    "name": "逐日金轮",
+    "description": "炼制奇物逐日金轮。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 54,
+    "durationSeconds": 22,
+    "inputs": {
+      "equipment.qiwu-poyunjianzhou": 2,
+      "item.ye-qingtong": 40,
+      "item.rijing-sha": 32,
+      "item.chitan-yu": 20
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-zhurijinlun",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-zhouyeshuanggui",
+    "name": "昼夜双晷",
+    "description": "炼制奇物昼夜双晷。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 54,
+    "durationSeconds": 22,
+    "inputs": {
+      "equipment.qiwu-xingyilouhu": 2,
+      "item.ye-qingtong": 36,
+      "item.chenxing-jingsha": 36,
+      "item.duanlian-jin": 20
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-zhouyeshuanggui",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-fusanglianluping",
+    "name": "扶桑炼露瓶",
+    "description": "炼制奇物扶桑炼露瓶。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 54,
+    "durationSeconds": 22,
+    "inputs": {
+      "equipment.qiwu-yusuidanding": 2,
+      "item.fusang-zhi": 32,
+      "item.rirong-cao": 40,
+      "item.huhuo-xin": 20
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-fusanglianluping",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qiwu-shenyingcangzhenxia",
+    "name": "蜃影藏珍匣",
+    "description": "炼制奇物蜃影藏珍匣。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 54,
+    "durationSeconds": 22,
+    "inputs": {
+      "equipment.qiwu-yunwenbainaxia": 2,
+      "item.zhenhai-xuantie": 32,
+      "item.wuying-tai": 40,
+      "item.jinge-fen": 20
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qiwu-shenyingcangzhenxia",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

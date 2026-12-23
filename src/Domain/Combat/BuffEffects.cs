@@ -151,7 +151,9 @@ public enum BuffEffectChannel : byte
     /// <summary>火系减伤点数（避火罩）。</summary>
     FireDamageReductionPoints = 45,
     /// <summary>仅阻止出手和起手；冷却与周期照常推进。</summary>
-    PauseAction = 46
+    PauseAction = 46,
+    /// <summary>反应与周期阵盘激活时的增效，按阵盘独立读取，不跨阵盘汇总。</summary>
+    FormationEffectPoints = 47
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -278,6 +280,8 @@ public static class BuffEffectRegistry
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.PauseAction, "pauseAction",
             BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.FormationEffectPoints, "formationEffectPoints",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 
     private static readonly BuffEffectChannelInfo[] ChannelIndex = BuildChannelIndex();
@@ -385,6 +389,19 @@ public static class BuffEffectRegistry
 /// </summary>
 public static class BuffEffectParser
 {
+    /// <summary>定格消耗品的数值；无静态数值的阵盘在反应或周期结算时再读取点数。</summary>
+    public static List<BuffEffect>? ParseSustained(JsonElement buff, double effectPoints)
+    {
+        var effects = Parse(buff, 1);
+        if (effectPoints <= 0) return effects;
+        if (effects is null)
+            return buff.TryGetProperty("buffId", out var id) && id.GetString()!.StartsWith("formation.", StringComparison.Ordinal)
+                ? [new BuffEffect(BuffEffectChannel.FormationEffectPoints, effectPoints)] : null;
+        for (var i = 0; i < effects.Count; i++)
+            effects[i] = Domain.Player.QiwuRules.ScaleEffect(effects[i], effectPoints);
+        return effects;
+    }
+
     /// <summary>
     /// 解析 buff JSON 对象中的全部效果通道键。
     /// </summary>

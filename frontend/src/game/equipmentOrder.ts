@@ -3,7 +3,7 @@ import type { CombatEquipmentDefinition } from './types'
 /**
  * 装备槽位展示序（与装备管理面板 EquipmentPanel 的布局口径一致）：
  * 武器（含双手）→ 副手 → 头 → 衣 → 裤 → 饰品（trinket 归并 ring/neck/talisman）
- * → 技艺工具 tool-*（采集/挖掘/炼丹/炼器/符箓/阵法/强化）。
+ * → 奇物 → 技艺工具 tool-*（采集/挖掘/炼丹/炼器/符箓/阵法/强化）。
  * 配表未登记的槽位与缺配表条目统一垫底，保持穿戴先后相对顺序。
  */
 const EQUIPMENT_SLOT_RANK: Readonly<Record<string, number>> = {
@@ -17,13 +17,14 @@ const EQUIPMENT_SLOT_RANK: Readonly<Record<string, number>> = {
   ring: 5,
   neck: 5,
   talisman: 5,
-  'tool-gathering': 6,
-  'tool-mining': 7,
-  'tool-alchemy': 8,
-  'tool-forging': 9,
-  'tool-talisman': 10,
-  'tool-formation': 11,
-  'tool-enhancement': 12,
+  qiwu: 6,
+  'tool-gathering': 7,
+  'tool-mining': 8,
+  'tool-alchemy': 9,
+  'tool-forging': 10,
+  'tool-talisman': 11,
+  'tool-formation': 12,
+  'tool-enhancement': 13,
 }
 
 const UNKNOWN_SLOT_RANK = 99

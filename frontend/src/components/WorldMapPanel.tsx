@@ -6,6 +6,7 @@ import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { formatNumber } from '../game/format'
 import { findEquipmentInCatalog, findItemInCatalog, resolveItemMetadata, resolveWorldLocationName } from '../game/ids'
 import { isResidenceNodeId } from '../game/queueLocation'
+import { resolveQiwu } from '../game/qiwu'
 import { applyWorldTravelSpeed, calculateWorldTravelSpeed } from '../game/worldTravelSpeed'
 import type { CombatantDefinition, MapNodeBuilding, TravelSegment, WorldEdgeDefinition, WorldNodeDefinition, WorldState } from '../game/types'
 import { useT } from '../i18n'
@@ -569,7 +570,10 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   // 隐藏节点神识门槛按含根基加成的有效神识判定（与服务端 WithGenjiBonus 同口径，内视面板所见即所得）
   const consciousness = useGameStoreWhenVisible(hidden, state => resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0))
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1)
-  const travelSpeed = useMemo(() => calculateWorldTravelSpeed(realmLevel), [realmLevel])
+  const equipped = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
+  const qiwuPoints = useMemo(() => resolveQiwu(equipped, equipmentCatalog, realmLevel).travelSpeedPoints,
+    [equipped, equipmentCatalog, realmLevel])
+  const travelSpeed = useMemo(() => calculateWorldTravelSpeed(realmLevel, qiwuPoints), [realmLevel, qiwuPoints])
   const activeTravel = useGameStoreWhenVisible(
     hidden,
     state => state.queue.entries.find(entry => entry.executionKind === 'travel'),
@@ -1459,6 +1463,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
             title={t('combat.map.travelSpeedTooltip', {
               percent: travelSpeed.speedPercent,
               bonus: travelSpeed.bonusPoints,
+              qiwu: +qiwuPoints.toFixed(2),
               mid: travelSpeed.midBreaks,
               midBonus: travelSpeed.midBreaks * 5,
               major: travelSpeed.majorBreaks,

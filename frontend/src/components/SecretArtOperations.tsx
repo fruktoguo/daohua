@@ -1,3 +1,4 @@
+import { resolveQiwu } from '../game/qiwu'
 import { fabaoKey, isFabao, resolvePresetFabaoKey } from '../game/fabaoAssets'
 import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
@@ -259,6 +260,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     return 0.25 * (Math.max(0, Math.min(100, heavenGateMetal)) / 100)
   }, [heavenGateEntered, heavenGateMetal])
 
+  const { consumableEffectPoints } = resolveQiwu(wornAtSelection, equipment, realmLevel)
   const equippedTraitLevels = useMemo(
     () => resolveEquippedTraitLevels(equippedTraitIds, unlockedTraits),
     [equippedTraitIds, unlockedTraits],
@@ -272,8 +274,8 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     [equippedTraitLevels],
   )
   const consumableSpeed = useMemo(
-    () => resolveEffectiveConsumableSpeedBonuses(enhancementAutoUseSlots, items, inventory, 'enhancement'),
-    [enhancementAutoUseSlots, items, inventory],
+    () => resolveEffectiveConsumableSpeedBonuses(enhancementAutoUseSlots, items, inventory, 'enhancement', consumableEffectPoints),
+    [enhancementAutoUseSlots, items, inventory, consumableEffectPoints],
   )
 
   const durationAfterBuilding = buildingSpeed > 0 ? baseDuration / (1 + buildingSpeed) : baseDuration

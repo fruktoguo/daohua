@@ -1,5 +1,5 @@
 /**
- * 境界驱动的大地图移动速度纯计算模块：与服务端 `Domain.World.WorldTravelRules` 逐位同源（总纲 §3.1 / §8.3.1b）。
+ * 境界与奇物驱动的大地图移动速度纯计算模块：与服务端 `Domain.World.WorldTravelRules` 逐位同源（总纲 §3.1 / §8.3.1b）。
  *
  * 规则：
  * - 每次中境界阶段晋升 +5%、每次大境界突破 +30%，采用线性加算；
@@ -24,18 +24,18 @@ export interface WorldTravelSpeedInfo {
   midBreaks: number
   /** 累计大境界突破次数（0 ~ 10）。 */
   majorBreaks: number
-  /** 总移速增幅点数（整数百分比，0 ~ 445，例如 40 表示 +40%）。 */
+  /** 总移速增幅点数（境界加奇物）。 */
   bonusPoints: number
-  /** 总移速百分比（整数，100 ~ 545，例如 140 表示 140%）。 */
+  /** 总移速百分比（例如 140 表示 140%）。 */
   speedPercent: number
-  /** 精确移速倍率（1.00 ~ 5.45）。 */
+  /** 精确移速倍率。 */
   multiplier: number
 }
 
 /**
  * 计算指定境界等级的大地图移动速度信息（与 `WorldTravelRules` 逐位对齐）。
  */
-export function calculateWorldTravelSpeed(realmLevel = 1): WorldTravelSpeedInfo {
+export function calculateWorldTravelSpeed(realmLevel = 1, qiwuPoints = 0): WorldTravelSpeedInfo {
   const normalized = Number.isFinite(realmLevel) ? Math.trunc(realmLevel) : 1
   const level = Math.min(MAX_TRAVEL_SPEED_REALM_LEVEL, Math.max(1, normalized))
 
@@ -51,15 +51,15 @@ export function calculateWorldTravelSpeed(realmLevel = 1): WorldTravelSpeedInfo 
 
   const bonusPoints =
     midBreaks * MID_REALM_TRAVEL_SPEED_BONUS_POINTS +
-    majorBreaks * MAJOR_REALM_TRAVEL_SPEED_BONUS_POINTS
+    majorBreaks * MAJOR_REALM_TRAVEL_SPEED_BONUS_POINTS + qiwuPoints
   const speedPercent = 100 + bonusPoints
   const multiplier = speedPercent / 100
 
   return {
     midBreaks,
     majorBreaks,
-    bonusPoints,
-    speedPercent,
+    bonusPoints: +bonusPoints.toFixed(2),
+    speedPercent: +speedPercent.toFixed(2),
     multiplier,
   }
 }

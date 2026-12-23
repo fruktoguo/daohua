@@ -70,7 +70,7 @@ export function StatDictEditor({
       {currentEntries.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           {currentEntries.map(([key, val]) => {
-            const meta = STAT_METADATA_MAP.get(key);
+            const meta = STAT_METADATA_MAP.get(key) ?? allowedStats.find(stat => stat.key === key);
             return (
               <div
                 key={key}
@@ -129,7 +129,7 @@ export function StatDictEditor({
           <select
             value={selectedNewStat}
             onChange={e => setSelectedNewStat(e.target.value)}
-            className="flex-1 bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 rounded-lg px-3 py-1.5 outline-none hover:border-zinc-700 focus:border-indigo-500"
+            className="min-w-0 flex-1 bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 rounded-lg px-3 py-1.5 outline-none hover:border-zinc-700 focus:border-indigo-500"
           >
             <option value="">+ 选择要添加的属性项...</option>
             {availableStats.map(s => (

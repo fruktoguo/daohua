@@ -88,7 +88,9 @@ public static partial class DuelScriptEngine
                 var plan = plannedSustained[p];
                 var itemId = plan.Slot.Item.Id.Value;
                 if (plan.Runtime.Balances.GetValueOrDefault(itemId) < 1d) continue;
-                plan.Runtime.Balances[itemId] = plan.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
+                var saved = CombatConsumables.Saved(encounter, plan.Caster, plan.Slot.SlotIndex, itemId);
+                if (!saved) plan.Runtime.Balances[itemId]--;
+                plan.Slot.ConsumableEffectPoints = plan.Caster.Stats.ConsumableEffectPoints;
                 plan.Slot.SustainedExpiresAtSeconds = encounter.ElapsedSeconds + plan.Slot.Consumable.DurationSeconds;
                 var isFormation = string.Equals(plan.Slot.Item.SubCategory, AutoUseBar.Formation, StringComparison.Ordinal);
                 var sustainedKind = isFormation ? DuelRecordActionKind.Formation : DuelRecordActionKind.Item;
@@ -119,7 +121,12 @@ public static partial class DuelScriptEngine
                     AttackerUnitIndex: plan.Caster.SideIndex,
                     TargetUnitIndex: plan.Caster.SideIndex,
                     AttackerShieldAfter: plan.Caster.Shield,
-                    TargetShieldAfter: plan.Caster.Shield) { ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item" });
+                    TargetShieldAfter: plan.Caster.Shield)
+                {
+                    ConsumableSaved = saved,
+                    ConsumableEffectPoints = plan.Slot.ConsumableEffectPoints,
+                    ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item"
+                });
             }
             plannedSustained = null;
         }
@@ -222,6 +229,7 @@ public static partial class DuelScriptEngine
                         if (!activeStrikes[s]) continue;
                         var strike = plannedStrikes[s];
                         var itemId = strike.Slot.Item.Id.Value;
+                        var saved = CombatConsumables.Saved(encounter, strike.Caster, strike.Slot.SlotIndex, itemId);
                         var hpSpent = hpSpents[s];
                         var rawPower = rawPowers[s];
                         var ranhunStacks = ranhunStacksByStrike[s];
@@ -307,6 +315,8 @@ public static partial class DuelScriptEngine
                                     AttackerShieldAfter: strike.Caster.Shield,
                                     TargetShieldAfter: foe.Shield)
                                 {
+                                    ConsumableSaved = saved,
+                                    ConsumableCooldownSeconds = CooldownOverride(strike.Slot, strike.CooldownSeconds),
                                     ArenaKind = arena?.Kind,
                                     HpLost = arena?.HpLost,
                                     ShieldAbsorbed = arena?.ShieldAbsorbed,
@@ -352,6 +362,8 @@ public static partial class DuelScriptEngine
                                     AttackerShieldAfter: strike.Caster.Shield,
                                     TargetShieldAfter: fallbackFoe.Shield)
                                 {
+                                    ConsumableSaved = saved,
+                                    ConsumableCooldownSeconds = CooldownOverride(strike.Slot, strike.CooldownSeconds),
                                     ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item",
                                     DamageKind = encounter.ArenaEffectiveDamage is not null && strike.HasDirectDamage
                                         ? targetDamages[0].IncomingKind : null
@@ -365,7 +377,7 @@ public static partial class DuelScriptEngine
                         if (hpSpent > 0 || strike.ManaCost > 0)
                             EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
                                 trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-                        strike.Runtime.Balances[itemId] = strike.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
+                        if (!saved) strike.Runtime.Balances[itemId]--;
                         ApplySharedInstantCooldown(strike.Runtime, strike.Slot, encounter.ElapsedSeconds + strike.CooldownSeconds);
                         strike.Runtime.StrikeUseCount += 1;
                     }
@@ -429,7 +441,7 @@ public static partial class DuelScriptEngine
                                     var buffId = buff.GetProperty("buffId").GetString()!;
                                     var duration = JsonRead.Number(buff, "durationSeconds");
                                     if (duration <= 0) continue;
-                                    var effects = BuffEffectParser.Parse(buff, 1.0);
+                                    var effects = BuffEffectParser.ParseSustained(buff, potion.Caster.Stats.ConsumableEffectPoints);
                                     CombatBuffTags.Refresh(encounter, potion.Caster, new CombatBuffState(buffId,
                                         encounter.ElapsedSeconds + duration, 1, JsonRead.Text(buff, "name") ?? buffId,
                                         ResetOnWave: true, Effects: effects));
@@ -441,7 +453,8 @@ public static partial class DuelScriptEngine
                         {
                             encounter.ActionRecorder?.EndAction();
                         }
-                        potion.Runtime.Balances[itemId] = potion.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
+                        var saved = CombatConsumables.Saved(encounter, potion.Caster, potion.Slot.SlotIndex, itemId);
+                        if (!saved) potion.Runtime.Balances[itemId]--;
                         ApplySharedInstantCooldown(potion.Runtime, potion.Slot, encounter.ElapsedSeconds + potion.CooldownSeconds);
                         SyncTrackedUnit(potion.Caster, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                         var isInitiator = potion.Caster.Side == initiatorCombatSide;
@@ -460,7 +473,13 @@ public static partial class DuelScriptEngine
                             AttackerUnitIndex: potion.Caster.SideIndex,
                             TargetUnitIndex: potion.Caster.SideIndex,
                             AttackerShieldAfter: potion.Caster.Shield,
-                            TargetShieldAfter: potion.Caster.Shield) { ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item" });
+                            TargetShieldAfter: potion.Caster.Shield)
+                        {
+                            ConsumableSaved = saved,
+                            ConsumableEffectPoints = potion.Caster.Stats.ConsumableEffectPoints,
+                            ConsumableCooldownSeconds = CooldownOverride(potion.Slot, potion.CooldownSeconds),
+                            ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item"
+                        });
                     }
                 }
             }
@@ -490,6 +509,10 @@ public static partial class DuelScriptEngine
                 if (targets[i].IsAlive) return true;
             return false;
         }
+
+        // 配表原值无需逐帧重复写入；特质或回转改变时才冻结覆盖值。
+        private static double? CooldownOverride(DuelSlotRuntime slot, double seconds)
+            => seconds == slot.Consumable.CooldownSeconds ? null : seconds;
 
         private static void ApplySharedInstantCooldown(DuelConsumableRuntime runtime, DuelSlotRuntime triggeredSlot, double availableAt)
         {
@@ -558,7 +581,7 @@ public static partial class DuelScriptEngine
                         continue;
 
                     var effectiveCooldown = DeterministicCombatEngine.ResolveConsumableCooldownSeconds(
-                        slot.Item, slot.Consumable, caster.Stats.Traits, caster.Stats.TraitLevels);
+                        slot.Item, slot.Consumable, caster.Stats.Traits, caster.Stats.TraitLevels, caster.Stats.ConsumableCooldownReductionPoints);
 
                     if (slot.Consumable.Strike is { } strike)
                     {
@@ -607,9 +630,11 @@ public static partial class DuelScriptEngine
                     var hasBuffs = slot.RawConsumable.TryGetProperty("buffs", out var buffsEl)
                         && buffsEl.ValueKind == JsonValueKind.Array;
                     if (!hasBuffs && flatHpRestore == 0 && hpRegenRatio == 0 && mpRestore == 0 && shieldMaxHpRatio == 0 && !hasCleanse) continue;
+                    var multiplier = CombatConsumables.Multiplier(caster.Stats.ConsumableEffectPoints);
+                    mpRestore *= multiplier;
                     var hpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(
-                        flatHpRestore, hpRegenRatio, caster);
-                    var shieldGain = shieldMaxHpRatio > 0 ? caster.Stats.MaxHitpoints * shieldMaxHpRatio : 0;
+                        flatHpRestore, hpRegenRatio, caster) * multiplier;
+                    var shieldGain = shieldMaxHpRatio > 0 ? caster.Stats.MaxHitpoints * shieldMaxHpRatio * multiplier : 0;
                     (plannedPotions ??= []).Add(new PlannedPotion(caster, runtime, slot, selfManaCost, effectiveCooldown, hpRestore, mpRestore, shieldGain, slot.Consumable.CleanseDebuffCount, slot.Consumable.CleanseAllDebuffs, hasBuffs, buffsEl));
                     break;
                 }

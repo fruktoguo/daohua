@@ -1,9 +1,20 @@
+import { resolveQiwu } from './qiwu.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyWorldTravelSpeed,
   calculateWorldTravelSpeed,
 } from './worldTravelSpeed.ts'
+
+test('奇物移速与境界加算，强化小数仅在展示时舍入，未达穿戴等级不计入', () => {
+  const itemId = 'equipment.qiwu-zhaohaikunyi'
+  const catalog = [{ equipmentId: itemId, slot: 'qiwu', level: 54, flatStats: { travelSpeedPoints: 250 } }]
+  const gear = [{ itemId, enhancementLevel: 20 }]
+  assert.equal(resolveQiwu(gear, catalog, 53).travelSpeedPoints, 0)
+  const speed = calculateWorldTravelSpeed(54, resolveQiwu(gear, catalog, 54).travelSpeedPoints)
+  assert.equal(speed.speedPercent, 908.32)
+  assert.equal(applyWorldTravelSpeed(60, speed.multiplier), 60 / ((245 + 250 * 1.05 ** 20) / 100))
+})
 
 test('大地图境界移速：凡俗段与修真段各档位与服务端 WorldTravelRules 逐位对齐', () => {
   const cases = [

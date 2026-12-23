@@ -816,7 +816,7 @@ public sealed partial class PlayerAggregate
                 slot.Group,
                 slot.ItemId,
                 Math.Max(0, slot.CooldownUntilUnixSeconds - nowUnix),
-                Math.Max(0, slot.RemainingDurationSeconds)));
+                Math.Max(0, slot.RemainingDurationSeconds), slot.ConsumableEffectPoints));
             if (wallet is not null && new ItemId(slot.ItemId) is { IsValid: true } itemId)
             {
                 itemBalances ??= new Dictionary<string, double>(StringComparer.Ordinal);

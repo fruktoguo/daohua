@@ -1395,3 +1395,9 @@
 1. 配装、预设、冻结成员及战斗单位增加 `fabaoEnhancementLevel`（缺省 +0），单位新增持续实付 `fabaoPaidMana`、铃余数 `fabaoBellCarry` 和镜像实付 `mirrorMana`。法宝容量改为物品等级期望灵力乘强化倍率；旧余额保留绝对量，不按比例增发。玩家分段 v71 → v72，读者地板仍为 v66，无 DDL 或权限变化。
 2. 旧持续法宝状态及铃相位解除，下个整秒重新支付，不追补；减速从每层 −5 改为 −1，层数乘五保留减速量和到期时间。旧三生镜分身按旧实付 10000 记录，撤去面板旧伤害 −100 点、吸收 −300 点，保留阵位、血量和时钟，术攻折算由出手结算。既有交易、已结算战报不改。
 3. 停写备份并等待玩家租约释放，运行 `node migrations/0103_v102_to_v103.mjs` 与同名 SQL，覆盖 `combat`、`action_queue`、待刷与死信、进行中及待消费组队检查点、未消费收件箱。校验并重算变更分段与提交头校验和，确认三处标签 v72、库 v103；回滚恢复匹配备份和镜像。
+
+## v103 -> v104
+
+1. 奇物使用时冻结消耗品效果。`AutoUseSlotState`、`ActionConsumableSlot`、`SessionConsumableSlot`、`DuelConsumableSlotSnapshot` 新增 `ConsumableEffectPoints`；`CombatantStats` 新增 `ConsumableCooldownReductionPoints`、`ConsumableEffectPoints`、`ConsumableSavePoints`；`DuelScriptEvent` 新增 `ConsumableSaved`、`ConsumableEffectPoints`、`ConsumableCooldownSeconds`。玩家分段 v72 → v73。旧客户端会拒绝未知的 `formationEffectPoints` 效果通道，读者地板同步升至 v73，无 DDL 或权限变化。
+2. 新字段均可缺省。旧记录无奇物加成、不免耗，不追溯修改既有冷却或回放结果。无需改写玩家载荷、校验和、组队检查点及斗法剧本。
+3. 停写备份后执行 `migrations/0104_v103_to_v104.sql`，核对库版本 v104，玩家状态头、分段与刷写队列标签均为 v73 后恢复写入。回滚恢复对应备份与镜像。

@@ -1,6 +1,7 @@
 // 资源时钟自然窗口、即时消耗品（药品/雷击符）、持久增益同步、自然回复与战态镜像捕获
 // 严格对应 DaoHua.Ecs.Systems.ActionExecutionRules.Resources
 
+import { deterministicRollNext } from './deterministicRoll.ts'
 import { regenerateMana } from './fabaoMana.ts'
 import { usesWallClock, type PreparationRegen } from './consumableClock.ts'
 import { playerAttributesToCombatantStats } from './attributeResolver.ts'
@@ -45,6 +46,7 @@ import {
   addSecondsExactTicks,
   ticksDiffSeconds,
   ticksToUnixSeconds,
+  createSeed,
 } from './math.ts'
 import {
   AutoUseBar,
@@ -59,7 +61,7 @@ import {
   containsTrait,
   resolveBattleActionSpeed,
   mergeBuffExpiry,
-  parseBuffEffects,
+  parseConsumableEffects,
   percentMultiplier,
   resolveJindanActiveGrade,
   traitLevelScale,
@@ -1530,14 +1532,19 @@ export function activateInstantConsumables(
     }
     type ActiveCaster = NonNullable<typeof liveBattle>['player']
     const currentEvalCaster = evalCaster as ActiveCaster | null
-    const cooldown = currentEvalCaster
-      ? resolveConsumableCooldownSeconds(
-          item,
-          definition,
-          currentEvalCaster.stats.traits,
-          currentEvalCaster.stats.traitLevels,
-        )
-      : definition.cooldownSeconds
+    const stats = currentEvalCaster?.stats ?? player.resolveAttributes(catalog)
+    const scale = 1 + (stats.consumableEffectPoints ?? 0) / 100
+    const cooldown = resolveConsumableCooldownSeconds(item, definition, currentEvalCaster?.stats.traits,
+      currentEvalCaster?.stats.traitLevels, stats.consumableCooldownReductionPoints)
+    // 本地模拟行动使用稳定的字符串 ID，按行动、物品、槽位和使用时刻隔离免耗判定。
+    const spendItem = () => {
+      const slotIndex = isAbilityTalismanSlot ? abilitySlotIdx : slot.slotIndex
+      if (stats.consumableSavePoints > 0 && deterministicRollNext(createSeed(head.id, 0) ^ createSeed(item.id, 0),
+        BigInt(slotIndex), now, 0x11a9) < stats.consumableSavePoints / 100) return null
+      deltas.push({ itemId: item.id, variant: '', quantityDelta: -1 })
+      player.recordStats(now, { lostItem: item.id, lostQuantity: 1 })
+      return { [item.id]: -1 }
+    }
     const commitSlotCooldown = () => {
       const nextCooldownUntil = now + cooldown
       if (actionBarId !== null) {
@@ -1726,10 +1733,9 @@ export function activateInstantConsumables(
       commitSlotCooldown()
       player.markDirty(PlayerSectionKind.Combat)
       player.markDirty(PlayerSectionKind.ActionQueue)
-      deltas.push({ itemId: item.id, variant: '', quantityDelta: -1 })
+      const itemDeltas = spendItem()
       evalCaster = null
       liveSynced = false
-      player.recordStats(now, { lostItem: item.id, lostQuantity: 1 })
       const strikeMsg = hasDirectDamage
         ? anyHit
           ? `自动使用 ${item.name}，造成 ${formatTrimmedFixed(totalDamage, 2)} 点伤害${anyCrit ? '（暴击）' : ''}。`
@@ -1742,7 +1748,7 @@ export function activateInstantConsumables(
         code: 'auto-use.activated',
         message: strikeMsg,
         actionId: null,
-        itemDeltas: { [item.id]: -1 },
+        itemDeltas,
       })
       continue
     }
@@ -1785,7 +1791,7 @@ export function activateInstantConsumables(
       }
     }
 
-    const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster)
+    const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster) * scale
     let healed = 0
     if (targetCombatUnit) {
       const hpBefore = targetCombatUnit.hitpoints
@@ -1795,7 +1801,7 @@ export function activateInstantConsumables(
       )
       targetCombatUnit.manapoints = Math.min(
         targetCombatUnit.stats.maxManapoints,
-        targetCombatUnit.manapoints + mp,
+        targetCombatUnit.manapoints + mp * scale,
       )
       targetCombatUnit.syncDerivedStacks()
       healed = targetCombatUnit.hitpoints - hpBefore
@@ -1804,7 +1810,7 @@ export function activateInstantConsumables(
     } else {
       const hpBefore = player.state.hitpoints
       player.state.hitpoints = Math.min(player.state.maxHitpoints, player.state.hitpoints + totalHpRestore)
-      player.state.manapoints = Math.min(player.state.maxManapoints, player.state.manapoints + mp)
+      player.state.manapoints = Math.min(player.state.maxManapoints, player.state.manapoints + mp * scale)
       healed = player.state.hitpoints - hpBefore
     }
     if (healed > 0) {
@@ -1853,7 +1859,7 @@ export function activateInstantConsumables(
       }
     }
     const shieldGain =
-      shieldMaxHpRatio > 0 && postHealCaster !== null ? postHealCaster.stats.maxHitpoints * shieldMaxHpRatio : 0
+      shieldMaxHpRatio > 0 && postHealCaster !== null ? postHealCaster.stats.maxHitpoints * shieldMaxHpRatio * scale : 0
     if (shieldGain > 0) {
       if (liveBattle && liveBattle.outcome === CombatOutcome.Running && liveBattle.player.isAlive) {
         liveBattle.player.shield += shieldGain
@@ -1916,7 +1922,7 @@ export function activateInstantConsumables(
     if (rawBuffs) {
       for (const buff of rawBuffs) {
         // 纯战斗符咒由战斗携带态跨波，不能同时写入按绝对时间到期的战外池。
-        const effects = parseBuffEffects(buff, 1.0)
+        const effects = parseConsumableEffects(buff, stats.consumableEffectPoints)
         if (!usesWallClock(effects, buff.clockScope)) continue
         const buffId = String(buff.buffId)
         const duration = typeof buff.durationSeconds === 'number' ? buff.durationSeconds : 0
@@ -1948,7 +1954,7 @@ export function activateInstantConsumables(
           if (duration <= 0) continue
           const buffId = String(buff.buffId)
           const name = typeof buff.name === 'string' ? buff.name : buffId
-          const effects = parseBuffEffects(buff, 1.0)
+          const effects = parseConsumableEffects(buff, stats.consumableEffectPoints)
           battleBuffs.push({
             buffId,
             expiresAtSeconds: battleExp.battleElapsedSeconds + duration,
@@ -1998,10 +2004,9 @@ export function activateInstantConsumables(
     commitSlotCooldown()
     player.markDirty(PlayerSectionKind.Buffs)
     player.markDirty(PlayerSectionKind.Combat)
-    deltas.push({ itemId: item.id, variant: '', quantityDelta: -1 })
+    const itemDeltas = spendItem()
     evalCaster = null
     liveSynced = false
-    player.recordStats(now, { lostItem: item.id, lostQuantity: 1 })
     const potionMsg =
       hpRegenRatio > 0 && healed > 0
         ? `自动使用 ${item.name}，恢复 ${formatTrimmedFixed(healed, 2)} 点气血。`
@@ -2015,7 +2020,7 @@ export function activateInstantConsumables(
       code: 'auto-use.activated',
       message: potionMsg,
       actionId: null,
-      itemDeltas: { [item.id]: -1 },
+      itemDeltas,
     })
   }
   return deltas

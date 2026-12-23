@@ -23,6 +23,8 @@ public static partial class DuelScriptEngine
         public required ItemDefinition Item { get; init; }
         public required ConsumableDefinition Consumable { get; init; }
         public required JsonElement RawConsumable { get; init; }
+        public required int SlotIndex { get; init; }
+        public double ConsumableEffectPoints { get; set; }
         public required bool IsSustained { get; init; }
         public double AvailableAtSeconds { get; set; }
         public double SustainedExpiresAtSeconds { get; set; }
@@ -444,6 +446,8 @@ public static partial class DuelScriptEngine
                     Item = item,
                     Consumable = consumable,
                     RawConsumable = rawConsumable,
+                    SlotIndex = slot.SlotIndex,
+                    ConsumableEffectPoints = slot.ConsumableEffectPoints,
                     IsSustained = true,
                     SustainedExpiresAtSeconds = slot.InitialSustainedRemainingSeconds > 0
                         ? slot.InitialSustainedRemainingSeconds : 0
@@ -456,6 +460,7 @@ public static partial class DuelScriptEngine
                     Item = item,
                     Consumable = consumable,
                     RawConsumable = rawConsumable,
+                    SlotIndex = slot.SlotIndex,
                     IsSustained = false,
                     AvailableAtSeconds = Math.Max(0, slot.InitialCooldownRemainingSeconds)
                 });
@@ -520,7 +525,7 @@ public static partial class DuelScriptEngine
         {
             var buffId = buff.GetProperty("buffId").GetString()!;
             var name = JsonRead.Text(buff, "name") ?? buffId;
-            var effects = BuffEffectParser.Parse(buff, 1.0);
+            var effects = BuffEffectParser.ParseSustained(buff, slot.ConsumableEffectPoints);
             var isTeamWide = teamTargets is not null && (!buff.TryGetProperty("teamWide", out var tw) || tw.GetBoolean());
             if (isTeamWide)
             {

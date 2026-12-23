@@ -122,7 +122,9 @@ for (const [id, source] of Object.entries(jindanIcons)) {
  */
 export function resolveItemIconFallbackUrl(itemId?: string | null): string | undefined {
   if (!itemId) return undefined
-  return ICONS_BY_ITEM_ID.get(itemId.trim())
+  const key = itemId.trim()
+  // 奇物暂借饰品占位；放入同名图标后自动优先使用原图。
+  return ICONS_BY_ITEM_ID.get(key) ?? (key.startsWith('equipment.qiwu-') ? ICONS_BY_ITEM_ID.get('equipment.bibo-pendant') : undefined)
 }
 
 /**
@@ -133,7 +135,7 @@ export function resolveItemIconFallbackUrl(itemId?: string | null): string | und
 export function resolveItemIconUrl(itemId?: string | null): string | undefined {
   if (!itemId) return undefined
   const key = itemId.trim()
-  const localUrl = ICONS_BY_ITEM_ID.get(key)
+  const localUrl = resolveItemIconFallbackUrl(key)
   if (!localUrl) return undefined
   return resolveCdnAssetUrl(`item:${key}`, localUrl) ?? localUrl
 }

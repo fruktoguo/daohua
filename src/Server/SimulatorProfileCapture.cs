@@ -96,7 +96,7 @@ public static class SimulatorProfileCapture
     /// <summary>将自动用品槽状态转换为战斗预演器 DTO。</summary>
     public static SimulatorAutoUseSlotDto ToDto(AutoUseSlotState slot)
         => new(slot.ActionType, slot.SlotIndex, slot.ItemId, slot.Quantity, slot.Enabled,
-            slot.RemainingDurationSeconds, slot.CooldownUntilUnixSeconds, slot.Group);
+            slot.RemainingDurationSeconds, slot.CooldownUntilUnixSeconds, slot.Group, slot.ConsumableEffectPoints);
 
     private static SimulatorAutoUseSlotDto[] CaptureCombatAutoUseSlots(PlayerAggregateState state)
     {

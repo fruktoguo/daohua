@@ -38,7 +38,7 @@ internal static partial class ActionExecutionRules
         var worldGraph = gameData?.WorldGraph;
         var travel = action.Travel;
         var previousTargetNodeId = travel?.TargetNodeId;
-        var travelSpeed = WorldTravelRules.SpeedMultiplier(player.Progression.RealmLevel);
+        var travelSpeed = WorldTravelRules.SpeedMultiplier(player, gameData);
         var candidateTargetNodeId = !string.IsNullOrWhiteSpace(action.Intent.TargetNodeId)
             ? action.Intent.TargetNodeId
             : !string.IsNullOrWhiteSpace(previousTargetNodeId)

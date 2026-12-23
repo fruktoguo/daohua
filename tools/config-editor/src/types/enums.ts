@@ -122,6 +122,7 @@ export const EQUIPMENT_SLOTS: EnumOption[] = [
   { value: 'ring', label: '储灵戒 (Ring)', en: 'Ring', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
   { value: 'neck', label: '太虚佩 (Neck)', en: 'Neck', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
   { value: 'trinket', label: '法宝饰品 (Trinket)', en: 'Trinket', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
+  { value: 'qiwu', label: '奇物', en: 'Qiwu', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
   { value: 'talisman', label: '符箓灵宝 (Talisman)', en: 'Talisman', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
   { value: 'tool-gathering', label: '采药法器 (Tool·Gathering)', en: 'Tool·Gathering', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
   { value: 'tool-mining', label: '探矿法器 (Tool·Mining)', en: 'Tool·Mining', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
@@ -480,6 +481,15 @@ export interface StatMetadata {
   unit?: string;
   description: string;
 }
+
+/** 奇物点数单独授权，不向普通装备与怪物开放。 */
+export const QIWU_STATS: StatMetadata[] = [
+  { key: 'travelSpeedPoints', label: '大地图移速', category: 'special', unit: '点', description: '与境界移速加算' },
+  { key: 'searchSpeedPoints', label: '寻怪速度', category: 'special', unit: '点', description: '只影响波间寻怪' },
+  { key: 'consumableCooldownReductionPoints', label: '消耗品冷却缩减', category: 'special', unit: '点', description: '冷却时长除以（1 + 点数 / 100）' },
+  { key: 'consumableEffectPoints', label: '消耗品增效', category: 'special', unit: '点', description: '激活时定格正向数值增幅' },
+  { key: 'consumableSavePoints', label: '消耗品免耗', category: 'special', unit: '点', description: '每点增加 1% 免耗概率' },
+];
 
 /** 装备 baseStatRatios / 行动 statRatios 消费的 14 维基础属性清单（与 PlayerAttributeResolver 真实消费键一致）。 */
 export const EQUIPMENT_BASE_STAT_METADATA_LIST: StatMetadata[] = [

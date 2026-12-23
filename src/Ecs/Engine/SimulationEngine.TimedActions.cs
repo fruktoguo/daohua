@@ -122,12 +122,12 @@ public static partial class SimulationEngine
         => DaoHua.Ecs.Systems.ActionExecutionRules.TimedActionDuration(player, action, definition, gameData, assets, deltas);
 
     /// <summary>本轮开始前补充持续用品并解析收益倍率；调用方已完成地点和材料准入。</summary>
-    public static double PrepareTimedAction(IPlayerActionContext player, IPlayerActionState action,
+    public static double PrepareTimedAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ActionMutationBatch mutations)
         => DaoHua.Ecs.Systems.ActionExecutionRules.PrepareTimedAction(player, action, definition, gameData, assets, at, mutations);
 
-    private static double PrepareTimedActionCore(IPlayerActionContext player, IPlayerActionState action,
+    private static double PrepareTimedActionCore(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, bool isActionStart, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
         => DaoHua.Ecs.Systems.ActionExecutionRules.PrepareTimedActionCore(player, action, definition, isActionStart, gameData, assets, at, ref deltas, ref events);

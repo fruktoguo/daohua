@@ -167,13 +167,15 @@ public sealed record ActionSustainedBuff(
 /// <param name="SlotIndex">组内槽位下标。</param>
 /// <param name="CooldownUntilUnixSeconds">冻结的即时消耗品冷却钟（Unix 秒）。</param>
 /// <param name="SustainedRemainingSeconds">冻结的已充能持续时长（秒）；0 表示未生效。</param>
+/// <param name="ConsumableEffectPoints">本次充能时冻结的奇物增效点数。</param>
 public sealed record ActionConsumableSlot(
     string ItemId,
     string ActionType,
     string Group,
     int SlotIndex,
     double CooldownUntilUnixSeconds = 0,
-    double SustainedRemainingSeconds = 0)
+    double SustainedRemainingSeconds = 0,
+    double ConsumableEffectPoints = 0)
 {
     /// <summary>持久化不变量。</summary>
     public bool IsValid => !string.IsNullOrWhiteSpace(ItemId) && ItemId.Length <= 128
@@ -181,7 +183,8 @@ public sealed record ActionConsumableSlot(
         && (Group == AutoUseSlotState.SlotGroupGeneral || Group == AutoUseSlotState.SlotGroupPotion || Group == AutoUseSlotState.SlotGroupAbility)
         && SlotIndex >= 0
         && double.IsFinite(CooldownUntilUnixSeconds) && CooldownUntilUnixSeconds >= 0
-        && double.IsFinite(SustainedRemainingSeconds) && SustainedRemainingSeconds >= 0;
+        && double.IsFinite(SustainedRemainingSeconds) && SustainedRemainingSeconds >= 0
+        && double.IsFinite(ConsumableEffectPoints) && ConsumableEffectPoints >= 0;
 }
 
 /// <summary>

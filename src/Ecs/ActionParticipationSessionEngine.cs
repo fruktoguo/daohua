@@ -177,7 +177,7 @@ public sealed partial class ActionParticipationSessionEngine
             var duelSlots = spec.Members[i].DuelLoadout?.ConsumableSlots ?? [];
             foreach (var slot in slots.Concat(bossSlots).Concat(duelSlots).DistinctBy(s => (s.Group, s.SlotIndex, s.ItemId)))
                 (ledger ??= []).Add(new SessionConsumableSlot(i, slot.ItemId, slot.Group, slot.SlotIndex,
-                    slot.CooldownUntilUnixSeconds, slot.SustainedRemainingSeconds));
+                    slot.CooldownUntilUnixSeconds, slot.SustainedRemainingSeconds, slot.ConsumableEffectPoints));
         }
         _consumables = ledger?.ToArray();
         BuildWakeMasks();
@@ -247,7 +247,10 @@ public sealed partial class ActionParticipationSessionEngine
         {
             var row = _consumables[s];
             if (_activeSlots is not null)
+            {
                 _activeSlots[s] = ContainsSlot(_spec.Members[row.MemberIndex], row);
+                if (!_activeSlots[s]) continue;
+            }
             var mask = SlotWakeMask.None;
             if (_catalog.Items.TryGetValue(new ItemId(row.ItemId), out var item)
                 && item.Consumable is { } consumable)
@@ -965,12 +968,12 @@ public sealed partial class ActionParticipationSessionEngine
             if (!SkillTriggerEvaluator.MatchesAll(triggerList, caster, HighestThreatAlive(_battle.Enemies),
                     _battle.PlayerAllies, _battle.Enemies, _battle?.ElapsedSeconds ?? 0)) return false;
         }
-        SpendBalance(row.MemberIndex, row.ItemId);
         _consumables![index] = _consumables![index] with {
             SustainedRemainingSeconds = consumable.DurationSeconds,
+            ConsumableEffectPoints = caster.Stats.ConsumableEffectPoints,
             CooldownUntilUnixSeconds = 0 };
         OverlaySessionSustained();
-        SpendConsumable(row.MemberIndex, item, at, now,
+        SpendConsumable(index, caster.Stats, item, at, now,
             $"自动使用 {item.Name}，可生效 {consumable.DurationSeconds:0.######} 秒。");
         return true;
     }
@@ -1031,7 +1034,7 @@ public sealed partial class ActionParticipationSessionEngine
         var effectiveCasterStats = caster?.EffectiveStats ?? _spec.Members[memberIndex].Stats;
         var baseCasterStats = caster?.Stats ?? _spec.Members[memberIndex].Stats;
         var cooldown = DeterministicCombatEngine.ResolveConsumableCooldownSeconds(item, consumable,
-            baseCasterStats.Traits, baseCasterStats.TraitLevels);
+            baseCasterStats.Traits, baseCasterStats.TraitLevels, baseCasterStats.ConsumableCooldownReductionPoints);
         if (strike is { } s)
         {
             if (caster is null || _battle is null) return false;
@@ -1115,7 +1118,6 @@ public sealed partial class ActionParticipationSessionEngine
             }
             CombatActSystem.InterruptDeadUnits(_battle);
             CombatOutcomeSystem.ResolveConsumableClear(_battle);
-            SpendBalance(memberIndex, row.ItemId);
             CommitSessionInstantCooldown(memberIndex, item, consumable, now + cooldown);
             var strikeLog = hasDirectDamage
                 ? anyHit
@@ -1124,7 +1126,7 @@ public sealed partial class ActionParticipationSessionEngine
                 : ranhunStacks > 0
                     ? $"自动使用 {item.Name}，施加 {ranhunStacks:0.##} 层燃烧。"
                     : $"自动使用 {item.Name}。";
-            SpendConsumable(memberIndex, item, at, now, strikeLog);
+            SpendConsumable(index, baseCasterStats, item, at, now, strikeLog);
             return true;
         }
         if (consumable.ManaCostRatio > 0 || consumable.CurrentManaCostRatio > 0)
@@ -1150,7 +1152,9 @@ public sealed partial class ActionParticipationSessionEngine
         }
         // 恢复分支：战内写 canonical 单位，战外写成员资源池（并回写远征标量镜像）。
         var healUnit = hpRegenRatio > 0 ? (caster ?? BuildSessionEvalCaster(memberIndex)) : null;
-        var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit);
+        var multiplier = CombatConsumables.Multiplier(baseCasterStats.ConsumableEffectPoints);
+        var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit) * multiplier;
+        mp *= multiplier;
         var healed = 0d;
         var shieldGain = 0d;
         List<string>? cleansedNames = null;
@@ -1161,7 +1165,7 @@ public sealed partial class ActionParticipationSessionEngine
                 CombatTraitReactions.AddShengjiZhanfangStacks(_battle, caster, totalHpRestore);
             if (shieldMaxHpRatio > 0 && caster.IsAlive && _battle is { Outcome: CombatOutcome.Running })
             {
-                shieldGain = caster.Stats.MaxHitpoints * shieldMaxHpRatio;
+                shieldGain = caster.Stats.MaxHitpoints * shieldMaxHpRatio * multiplier;
                 CombatItemTags.GrantShield(_battle, caster, shieldGain);
             }
             if (hasCleanse && caster.IsAlive && _battle is { Outcome: CombatOutcome.Running })
@@ -1182,7 +1186,7 @@ public sealed partial class ActionParticipationSessionEngine
                 var buffId = buff.GetProperty("buffId").GetString()!;
                 var duration = Read(buff, "durationSeconds");
                 if (duration <= 0) continue;
-                var effects = BuffEffectParser.Parse(buff, 1.0);
+                var effects = BuffEffectParser.ParseSustained(buff, baseCasterStats.ConsumableEffectPoints);
                 var resetOnWave = BuffEffectRegistry.IsResetOnWave(buff, effects);
                 if (caster is not null)
                 {
@@ -1195,7 +1199,6 @@ public sealed partial class ActionParticipationSessionEngine
                         BuffName(buff, buffId), Effects: effects));
                 }
             }
-        SpendBalance(memberIndex, row.ItemId);
         CommitSessionInstantCooldown(memberIndex, item, consumable, now + cooldown);
         var potionLog = hpRegenRatio > 0 && healed > 0
             ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
@@ -1204,7 +1207,7 @@ public sealed partial class ActionParticipationSessionEngine
                 : cleansedNames is { Count: > 0 }
                     ? $"自动使用 {item.Name}，解除 {string.Join("、", cleansedNames)}。"
                     : $"自动使用 {item.Name}。";
-        SpendConsumable(memberIndex, item, at, now, potionLog);
+        SpendConsumable(index, baseCasterStats, item, at, now, potionLog);
         return true;
     }
 
@@ -1235,7 +1238,7 @@ public sealed partial class ActionParticipationSessionEngine
         for (var i = 0; i < _consumables.Length; i++)
         {
             var slot = _consumables[i];
-            if (slot.MemberIndex != memberIndex) continue;
+            if (_activeSlots?[i] == false || slot.MemberIndex != memberIndex) continue;
             var cd = slot.CooldownUntilUnixSeconds > 0 ? slot.CooldownUntilUnixSeconds + dt : slot.CooldownUntilUnixSeconds;
             var sus = slot.SustainedRemainingSeconds > 0 ? slot.SustainedRemainingSeconds + dt : slot.SustainedRemainingSeconds;
             if (cd != slot.CooldownUntilUnixSeconds || sus != slot.SustainedRemainingSeconds)
@@ -1282,7 +1285,7 @@ public sealed partial class ActionParticipationSessionEngine
 
     /// <summary>
     /// 事件驱动唤醒边界：
-    /// 交战相位纳入全部冷却与启用中持续槽的到期时刻；
+    /// 仅当前装配参与唤醒；交战相位纳入冷却与启用中持续槽的到期时刻；
     /// 非交战准备相位（寻怪/复活等待）仅纳入回复类（WallClock）持续槽与回复类携带 Buff 的到期时刻，
     /// 纯战斗阵盘与纯战斗符咒 Buff 在寻怪期完全冻结不产生唤醒边界。
     /// </summary>
@@ -1295,8 +1298,10 @@ public sealed partial class ActionParticipationSessionEngine
             if (_consumables is { } rows)
             {
                 var elapsedSinceDrain = Math.Max(0, _battle.ElapsedSeconds - _battleSustainedDrainedUntil);
-                foreach (var row in rows)
+                for (var i = 0; i < rows.Length; i++)
                 {
+                    if (_activeSlots?[i] == false) continue;
+                    var row = rows[i];
                     if (row.CooldownUntilUnixSeconds > now) wake = Math.Min(wake, row.CooldownUntilUnixSeconds);
                     var remaining = row.SustainedRemainingSeconds - elapsedSinceDrain;
                     if (remaining > 1e-9)
@@ -1308,8 +1313,10 @@ public sealed partial class ActionParticipationSessionEngine
         // 非交战相位：仅回复类持续槽与回复类携带 Buff 继续流逝，需要按其到期点切分窗口以对齐 5 秒自然回复。
         if (_consumables is { } prepRows)
         {
-            foreach (var row in prepRows)
+            for (var i = 0; i < prepRows.Length; i++)
             {
+                if (_activeSlots?[i] == false) continue;
+                var row = prepRows[i];
                 if (row.SustainedRemainingSeconds > 1e-9 && IsWallClockSustainedRow(row))
                     wake = Math.Min(wake, now + Math.Max(row.SustainedRemainingSeconds, TimeSpan.FromTicks(1).TotalSeconds));
             }
@@ -1362,8 +1369,8 @@ public sealed partial class ActionParticipationSessionEngine
     {
         if (_battle is null || _consumables is not { } rows) return false;
         if (_sustainedDepletedThisWindow) return true;
-        foreach (var row in rows)
-            if (row.CooldownUntilUnixSeconds > 0 && row.CooldownUntilUnixSeconds <= now + 1e-9)
+        for (var i = 0; i < rows.Length; i++)
+            if (_activeSlots?[i] != false && rows[i].CooldownUntilUnixSeconds > 0 && rows[i].CooldownUntilUnixSeconds <= now + 1e-9)
                 return true;
         return false;
     }
@@ -1417,7 +1424,7 @@ public sealed partial class ActionParticipationSessionEngine
         if (_consumables is null) return false;
         for (var i = 0; i < _consumables.Length; i++)
         {
-            if (_consumables[i].SustainedRemainingSeconds > 1e-7)
+            if (_activeSlots?[i] != false && _consumables[i].SustainedRemainingSeconds > 1e-7)
                 return true;
         }
         return false;
@@ -1435,7 +1442,7 @@ public sealed partial class ActionParticipationSessionEngine
         for (var i = 0; i < _consumables.Length; i++)
         {
             var row = _consumables[i];
-            if (row.SustainedRemainingSeconds <= 0) continue;
+            if (_activeSlots?[i] == false || row.SustainedRemainingSeconds <= 0) continue;
             if (!_catalog.Items.TryGetValue(new ItemId(row.ItemId), out var item)
                 || item.Consumable is not { IsContinuous: true, DurationSeconds: > 0, Durable: false } consumable)
                 continue;
@@ -1443,7 +1450,8 @@ public sealed partial class ActionParticipationSessionEngine
                 continue;
             var remaining = row.SustainedRemainingSeconds - seconds;
             if (remaining <= 1e-7) remaining = 0d;
-            _consumables[i] = row with { SustainedRemainingSeconds = remaining };
+            _consumables[i] = row with { SustainedRemainingSeconds = remaining,
+                ConsumableEffectPoints = remaining > 0 ? row.ConsumableEffectPoints : 0 };
             if (remaining > 0) continue;
             anyDepleted = true;
             _collectors[row.MemberIndex].Events.Add(new(at, "auto-use.depleted",
@@ -1492,7 +1500,7 @@ public sealed partial class ActionParticipationSessionEngine
                     {
                         if (!parsedEffectsReady)
                         {
-                            parsedEffects = BuffEffectParser.Parse(buff, 1.0);
+                            parsedEffects = BuffEffectParser.ParseSustained(buff, row.ConsumableEffectPoints);
                             parsedEffectsReady = true;
                         }
                         parsedName ??= BuffName(buff, buffId);
@@ -1534,12 +1542,22 @@ public sealed partial class ActionParticipationSessionEngine
         => baseTeamWide && (!buff.TryGetProperty("teamWide", out var tw) || tw.GetBoolean());
 
     /// <summary>实耗记入个人失去账本与自动使用事件；资产扣件已由会话输出，不再进入成员资产投影。</summary>
-    private void SpendConsumable(int memberIndex, ItemDefinition item, DateTimeOffset at, double now, string message)
+    private void SpendConsumable(int index, CombatantStats stats, ItemDefinition item, DateTimeOffset at, double now, string message)
     {
         ConsumableActivationCount++;
         Domain.Common.RuntimeInstrumentation.Count("consumable.activations");
+        var row = _consumables![index];
+        var memberIndex = row.MemberIndex;
         var member = _members[memberIndex];
-        member.RecordStats(member.Actions[0].Id, now, new PlayerStatsDelta { LostItem = item.Id, LostQuantity = 1 });
+        var saved = _battle is { } battle
+            ? CombatConsumables.Saved(battle, battle.PlayerAllies[memberIndex], row.SlotIndex, item.Id.Value)
+            : stats.ConsumableSavePoints > 0 && DeterministicRoll.Next(at.ToUnixTimeMilliseconds(), (ulong)memberIndex,
+                row.SlotIndex, DeterministicSequence.HashText(item.Id.Value)) < stats.ConsumableSavePoints / 100;
+        if (!saved)
+        {
+            SpendBalance(memberIndex, item.Id.Value);
+            member.RecordStats(member.Actions[0].Id, now, new PlayerStatsDelta { LostItem = item.Id, LostQuantity = 1 });
+        }
         _collectors[memberIndex].Events.Add(new SimulationEvent(at, "auto-use.activated", message, _spec.ActionId));
     }
 
@@ -1785,7 +1803,7 @@ public sealed partial class ActionParticipationSessionEngine
                     if (buff.ValueKind != JsonValueKind.Object) continue;
                     var teamWide = IsBuffTeamWide(baseTeamWide, buff);
                     if (!teamWide && row.MemberIndex != memberIndex) continue;
-                    var effects = BuffEffectParser.Parse(buff, 1.0);
+                    var effects = BuffEffectParser.ParseSustained(buff, row.ConsumableEffectPoints);
                     if (BuffEffectRegistry.ResolveClockScope(buff, effects) != BuffClockScope.WallClock || effects is not { Count: > 0 })
                         continue;
                     var buffId = buff.GetProperty("buffId").GetString()!;

@@ -35,7 +35,7 @@ const EMPTY_QUEUE_ENTRIES: readonly QueueEntry[] = []
 const EMPTY_INVENTORY: readonly InventoryItem[] = []
 const GEAR_LABELS = {
   weapon: 'slotWeapon', 'off-hand': 'slotOffHand', head: 'slotHead', armor: 'slotArmor', legs: 'slotLegs',
-  trinket: 'slotTrinket', ring: 'slotTrinket', neck: 'slotTrinket', talisman: 'slotTrinket',
+  qiwu: 'slotQiwu', trinket: 'slotTrinket', ring: 'slotTrinket', neck: 'slotTrinket', talisman: 'slotTrinket',
   'tool-gathering': 'toolGathering', 'tool-mining': 'toolMining', 'tool-alchemy': 'toolAlchemy', 'tool-forging': 'toolForging',
   'tool-talisman': 'toolTalisman', 'tool-formation': 'toolFormation', 'tool-enhancement': 'toolEnhancement',
 } as const satisfies Record<Exclude<EquipmentSlot, 'two-hand'>, string>
@@ -305,7 +305,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
   const capacity = calculateTraitCapacity(realm, jindanExtraCap)
   const hasTalismanTrait = draft.traitIds.includes('trait.fufatianming')
   const closePicker = () => setTarget(null)
-  const gearSlots = (Object.keys(GEAR_LABELS) as DisplayGearSlot[]).filter(slot => equipment.some(item => visibleSlot(item.slot) === slot)
+  const gearSlots = (Object.keys(GEAR_LABELS) as DisplayGearSlot[]).filter(slot => (slot !== 'qiwu' || (realm ?? 1) >= 19) && equipment.some(item => visibleSlot(item.slot) === slot)
     || draft.equipment.some(item => visibleSlot(item.slot) === slot))
   const pickGear = target?.kind === 'equipment' ? draft.equipment.find(item => visibleSlot(item.slot) === target.slot) : undefined
   const pickItem = target?.kind === 'consumable' ? draft.autoUseSlots.find(slot => sameSlot(slot, target.slot)) : undefined

@@ -598,6 +598,7 @@ public sealed partial class PlayerAggregate
                 {
                     ItemId = null,
                     Enabled = false,
+                    ConsumableEffectPoints = 0,
                     RemainingDurationSeconds = 0
                 };
                 settingsCleared = true;

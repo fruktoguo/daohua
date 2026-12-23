@@ -12,7 +12,8 @@ internal static class ArenaBattle
         var slots = source.ConsumableSlots?.Select(slot => slot with
         {
             InitialCooldownRemainingSeconds = 0,
-            InitialSustainedRemainingSeconds = 0
+            InitialSustainedRemainingSeconds = 0,
+            ConsumableEffectPoints = 0
         }).ToArray();
         return source with
         {

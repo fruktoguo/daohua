@@ -394,6 +394,7 @@ app.crafting.forgeArmor,衣服,Armor
 app.crafting.forgeHead,头部,Head
 app.crafting.forgeLegs,腿部,Legs
 app.crafting.forgeOffHand,副手,Off-Hand
+app.crafting.forgeQiwu,奇物,Curio
 app.crafting.forgeRefining,精炼,Refining
 app.crafting.forgeTechnique,技艺,Arts
 app.crafting.forgeTrinket,饰品,Trinket
@@ -469,6 +470,7 @@ app.equipmentPanel.slotArmor,衣服,Armor
 app.equipmentPanel.slotHead,头部,Head
 app.equipmentPanel.slotLegs,下装,Legs
 app.equipmentPanel.slotOffHand,副手,Off-Hand
+app.equipmentPanel.slotQiwu,奇物,Curio
 app.equipmentPanel.slotTrinket,饰品,Trinket
 app.equipmentPanel.slotWeapon,武器,Weapon
 app.equipmentPanel.title,本命装配,Soulbound Gear
@@ -2057,9 +2059,9 @@ combat.map.travelSpeedBoosted,{percent}%（+{bonus}%）,{percent}% (+{bonus}%)
 combat.map.travelSpeedLabel,大地图移速,Map Speed
 combat.map.travelSpeedTooltip,"大地图移速 {percent}%（+{bonus}%）
 中境界 ×{mid}（+{midBonus}%）· 大境界 ×{major}（+{majorBonus}%）
-每中境界 +5%，每大境界 +30%","Map Speed {percent}% (+{bonus}%)
+奇物 +{qiwu}%","Map Speed {percent}% (+{bonus}%)
 Mid Realms ×{mid} (+{midBonus}%) · Major Realms ×{major} (+{majorBonus}%)
-+5% per Mid Realm, +30% per Major Realm"
+Curio +{qiwu}%"
 combat.map.travelling,正在前往途中...,Traveling...
 combat.map.viewLocationActions,查看此地历练,View Activities Here
 combat.map.zoomIn,放大,Zoom In
@@ -3739,6 +3741,46 @@ game.action.forge.qingmu-bead.description,以桃木晶与破碎灵核磨制的�
 game.action.forge.qingmu-bead.name,桃灵珠,Peach-Spirit Bead
 game.action.forge.qingpi-armor.description,以百炼铁与兽皮精裁的轻巧短甲，护心御风。,"A light, well-tailored short cuirass of hundred-tempered iron and beast hide, guarding the chest against wind and blade."
 game.action.forge.qingpi-armor.name,轻皮甲,Light Hide Armor
+game.action.forge.qiwu-cangxiangnang.description,炼制奇物藏香囊。,Forge Incense Pouch.
+game.action.forge.qiwu-cangxiangnang.name,藏香囊,Incense Pouch
+game.action.forge.qiwu-chengfengzhuye.description,炼制奇物乘风竹叶。,Forge Windborne Leaf.
+game.action.forge.qiwu-chengfengzhuye.name,乘风竹叶,Windborne Leaf
+game.action.forge.qiwu-chiyufeisuo.description,炼制奇物赤羽飞梭。,Forge Scarlet Feather Shuttle.
+game.action.forge.qiwu-chiyufeisuo.name,赤羽飞梭,Scarlet Feather Shuttle
+game.action.forge.qiwu-dishuitonglou.description,炼制奇物滴水铜漏。,Forge Bronze Water Clock.
+game.action.forge.qiwu-dishuitonglou.name,滴水铜漏,Bronze Water Clock
+game.action.forge.qiwu-fusanglianluping.description,炼制奇物扶桑炼露瓶。,Forge Fusang Dew Flask.
+game.action.forge.qiwu-fusanglianluping.name,扶桑炼露瓶,Fusang Dew Flask
+game.action.forge.qiwu-liushakelou.description,炼制奇物流沙刻漏。,Forge Endless Hourglass.
+game.action.forge.qiwu-liushakelou.name,流沙刻漏,Endless Hourglass
+game.action.forge.qiwu-lueyingqingzhou.description,炼制奇物掠影轻舟。,Forge Shadow Skiff.
+game.action.forge.qiwu-lueyingqingzhou.name,掠影轻舟,Shadow Skiff
+game.action.forge.qiwu-ningluyuzhan.description,炼制奇物凝露玉盏。,Forge Dewdrop Cup.
+game.action.forge.qiwu-ningluyuzhan.name,凝露玉盏,Dewdrop Cup
+game.action.forge.qiwu-poyunjianzhou.description,炼制奇物破云剑舟。,Forge Cloudcleaver.
+game.action.forge.qiwu-poyunjianzhou.name,破云剑舟,Cloudcleaver
+game.action.forge.qiwu-shenyingcangzhenxia.description,炼制奇物蜃影藏珍匣。,Forge Mirage Casket.
+game.action.forge.qiwu-shenyingcangzhenxia.name,蜃影藏珍匣,Mirage Casket
+game.action.forge.qiwu-suoxianghulu.description,炼制奇物锁香葫芦。,Forge Scentlock Gourd.
+game.action.forge.qiwu-suoxianghulu.name,锁香葫芦,Scentlock Gourd
+game.action.forge.qiwu-tingfengzhiyuan.description,炼制奇物听风纸鸢。,Forge Windwhisper Kite.
+game.action.forge.qiwu-tingfengzhiyuan.name,听风纸鸢,Windwhisper Kite
+game.action.forge.qiwu-wenyuyaochu.description,炼制奇物温玉药杵。,Forge Warm Jade Pestle.
+game.action.forge.qiwu-wenyuyaochu.name,温玉药杵,Warm Jade Pestle
+game.action.forge.qiwu-xingyilouhu.description,炼制奇物星移漏壶。,Forge Star Tide Clock.
+game.action.forge.qiwu-xingyilouhu.name,星移漏壶,Star Tide Clock
+game.action.forge.qiwu-xunshanyunhe.description,炼制奇物巡山云鹤。,Forge Cloud Crane.
+game.action.forge.qiwu-xunshanyunhe.name,巡山云鹤,Cloud Crane
+game.action.forge.qiwu-yunwenbainaxia.description,炼制奇物云纹百纳匣。,Forge Hundredfold Casket.
+game.action.forge.qiwu-yunwenbainaxia.name,云纹百纳匣,Hundredfold Casket
+game.action.forge.qiwu-yusuidanding.description,炼制奇物玉髓丹鼎。,Forge Chalcedony Crucible.
+game.action.forge.qiwu-yusuidanding.name,玉髓丹鼎,Chalcedony Crucible
+game.action.forge.qiwu-zhaohaikunyi.description,炼制奇物照海鲲翼。,Forge Sea Gleam Kun Wing.
+game.action.forge.qiwu-zhaohaikunyi.name,照海鲲翼,Sea Gleam Kun Wing
+game.action.forge.qiwu-zhouyeshuanggui.description,炼制奇物昼夜双晷。,Forge Twin Dials.
+game.action.forge.qiwu-zhouyeshuanggui.name,昼夜双晷,Twin Dials
+game.action.forge.qiwu-zhurijinlun.description,炼制奇物逐日金轮。,Forge Sunchaser Wheel.
+game.action.forge.qiwu-zhurijinlun.name,逐日金轮,Sunchaser Wheel
 game.action.forge.rongling-pendant.description,以伥虎妖丹与桃木符融铸之灵气古佩，通灵聚宝。,"An ancient spirit pendant fused from Tiger Demon Core and Peach-Wood Talisman, attuning to treasures."
 game.action.forge.rongling-pendant.name,融灵妖丹佩,Core-Fused Spirit Pendant
 game.action.forge.shouya-pendant.description,以百炼铁穿系凶兽尖牙制成的项坠，野性十足。,A fierce pendant strung with sharp beast fangs on hundred-tempered iron.
@@ -3994,6 +4036,7 @@ game.category.mineral,矿石,Ore
 game.category.neck,项链,Neck
 game.category.off-hand,副手,Off-Hand
 game.category.pill,丹药,Pill
+game.category.qiwu,奇物,Curio
 game.category.rareLoot,珍品,Rare
 game.category.refinedMaterial,精材,Refined
 game.category.resource,资源,Resource
@@ -4337,6 +4380,46 @@ game.item.equipment.qingpi-armor.description,"皮薄身轻，动如奔雷。
 坚韧兽皮剪裁缝制的轻巧短甲，护心御风，便于拳脚发力。","Thin hide, light frame, swift as rolling thunder.
 A supple leather cuirass tailored from tough hide, guarding the heart while leaving fists free to strike."
 game.item.equipment.qingpi-armor.label,轻皮甲,Light Leather Armor
+game.item.equipment.qiwu-cangxiangnang.description,囊口虽松，收在其中的灵香却经年不散。,"Even with its mouth open, this pouch holds a scent for years."
+game.item.equipment.qiwu-cangxiangnang.label,藏香囊,Incense Pouch
+game.item.equipment.qiwu-chengfengzhuye.description,一叶托身，风来时叶尖便指向山间妖踪。,A single leaf bears its rider. Its tip points to beasts in the mountains.
+game.item.equipment.qiwu-chengfengzhuye.label,乘风竹叶,Windborne Leaf
+game.item.equipment.qiwu-chiyufeisuo.description,赤铜作骨，火羽为翼，穿云只留一道红痕。,A copper frame and fiery plumes leave a crimson streak among the clouds.
+game.item.equipment.qiwu-chiyufeisuo.label,赤羽飞梭,Scarlet Feather Shuttle
+game.item.equipment.qiwu-dishuitonglou.description,铜壶承露，一滴未尽，下一滴已悬在壶口。,"Before one drop falls from the bronze pot, another forms at the spout."
+game.item.equipment.qiwu-dishuitonglou.label,滴水铜漏,Bronze Water Clock
+game.item.equipment.qiwu-fusanglianluping.description,扶桑枝探入瓶中，朝露里便多了一分日华。,A branch of Fusang fills the morning dew with sunlight.
+game.item.equipment.qiwu-fusanglianluping.label,扶桑炼露瓶,Fusang Dew Flask
+game.item.equipment.qiwu-liushakelou.description,细沙循符纹流转，漏尽时不必翻覆。,"Fine sand flows along runes, never needing a turn."
+game.item.equipment.qiwu-liushakelou.label,流沙刻漏,Endless Hourglass
+game.item.equipment.qiwu-lueyingqingzhou.description,舟行无声，掠过水面时连倒影也追不上。,It glides so swiftly that even its reflection falls behind.
+game.item.equipment.qiwu-lueyingqingzhou.label,掠影轻舟,Shadow Skiff
+game.item.equipment.qiwu-ningluyuzhan.description,玉盏生凉，能将一夜灵雾凝成一滴清露。,A cool jade cup gathers a night of mist into a single drop.
+game.item.equipment.qiwu-ningluyuzhan.label,凝露玉盏,Dewdrop Cup
+game.item.equipment.qiwu-poyunjianzhou.description,舟首如剑，迎面云海一分为二。,The swordlike prow parts a sea of clouds.
+game.item.equipment.qiwu-poyunjianzhou.label,破云剑舟,Cloudcleaver
+game.item.equipment.qiwu-shenyingcangzhenxia.description,匣中蜃影层层，取出灵物时偶有真身留存。,"Among the shifting images, the original treasure sometimes stays behind."
+game.item.equipment.qiwu-shenyingcangzhenxia.label,蜃影藏珍匣,Mirage Casket
+game.item.equipment.qiwu-suoxianghulu.description,葫口一道松纹，拔去塞子也能锁住余香。,A pine seal guards the fragrance even when uncorked.
+game.item.equipment.qiwu-suoxianghulu.label,锁香葫芦,Scentlock Gourd
+game.item.equipment.qiwu-tingfengzhiyuan.description,纸鸢乘风引路，丝线微颤处，便有妖气出没。,A tremor in its silk thread reveals nearby beasts.
+game.item.equipment.qiwu-tingfengzhiyuan.label,听风纸鸢,Windwhisper Kite
+game.item.equipment.qiwu-wenyuyaochu.description,温玉轻捣，连草木深处的一缕药香也能引出。,A gentle touch draws fragrance from deep within the herbs.
+game.item.equipment.qiwu-wenyuyaochu.label,温玉药杵,Warm Jade Pestle
+game.item.equipment.qiwu-xingyilouhu.description,玄玉为壶，星斗随壶中水位悄然移转。,The stars move with the water in this dark jade vessel.
+game.item.equipment.qiwu-xingyilouhu.label,星移漏壶,Star Tide Clock
+game.item.equipment.qiwu-xunshanyunhe.description,云鹤振翅巡山，隔着重峦也能听见异兽足音。,It hears the footfalls of beasts beyond distant peaks.
+game.item.equipment.qiwu-xunshanyunhe.label,巡山云鹤,Cloud Crane
+game.item.equipment.qiwu-yunwenbainaxia.description,锦匣内叠百层云纹，一丝逸散的灵气也能收回。,A hundred folds of brocade catch every wisp of escaping Qi.
+game.item.equipment.qiwu-yunwenbainaxia.label,云纹百纳匣,Hundredfold Casket
+game.item.equipment.qiwu-yusuidanding.description,鼎中雾气凝而不散，药力尽归丹中。,"Mist lingers inside, keeping every trace of potency in the pill."
+game.item.equipment.qiwu-yusuidanding.label,玉髓丹鼎,Chalcedony Crucible
+game.item.equipment.qiwu-zhaohaikunyi.description,鲲翼展开，万里海光映出群妖行迹。,Its spread reveals the tracks of beasts across the shining sea.
+game.item.equipment.qiwu-zhaohaikunyi.label,照海鲲翼,Sea Gleam Kun Wing
+game.item.equipment.qiwu-zhouyeshuanggui.description,日晷月晷相衔，一影才歇，一影已生。,"As one shadow fades, the other begins."
+game.item.equipment.qiwu-zhouyeshuanggui.label,昼夜双晷,Twin Dials
+game.item.equipment.qiwu-zhurijinlun.description,轮缘金焰流转，追着落日越过万重山。,Golden flames circle its rim as it chases the sun over countless peaks.
+game.item.equipment.qiwu-zhurijinlun.label,逐日金轮,Sunchaser Wheel
 game.item.equipment.rongling-pendant.description,"妖丹温润藏造化，古玉聚气引灵机。
 嵌百载伥虎灵韵内丹于青铜古佩之中，通灵聚气，天地造化与异宝奇珍感知倍增。","A warm demon core hides fortune; ancient jade draws spirit Qi.
 An antique bronze pendant inset with a century-old spectral tiger's core, heightening perception of rare treasures."
@@ -6965,6 +7048,7 @@ market.browse.sub.mineral,矿石,Ores
 market.browse.sub.offHand,副手,Off-Hand
 market.browse.sub.otherMaterial,通用材料,General
 market.browse.sub.pill,丹药,Pills
+market.browse.sub.qiwu,奇物,Curio
 market.browse.sub.refinedMaterial,精材,Refined
 market.browse.sub.spiritMaterial,灵材,Spirit
 market.browse.sub.supply,补给耗材,Supplies
@@ -7390,6 +7474,10 @@ market.stat.attackPower,攻击威能,Attack Power
 market.stat.attackSpeed,攻击速度,Attack Speed
 market.stat.basicAttackBonus,普攻增幅,Basic ATK Bonus
 market.stat.breakPower,破招,Break
+market.stat.consumableCooldownReduction,消耗品减冷却,Consumable Cooldown Reduction
+market.stat.consumableEffect,消耗品增效,Consumable Potency
+market.stat.consumableSave,消耗品免耗,Consumable Save Chance
+market.stat.cooldownPoints,+{points} 点,+{points} pts
 market.stat.cooldownReduction,冷却缩减,Cooldown Reduction
 market.stat.critAvoidance,免暴,Crit RES
 market.stat.critChance,暴击率,Crit Rate
@@ -7412,6 +7500,7 @@ market.stat.fixedPhysicalDamageReduction,固定物理伤害减免,Flat Physical 
 market.stat.fixedSpellDamageBonus,固定法术伤害提升,Flat Spell DMG Bonus
 market.stat.fixedSpellDamageReduction,固定法术伤害减免,Flat Spell DMG Reduction
 market.stat.formationDamageBonus,阵法伤害,Formation DMG
+market.stat.formationEffect,阵盘增效,Formation Potency
 market.stat.healingBonus,治疗增幅,Healing Bonus
 market.stat.hitpointRegen,生命回复,HP Regen
 market.stat.hpDrain,生命汲取,HP Drain
@@ -7429,7 +7518,12 @@ market.stat.physicalArmor,物理护甲,Physical Armor
 market.stat.physicalAttack,物理攻击,Physical ATK
 market.stat.physicalDamageBonus,物理增伤,Physical DMG Bonus
 market.stat.physicalDamageReduction,物理减伤,Physical DMG Reduction
+market.stat.qiwuCooldown,消耗品冷却再乘 100 ÷（100 + 点数），已开始的冷却不变。,Multiply consumable cooldown by 100 / (100 + points). Active cooldowns are unchanged.
+market.stat.qiwuEffect,提高回复、伤害、护盾和增益幅度，不改变持续时间、目标数或概率。,"Boosts healing, damage, shields and buffs, not duration, target count or chance."
+market.stat.qiwuSave,须持有足量物品，成功使用后逐件判定免耗，仍消耗灵力并进入冷却。,Requires enough items. Each unit may be saved on successful use. Mana costs and cooldowns still apply.
+market.stat.qiwuSpeed,移速与境界加算。寻怪仅影响波次之间，组队取在场成员平均值。,Map speed adds to realm bonuses. Search speed only affects time between waves and is averaged across present allies.
 market.stat.resilience,韧性,Resilience
+market.stat.searchSpeed,波间寻怪速度,Between-wave Search Speed
 market.stat.skillBonus,技能增幅,Skill Bonus
 market.stat.spellAttack,术法攻击,Spell ATK
 market.stat.spellDamageBonus,法术增伤,Spell DMG Bonus
@@ -7441,6 +7535,7 @@ market.stat.tenacity,控制抗性,Tenacity
 market.stat.threatBonus,威胁增幅,Threat Bonus
 market.stat.threatOnTaken,受击威胁,Threat on Hit
 market.stat.totalDamageBonus,总增伤,Total DMG Bonus
+market.stat.travelSpeed,大地图移速,Map Speed
 market.stat.waterDamageBonus,水系增伤,Water DMG Bonus
 market.stat.waterDamageReduction,水系减伤,Water DMG Reduction
 market.stat.woodDamageBonus,木系增伤,Wood DMG Bonus

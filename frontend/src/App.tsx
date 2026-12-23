@@ -1,3 +1,4 @@
+import { consumableCooldown, resolveQiwu } from './game/qiwu'
 import { fabaoKey } from './game/fabaoAssets'
 import { FabaoPanel } from './components/FabaoPanel'
 import { useZongmenStore } from './game/zongmenStore'
@@ -1607,7 +1608,7 @@ const ALCHEMY_SUB_TABS: ReadonlyArray<{ id: AlchemySubTab; labelKey: 'alchemyExt
 ]
 
 /** 炼器页顶部子选项卡配置（精炼 + 六大装备部位 + 技艺工具分组） */
-const FORGING_SUB_TABS: ReadonlyArray<{ id: ForgingSubTab; labelKey: 'forgeRefining' | 'forgeWeapon' | 'forgeOffHand' | 'forgeHead' | 'forgeArmor' | 'forgeLegs' | 'forgeTrinket' | 'forgeTechnique' }> = [
+const FORGING_SUB_TABS: ReadonlyArray<{ id: ForgingSubTab; labelKey: 'forgeRefining' | 'forgeWeapon' | 'forgeOffHand' | 'forgeHead' | 'forgeArmor' | 'forgeLegs' | 'forgeTrinket' | 'forgeQiwu' | 'forgeTechnique' }> = [
   { id: 'refining', labelKey: 'forgeRefining' },
   { id: 'weapon', labelKey: 'forgeWeapon' },
   { id: 'off-hand', labelKey: 'forgeOffHand' },
@@ -1615,6 +1616,7 @@ const FORGING_SUB_TABS: ReadonlyArray<{ id: ForgingSubTab; labelKey: 'forgeRefin
   { id: 'armor', labelKey: 'forgeArmor' },
   { id: 'legs', labelKey: 'forgeLegs' },
   { id: 'trinket', labelKey: 'forgeTrinket' },
+  { id: 'qiwu', labelKey: 'forgeQiwu' },
   { id: 'technique', labelKey: 'forgeTechnique' },
 ]
 
@@ -1816,7 +1818,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
         list = pool.filter(a => !isExtraction(a) && !isCombatPill(a))
       }
     } else if (craftingMode === 'forging') {
-      // 炼器：精炼、武器、头部、衣服、腿部、鞋履、饰品（严格限定 technique === 'forging'）
+      // 炼器：精炼、武器、头部、衣服、腿部、饰品、奇物、工具（严格限定 technique === 'forging'）
       const pool = availableActions.filter(a => a.technique === 'forging' || a.id.startsWith('forge.') || a.id.startsWith('craft.refine-'))
       if (forgingSubTab === 'refining') {
         // 精炼：百炼铁、桃木晶、赤铜精、灵松晶等锻造灵材精炼
@@ -2026,6 +2028,10 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   const activeAction = activeEntry ? resolveActionDefinition(activeEntry.actionId) ?? null : null
   const queuePaused = useGameStoreWhenVisible(hidden, state => state.queue.paused)
   // 消耗品冷却仅 combat 栏域槽位由服务端按双组下标定长下发（药品栏 0-2、通用栏 3-5）。
+  const qiwuCooldownPoints = useGameStoreWhenVisible(hidden, state => bar === 'combat'
+    ? resolveQiwu(state.combat?.equipment, state.equipment, state.stats.realmLevel ?? 1).consumableCooldownReductionPoints : 0) ?? 0
+  const talismanPoints = useGameStoreWhenVisible(hidden, state => bar === 'combat' && state.combatAttributes?.traits?.includes('trait.fufaji')
+    ? 400 * getTraitLevelScale(state.combatAttributes.traitLevels?.['trait.fufaji'] ?? 1) : 0) ?? 0
   const consumableCooldowns = useGameStoreWhenVisible(
     hidden,
     state => bar === 'combat' ? state.combatResources?.consumableCooldownMilliseconds : undefined,
@@ -2165,7 +2171,8 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
                 cooldownOverlay={cooldownMs > 0 && selectedItem?.definition ? (
                   <AbilityCooldownOverlay
                     remainingMilliseconds={cooldownMs}
-                    totalMilliseconds={selectedItem.definition.cooldownSeconds * 1000}
+                    totalMilliseconds={consumableCooldown(consumableCooldown(selectedItem.definition.cooldownSeconds * 1000,
+                      selectedItem.definition.subCategory === 'talisman' ? talismanPoints : 0), qiwuCooldownPoints)}
                   />
                 ) : null}
                 hidden={hidden}
@@ -2457,7 +2464,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
     actionTechnique ? (state.combat?.techniqueExperiences?.[actionTechnique] ?? 0) : 0,
   )
   const combatEquipment = useGameStore(state =>
-    !startsImmediately && Boolean(actionTechnique) ? state.combat?.equipment : undefined,
+    !startsImmediately && (actionTechnique || actionAutoUseBar) ? state.combat?.equipment : undefined,
   )
   const barAutoUseSlots = useGameStore(state =>
     actionAutoUseBar ? state.queue.autoUseSlots?.[actionAutoUseBar] : undefined,
@@ -3293,9 +3300,9 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
   }, [abilitySlots])
   const hasEquippedTalisman = equippedTalismanIds.length > 0
   const traitIds = useGameStoreWhenVisible(hidden, state => state.stats?.traitIds)
-  const cooldownReductionPoints = useGameStoreWhenVisible(
+  const qiwuCooldownPoints = useGameStoreWhenVisible(
     hidden || !hasEquippedTalisman,
-    state => state.combatAttributes?.cooldownReductionPoints ?? 0,
+    state => resolveQiwu(state.combat?.equipment, state.equipment, state.stats.realmLevel ?? 1).consumableCooldownReductionPoints,
   ) ?? 0
   const fufajiTraitLevel = useGameStoreWhenVisible(
     hidden || !hasEquippedTalisman,
@@ -3437,8 +3444,8 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
 
   const hasFufaji = Boolean(traitIds?.includes('trait.fufaji'))
   const fufajiLv = hasFufaji ? Math.max(1, fufajiTraitLevel) : 1
-  const talismanCdPts = cooldownReductionPoints + (hasFufaji ? 400 * getTraitLevelScale(fufajiLv) : 0)
-  const talismanCdFactor = talismanCdPts >= 0 ? 100 / (100 + talismanCdPts) : (100 - talismanCdPts) / 100
+  const talismanCdPts = hasFufaji ? 400 * getTraitLevelScale(fufajiLv) : 0
+  const talismanCdFactor = consumableCooldown(consumableCooldown(1, talismanCdPts), qiwuCooldownPoints)
 
   return (
     <div className="combat-loadout" aria-label={t('app.combatPanel.loadoutAria')}>

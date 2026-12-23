@@ -90,9 +90,10 @@ public static class CombatLoadouts
                 var clock = clocks[j];
                 if (!SameSlot(slot, clock)) continue;
                 var cd = Math.Max(slot.CooldownUntilUnixSeconds, clock.CooldownUntilUnixSeconds);
-                if (slot.RemainingDurationSeconds != clock.RemainingDurationSeconds || slot.CooldownUntilUnixSeconds != cd)
+                if (slot.RemainingDurationSeconds != clock.RemainingDurationSeconds || slot.CooldownUntilUnixSeconds != cd
+                    || slot.ConsumableEffectPoints != clock.ConsumableEffectPoints)
                 {
-                    slots[i] = slot with { RemainingDurationSeconds = clock.RemainingDurationSeconds, CooldownUntilUnixSeconds = cd };
+                    slots[i] = slot with { RemainingDurationSeconds = clock.RemainingDurationSeconds, CooldownUntilUnixSeconds = cd, ConsumableEffectPoints = clock.ConsumableEffectPoints };
                     player.MarkDirty(PlayerSectionKind.Settings);
                 }
                 break;
@@ -180,7 +181,8 @@ public static class CombatLoadouts
                     {
                         var old = clocks[i];
                         if (!SameSlot(slot, old)) continue;
-                        if (old.RemainingDurationSeconds != slot.RemainingDurationSeconds || old.CooldownUntilUnixSeconds != slot.CooldownUntilUnixSeconds)
+                        if (old.RemainingDurationSeconds != slot.RemainingDurationSeconds || old.CooldownUntilUnixSeconds != slot.CooldownUntilUnixSeconds
+                            || old.ConsumableEffectPoints != slot.ConsumableEffectPoints)
                             (updated ??= clocks.ToArray())[i] = slot;
                         break;
                     }

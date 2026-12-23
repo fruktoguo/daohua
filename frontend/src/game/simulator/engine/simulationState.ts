@@ -490,6 +490,7 @@ export interface ActionConsumableSlot {
   itemId: string
   cooldownUntilUnixSeconds: number
   sustainedExpiresAtUnixSeconds: number
+  consumableEffectPoints?: number
 }
 
 export interface ActionParticipantSnapshot {

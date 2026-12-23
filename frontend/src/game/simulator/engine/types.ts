@@ -77,6 +77,7 @@ export interface SimulatorAutoUseSlotDto {
   quantity: number;
   enabled: boolean;
   remainingDurationSeconds: number;
+  consumableEffectPoints?: number;
   cooldownUntilUnixSeconds: number;
   group: string;
 }
@@ -380,6 +381,9 @@ export interface PlayerAttributes {
   skillBonusPoints: number;
   talismanDamageBonusPoints: number;
   formationDamageBonusPoints: number;
+  consumableCooldownReductionPoints: number;
+  consumableEffectPoints: number;
+  consumableSavePoints: number;
   physicalDamageReductionPoints: number;
   spellDamageReductionPoints: number;
   metalDamageReductionPoints: number;
@@ -467,6 +471,7 @@ export interface AutoUseSlotState {
   quantity: number;
   enabled: boolean;
   remainingDurationSeconds: number;
+  consumableEffectPoints?: number;
   cooldownUntilUnixSeconds: number;
   group: string;
 }

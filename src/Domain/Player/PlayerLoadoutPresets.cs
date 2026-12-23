@@ -571,9 +571,10 @@ public static class PlayerLoadoutPresets
             }
             result.Add(new(slot.ActionType, slot.SlotIndex, slot.ItemId, slot.Quantity, slot.Enabled,
                 slot.Enabled && old?.ItemId == slot.ItemId ? old.RemainingDurationSeconds : 0,
-                cooldown, slot.Group));
+                cooldown, slot.Group,
+                slot.Enabled && old?.ItemId == slot.ItemId ? old.ConsumableEffectPoints : 0));
         }
-        result.AddRange(previous.Values.Select(slot => slot with { ItemId = null, Enabled = false, RemainingDurationSeconds = 0 }));
+        result.AddRange(previous.Values.Select(slot => slot with { ItemId = null, Enabled = false, RemainingDurationSeconds = 0, ConsumableEffectPoints = 0 }));
         return result.OrderBy(slot => slot.ActionType, StringComparer.Ordinal).ThenBy(slot => slot.Group, StringComparer.Ordinal).ThenBy(slot => slot.SlotIndex).ToArray();
     }
 

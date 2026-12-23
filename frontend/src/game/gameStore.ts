@@ -310,6 +310,7 @@ function normalizeAutoUseSlot(slot: AutoUseSlot | null | undefined, group: AutoU
     quantity: slot?.quantity ?? 1,
     enabled: slot?.enabled ?? false,
     remainingDurationSeconds: slot?.remainingDurationSeconds ?? 0,
+    consumableEffectPoints: slot?.consumableEffectPoints ?? 0,
     group,
   }
 }
@@ -327,6 +328,7 @@ function shallowEqualAutoUseSlotList(left: readonly AutoUseSlot[] | undefined, r
       || a.quantity !== b.quantity
       || a.enabled !== b.enabled
       || a.remainingDurationSeconds !== b.remainingDurationSeconds
+      || a.consumableEffectPoints !== b.consumableEffectPoints
       || a.group !== b.group
     ) return false
   }

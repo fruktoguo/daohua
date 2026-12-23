@@ -1,5 +1,6 @@
 // 组队协同推演会话容器与个人结算引擎（严格对应 DaoHua.Ecs.ActionParticipationSessionEngine 与 PlayerAggregate.Participation）
 
+import { deterministicRollNext } from './deterministicRoll.ts'
 import { resolveEncounterOrDungeon, type GameDataCatalog } from './catalog.ts'
 import { PreparationRegen, recoveryBuffs, usesWallClock } from './consumableClock.ts'
 import {
@@ -22,6 +23,7 @@ import {
   onUnitHpLost,
   onManaSpent,
   resolveUnitElement,
+  combatConsumableSaved,
   resolveConsumableCooldownSeconds,
   resolveConsumableHitpointCost,
   resolveConsumableHitpointRestore,
@@ -53,6 +55,8 @@ import {
   ticksDiffSeconds,
   ticksFromUnixSeconds,
   ticksToUnixSeconds,
+  createSeed,
+  roundToEven,
 } from './math.ts'
 import {
   MAX_UNIX_BOUNDARY_SECONDS,
@@ -72,6 +76,7 @@ import {
   abilityLevelForExp,
   canEquipTalismanInAbilitySlot,
   mergeBuffExpiry,
+  parseConsumableEffects,
   parseBuffEffects,
   percentMultiplier,
   type CombatRespawnPolicy,
@@ -164,6 +169,7 @@ interface SessionConsumableSlot {
   slotIndex: number
   cooldownUntilUnixSeconds: number
   sustainedExpiresAtUnixSeconds: number
+  consumableEffectPoints?: number
 }
 
 // ---------- 等级惩罚与权重（严格对应 Domain.Player.ActionParticipationSpec） ----------
@@ -224,7 +230,7 @@ export function captureSustainedBuffs(
         stacks: 1,
         name,
         teamWide,
-        effects: parseBuffEffects(buff, 1.0),
+        effects: parseConsumableEffects(buff, slot.consumableEffectPoints, true),
         statRatios: null,
       })
     }
@@ -272,6 +278,7 @@ export function captureConsumableSlots(
       slotIndex: slot.slotIndex,
       itemId: slot.itemId,
       cooldownUntilUnixSeconds: mergedCooldownUntil,
+      consumableEffectPoints: slot.consumableEffectPoints,
       sustainedExpiresAtUnixSeconds: isSustained ? slot.remainingDurationSeconds : 0,
     })
   }
@@ -639,6 +646,7 @@ export class ActionParticipationSessionEngine {
           group: slot.group,
           slotIndex: slot.slotIndex,
           cooldownUntilUnixSeconds: slot.cooldownUntilUnixSeconds,
+          consumableEffectPoints: slot.consumableEffectPoints,
           sustainedExpiresAtUnixSeconds:
             slot.sustainedExpiresAtUnixSeconds > 0
               ? spec.startedAtUnixSeconds + slot.sustainedExpiresAtUnixSeconds
@@ -866,6 +874,7 @@ export class ActionParticipationSessionEngine {
               slotIndex: row.slotIndex,
               itemId: row.itemId,
               cooldownUntilUnixSeconds: row.cooldownUntilUnixSeconds,
+              consumableEffectPoints: row.consumableEffectPoints,
               sustainedExpiresAtUnixSeconds: row.sustainedExpiresAtUnixSeconds,
             }))
         : null
@@ -1060,6 +1069,7 @@ export class ActionParticipationSessionEngine {
       row = {
         ...row,
         sustainedExpiresAtUnixSeconds: 0,
+        consumableEffectPoints: 0,
         cooldownUntilUnixSeconds: 0,
       }
       this._consumables![index] = row
@@ -1103,14 +1113,15 @@ export class ActionParticipationSessionEngine {
         return false
       }
     }
-    this.spendBalance(row.memberIndex, row.itemId)
     this._consumables![index] = {
       ...row,
+      consumableEffectPoints: caster.stats.consumableEffectPoints,
       sustainedExpiresAtUnixSeconds: now + durationSeconds,
       cooldownUntilUnixSeconds: 0,
     }
     this.overlaySessionSustained(now)
     this.spendConsumable(
+      row.slotIndex,
       row.memberIndex,
       itemId,
       atTicks,
@@ -1212,7 +1223,9 @@ export class ActionParticipationSessionEngine {
       consumable,
       baseCasterStats.traits,
       baseCasterStats.traitLevels,
+      baseCasterStats.consumableCooldownReductionPoints,
     )
+    const scale = 1 + (baseCasterStats.consumableEffectPoints ?? 0) / 100
 
     if (strike !== null) {
       if (caster === null || this._battle === null) return false
@@ -1337,7 +1350,6 @@ export class ActionParticipationSessionEngine {
         this._battle.outcome = CombatOutcome.PlayerWon
         settleWaveEndShields(this._battle, null)
       }
-      this.spendBalance(memberIndex, row.itemId)
       this.syncMemberConsumableCooldown(
         memberIndex,
         row.itemId,
@@ -1351,7 +1363,7 @@ export class ActionParticipationSessionEngine {
         : ranhunStacks > 0
           ? `自动使用 ${itemName}，施加 ${formatTrimmedFixed(ranhunStacks, 2)} 层燃烧。`
           : `自动使用 ${itemName}。`
-      this.spendConsumable(memberIndex, itemId, atTicks, now, strikeLog)
+      this.spendConsumable(row.slotIndex, memberIndex, itemId, atTicks, now, strikeLog)
       return true
     }
 
@@ -1381,21 +1393,21 @@ export class ActionParticipationSessionEngine {
     }
 
     const healUnit = hpRegenRatio > 0 ? (caster ?? this.buildSessionEvalCaster(memberIndex)) : null
-    const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit)
+    const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit) * scale
     let healed = 0
     let shieldGain = 0
     let cleansedNames: string[] | null = null
     if (caster !== null) {
       const before = caster.hitpoints
       caster.hitpoints = Math.min(caster.stats.maxHitpoints, caster.hitpoints + totalHpRestore)
-      caster.manapoints = Math.min(caster.stats.maxManapoints, caster.manapoints + mp)
+      caster.manapoints = Math.min(caster.stats.maxManapoints, caster.manapoints + mp * scale)
       healed = caster.hitpoints - before
       if (healed > 0) caster.syncDerivedStacks()
       if (totalHpRestore > 1e-9 && this._battle?.outcome === CombatOutcome.Running) {
         addShengjiZhanfangStacks(this._battle, caster, totalHpRestore)
       }
       if (shieldMaxHpRatio > 0 && caster.isAlive && this._battle?.outcome === CombatOutcome.Running) {
-        shieldGain = caster.stats.maxHitpoints * shieldMaxHpRatio
+        shieldGain = caster.stats.maxHitpoints * shieldMaxHpRatio * scale
         caster.shield += shieldGain
       }
       if (hasCleanse && caster.isAlive && this._battle?.outcome === CombatOutcome.Running) {
@@ -1408,7 +1420,7 @@ export class ActionParticipationSessionEngine {
       const member = this._members[memberIndex]
       const before = member.state.hitpoints
       member.state.hitpoints = Math.min(member.state.maxHitpoints, member.state.hitpoints + totalHpRestore)
-      member.state.manapoints = Math.min(member.state.maxManapoints, member.state.manapoints + mp)
+      member.state.manapoints = Math.min(member.state.maxManapoints, member.state.manapoints + mp * scale)
       healed = member.state.hitpoints - before
       this.syncSessionExpeditionResources(memberIndex)
     }
@@ -1426,7 +1438,7 @@ export class ActionParticipationSessionEngine {
         const buffId = String(buff.buffId)
         const duration = typeof buff.durationSeconds === 'number' ? buff.durationSeconds : 0
         if (duration <= 0) continue
-        const effects = parseBuffEffects(buff, 1.0)
+        const effects = parseConsumableEffects(buff, baseCasterStats.consumableEffectPoints)
         const name = typeof buff.name === 'string' ? buff.name : buffId
         const resetOnWave =
           buff.resetOnWave === true ||
@@ -1458,7 +1470,6 @@ export class ActionParticipationSessionEngine {
         }
       }
     }
-    this.spendBalance(memberIndex, row.itemId)
     this.syncMemberConsumableCooldown(
       memberIndex,
       row.itemId,
@@ -1473,7 +1484,7 @@ export class ActionParticipationSessionEngine {
           : cleansedNames && cleansedNames.length > 0
             ? `自动使用 ${itemName}，解除 ${cleansedNames.join('、')}。`
             : `自动使用 ${itemName}。`
-    this.spendConsumable(memberIndex, itemId, atTicks, now, potionLog)
+    this.spendConsumable(row.slotIndex, memberIndex, itemId, atTicks, now, potionLog)
     return true
   }
 
@@ -1698,7 +1709,7 @@ export class ActionParticipationSessionEngine {
               buffId,
               name,
               remainingSeconds,
-              effects: parseBuffEffects(buff, 1.0),
+              effects: parseConsumableEffects(buff, row.consumableEffectPoints, true),
             })
           }
         }
@@ -1764,6 +1775,7 @@ export class ActionParticipationSessionEngine {
   }
 
   private spendConsumable(
+    slotIndex: number,
     memberIndex: number,
     itemId: string,
     atTicks: bigint,
@@ -1771,7 +1783,14 @@ export class ActionParticipationSessionEngine {
     message: string,
   ): void {
     const member = this._members[memberIndex]
-    member.recordStats(nowUnix, { lostItem: itemId, lostQuantity: 1 })
+    const points = this._spec.members[memberIndex].stats.consumableSavePoints
+    const saved = this._battle
+      ? combatConsumableSaved(this._battle, this._battle.playerAllies[memberIndex], slotIndex, itemId)
+      : points > 0 && deterministicRollNext(BigInt(roundToEven(nowUnix * 1000)), BigInt(memberIndex), slotIndex, createSeed(itemId, 0)) < points / 100
+    if (!saved) {
+      this.spendBalance(memberIndex, itemId)
+      member.recordStats(nowUnix, { lostItem: itemId, lostQuantity: 1 })
+    }
     this._collectors[memberIndex].events.add({
       atTicks,
       code: 'auto-use.activated',
@@ -1892,7 +1911,7 @@ export class ActionParticipationSessionEngine {
     const bonuses = this._members.map(() => new PreparationRegen())
     for (const row of this._consumables ?? []) {
       if (row.sustainedExpiresAtUnixSeconds <= from) continue
-      const buffs = recoveryBuffs(this._catalog, row.itemId)
+      const buffs = recoveryBuffs(this._catalog, row.itemId, row.consumableEffectPoints)
       if (!buffs.length) {
         // 组队槽以绝对到期时间表示；只平移纯战斗阵盘的期限，不平移使用冷却。
         row.sustainedExpiresAtUnixSeconds = until + (row.sustainedExpiresAtUnixSeconds - from)
@@ -2616,7 +2635,8 @@ export function applyActionParticipationSettlement(
       const remaining = Math.max(0, clock.sustainedExpiresAtUnixSeconds - now)
       if (
         slot.cooldownUntilUnixSeconds === clock.cooldownUntilUnixSeconds &&
-        slot.remainingDurationSeconds === remaining
+        slot.remainingDurationSeconds === remaining &&
+        slot.consumableEffectPoints === clock.consumableEffectPoints
       ) {
         continue
       }
@@ -2624,6 +2644,7 @@ export function applyActionParticipationSettlement(
         ...slot,
         cooldownUntilUnixSeconds: clock.cooldownUntilUnixSeconds,
         remainingDurationSeconds: remaining,
+        consumableEffectPoints: remaining > 0 ? clock.consumableEffectPoints : 0,
       }
     }
   }

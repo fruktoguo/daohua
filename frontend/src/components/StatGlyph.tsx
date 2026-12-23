@@ -119,6 +119,11 @@ const STAT_KEY_TO_GLYPH: Record<string, string> = {
   行动速度: 'action-speed',
 
   cooldownReduction: 'cooldown-reduction',
+  travelSpeedPoints: 'action-speed',
+  searchSpeedPoints: 'action-speed',
+  consumableCooldownReductionPoints: 'cooldown-reduction',
+  consumableEffectPoints: 'alchemy',
+  consumableSavePoints: 'alchemy',
   cooldownReductionPoints: 'cooldown-reduction',
   冷却缩减: 'cooldown-reduction',
   冷却时间: 'cooldown-reduction',

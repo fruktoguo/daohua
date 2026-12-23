@@ -839,6 +839,8 @@ export function validateMember(
       slot.quantity <= 0 ||
       !Number.isFinite(slot.remainingDurationSeconds) ||
       slot.remainingDurationSeconds < 0 ||
+      !Number.isFinite(slot.consumableEffectPoints ?? 0) ||
+      (slot.consumableEffectPoints ?? 0) < 0 ||
       !Number.isFinite(slot.cooldownUntilUnixSeconds) ||
       slot.cooldownUntilUnixSeconds < 0
     ) {

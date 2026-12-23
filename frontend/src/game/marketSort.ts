@@ -36,15 +36,16 @@ export function resolvePrimaryCategoryKey(item: MarketInstrument): string {
 export function getSubCategoryOrder(primaryKey: string, subKey: string): number {
   switch (primaryKey) {
     case 'equipment': {
-      // 装备部位：主手/武器 -> 副手 -> 头部 -> 衣服 -> 裤子 -> 饰品 -> 生活工具
+      // 装备部位：主手/武器 -> 副手 -> 头部 -> 衣服 -> 裤子 -> 饰品 -> 奇物 -> 生活工具
       if (subKey === 'weapon' || subKey === 'two-hand' || subKey === 'mainHandImplement' || subKey === 'twoHandImplement') return 1
       if (subKey === 'off-hand') return 2
       if (subKey === 'head') return 3
       if (subKey === 'armor') return 4
       if (subKey === 'legs') return 5
       if (subKey === 'trinket' || subKey === 'ring' || subKey === 'neck' || subKey === 'talisman') return 6
-      if (subKey.startsWith('tool-') || subKey === 'tool') return 7
-      return 8
+      if (subKey === 'qiwu') return 7
+      if (subKey.startsWith('tool-') || subKey === 'tool') return 8
+      return 9
     }
     case 'manual': {
       // 功法形态：整本典籍 -> 残卷

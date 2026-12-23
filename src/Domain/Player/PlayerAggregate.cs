@@ -734,6 +734,7 @@ public sealed class PlayerSettingsState
             {
                 ItemId = null,
                 Enabled = false,
+                ConsumableEffectPoints = 0,
                 RemainingDurationSeconds = 0,
                 CooldownUntilUnixSeconds = 0
             };
@@ -780,7 +781,8 @@ public sealed record AutoUseSlotState(
     bool Enabled,
     double RemainingDurationSeconds = 0,
     double CooldownUntilUnixSeconds = 0,
-    string Group = "general")
+    string Group = "general",
+    double ConsumableEffectPoints = 0)
 {
     /// <summary>通用栏：任意适用消耗品（符咒、阵法、特殊道具、药品等）。</summary>
     public const string SlotGroupGeneral = "general";
@@ -2074,7 +2076,8 @@ public sealed partial class PlayerAggregate
         if (itemId is not null && Combat.TalismanCooldowns.TryGetValue(itemId, out var talismanCooldown) && talismanCooldown > cooldown)
             cooldown = talismanCooldown;
         var value = new AutoUseSlotState(actionType, slotIndex, itemId, quantity, normalizedEnabled,
-            remainingDurationSeconds, cooldown, group);
+            remainingDurationSeconds, cooldown, group,
+            remainingDurationSeconds > 0 ? Settings.AutoUseSlots[index].ConsumableEffectPoints : 0);
         var unchanged = index >= 0 && Settings.AutoUseSlots[index] == value;
         if (index >= 0) Settings.AutoUseSlots[index] = value;
         else
@@ -2113,6 +2116,7 @@ public sealed partial class PlayerAggregate
                 {
                     ItemId = null,
                     Enabled = false,
+                    ConsumableEffectPoints = 0,
                     RemainingDurationSeconds = 0
                 };
                 clearedDuplicate = true;
@@ -2135,6 +2139,7 @@ public sealed partial class PlayerAggregate
                     {
                         ItemId = null,
                         Enabled = false,
+                        ConsumableEffectPoints = 0,
                         RemainingDurationSeconds = 0
                     };
                     clearedDuplicate = true;

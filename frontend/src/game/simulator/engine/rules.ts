@@ -174,6 +174,7 @@ export const BuffEffectChannel = {
   WaterDamageBonusPoints: 44,
   FireDamageReductionPoints: 45,
   PauseAction: 46,
+  FormationEffectPoints: 47,
 } as const
 export type BuffEffectChannel = (typeof BuffEffectChannel)[keyof typeof BuffEffectChannel]
 
@@ -241,11 +242,29 @@ export const BUFF_CHANNELS: readonly BuffEffectChannelInfo[] = [
   { channel: BuffEffectChannel.WaterDamageBonusPoints, configKey: 'waterDamageBonusPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.FireDamageReductionPoints, configKey: 'fireDamageReductionPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.PauseAction, configKey: 'pauseAction', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.FormationEffectPoints, configKey: 'formationEffectPoints', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
 ]
 
 export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(
   BUFF_CHANNELS.map((info) => [info.configKey, info]),
 )
+
+/** 奇物只放大一次正向幅度；无静态通道的阵盘单独携带使用时的增效点数。 */
+export function parseConsumableEffects(buff: Record<string, unknown>, points = 0, sustained = false): BuffEffect[] | null {
+  const effects = parseBuffEffects(buff, 1)
+  if (!points) return effects
+  if (!effects) return sustained ? [{ channel: BuffEffectChannel.FormationEffectPoints, value: points }] : null
+  const c = BuffEffectChannel
+  for (const effect of effects) {
+    if (effect.value <= 0 || effect.channel === c.FreezeUnitClock || effect.channel === c.PauseAction
+      || effect.channel === c.DecayStacksPerSecond || effect.channel === c.NextHitDamageBlockMaxHpRatio
+      || effect.channel === c.MaxHpDecayPerSecondRatio || effect.channel === c.MaxMpDrainPerSecondRatio
+      || effect.channel === c.FormationEffectPoints) continue
+    effect.value *= 1 + points / 100
+    if (effect.channel === c.NextHitDamageBlockRatio) effect.value = Math.min(1, effect.value)
+  }
+  return effects
+}
 
 export function parseBuffEffects(buffObj: Record<string, unknown>, effectGrowth: number): BuffEffect[] | null {
   let effects: BuffEffect[] | null = null
@@ -511,6 +530,10 @@ export interface CombatantStats {
   skillBonusPoints: number
   talismanDamageBonusPoints: number
   formationDamageBonusPoints: number
+
+  consumableCooldownReductionPoints: number
+  consumableEffectPoints: number
+  consumableSavePoints: number
   physicalDamageReductionPoints: number
   spellDamageReductionPoints: number
   metalDamageReductionPoints: number
@@ -578,6 +601,9 @@ export function createCombatantStats(
     skillBonusPoints: 0,
     talismanDamageBonusPoints: 0,
     formationDamageBonusPoints: 0,
+    consumableCooldownReductionPoints: 0,
+    consumableEffectPoints: 0,
+    consumableSavePoints: 0,
     physicalDamageReductionPoints: 0,
     spellDamageReductionPoints: 0,
     metalDamageReductionPoints: 0,

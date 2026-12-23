@@ -8,6 +8,7 @@ import { refreshDebuffs, trialBuff } from './jindanTrial.ts'
 // 确定性战斗推进、出手决策、伤害结算、特质与触发器引擎
 // 严格对应 DaoHua.Ecs.Combat.DeterministicCombatEngine / CombatActSystem / CombatPhaseSystems / CombatEventAdvanceSystem / CombatTriggerMath
 
+import { createSeed, roundToEven } from './math.ts'
 import { deterministicRollNext } from './deterministicRoll.ts'
 import { attackConversionStacks } from '../../attackConversion.ts'
 import { abilityAttackConversion, abilityBuffSpecs, abilityChannel, usesSupportBranch } from './buffSpecs.ts'
@@ -105,6 +106,20 @@ const THREAT_TICK_SECONDS = 1
 
 export function allySide(memberIndex: number): bigint {
   return memberIndex === 0 ? 0n : ALLY_SIDE_BASE + BigInt(memberIndex)
+}
+
+/** 按战斗自然时刻与槽位独立判定，不推进攻击随机流。 */
+export function combatConsumableSaved(battle: CombatEncounterState, caster: CombatantState, slotIndex: number, itemId: string): boolean {
+  if (!caster.stats.consumableSavePoints) return false
+  const side = symmetricUnitSide(battle.seed, caster.side, caster.sideIndex)
+  const channel = createSeed(itemId, 0) ^ BigInt(slotIndex)
+  return deterministicRollNext(battle.seed, side, roundToEven(battle.elapsedSeconds * 1e7) / 1e7, channel) < caster.stats.consumableSavePoints / 100
+}
+
+function formationEffect(caster: CombatantState, buffId: string): number {
+  const buff = caster.buffs.find(entry => entry.buffId === buffId)
+  const effect = buff?.effects?.find(entry => entry.channel === BuffEffectChannel.FormationEffectPoints)
+  return 1 + (effect?.value ?? 0) / 100
 }
 
 /** 对称模式随机流分组标识：按 seed 最低位在 SideA/SideB 间公平翻转，消除固定侧位偏移。 */
@@ -516,12 +531,13 @@ export function resolveConsumableStrikePower(
   >,
   casterStats: CombatantStats,
 ): number {
-  const basePower =
+  let basePower =
     strike.manaDamageRatio * casterStats.maxManapoints +
     strike.hitpointDamageRatio * casterStats.maxHitpoints +
     strike.spellAttackRatio * casterStats.spellAttack +
     strike.physicalAttackRatio * casterStats.attackPower +
     strike.flatDamage
+  basePower *= 1 + (casterStats.consumableEffectPoints ?? 0) / 100
   if (item.displaySubCategory !== 'talisman') return basePower
   return (
     basePower * percentMultiplier(casterStats.talismanDamageBonusPoints, PercentCurveMode.Linear)
@@ -540,6 +556,7 @@ export function resolveConsumableRanhunStacks(
   if (item.displaySubCategory === 'talisman') {
     rawStacks *= percentMultiplier(casterStats.talismanDamageBonusPoints, PercentCurveMode.Linear)
   }
+  rawStacks *= 1 + (casterStats.consumableEffectPoints ?? 0) / 100
   return Math.max(1, Math.floor(rawStacks + 1e-9))
 }
 
@@ -549,12 +566,11 @@ export function resolveConsumableCooldownSeconds(
   consumable: Pick<ConsumableDefinition, 'cooldownSeconds'>,
   traits: readonly string[] | null | undefined,
   traitLevels?: Record<string, number> | null,
+  cooldownPoints = 0,
 ): number {
-  if (item.displaySubCategory !== 'talisman') return consumable.cooldownSeconds
-  const speedPoints = talismanCooldownSpeedPoints(traits, traitLevels)
-  return speedPoints !== 0
-    ? consumable.cooldownSeconds * percentMultiplier(speedPoints, PercentCurveMode.NonLinear)
-    : consumable.cooldownSeconds
+  const speedPoints = item.displaySubCategory === 'talisman' ? talismanCooldownSpeedPoints(traits, traitLevels) : 0
+  return consumable.cooldownSeconds * percentMultiplier(speedPoints, PercentCurveMode.NonLinear)
+    * percentMultiplier(cooldownPoints, PercentCurveMode.NonLinear)
 }
 
 /** 计算消耗品实际灵力消耗（归属符箓且携带「符法·疾」时灵力消耗提升 300% 即 ×4.0）。 */
@@ -885,7 +901,7 @@ function prepareXuejiBurst(
 ): PlannedXuejiBurst {
   caster.removeBuffsWhere((b) => b.buffId === BuffIds.Xueji)
   const rawDamage =
-    stacks * percentMultiplier(caster.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+    stacks * formationEffect(caster, BuffIds.XuejiFormation) * percentMultiplier(caster.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
   const strikeElement = resolveUnitElement(caster, CombatElement.None)
   const damageBonusPoints =
     caster.stats.totalDamageBonusPoints + caster.buffTotal(BuffEffectChannel.DamageBonusPoints)
@@ -1642,7 +1658,7 @@ function triggerFormationReactiveStrike(
         // 阵法伤害增幅在抗性穿甲前并入第一层原始威力（阵法技艺每级 +1 点）；不放大耗蓝代价。
         const rawDamage =
           (ally.effectiveStats.spellAttack * 0.5 + 10) *
-          percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+          formationEffect(ally, 'formation.tianlei') * percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
         const strikeElement = resolveUnitElement(ally, CombatElement.Wood)
         const damageBonusPoints =
           ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints)
@@ -1706,7 +1722,7 @@ function triggerFormationReactiveStrike(
         const rawDamage =
           ally.stats.maxHitpoints *
           0.1 *
-          percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+          formationEffect(ally, 'formation.xuesha') * percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
         const strikeElement = resolveUnitElement(ally, CombatElement.None)
         const strikeStats: CombatantStats = {
           ...ally.effectiveStats,
@@ -1815,7 +1831,7 @@ function triggerFormationReactiveStrike(
       const eff = defender.effectiveStats
       const rawDamage =
         (eff.defense * 0.6 + eff.magicResistance * 0.4) *
-        percentMultiplier(defender.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+        formationEffect(defender, 'formation.zhenyue') * percentMultiplier(defender.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
       if (rawDamage > 0) {
         const strikeElement = resolveUnitElement(defender, CombatElement.Earth)
         const strikeStats: CombatantStats = {
@@ -1917,7 +1933,7 @@ function executePeriodicFormationsForUnit(
       else caster.manapoints = Math.max(0, caster.manapoints - manaCost)
       onManaSpent(caster, manaCost, wave)
       const eff = caster.effectiveStats
-      const rawDamage = (eff.attackPower * 1.8 + 25.0) * formationMult
+      const rawDamage = (eff.attackPower * 1.8 + 25.0) * formationMult * formationEffect(caster, 'formation.gengjin')
       const strikeElement = resolveUnitElement(caster, CombatElement.Metal)
       const strikeStats: CombatantStats = {
         ...eff,
@@ -1981,7 +1997,7 @@ function executePeriodicFormationsForUnit(
       else caster.manapoints = Math.max(0, caster.manapoints - manaCost)
       onManaSpent(caster, manaCost, wave)
       const eff = caster.effectiveStats
-      const rawDamage = (eff.spellAttack * 1.2 + caster.stats.maxManapoints * 0.1) * formationMult
+      const rawDamage = (eff.spellAttack * 1.2 + caster.stats.maxManapoints * 0.1) * formationMult * formationEffect(caster, 'formation.fentian')
       const strikeElement = resolveUnitElement(caster, CombatElement.Fire)
       const strikeStats: CombatantStats = {
         ...eff,

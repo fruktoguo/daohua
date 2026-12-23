@@ -22,6 +22,22 @@ public sealed class LoadoutRealmRequirementTests
     private const string Fabao = "item.fabao-zijinhulu";
 
     [Fact]
+    public async Task 阵盘充能后卸下奇物再读档仍按充能时增效进队()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var id = Guid.NewGuid();
+        var repo = new FakeRepository(id, player => player.Settings.AutoUseSlots.Add(
+            new(AutoUseBar.Combat, 0, "item.juling-formation-disk", 1, true, 30, ConsumableEffectPoints: 12)));
+        var restored = PlayerAggregate.Restore(SectionCodec.DecodeAggregate((await repo.LoadAsync(id))!));
+        var frozen = restored.CaptureActionParticipantSnapshot(data);
+        Assert.Equal(0, frozen.Stats.ConsumableEffectPoints);
+        Assert.Equal(12, Assert.Single(frozen.ConsumableSlots!).ConsumableEffectPoints);
+        var buff = Assert.Single(frozen.SustainedBuffs!);
+        var regen = Assert.Single(buff.Effects!, effect => effect.Channel == Domain.Combat.BuffEffectChannel.MpRegen);
+        Assert.Equal(5.6, regen.Value, 10);
+    }
+
+    [Fact]
     public void 法宝装配只使用同强化等级未锁定的副本()
     {
         var data = GameDataCatalog.LoadEmbedded();

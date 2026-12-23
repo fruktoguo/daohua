@@ -733,6 +733,7 @@ function mapAutoUseSlots(value: unknown): QueueState['autoUseSlots'] {
       quantity: Math.max(1, slot.quantity),
       enabled: slot.enabled,
       remainingDurationSeconds,
+      consumableEffectPoints: finiteNumber(slot.consumableEffectPoints, `settings.autoUseSlots[${actionType}:${slotIndex}].consumableEffectPoints`),
       group,
     }
   }

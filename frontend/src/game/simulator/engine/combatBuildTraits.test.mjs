@@ -4,14 +4,14 @@ import test from 'node:test'
 import { buildSimulatorCatalogPayload } from '../../../../../scripts/gen-simulator-catalog.mjs'
 import { resolveProfilesResult, restoreToState } from './attributeResolver.ts'
 import { buildGameDataCatalog, resolveDungeonClearRewards } from './catalog.ts'
-import { completeCombatAdvanceCore, createCombatSearchState, prepareCombatEntry, restoreCombatBattle } from './combatActionRules.ts'
-import { advanceCombatTo, applyCombatDamage, decideInitialActions, decideNextAction } from './combatEngine.ts'
+import { completeCombatAdvanceCore, createCombatSearchState, prepareCombatEntry, rechargeCombatSustainedSlots, restoreCombatBattle } from './combatActionRules.ts'
+import { advanceCombatTo, applyCombatDamage, resolveConsumableCooldownSeconds, resolveConsumableStrikePower, decideInitialActions, decideNextAction } from './combatEngine.ts'
 import { CombatEncounterState, CombatUnitStatsBook, isDebuff } from './combatModels.ts'
 import { addSecondsExactTicks, ticksFromUnixSeconds } from './math.ts'
-import { buildActionParticipantSnapshot, createActionParticipationSpec } from './partySessionEngine.ts'
+import { buildActionParticipantSnapshot, captureConsumableSlots, createActionParticipationSpec } from './partySessionEngine.ts'
 import {
   BATTLE_LIFETIME_SECONDS, BuffEffectChannel, BuffIds, CombatDamageKind, EquipmentPassives, TraitIds,
-  createCombatantStats, dungeonTotalRewardMultiplier,
+  createCombatantStats, dungeonTotalRewardMultiplier, parseConsumableEffects,
 } from './rules.ts'
 import { addQingtianStacks } from './simultaneousWave.ts'
 import {
@@ -280,6 +280,48 @@ test('预演的行动条按每一跳排定的时长计，速度状态到期只�
   advanceCombatTo(battle, 0.5)
   close(unit.nextAttackAtSeconds, 2)
   close(pendingActionDurationOf(unit), 1.5)
+})
+
+test('奇物节用按槽位而非数组下标判定，未启用的组队阵盘不进入时钟', () => {
+  const itemId = 'item.juling-formation-disk'
+  const slot = { itemId, enabled: true, actionType: 'combat', group: 'general', slotIndex: 2, remainingDurationSeconds: 0 }
+  const disabled = { ...slot, slotIndex: 0, enabled: false, remainingDurationSeconds: 60 }
+  assert.deepEqual(captureConsumableSlots([disabled, slot], catalog).map(s => s.slotIndex), [2])
+  const sample = (seed, autoUseSlots) => {
+    const battle = CombatEncounterState.create('qiwu', seed, fixture({ consumableSavePoints: 25 }), [fixture()])
+    const player = { state: { autoUseSlots }, markDirty() {}, recordStats() {} }
+    const deltas = new Map()
+    assert.ok(rechargeCombatSustainedSlots(player, catalog, { get: () => 1 }, 0, battle, deltas, new SimEventTail()))
+    return deltas.size
+  }
+  const results = new Set()
+  for (let seed = 1n; seed <= 32n; seed++) {
+    const spent = sample(seed, [slot])
+    assert.equal(sample(seed, [disabled, slot]), spent)
+    results.add(spent)
+  }
+  assert.deepEqual(results, new Set([0, 1]))
+})
+
+test('奇物模拟：配表和强化写入参战快照，增效不叠乘，阵盘增效点数定格', () => {
+  const nodeId = 'node.yunxi-village'
+  const node = { nodeId, buildings: [], effects: { monsterWeakenRatio: 0 }, usages: [] }
+  const snapshot = (name, enhancementLevel = 0) => {
+    const profile = { ...createDefaultProfile(catalog), realmLevel: 54,
+      equipment: [{ itemId: `equipment.qiwu-${name}`, enhancementLevel }] }
+    return buildActionParticipantSnapshot(restoreToState(profile, 0, nodeId, node, catalog, 0), catalog)
+  }
+  const clock = snapshot('zhouyeshuanggui', 20).stats
+  assert.equal(resolveConsumableCooldownSeconds({ displaySubCategory: 'pill' }, { cooldownSeconds: 60 },
+    [], null, clock.consumableCooldownReductionPoints).toFixed(2), '40.61')
+  const potency = snapshot('yusuidanding').stats
+  const damage = resolveConsumableStrikePower({ displaySubCategory: 'talisman' }, {
+    flatDamage: 1000, manaDamageRatio: 0, hitpointDamageRatio: 0, spellAttackRatio: 0, physicalAttackRatio: 0,
+  }, { ...potency, talismanDamageBonusPoints: 0 })
+  close(damage, 1100)
+  assert.deepEqual(parseConsumableEffects({ buffId: 'formation.tianlei' }, potency.consumableEffectPoints, true),
+    [{ channel: BuffEffectChannel.FormationEffectPoints, value: 10 }])
+  close(snapshot('zhaohaikunyi', 20).searchSpeedPoints, 12 * 1.05 ** 20)
 })
 
 test('身化五岳预览与参战快照只减半一次，实时护甲不重复转入派生攻击', () => {

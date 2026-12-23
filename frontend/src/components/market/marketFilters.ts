@@ -126,11 +126,12 @@ export function resolveEquipmentSlot(item: MarketInstrument): Exclude<EquipmentS
   if (subKey === 'head') return 'head'
   if (subKey === 'armor') return 'armor'
   if (subKey === 'legs') return 'legs'
+  if (subKey === 'qiwu') return 'qiwu'
   if (TRINKET_SLOTS[subKey]) return 'trinket'
   return null
 }
 
-/** 装备过滤：部位与战斗类型 AND；工具无战斗类型，仅按部位过滤且不参与类型筛选 */
+/** 装备过滤：部位与战斗类型 AND；工具和奇物无战斗类型，仅按部位过滤且不参与类型筛选 */
 export function matchesEquipment(
   item: MarketInstrument,
   kind: EquipmentKindFilter,
@@ -139,10 +140,10 @@ export function matchesEquipment(
   if (!isEquipment(item)) return false
   const itemSlot = resolveEquipmentSlot(item)
   if (slot !== 'any' && itemSlot !== slot) return false
-  if (slot === 'tool') return true
+  if (slot === 'tool' || slot === 'qiwu') return true
   if (kind === 'any') return true
-  // 工具对战斗属性零贡献，选中任一战斗类型时一律排除，避免归入防御的误导
-  if (itemSlot === 'tool') return false
+  // 工具和奇物对战斗属性零贡献，选中任一战斗类型时一律排除，避免归入防御的误导
+  if (itemSlot === 'tool' || itemSlot === 'qiwu') return false
   return resolveEquipmentKind(item) === kind
 }
 

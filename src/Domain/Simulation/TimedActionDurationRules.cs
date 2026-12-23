@@ -188,7 +188,7 @@ public static class TimedActionDurationRules
             if (!string.Equals(slot.ActionType, bar, StringComparison.OrdinalIgnoreCase)) continue;
             if (!gameData.Items.TryGetValue(new ItemId(slot.ItemId), out var item) || item.Consumable is null) continue;
             if (item.Consumable.TechniqueSpeedRatio > 0)
-                ratio += item.Consumable.TechniqueSpeedRatio;
+                ratio += item.Consumable.TechniqueSpeedRatio * (1 + slot.ConsumableEffectPoints / 100);
         }
         return ratio;
     }

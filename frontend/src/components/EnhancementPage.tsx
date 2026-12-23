@@ -1,3 +1,4 @@
+import { resolveQiwu } from '../game/qiwu'
 import { describeFabao } from '../game/fabaoPreview'
 import { fabaoKey, isFabao, resolvePresetFabaoKey } from '../game/fabaoAssets'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -333,6 +334,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     return 0.25 * (Math.max(0, Math.min(100, heavenGateMetal)) / 100)
   }, [heavenGateEntered, heavenGateMetal])
 
+  const { consumableEffectPoints } = resolveQiwu(wornAtSelection, equipmentCatalog, realmLevel)
   const equippedTraitLevels = useMemo(
     () => resolveEquippedTraitLevels(equippedTraitIds, unlockedTraits),
     [equippedTraitIds, unlockedTraits],
@@ -366,12 +368,12 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   }, [itemLevel, nextLevel, enhancementExpBonusRatio])
 
   const consumableBonuses = useMemo(
-    () => resolveEffectiveEnhancementSuccessBonuses(enhancementAutoUseSlots, items, inventory),
-    [enhancementAutoUseSlots, items, inventory],
+    () => resolveEffectiveEnhancementSuccessBonuses(enhancementAutoUseSlots, items, inventory, consumableEffectPoints),
+    [enhancementAutoUseSlots, items, inventory, consumableEffectPoints],
   )
   const consumableSpeed = useMemo(
-    () => resolveEffectiveConsumableSpeedBonuses(enhancementAutoUseSlots, items, inventory, 'enhancement'),
-    [enhancementAutoUseSlots, items, inventory],
+    () => resolveEffectiveConsumableSpeedBonuses(enhancementAutoUseSlots, items, inventory, 'enhancement', consumableEffectPoints),
+    [enhancementAutoUseSlots, items, inventory, consumableEffectPoints],
   )
   const toolSuccessBonuses = useMemo(
     () => resolveEquippedEnhancementToolBonuses(combatEquipment, equipmentCatalog),

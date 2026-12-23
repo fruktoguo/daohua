@@ -488,6 +488,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
     { value: 'armor', label: t('market.browse.sub.armor') },
     { value: 'legs', label: t('market.browse.sub.legs') },
     { value: 'trinket', label: t('market.browse.sub.trinket') },
+    { value: 'qiwu', label: t('market.browse.sub.qiwu') },
     { value: 'tool', label: t('market.browse.sub.tool') },
   ], [t])
 
@@ -703,7 +704,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
             <FilterDimension
               ariaLabel={t('market.browse.filter.kindAria')}
               compact={compactFilters}
-              disabled={equipmentSlot === 'tool'}
+              disabled={equipmentSlot === 'tool' || equipmentSlot === 'qiwu'}
               label={t('market.browse.filter.kindLabel')}
               onChange={next => {
                 setEquipmentKind(next)

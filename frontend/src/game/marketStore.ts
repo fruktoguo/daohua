@@ -23,7 +23,7 @@ export type EquipmentKindFilter = 'any' | 'physical' | 'spell' | 'defense'
 
 /** 装备部位过滤：任意 (any) | 六部位 + 工具 (tool) */
 export type EquipmentSlotFilter =
-  | 'any' | 'weapon' | 'offHand' | 'head' | 'armor' | 'legs' | 'trinket' | 'tool'
+  | 'any' | 'weapon' | 'offHand' | 'head' | 'armor' | 'legs' | 'trinket' | 'qiwu' | 'tool'
 
 /** 消耗品分类过滤：任意 (any) | 战斗药品 | 战斗通用 | 技艺 */
 export type ConsumableKindFilter = 'any' | 'combatPotion' | 'combatGeneral' | 'technique'

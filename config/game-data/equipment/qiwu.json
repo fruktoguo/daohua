@@ -1,0 +1,226 @@
+[
+  {
+    "id": "equipment.qiwu-chengfengzhuye",
+    "name": "乘风竹叶",
+    "description": "一叶托身，风来时叶尖便指向山间妖踪。",
+    "slot": "qiwu",
+    "tier": 2,
+    "flatStats": {
+      "travelSpeedPoints": 100,
+      "searchSpeedPoints": 6
+    },
+    "level": 19
+  },
+  {
+    "id": "equipment.qiwu-chiyufeisuo",
+    "name": "赤羽飞梭",
+    "description": "赤铜作骨，火羽为翼，穿云只留一道红痕。",
+    "slot": "qiwu",
+    "tier": 2,
+    "flatStats": {
+      "travelSpeedPoints": 200
+    },
+    "level": 19
+  },
+  {
+    "id": "equipment.qiwu-dishuitonglou",
+    "name": "滴水铜漏",
+    "description": "铜壶承露，一滴未尽，下一滴已悬在壶口。",
+    "slot": "qiwu",
+    "tier": 2,
+    "flatStats": {
+      "consumableCooldownReductionPoints": 9
+    },
+    "level": 19
+  },
+  {
+    "id": "equipment.qiwu-wenyuyaochu",
+    "name": "温玉药杵",
+    "description": "温玉轻捣，连草木深处的一缕药香也能引出。",
+    "slot": "qiwu",
+    "tier": 2,
+    "flatStats": {
+      "consumableEffectPoints": 6
+    },
+    "level": 19
+  },
+  {
+    "id": "equipment.qiwu-cangxiangnang",
+    "name": "藏香囊",
+    "description": "囊口虽松，收在其中的灵香却经年不散。",
+    "slot": "qiwu",
+    "tier": 2,
+    "flatStats": {
+      "consumableSavePoints": 5
+    },
+    "level": 19
+  },
+  {
+    "id": "equipment.qiwu-tingfengzhiyuan",
+    "name": "听风纸鸢",
+    "description": "纸鸢乘风引路，丝线微颤处，便有妖气出没。",
+    "slot": "qiwu",
+    "tier": 3,
+    "flatStats": {
+      "travelSpeedPoints": 150,
+      "searchSpeedPoints": 8
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qiwu-lueyingqingzhou",
+    "name": "掠影轻舟",
+    "description": "舟行无声，掠过水面时连倒影也追不上。",
+    "slot": "qiwu",
+    "tier": 3,
+    "flatStats": {
+      "travelSpeedPoints": 300
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qiwu-liushakelou",
+    "name": "流沙刻漏",
+    "description": "细沙循符纹流转，漏尽时不必翻覆。",
+    "slot": "qiwu",
+    "tier": 3,
+    "flatStats": {
+      "consumableCooldownReductionPoints": 12
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qiwu-ningluyuzhan",
+    "name": "凝露玉盏",
+    "description": "玉盏生凉，能将一夜灵雾凝成一滴清露。",
+    "slot": "qiwu",
+    "tier": 3,
+    "flatStats": {
+      "consumableEffectPoints": 8
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qiwu-suoxianghulu",
+    "name": "锁香葫芦",
+    "description": "葫口一道松纹，拔去塞子也能锁住余香。",
+    "slot": "qiwu",
+    "tier": 3,
+    "flatStats": {
+      "consumableSavePoints": 6.5
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qiwu-xunshanyunhe",
+    "name": "巡山云鹤",
+    "description": "云鹤振翅巡山，隔着重峦也能听见异兽足音。",
+    "slot": "qiwu",
+    "tier": 4,
+    "flatStats": {
+      "travelSpeedPoints": 200,
+      "searchSpeedPoints": 10
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.qiwu-poyunjianzhou",
+    "name": "破云剑舟",
+    "description": "舟首如剑，迎面云海一分为二。",
+    "slot": "qiwu",
+    "tier": 4,
+    "flatStats": {
+      "travelSpeedPoints": 400
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.qiwu-xingyilouhu",
+    "name": "星移漏壶",
+    "description": "玄玉为壶，星斗随壶中水位悄然移转。",
+    "slot": "qiwu",
+    "tier": 4,
+    "flatStats": {
+      "consumableCooldownReductionPoints": 15
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.qiwu-yusuidanding",
+    "name": "玉髓丹鼎",
+    "description": "鼎中雾气凝而不散，药力尽归丹中。",
+    "slot": "qiwu",
+    "tier": 4,
+    "flatStats": {
+      "consumableEffectPoints": 10
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.qiwu-yunwenbainaxia",
+    "name": "云纹百纳匣",
+    "description": "锦匣内叠百层云纹，一丝逸散的灵气也能收回。",
+    "slot": "qiwu",
+    "tier": 4,
+    "flatStats": {
+      "consumableSavePoints": 8
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.qiwu-zhaohaikunyi",
+    "name": "照海鲲翼",
+    "description": "鲲翼展开，万里海光映出群妖行迹。",
+    "slot": "qiwu",
+    "tier": 5,
+    "flatStats": {
+      "travelSpeedPoints": 250,
+      "searchSpeedPoints": 12
+    },
+    "level": 54
+  },
+  {
+    "id": "equipment.qiwu-zhurijinlun",
+    "name": "逐日金轮",
+    "description": "轮缘金焰流转，追着落日越过万重山。",
+    "slot": "qiwu",
+    "tier": 5,
+    "flatStats": {
+      "travelSpeedPoints": 500
+    },
+    "level": 54
+  },
+  {
+    "id": "equipment.qiwu-zhouyeshuanggui",
+    "name": "昼夜双晷",
+    "description": "日晷月晷相衔，一影才歇，一影已生。",
+    "slot": "qiwu",
+    "tier": 5,
+    "flatStats": {
+      "consumableCooldownReductionPoints": 18
+    },
+    "level": 54
+  },
+  {
+    "id": "equipment.qiwu-fusanglianluping",
+    "name": "扶桑炼露瓶",
+    "description": "扶桑枝探入瓶中，朝露里便多了一分日华。",
+    "slot": "qiwu",
+    "tier": 5,
+    "flatStats": {
+      "consumableEffectPoints": 12
+    },
+    "level": 54
+  },
+  {
+    "id": "equipment.qiwu-shenyingcangzhenxia",
+    "name": "蜃影藏珍匣",
+    "description": "匣中蜃影层层，取出灵物时偶有真身留存。",
+    "slot": "qiwu",
+    "tier": 5,
+    "flatStats": {
+      "consumableSavePoints": 9.5
+    },
+    "level": 54
+  }
+]

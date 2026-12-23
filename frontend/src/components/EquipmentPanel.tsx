@@ -20,7 +20,7 @@ import { Icon } from './Icon'
 
 /** 槽位标签词条键（app.equipmentPanel 段下）：六部位 + 七技艺工具空槽文案 */
 type EquipmentSlotLabelKey =
-  | 'slotHead' | 'slotArmor' | 'slotLegs' | 'slotWeapon' | 'slotTrinket' | 'slotOffHand'
+  | 'slotHead' | 'slotArmor' | 'slotLegs' | 'slotWeapon' | 'slotTrinket' | 'slotQiwu' | 'slotOffHand'
   | 'toolGathering' | 'toolMining' | 'toolAlchemy' | 'toolForging'
   | 'toolTalisman' | 'toolFormation' | 'toolEnhancement'
 
@@ -40,6 +40,7 @@ const RIGHT_SLOTS: readonly SlotConfig[] = [
   { slot: 'off-hand', labelKey: 'slotOffHand' },
   { slot: 'armor', labelKey: 'slotArmor' },
   { slot: 'trinket', labelKey: 'slotTrinket' },
+  { slot: 'qiwu', labelKey: 'slotQiwu' },
 ]
 
 const ALL_SLOTS: readonly SlotConfig[] = [
@@ -49,6 +50,7 @@ const ALL_SLOTS: readonly SlotConfig[] = [
   RIGHT_SLOTS[1], // armor
   LEFT_SLOTS[2], // legs
   RIGHT_SLOTS[2], // trinket
+  RIGHT_SLOTS[3], // qiwu
 ]
 
 /**
@@ -216,8 +218,7 @@ const EquipmentRealmBadge = memo(function EquipmentRealmBadge(): React.JSX.Eleme
  *
  * 核心特性：
  * 1. 【角色虚影居中】：中间展示角色立绘虚影与灵光法阵；
- * 2. 【六大部位环绕】：左侧（武器/头部/下装）与右侧（副手/衣服/饰品）对称竖排排列，
- *    横向按「武器、副手、头部、衣服、下装、饰品」整体顺序对齐；
+ * 2. 【装备环绕】：左侧（武器/头部/下装）与右侧（副手/衣服/饰品/练气后奇物）竖排；
  * 3. 【穿脱与挑选】：点击槽位打开专属物品网格挑选弹窗，支持一键穿戴与卸下；
  * 4. 【技艺工具槽位】：底部排布 7 个技艺工具专属槽位（采集/挖掘/炼丹/炼器/符箓/阵法/强化），
  *    点击同样呼出网格挑选穿脱，已装备工具为对应技艺行动提供速度加成。
@@ -382,7 +383,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
 
   return (
     <div className="equipment-view-panel">
-      {/* 上部主舞台：六部位装备对称环绕角色虚影 */}
+      {/* 上部主舞台：装备环绕角色虚影 */}
       <div className="equipment-stage">
         {/* 左侧三槽位：武器、头部、下装 */}
         <div className="equipment-slot-col equipment-slot-col--left">
@@ -425,9 +426,10 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
           </div>
         </div>
 
-        {/* 右侧三槽位：副手、衣服、饰品 */}
+        {/* 右侧槽位：副手、衣服、饰品、奇物 */}
         <div className="equipment-slot-col equipment-slot-col--right">
           {RIGHT_SLOTS.map(config => {
+            if (config.slot === 'qiwu' && (realmLevel ?? 1) < 19) return null
             const data = slotEquippedMap.get(config.slot)
             return (
               <EquipmentSlotCard

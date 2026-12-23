@@ -1,3 +1,7 @@
+using Domain.GameData;
+using Domain.Player;
+using Domain.Simulation;
+
 namespace Domain.World;
 
 /// <summary>
@@ -44,6 +48,11 @@ public static class WorldTravelRules
         var (midBreaks, majorBreaks) = CountRealmBreaks(realmLevel);
         return midBreaks * MidRealmSpeedBonusPoints + majorBreaks * MajorRealmSpeedBonusPoints;
     }
+
+    /// <summary>启程与重规划共用当前配装；奇物与境界加算后只折算一次。</summary>
+    public static double SpeedMultiplier(IPlayerResourceContext player, GameDataCatalog? gameData)
+        => (100 + SpeedBonusPoints(player.Progression.RealmLevel)
+            + (gameData is null ? 0 : QiwuRules.Resolve(player, gameData).TravelSpeedPoints)) / 100d;
 
     /// <summary>计算指定境界等级的大地图移动速度倍率（如 1.00 / 1.40 / 5.45）。</summary>
     /// <param name="realmLevel">角色当前境界等级。</param>

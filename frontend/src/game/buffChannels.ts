@@ -85,6 +85,7 @@ export type BuffEffectChannel =
   | 'nextHitDamageBlockRatio'
   | 'nextHitDamageBlockMaxHpRatio'
   | 'delayedFlatHealOnExpire'
+  | 'formationEffectPoints'
 
 /** 单条效果载荷：通道 + 每层基础值（resistancePoints 实例型通道为总值）。 */
 export interface BuffEffectEntry {
@@ -170,6 +171,7 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   basicAttackDamageTakenBonusPoints: { labelKey: 'market.effect.badgeBasicAttackTakenBonus', glyph: 'phys-atk', positiveTone: 'crimson', negativeTone: 'jade', format: 'percentPoint', perStack: true },
   nextHitDamageBlockRatio: { labelKey: 'market.effect.badgeNextHitDamageBlock', glyph: 'armor', positiveTone: 'gold', negativeTone: 'crimson', format: 'unsignedPercentRaw', perStack: false },
   nextHitDamageBlockMaxHpRatio: { labelKey: 'market.effect.badgeNextHitDamageBlockCap', glyph: 'max-hp', positiveTone: 'amber', negativeTone: 'crimson', format: 'unsignedPercentRaw', perStack: false },
+  formationEffectPoints: { labelKey: 'market.stat.formationEffect', glyph: 'realm', positiveTone: 'gold', negativeTone: 'crimson', format: 'linearSignedPoint', perStack: false },
   delayedFlatHealOnExpire: { labelKey: 'market.effect.badgeDelayedFlatHeal', glyph: 'hp-regen', positiveTone: 'emerald', negativeTone: 'crimson', format: 'flat', perStack: false },
 }
 
@@ -296,6 +298,7 @@ export function specToBuffEffects(
       key === 'basicAttackDamageTakenBonusPoints' ||
       key === 'nextHitDamageBlockRatio' ||
       key === 'nextHitDamageBlockMaxHpRatio' ||
+      key === 'formationEffectPoints' ||
       key === 'delayedFlatHealOnExpire'
         ? raw
         : raw * growth

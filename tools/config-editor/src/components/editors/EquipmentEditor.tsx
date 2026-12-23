@@ -10,6 +10,7 @@ import {
   EQUIPMENT_BASE_STAT_METADATA_LIST,
   EQUIPMENT_FLAT_STAT_METADATA_LIST,
   EQUIPMENT_SLOTS,
+  QIWU_STATS,
   TECHNIQUE_OPTIONS,
   TIER_OPTIONS
 } from '../../types/enums';
@@ -387,7 +388,7 @@ export function EquipmentEditor() {
           </div>
 
           {/* 三段区间属性字典 */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 min-[1500px]:grid-cols-2 gap-5">
             <StatDictEditor
               label="基础属性百分比加成 (BaseStatRatios)"
               description="按 14 维基准属性百分比加成"
@@ -400,12 +401,12 @@ export function EquipmentEditor() {
 
             <StatDictEditor
               label="固定附加属性点 (FlatStats)"
-              description="固定附加值；*Points 键为百分比点数（如 skillBonusPoints、threatBonusPoints），同受强化缩放"
+              description={currentEquipment.slot === 'qiwu' ? '奇物点数随强化增长，冷却缩减不直接减百分比' : '固定附加值；*Points 键为百分比点数（如 skillBonusPoints、threatBonusPoints），同受强化缩放'}
               value={currentEquipment.flatStats}
               onChange={dict => handleUpdate({ flatStats: dict })}
-              allowedStats={EQUIPMENT_FLAT_STAT_METADATA_LIST}
+              allowedStats={currentEquipment.slot === 'qiwu' ? QIWU_STATS : EQUIPMENT_FLAT_STAT_METADATA_LIST}
               unit="点"
-              step={1}
+              step={currentEquipment.slot === 'qiwu' ? 0.5 : 1}
             />
 
             <StatDictEditor
