@@ -1,13 +1,15 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { useT } from '../i18n'
+import { computeSafeFloatingPosition } from './floatingPosition'
 
-const useHint = create<{ current: { key: string; content: ReactNode } | null }>(() => ({ current: null }))
+type Hint = { key: string; content: ReactNode; anchor: HTMLElement | null }
+const useHint = create<{ current: Hint | null }>(() => ({ current: null }))
 const muted = new Set<string>()
 
 /** 同时只展示最近一次操作提醒，按提醒类别记忆“不再提示”。 */
-export function showFloatingHint(category: string, content: ReactNode): void {
+export function showFloatingHint(category: string, content: ReactNode, anchor: HTMLElement | null = null): void {
   const key = `daohua.hint.muted.${category}`
   if (muted.has(key)) return
   try {
@@ -15,7 +17,7 @@ export function showFloatingHint(category: string, content: ReactNode): void {
   } catch {
     // 浏览器禁用存储时仍允许本页提醒和关闭。
   }
-  useHint.setState({ current: { key, content } })
+  useHint.setState({ current: { key, content, anchor } })
 }
 
 function closeHint(): void {
@@ -26,6 +28,47 @@ function closeHint(): void {
 export function FloatingHint(): React.JSX.Element | null {
   const current = useHint(state => state.current)
   const t = useT()
+  const ref = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const anchor = current?.anchor
+    const hint = ref.current
+    if (!anchor || !hint) return
+
+    const position = () => {
+      const rect = anchor.getBoundingClientRect()
+      if (!rect.width || !rect.height) {
+        closeHint()
+        return
+      }
+      const { left, top, actualPlacement } = computeSafeFloatingPosition(rect, {
+        width: hint.offsetWidth, height: hint.offsetHeight,
+      }, 'top', { gap: 12, minScale: 1 })
+      hint.dataset.side = actualPlacement
+      hint.style.left = `${left}px`
+      hint.style.top = `${top}px`
+      // 靠近视口边缘时卡片会平移，箭头仍指向槽位中心。
+      hint.style.setProperty('--hint-arrow-x', `${rect.left + rect.width / 2 - left - hint.clientLeft}px`)
+    }
+    const scroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(anchor)) position()
+    }
+    position()
+    const resize = new ResizeObserver(position)
+    resize.observe(anchor)
+    resize.observe(hint)
+    const visibility = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting && useHint.getState().current === current) closeHint()
+    })
+    visibility.observe(anchor)
+    window.addEventListener('scroll', scroll, true)
+    window.addEventListener('resize', position)
+    return () => {
+      resize.disconnect()
+      visibility.disconnect()
+      window.removeEventListener('scroll', scroll, true)
+      window.removeEventListener('resize', position)
+    }
+  }, [current])
   if (!current) return null
   const mute = () => {
     muted.add(current.key)
@@ -37,7 +80,7 @@ export function FloatingHint(): React.JSX.Element | null {
     closeHint()
   }
   return createPortal(
-    <aside className="notice floating-hint">
+    <aside key={current.anchor ? 'anchor' : 'bottom'} ref={ref} className={`notice floating-hint${current.anchor ? ' is-anchored' : ''}`}>
       <div role="status">{current.content}</div>
       <button type="button" onClick={mute}>{t('common.dontRemindAgain')}</button>
       <button type="button" onClick={closeHint}>{t('common.close')}</button>

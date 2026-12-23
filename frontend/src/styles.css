@@ -9583,6 +9583,31 @@ img.badge-item-icon[src^="https://"] {
   overflow-wrap: anywhere;
 }
 
+.notice.floating-hint.is-anchored {
+  --hint-arrow-x: 50%;
+  bottom: auto;
+  transform: none;
+  animation: none;
+}
+
+.floating-hint.is-anchored::before {
+  content: '';
+  position: absolute;
+  left: clamp(10px, var(--hint-arrow-x), 100% - 10px);
+  transform: translateX(-50%);
+  border: 8px solid transparent;
+}
+
+.floating-hint[data-side="top"]::before {
+  top: 100%;
+  border-top-color: var(--gold);
+}
+
+.floating-hint[data-side="bottom"]::before {
+  bottom: 100%;
+  border-bottom-color: var(--gold);
+}
+
 .floating-hint [role="status"] { text-align: left; }
 .floating-hint button {
   pointer-events: auto;

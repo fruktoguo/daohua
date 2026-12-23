@@ -192,13 +192,15 @@ export function AbilityGridPicker({
       conditionAction={conditionAction}
       onClose={onClose}
       onSelect={selected => {
+        // 装配后提示卡会重建内部按钮，使用持续存在的槽位外框定位。
+        const slot = anchor?.closest<HTMLElement>('.conditioned-tile, .loadout-preset-slot-cell') ?? anchor
         onSelect(selected)
         const ability = earlyNoCooldownAbility(slotAbilities, slotIndex, value, selected)
         if (!ability) return
         const name = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
         showFloatingHint('earlyNoCooldown', <>
           <ItemIcon itemId={ability.abilityId} /> {t('app.abilitiesPanel.noCooldownHint', { name })}
-        </>)
+        </>, slot)
       }}
       open={open}
       options={options}
