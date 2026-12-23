@@ -17,6 +17,7 @@ import { gameClient } from '../network/gameClient'
 import { createRequestId } from '../network/protocol'
 import { useUiStore, type LoadoutEditorDraft } from '../uiStore'
 import { AbilityGridPicker } from './AbilityGridPicker'
+import { hintDuplicate, hintPreset } from './LoadoutHints'
 import { CombatTriggerEditor } from './CombatTriggerEditor'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DropdownSelect } from './DropdownSelect'
@@ -304,6 +305,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
   const spent = draft.traitIds.reduce((sum, id) => sum + (displayTraitDefinition(traitCatalog, id)?.cost ?? 0), 0)
   const capacity = calculateTraitCapacity(realm, jindanExtraCap)
   const hasTalismanTrait = draft.traitIds.includes('trait.fufatianming')
+  const readLoadout = () => ({ slots, traits: draft.traitIds, conditions: { ...currentAbilityTriggers, ...draft.abilityTriggers } })
   const closePicker = () => setTarget(null)
   const gearSlots = (Object.keys(GEAR_LABELS) as DisplayGearSlot[]).filter(slot => (slot !== 'qiwu' || (realm ?? 1) >= 19) && equipment.some(item => visibleSlot(item.slot) === slot)
     || draft.equipment.some(item => visibleSlot(item.slot) === slot))
@@ -408,7 +410,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
         ? t('app.loadout.conditionCustomTitle', { count: customCount })
         : t('app.loadout.conditionUnconditionalTitle')
     return (
-      <span className="loadout-preset-slot-cell" key={key}>
+      <span data-condition-id={conditionId} className="loadout-preset-slot-cell" key={key}>
         {wrappedSlot}
         <button
           aria-label={`${title} ${conditionTitle}`}
@@ -438,6 +440,9 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
       const remaining = draft.autoUseSlots.filter(slot => !sameSlot(slot, target.slot)
         && (!unique || slot.actionType !== target.slot.actionType || itemById.get(slot.itemId)?.uniqueEffectType !== unique))
       const oldCopies = remaining.filter(slot => slot.actionType === target.slot.actionType && slot.itemId === id)
+      if (def && target.slot.actionType === 'combat' && oldCopies.length && pickItem?.itemId !== id) {
+        hintDuplicate(def, target.anchor.closest<HTMLElement>('.loadout-preset-slot-cell') ?? target.anchor)
+      }
       const evicted = new Set(oldCopies.slice(0, Math.max(0, oldCopies.length + 1 - Math.max(1, def?.stackableSlotCount ?? 0))))
       setDraft(configForSave({
         ...draft,
@@ -475,9 +480,11 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
         {!mirrorOnly && <button
           className="ghost-button"
           disabled={busy || locked || hasUnsavedChanges}
-          onClick={() => {
+          onClick={event => {
             closePicker()
+            const button = event.currentTarget
             setConfirmApplyOpen(true)
+            requestAnimationFrame(() => hintPreset(preset, document.querySelector<HTMLElement>('.confirm-dialog') ?? button))
           }}
           title={applyDisabledReason}
           type="button"
@@ -534,6 +541,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
         <div className="loadout-preset-toolbar"><h4 className="insight-pill-group-title">{t('insight.combat.loadoutTraits')}</h4>
           <span>{spent}/{capacity}</span>
           <TraitConfigButton disabled={busy} equippedIds={draft.traitIds} capacity={capacity}
+              readLoadout={readLoadout}
               choices={(unlockedTraits ?? []).flatMap(trait => {
                 const def = displayTraitDefinition(traitCatalog, trait.id)
                 if (!def) return []
@@ -607,6 +615,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
         })}
       </div>
       {target?.kind === 'ability' && <AbilityGridPicker abilities={abilities.filter(ability => learnedAbilityIds?.includes(ability.abilityId))}
+        readLoadout={readLoadout}
         abilityExperiences={pickerAbilityExperiences} anchor={target.anchor} levelFor={levelFor}
         onClose={closePicker} onSelect={id => setDraft(configForSave({
           ...draft,
@@ -624,6 +633,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
         onEditCondition={target.kind === 'consumable' && target.slot.actionType === 'combat' && pickItem ? () => openConditionEditor(pickItem.itemId) : undefined}
         triggerCount={target.kind === 'consumable' && target.slot.actionType === 'combat' && pickItem ? conditionFor(pickItem.itemId)?.length : undefined} />}
       {editingTrigger && <CombatTriggerEditor
+        entityId={editingTrigger} traits={draft.traitIds}
         allowBasicAttackHold={editingTrigger.startsWith('ability.') && abilityById.get(editingTrigger)?.discipline !== 'internal'}
         defaultTriggers={triggerDefaults}
         followCurrentLabel={t('app.loadout.conditionFollowCurrentBtn')}

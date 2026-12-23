@@ -354,6 +354,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
       : undefined
     return (
       <ConditionedTile
+        conditionId={ability?.abilityId}
         as="div"
         asideCards={slotAsideCards}
         className={`abilities-slot-card${isInternal ? ' is-internal' : ''}${activePicker?.index === index ? ' is-picking' : ''}`}
@@ -460,6 +461,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
                   const localizedAbilityName = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
                   return (
                     <ConditionedTile
+                      conditionId={ability.abilityId}
                       asideCards={cellAsideCards}
                       condition={!locked ? {
                         ariaLabel: t('app.combatPanel.editTriggersAria', { name: localizedAbilityName, count: triggerCount }),
@@ -512,6 +514,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
 
       {/* 功法待选列表（贴靠目标槽位浮出，顶部旁边展示大号触发条件按钮） */}
       <AbilityGridPicker
+        readLoadout={() => ({ slots: abilitySlots.map(s => s.abilityId), traits: traitIds, conditions: abilityTriggers })}
         abilities={learnedAbilities}
         abilityExperiences={pickerOpen ? pickerAbilityExperiences : undefined}
         allowEmpty
@@ -548,6 +551,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
       {/* 触发条件编辑器（功法或符箓维度） */}
       {!locked && editingTrigger !== null && (
         <CombatTriggerEditor
+          entityId={editingTrigger.id} traits={traitIds}
           allowBasicAttackHold={editingTrigger.kind === 'ability'
             && abilities.find(entry => entry.abilityId === editingTrigger.id)?.discipline !== 'internal'}
           defaultTriggers={editingTrigger.kind === 'item'

@@ -97,6 +97,8 @@ function getEndpoint(): string {
  * 3. 具备指数退避自动重连（500ms -> 8000ms）、心跳探活（25s Ping）与解析异常自愈重建机制。
  */
 export class GameClient {
+  /** 由游戏界面挂载，队列编辑成功后才展示基于编辑前顺序计算的提醒。 */
+  prepareQueueHint?: (command: string, edit: object) => (() => void) | undefined
   private socket: WebSocket | null = null
   private reconnectTimer: number | undefined
   private heartbeatTimer: number | undefined
@@ -464,6 +466,8 @@ export class GameClient {
       return false
     }
     const commandPayload = { ...payload, requestId }
+    const hint = command === 'action.enqueue' || command === 'queue.move' || command === 'queue.configure'
+      ? this.prepareQueueHint?.(command, payload) : undefined
     try {
       socket.send(encodeJsonEnvelope(WireMessageType.Command, requestId, this.nextOutboundSequence(), {
         requestId,
@@ -489,7 +493,10 @@ export class GameClient {
           useMarketStore.getState().markLocallyCancelledOrder(orderId)
         }
       }
-      this.trackRequest(requestId, onResult, command === 'trait.awaken', command)
+      this.trackRequest(requestId, hint ? (ok, code) => {
+        onResult?.(ok, code)
+        if (ok) hint()
+      } : onResult, command === 'trait.awaken', command)
       return true
     } catch {
       useGameStore.getState().setNotice(getT()('common.net.queueOffline'))

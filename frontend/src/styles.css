@@ -9583,6 +9583,11 @@ img.badge-item-icon[src^="https://"] {
   overflow-wrap: anywhere;
 }
 
+.notice.floating-hint[data-tone="danger"] { --gold: #ff916e; }
+.notice.floating-hint[data-tone="info"] { --gold: #65dcc9; }
+:root[data-theme="light"] .floating-hint[data-tone="danger"] { --gold: #ae381c; }
+:root[data-theme="light"] .floating-hint[data-tone="info"] { --gold: #066854; }
+
 .notice.floating-hint.is-anchored {
   --hint-arrow-x: 50%;
   bottom: auto;

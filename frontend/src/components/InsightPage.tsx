@@ -1364,6 +1364,10 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 {t('insight.traits.equippedListTitle')}
                 <span className="insight-traits-section-count">({equippedTraits.length})</span>
                 <TraitConfigButton choices={unlockedTraits} equippedIds={traitIds ?? []}
+                  readLoadout={() => {
+                    const { combat } = useGameStore.getState()
+                    return { slots: combat?.abilitySlots.map(s => s.abilityId) ?? [], traits: traitIds, conditions: combat?.abilityTriggers }
+                  }}
                   capacity={traitCapacity} disabled={loadoutLocked} onSave={saveTraits} />
               </h3>
               {equippedTraits.length === 0 ? (

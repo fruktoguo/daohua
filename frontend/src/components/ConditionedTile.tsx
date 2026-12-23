@@ -11,6 +11,7 @@ import type { FloatingAsideCard } from './FloatingPopover'
  * 3. 当处于展开选择状态时（.is-picking），由 CSS 强制隐藏此悬浮按钮，由选择弹窗顶部大按钮接管，绝不同时出现两个。
  */
 export function ConditionedTile({
+  conditionId,
   as: Tag = 'span',
   children,
   className = '',
@@ -22,6 +23,7 @@ export function ConditionedTile({
   asideCards,
   onTooltipOpenChange,
 }: {
+  conditionId?: string
   /** 容器元素类型，默认 span（块级卡片容器传 'div'） */
   as?: 'span' | 'div'
   /** 瓦片本体（进入悬浮卡触发域） */
@@ -57,7 +59,7 @@ export function ConditionedTile({
   const hasTriggers = condition?.hasTriggers ?? false
 
   return (
-    <Tag className={`conditioned-tile ${className}`.trim()}>
+    <Tag data-condition-id={conditionId} className={`conditioned-tile ${className}`.trim()}>
       <EffectTooltipTarget
         asideCards={asideCards}
         className={triggerClassName}

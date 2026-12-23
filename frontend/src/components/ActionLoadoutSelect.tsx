@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
+import { hintPreset } from './LoadoutHints'
+import { dismissFloatingHint } from './FloatingHint'
 import type { ActionDefinition } from '../game/types'
 import { useT } from '../i18n'
 import { FloatingInfoCard, FloatingPopover } from './FloatingPopover'
@@ -193,7 +195,12 @@ export function ActionLoadoutSelect({ id, onSelect, disabled = false, hidden = f
       >
         <span className="setting-label enhancement-term">{label}</span>
       </FloatingPopover>
-      <select aria-label={label} disabled={disabled} onChange={event => onSelect(event.target.value)} value={id}>
+      <select aria-label={label} disabled={disabled} onChange={event => {
+        const preset = presets?.find(p => p.id === event.target.value)
+        dismissFloatingHint(event.currentTarget)
+        if (preset) hintPreset(preset, event.currentTarget)
+        onSelect(event.target.value)
+      }} value={id}>
         <option value={noPreset}>{empty}</option>
         {presets?.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
       </select>

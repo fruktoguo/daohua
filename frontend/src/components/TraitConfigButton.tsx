@@ -1,4 +1,7 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { hintSkillChange } from './SkillHints'
+import { useGameStore } from '../game/gameStore'
+import type { SkillContext } from '../game/operationHints'
 import { findMutuallyExclusiveTrait, formatTraitDescription, summarizeTraitEffects, type TraitMeta } from '../game/combatConstants'
 import { resolveLocalizedEntityName } from '../game/entityNames'
 import { matchesTraitTags, normalizeTraitTagFilter, traitMainTagLabel, traitSecondaryTagLabel } from '../game/traitCatalog'
@@ -11,6 +14,7 @@ import '../styles/trait-config.css'
 
 type Choice = { def: TraitMeta; level: number; exp?: number }
 interface Props {
+  readLoadout: () => SkillContext
   choices: readonly Choice[]
   equippedIds: readonly string[]
   capacity: number
@@ -23,11 +27,17 @@ interface Props {
 export function TraitConfigButton(props: Props) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
   return <>
-    <button className="ghost-button trait-config-button" type="button" disabled={props.disabled} onClick={() => setOpen(true)}>
+    <button ref={button} className="ghost-button trait-config-button" type="button" disabled={props.disabled} onClick={() => setOpen(true)}>
       {t('insight.traits.modifyBtn')}
     </button>
-    {open && <TraitConfigModal {...props} onClose={() => setOpen(false)} />}
+    {open && <TraitConfigModal {...props} onSave={async traits => {
+      const before = props.readLoadout()
+      if (await props.onSave(traits) === false) return false
+      hintSkillChange(before, { ...before, traits }, useGameStore.getState().abilities, button.current)
+      return true
+    }} onClose={() => setOpen(false)} />}
   </>
 }
 

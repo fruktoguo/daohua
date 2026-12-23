@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPopover } from './FloatingPopover'
+import { dismissFloatingHint, showFloatingHint } from './FloatingHint'
+import { isHealingSkill, triggerConflict } from '../game/operationHints'
 import { ItemIcon } from './ItemDisplay'
 import { isImeComposingKeyEvent, isTopEscPopover, Modal, popEscPopover, pushEscPopover } from './Modal'
 import { resolveLocalizedEntityName } from '../game/entityNames'
@@ -330,6 +332,8 @@ function TriggerValueField({
  * 战斗技能触发条件编辑器 Props
  */
 interface CombatTriggerEditorProps {
+  entityId?: string
+  traits?: readonly string[]
   /** 仅主动功法能在目标读条时暂停普攻。 */
   allowBasicAttackHold?: boolean
   /** 弹窗展开状态 */
@@ -409,6 +413,8 @@ export function CombatTriggerEditor(props: CombatTriggerEditorProps): React.JSX.
  * 战斗技能触发条件编辑器展开态主体
  */
 function CombatTriggerEditorOpen({
+  entityId,
+  traits,
   allowBasicAttackHold = false,
   open,
   title,
@@ -427,11 +433,71 @@ function CombatTriggerEditorOpen({
   const titleId = useId()
   const textAreaId = useId()
   const [triggers, setTriggers] = useState<CombatTrigger[]>(() => cloneTriggers(initialTriggers))
+  // 同一功法可能同时出现在已装槽与列表；弹窗接管焦点前记住实际入口。
+  const [origin] = useState(() => typeof document === 'undefined' ? null : document.activeElement?.closest<HTMLElement>('[data-condition-id]'))
   // 条数上限与 Buff 词表均由服务端下发（领域层单源），前端不硬编码。
   const triggerSpec = useGameStore(state => state.triggerSpec ?? DEFAULT_TRIGGER_SPEC)
   const triggerBuffs = useGameStore(state => state.triggerBuffs)
   const abilities = useGameStore(state => state.abilities)
   const maxTriggers = triggerSpec.maxTriggersPerList
+  const editor = useRef<HTMLDivElement>(null)
+  const edited = useRef(false)
+  // 仅检查本次编辑；不因打开已有配置、刷新目录而弹出提醒。
+  function checkRules(rules: CombatTrigger[], root: HTMLElement | null) {
+    if (root) dismissFloatingHint(root)
+    const row = (i: number) => root?.querySelectorAll<HTMLElement>('.combat-trigger-card')[i] ?? root
+    const conflict = triggerConflict(rules, triggerSpec.equalTolerance)
+    if (conflict) {
+      const [a, b] = conflict
+      showFloatingHint('triggerConflict', t('hints.conflict', { a: a + 1, b: b + 1 }), row(b), 'danger')
+      return
+    }
+    if (!allowBasicAttackHold) return
+    const self = rules.findIndex(rule => rule.dependency === 'self' && (rule.condition === CASTING_REMAINING_SECONDS_CONDITION
+      || (rule.condition === CASTING_ABILITY_CONDITION && rule.comparator === 'is-active')))
+    if (self >= 0) {
+      showFloatingHint('selfCastingTrigger', rules[self].condition === CASTING_ABILITY_CONDITION ? t('hints.selfCast') : t('hints.selfTime'), row(self), 'danger')
+      return
+    }
+    const hold = rules.findIndex(rule => rule.comparator === HOLD_BASIC_COMPARATOR)
+    if (hold >= 0) showFloatingHint('holdBasic', t('hints.hold'), row(hold), 'info')
+  }
+  useEffect(() => {
+    if (!edited.current) return
+    edited.current = false
+    checkRules(triggers, editor.current)
+  }, [triggers])
+
+  function saveRules(rules: CombatTrigger[] | null) {
+    onSave(rules)
+    onClose()
+    if (!entityId || (!rules?.length && !initialTriggers?.length && !defaultTriggers?.length && !triggers.length)) return
+    const anchor = origin?.dataset.conditionId === entityId && origin.getClientRects().length ? origin
+      : Array.from(document.querySelectorAll<HTMLElement>(`[data-condition-id="${CSS.escape(entityId)}"]`))
+        .reverse().find(el => el.getClientRects().length > 0) ?? null
+    if (anchor) dismissFloatingHint(anchor)
+    if (rules?.length) {
+      if (textDirty) checkRules(rules, anchor)
+      return
+    }
+    const ability = abilities.find(a => a.abilityId === entityId)
+    const icon = <ItemIcon itemId={entityId} />
+    if (ability) {
+      if (isHealingSkill(ability, traits)) {
+        const name = resolveLocalizedEntityName(t, 'ability', entityId, ability.name)
+        showFloatingHint('unconditionalHeal', <>{icon} {t('hints.heal', { name })}</>, anchor)
+      }
+      return
+    }
+    const item = useGameStore.getState().items.find(it => it.itemId === entityId)
+    if (!item || item.isContinuous) return
+    const hp = item.hitpointRestore > 0 || (item.hitpointRestoreRegenRatio ?? 0) > 0 || item.buffEffects?.some(b => (b.hpRegen ?? 0) > 0)
+    const mp = item.manapointRestore > 0 || item.buffEffects?.some(b => (b.mpRegen ?? 0) > 0)
+    if (!hp && !mp) return
+    const resource = hp ? (mp ? t('hints.both') : t('hints.hp')) : t('hints.mp')
+    const name = resolveLocalizedEntityName(t, 'item', entityId, item.name)
+    showFloatingHint('unconditionalMedicine', <>{icon} {t('hints.medicine', { name, resource })}</>, anchor)
+  }
 
   const [textPanelOpen, setTextPanelOpen] = useState(false)
   const [textDraft, setTextDraft] = useState('')
@@ -550,6 +616,7 @@ function CombatTriggerEditorOpen({
   )
 
   const applyFormTriggers = (updater: (current: CombatTrigger[]) => CombatTrigger[]) => {
+    edited.current = true
     setTriggers(current => normalizeTriggersForStorage(updater(current)))
     setTextDirty(false)
   }
@@ -742,7 +809,7 @@ function CombatTriggerEditorOpen({
 
   return (
     <Modal open={open} labelledBy={titleId} onClose={onClose} size="large" className="combat-trigger-modal">
-      <div className="combat-trigger-editor">
+      <div className="combat-trigger-editor" ref={editor}>
         <header className="modal-header">
           <div>
             <h2 id={titleId}>{title}</h2>
@@ -1200,9 +1267,7 @@ function CombatTriggerEditorOpen({
           >{t('combat.trigger.addCondition')}</button>
           <button
             onClick={() => {
-              applyFormTriggers(() => [])
-              onSave(null)
-              onClose()
+              saveRules(null)
             }}
             type="button"
           >{t('combat.trigger.clearAll')}</button>
@@ -1247,8 +1312,7 @@ function CombatTriggerEditorOpen({
               } else if (castingSelectionMissing) {
                 return
               }
-              onSave(normalizeTriggersForStorage(finalTriggers))
-              onClose()
+              saveRules(normalizeTriggersForStorage(finalTriggers))
             }}
             type="button"
           >{t('combat.trigger.save')}</button>

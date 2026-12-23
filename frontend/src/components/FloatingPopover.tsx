@@ -831,6 +831,8 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       const handlePointerDownOutside = (event: PointerEvent | MouseEvent) => {
         const target = event.target as Node | null
         if (!target) return
+        // 操作提醒不是一次新的选择，关闭提醒不应同时关闭正在使用的选择器。
+        if (target instanceof Element && target.closest('.floating-hint')) return
         if (
           anchorRef.current?.contains(target)
           || anchorEl?.contains(target)

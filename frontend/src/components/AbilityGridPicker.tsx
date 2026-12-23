@@ -1,19 +1,22 @@
 import { useMemo } from 'react'
 import { resolveLocalizedEntityName } from '../game/entityNames'
 import { describeAbility, formatAbilityCategory, formatAbilityCornerCost, formatNumber } from '../game/format'
-import { earlyNoCooldownAbility, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
+import { resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { useT } from '../i18n'
 import type { CombatAbilityDefinition, ItemDefinition } from '../game/types'
 import { CandidatePicker, type CandidateOption } from './CandidatePicker'
 import { EffectTooltipTarget, resolveAbilityAsideCards } from './EffectTooltip'
-import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
-import { showFloatingHint } from './FloatingHint'
+import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
+import { hintSkillChange } from './SkillHints'
+import type { SkillContext } from '../game/operationHints'
 
 const EMPTY_ABILITY_OPTIONS: readonly CandidateOption[] = []
 
 /** AbilityGridPicker 功法待选列表 Props */
 export interface AbilityGridPickerProps {
+  readLoadout: () => SkillContext
+  swapSlots?: boolean
   /** 待选列表展开状态 */
   open: boolean
   /** 设置目标锚点元素（正在配置的功法槽位按钮，面板贴靠其定位） */
@@ -54,6 +57,8 @@ export interface AbilityGridPickerProps {
  * 保留槽位类别互斥——内功位（index 0）只列内功心法，术法位列神通术法（及「符法·天命」激活时的符箓）。
  */
 export function AbilityGridPicker({
+  readLoadout,
+  swapSlots,
   open,
   anchor,
   title,
@@ -194,13 +199,12 @@ export function AbilityGridPicker({
       onSelect={selected => {
         // 装配后提示卡会重建内部按钮，使用持续存在的槽位外框定位。
         const slot = anchor?.closest<HTMLElement>('.conditioned-tile, .loadout-preset-slot-cell') ?? anchor
+        if (slotIndex && selected !== value) {
+          const before = readLoadout()
+          const slots = before.slots.map((id, i) => i === slotIndex ? selected : selected && id === selected ? (swapSlots ? value : null) : id)
+          hintSkillChange(before, { ...before, slots }, abilities, slot, slotIndex)
+        }
         onSelect(selected)
-        const ability = earlyNoCooldownAbility(slotAbilities, slotIndex, value, selected)
-        if (!ability) return
-        const name = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
-        showFloatingHint('earlyNoCooldown', <>
-          <ItemIcon itemId={ability.abilityId} /> {t('app.abilitiesPanel.noCooldownHint', { name })}
-        </>, slot)
       }}
       open={open}
       options={options}

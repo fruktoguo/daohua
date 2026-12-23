@@ -19,7 +19,7 @@
 
 ## 1. 悬浮提示、信息卡片与浮层菜单 (Hover / Click Floating Popovers)
 
-- 可关闭的操作提醒（如前两个术法位装入无冷却技能）：`showFloatingHint(category, content, anchor?)` / `FloatingHint`（`frontend/src/components/FloatingHint.tsx`、`frontend/src/styles.css`）。传入目标元素时贴靠并用箭头指向它，目标离开可见区域时收起；仅未指定目标时显示在底部。关闭只收起本次，“不再提示”按提示类别在当前浏览器记忆；仅按钮接收点击。
+- 可关闭的操作提醒：`showFloatingHint(category, content, anchor?, tone?)` / `FloatingHint`（`frontend/src/components/FloatingHint.tsx`、`frontend/src/styles.css`）。仅在玩家编辑时使用，按冲突、警告、说明（`danger` / `warning` / `info`）择一展示；用稳定槽位或条件行锚定箭头，未指定目标才在底部展示。仅按钮接收点击。关闭仅本次，“不再提示”按类别在当前浏览器记忆，可在设置 → 引导恢复。规则见 `frontend/src/game/operationHints.ts`，接入示例见 `SkillHints.tsx`、`QueueHints.ts`、`LoadoutHints.tsx`、`CombatTriggerEditor.tsx`。
 
 - **适用场景**：
   - 极简单行/短文文字悬浮提示，移走即消，点击穿透底层（0 阻碍） -> `FloatingTooltip`

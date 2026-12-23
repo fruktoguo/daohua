@@ -20,6 +20,7 @@ import { useThemeStore } from '../game/themeStore'
 import { useMascotStore } from '../mascot/mascotStore'
 import { useUiStore } from '../uiStore'
 import { TUTORIAL_DONE } from '../tutorial/steps'
+import { resetFloatingHints } from './FloatingHint'
 import { CLIENT_DISPLAY_VERSION, CLIENT_VERSION } from '../network/versionManager'
 import {
   OFFICIAL_QQ_GROUP,
@@ -816,6 +817,12 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                 </button>
               </div>
               <p className="setting-desc">{t('app.settings.tutorialRestartDesc')}</p>
+              <div className="setting-row">
+                <span className="setting-label">{t('hints.label')}</span>
+                <button type="button" className="inline-modify-btn" onClick={() => {
+                  useGameStore.getState().setNotice(resetFloatingHints() ? t('hints.restored') : t('hints.restoreFailed'))
+                }}>{t('hints.reset')}</button>
+              </div>
             </section>
           )}
 

@@ -14,7 +14,10 @@ import { DeviceEvictedModal } from './components/DeviceEvictedModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { PartyLoadoutLock, useCombatLoadoutLocked } from './components/PartyLoadoutLock'
 import { AbilityGridPicker } from './components/AbilityGridPicker'
-import { FloatingHint } from './components/FloatingHint'
+import { dismissFloatingHint, FloatingHint } from './components/FloatingHint'
+import { prepareQueueHint } from './components/QueueHints'
+import { hintDuration, hintDuplicate } from './components/LoadoutHints'
+import { resolveSustainedDurationClock } from './game/sustainedConsumables'
 import { StatsPanel } from './components/StatsPanel'
 import { CombatHeaderRateBar } from './components/ReportBriefSection'
 import { RecordsPanel } from './components/RecordsPanel'
@@ -293,7 +296,7 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
   }, [documentVisible, estimate, lastQueueSyncPerformanceTime, shouldTick, t])
 
   const initialText = formatQueueRepeatsText(estimate, estimate.baseRemainingSeconds, t)
-  return <span className="qc-repeats" ref={spanRef}>{initialText}</span>
+  return <span data-repeat-id={entry.entryId} className="qc-repeats" ref={spanRef}>{initialText}</span>
 })
 
 /**
@@ -747,7 +750,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
                       <span className="combat-tier-tag combat-tier-tag--compact">{combatTierLabel}</span>
                     )}
                   </span>
-                  <span className="qc-next-repeats">{formatRepeatsLabel(entry.remainingRepeats, t)}</span>
+                  <span data-repeat-id={entry.entryId} className="qc-next-repeats">{formatRepeatsLabel(entry.remainingRepeats, t)}</span>
                 </div>
               </div>
             </FloatingTooltip>
@@ -846,7 +849,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
                     </span>
                   )
                 })()}
-                <span className="queue-repeats">{formatRepeatsLabel(entry.remainingRepeats, t)}</span>
+                <span data-repeat-id={entry.entryId} className="queue-repeats">{formatRepeatsLabel(entry.remainingRepeats, t)}</span>
                 <div className="queue-actions">
                   <button
                     aria-label={t('app.queue.moveUpAria')}
@@ -2162,7 +2165,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
             : []
           const conditionCount = itemTriggers.length
           return (
-            <div className={`auto-use-slot${picker?.index === index ? ' is-picking' : ''}`} key={index}>
+            <div data-condition-id={slot.itemId} className={`auto-use-slot${picker?.index === index ? ' is-picking' : ''}`} key={index}>
               <ItemUseSlot
                 action={activeAction}
                 activeEntry={activeEntry}
@@ -2185,6 +2188,14 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
                 onClick={event => {
                   // currentTarget 派发后会被 React 重置为 null，必须在 updater 外同步取值
                   const anchor = event.currentTarget
+                  if (selectedDefinition && picker?.index !== index && slot.remainingDurationSeconds) {
+                    const state = useGameStore.getState()
+                    const elapsed = (performance.now() - (state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)) / 1000
+                    const clock = resolveSustainedDurationClock(bar, selectedDefinition, activeAction, activeEntry, queuePaused, elapsed)
+                    const used = clock.mode === 'action' ? Math.min(clock.durationSeconds, clock.progressAtSyncSeconds + clock.elapsedSinceSyncSeconds)
+                      : clock.mode === 'combat' ? clock.elapsedSinceSyncSeconds : 0
+                    hintDuration(selectedDefinition, slot.remainingDurationSeconds - used, anchor)
+                  }
                   setPicker(prev => prev?.index === index ? null : { index, anchor })
                 }}
               />
@@ -2199,10 +2210,17 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
         return (
           <ItemGridPicker
             anchor={picker?.anchor ?? null}
-            onClose={() => setPicker(null)}
+            onClose={() => {
+              if (picker) dismissFloatingHint(picker.anchor)
+              setPicker(null)
+            }}
             onEditCondition={isCombat && pickerSlot?.itemId ? () => setEditingTriggerItemId(pickerSlot.itemId) : undefined}
             onSelect={itemId => {
               if (picker === null) return
+              if (isCombat && itemId && itemId !== pickerSlot?.itemId && allSlots.some(s => s.itemId === itemId)) {
+                const item = findItemInCatalog(itemCatalog, itemId)
+                if (item) hintDuplicate(item, picker.anchor.closest<HTMLElement>('.auto-use-slot') ?? picker.anchor)
+              }
               updateSlot(picker.index, itemId)
             }}
             items={pickerItems}
@@ -2215,6 +2233,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
       })()}
       {!locked && isCombat && editingTriggerItemId !== null && (
         <CombatTriggerEditor
+          entityId={editingTriggerItemId}
           defaultTriggers={findItemInCatalog(itemCatalog, editingTriggerItemId)?.triggers ?? []}
           initialTriggers={consumableTriggers?.[editingTriggerItemId] ?? findItemInCatalog(itemCatalog, editingTriggerItemId)?.triggers ?? []}
           onClose={() => setEditingTriggerItemId(null)}
@@ -3612,6 +3631,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                 : undefined
               return (
                 <ConditionedTile
+                  conditionId={ability?.abilityId}
                   as="div"
                   asideCards={slotAsideCards}
                   className={`combat-slot-card${pickerTarget?.index === index ? ' is-picking' : ''}`}
@@ -3646,6 +3666,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       </div>
 
       <AbilityGridPicker
+        readLoadout={() => ({ slots: abilitySlots.map(s => s.abilityId), traits: traitIds, conditions: abilityTriggers })}
         abilities={learnedAbilities}
         abilityExperiences={pickerOpen ? pickerAbilityExperiences : undefined}
         allowEmpty
@@ -3676,6 +3697,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       />
       {!locked && editingTrigger !== null && (
         <CombatTriggerEditor
+          entityId={editingTrigger.id} traits={traitIds}
           allowBasicAttackHold={editingTrigger.kind === 'ability'
             && findAbilityInCatalog(abilities, editingTrigger.id)?.discipline !== 'internal'}
           defaultTriggers={editingTrigger.kind === 'item'
@@ -4211,6 +4233,10 @@ const Notice = memo(function Notice(): React.JSX.Element | null {
  * 负责应用初始化、鉴权状态路由（登录页 / 连接加载页 / 错误重试页 / 游戏主舞台）以及响应式多列布局渲染
  */
 export default function App(): React.JSX.Element {
+  useEffect(() => {
+    gameClient.prepareQueueHint = prepareQueueHint
+    return () => { gameClient.prepareQueueHint = undefined }
+  }, [])
   const t = useT()
   const activeTab = useUiStore(state => state.activeTab)
   const mailOpen = useUiStore(state => state.mailOpen)

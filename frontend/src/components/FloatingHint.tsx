@@ -4,20 +4,40 @@ import { create } from 'zustand'
 import { useT } from '../i18n'
 import { computeSafeFloatingPosition } from './floatingPosition'
 
-type Hint = { key: string; content: ReactNode; anchor: HTMLElement | null }
+type Tone = 'info' | 'warning' | 'danger'
+type Hint = { key: string; content: ReactNode; anchor: HTMLElement | null; tone: Tone }
+const prefix = 'daohua.hint.muted.'
 const useHint = create<{ current: Hint | null }>(() => ({ current: null }))
 const muted = new Set<string>()
 
 /** 同时只展示最近一次操作提醒，按提醒类别记忆“不再提示”。 */
-export function showFloatingHint(category: string, content: ReactNode, anchor: HTMLElement | null = null): void {
-  const key = `daohua.hint.muted.${category}`
-  if (muted.has(key)) return
+export function showFloatingHint(category: string, content: ReactNode, anchor: HTMLElement | null = null, tone: Tone = 'warning'): boolean {
+  const key = prefix + category
+  if (muted.has(key)) return false
   try {
-    if (localStorage.getItem(key) === '1') return
+    if (localStorage.getItem(key) === '1') return false
   } catch {
     // 浏览器禁用存储时仍允许本页提醒和关闭。
   }
-  useHint.setState({ current: { key, content, anchor } })
+  useHint.setState({ current: { key, content, anchor, tone } })
+  return true
+}
+
+export function resetFloatingHints(): boolean {
+  muted.clear()
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix)) localStorage.removeItem(key)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function dismissFloatingHint(anchor: HTMLElement): void {
+  const current = useHint.getState().current
+  if (current?.anchor && anchor.contains(current.anchor)) closeHint()
 }
 
 function closeHint(): void {
@@ -80,7 +100,7 @@ export function FloatingHint(): React.JSX.Element | null {
     closeHint()
   }
   return createPortal(
-    <aside key={current.anchor ? 'anchor' : 'bottom'} ref={ref} className={`notice floating-hint${current.anchor ? ' is-anchored' : ''}`}>
+    <aside data-tone={current.tone} key={current.anchor ? 'anchor' : 'bottom'} ref={ref} className={`notice floating-hint${current.anchor ? ' is-anchored' : ''}`}>
       <div role="status">{current.content}</div>
       <button type="button" onClick={mute}>{t('common.dontRemindAgain')}</button>
       <button type="button" onClick={closeHint}>{t('common.close')}</button>

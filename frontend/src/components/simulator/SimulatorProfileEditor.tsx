@@ -27,6 +27,7 @@ import type {
 import type { SimulatorProfileSubTab } from '../../game/simulator/simulatorStore'
 import { ItemGridPicker, ItemUseSlot, type ItemPickerEntry } from '../ItemGridPicker'
 import { AbilityGridPicker } from '../AbilityGridPicker'
+import { hintDuplicate } from '../LoadoutHints'
 import { CharacterAvatar } from '../CharacterAvatar'
 import { ConditionedTile } from '../ConditionedTile'
 import { resolveAbilityAsideCards } from '../EffectTooltip'
@@ -336,6 +337,8 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
       list.push(member.abilitySlots?.[i] ?? { abilityId: null, level: 1 })
     return list
   }, [member.abilitySlots])
+
+  const readLoadout = () => ({ slots: abilitySlots.map(s => s.abilityId), traits: member.traitIds, conditions: abilityTriggers as Record<string, CombatTrigger[]> })
 
   const writeAbilitySlot = useCallback((i: number, partial: Partial<SimulatorAbilitySlotDto>) => {
     const prevSlot = abilitySlots[i]
@@ -647,6 +650,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                 {t('combat.simulator.equippedTraits')}{localeParens(`${traitCost}/${traitCapacity}`)}
               </h5>
               <TraitConfigButton sandbox disabled={disabled} equippedIds={member.traitIds ?? []}
+                readLoadout={readLoadout}
                 capacity={traitCapacity} onSave={saveTraits}
                 choices={allTraitDefs.map(def => ({ def, level: unlockedMap.get(def.id)?.level ?? 1 }))} />
             </div>
@@ -1080,6 +1084,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
 
                   return (
                     <ConditionedTile
+                      conditionId={ability?.abilityId}
                       as="div"
                       asideCards={slotAsideCards}
                       className={`combat-slot-card${abilityAnchor?.slot === i ? ' is-picking' : ''}`}
@@ -1240,6 +1245,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                       return (
                         <div
                           key={slotIndex}
+                          data-condition-id={slot.itemId}
                           className={`auto-use-slot${isPicking ? ' is-picking' : ''}${selectedItem && !slot.enabled ? ' is-sim-disabled' : ''}`}
                         >
                           <ItemUseSlot
@@ -1369,6 +1375,10 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
             const target = picker.target
             setPicker(null)
             if (target.kind === 'consumable') {
+              const item = items.find(it => it.itemId === itemId)
+              if (item && target.currentItemId !== itemId && consumableSlots.some(s => s.itemId === itemId)) {
+                hintDuplicate(item, picker.anchor.closest<HTMLElement>('.auto-use-slot') ?? picker.anchor, true)
+              }
               writeConsumableSlot(target.slotIndex, { itemId, enabled: Boolean(itemId) })
             } else if (itemId) {
               equipItem(itemId, target.replaceSlot)
@@ -1396,6 +1406,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
           : undefined
         return (
           <AbilityGridPicker
+            readLoadout={readLoadout} swapSlots
             open
             allowEmpty
             anchor={abilityAnchor.el}
@@ -1427,6 +1438,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
 
       {triggerTarget && (
         <CombatTriggerEditor
+          entityId={triggerTarget.key} traits={member.traitIds}
           allowBasicAttackHold={triggerTarget.kind === 'ability'
             && abilities.find(ability => ability.abilityId === triggerTarget.key)?.discipline !== 'internal'}
           open
