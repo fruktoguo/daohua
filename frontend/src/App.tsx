@@ -14,6 +14,7 @@ import { DeviceEvictedModal } from './components/DeviceEvictedModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { PartyLoadoutLock, useCombatLoadoutLocked } from './components/PartyLoadoutLock'
 import { AbilityGridPicker } from './components/AbilityGridPicker'
+import { FloatingHint } from './components/FloatingHint'
 import { StatsPanel } from './components/StatsPanel'
 import { CombatHeaderRateBar } from './components/ReportBriefSection'
 import { RecordsPanel } from './components/RecordsPanel'
@@ -4684,6 +4685,7 @@ export default function App(): React.JSX.Element {
     <>
       {content}
       {!showIdleOverlay && <Notice />}
+      {!showIdleOverlay && <FloatingHint />}
       {showIdleOverlay && (
         <Suspense fallback={<div className="term-idle-root" />}>
           <TerminalIdleOverlay />

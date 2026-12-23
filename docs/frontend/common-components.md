@@ -19,6 +19,8 @@
 
 ## 1. 悬浮提示、信息卡片与浮层菜单 (Hover / Click Floating Popovers)
 
+- 可关闭的操作提醒（如前两个术法位装入无冷却技能）：`showFloatingHint` / `FloatingHint`（`frontend/src/components/FloatingHint.tsx`、`frontend/src/styles.css`）。关闭只收起本次，“不再提示”按提示类别在当前浏览器记忆；仅按钮接收点击。
+
 - **适用场景**：
   - 极简单行/短文文字悬浮提示，移走即消，点击穿透底层（0 阻碍） -> `FloatingTooltip`
   - **行内机制名词悬停说明 (Term Hint)**：面板设置行内只保留名词本体（`setting-label` + 虚线下划线 + `cursor: help`；竖排槽组标签使用 `.slot-group-label--hint` 左侧虚线提示），完整机制长句收进悬停 `FloatingInfoCard`（`FloatingPopover` + `interactive=false`，`size="small"`）或 `FloatingTooltip`；用于消灭「说明文本在窄栏折行、把双栏整体撑高导致对侧内容被裁切」的版面问题。首发落地于强化页「保护材料」「起护等级」（`EnhancementPage.TermHint`，`.enhancement-term`），并落地于开天门弹窗底部「逆天改命次数」展示（`HeavenGateModal`，`.hg-reroll-count-hint`，Hover 展示当前改命次数对应的期望总点数与成长机制）、战斗装配/模拟器双组消耗品槽标签（「消耗药品」「通用物品」）与配装「使用配装 / 物品使用」全栏域覆盖说明。

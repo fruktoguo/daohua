@@ -7,6 +7,7 @@ app.abilitiesPanel.learnedAbilitiesTitle,已习得功法,Learned Abilities
 app.abilitiesPanel.learnedCount,已习得 {count} 门功法,{count} Abilities Learned
 app.abilitiesPanel.learnedInternalTitle,内功心法,Internal Arts
 app.abilitiesPanel.learnedSpellTitle,神通术法,Spells
+app.abilitiesPanel.noCooldownHint,{name} 是无冷却技能。放在前两槽且未设置使用条件时，后续技能可能无法施放。,"{name} has no cooldown. In either of the first two slots, it may prevent later skills from being cast unless you set a trigger condition."
 app.abilitiesPanel.noLearnedAbilities,暂未习得任何功法秘籍，可通过历练、奇遇或宗门兑换秘籍研习,"No abilities learned yet. Obtain manuals through Exploration, Encounters, or the Sect Exchange."
 app.abilitiesPanel.slotInternal,内功,Internal
 app.abilitiesPanel.slotInternalBadge,内功心法,Internal Art
@@ -2943,6 +2944,7 @@ common.close,关闭,Close
 common.confirm,确认,Confirm
 common.currentProgress,当前进度：{current} / {max},Progress: {current} / {max}
 common.description,说明,Description
+common.dontRemindAgain,不再提示,Don't remind me again
 common.emptyData,暂无数据,No data
 common.itemCodex.back,← 返回,← Back
 common.itemCodex.buildingBaseCost,1级需 ×{amount},Lv.1 Cost ×{amount}

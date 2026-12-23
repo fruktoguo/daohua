@@ -1,13 +1,14 @@
 import { useMemo } from 'react'
 import { resolveLocalizedEntityName } from '../game/entityNames'
 import { describeAbility, formatAbilityCategory, formatAbilityCornerCost, formatNumber } from '../game/format'
-import { resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
+import { earlyNoCooldownAbility, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { useT } from '../i18n'
 import type { CombatAbilityDefinition, ItemDefinition } from '../game/types'
 import { CandidatePicker, type CandidateOption } from './CandidatePicker'
 import { EffectTooltipTarget, resolveAbilityAsideCards } from './EffectTooltip'
-import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
+import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
+import { showFloatingHint } from './FloatingHint'
 
 const EMPTY_ABILITY_OPTIONS: readonly CandidateOption[] = []
 
@@ -190,7 +191,15 @@ export function AbilityGridPicker({
       anchor={anchor}
       conditionAction={conditionAction}
       onClose={onClose}
-      onSelect={onSelect}
+      onSelect={selected => {
+        onSelect(selected)
+        const ability = earlyNoCooldownAbility(slotAbilities, slotIndex, value, selected)
+        if (!ability) return
+        const name = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
+        showFloatingHint('earlyNoCooldown', <>
+          <ItemIcon itemId={ability.abilityId} /> {t('app.abilitiesPanel.noCooldownHint', { name })}
+        </>)
+      }}
       open={open}
       options={options}
       title={title}

@@ -1178,6 +1178,7 @@ export const appZh = {
       noLearnedAbilities: '暂未习得任何功法秘籍，可通过历练、奇遇或宗门兑换秘籍研习',
       chooseInternalTitle: '选择心法内功',
       chooseSpellTitle: '选择神通术法 · 槽位 {slot}',
+      noCooldownHint: '{name} 是无冷却技能。放在前两槽且未设置使用条件时，后续技能可能无法施放。',
       slotInternal: '内功',
       slotSpell: '术法 {n}',
       slotInternalBadge: '内功心法',

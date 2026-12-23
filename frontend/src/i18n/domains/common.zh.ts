@@ -7,6 +7,7 @@ export const commonZh = {
     confirm: '确认',
     cancel: '取消',
     close: '关闭',
+    dontRemindAgain: '不再提示',
     emptyData: '暂无数据',
     unknownName: {
       ability: '未知功法',

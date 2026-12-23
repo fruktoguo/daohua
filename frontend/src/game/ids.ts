@@ -439,6 +439,18 @@ export function learnedAbilityLevel(
   return calculateAbilityLevelAndProgress(abilityExperiences?.[abilityId] ?? 0).level
 }
 
+/** 0 号是内功位；只对新放入前两个术法位的无冷却功法提示。 */
+export function earlyNoCooldownAbility(
+  abilities: readonly import('./types').CombatAbilityDefinition[],
+  index: number | undefined,
+  previous: string | null,
+  selected: string | null,
+) {
+  if ((index !== 1 && index !== 2) || !selected || selected === previous) return
+  const ability = findAbilityInCatalog(abilities, selected)
+  if (ability && (ability.cooldownMilliseconds ?? 0) === 0) return ability
+}
+
 /**
  * 将功法装配到指定槽位：同一功法若已装配在其它槽位，视为「移动」——
  * 从原槽位移除，而非让服务端以重复装配拒绝。
