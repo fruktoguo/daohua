@@ -26,6 +26,8 @@
 
 ## 本地库升级入口
 
+跨越 0095、0098 或 0103 时，先停写、验证全库备份并等待租约释放。本地启动链与手动升级均自动调用对应的 Node.js 22+ 转换器，不单跑 SQL。提交头不匹配或缺失时仍会中止；应对照备份核查分段完整性，不能仅凭各分段校验通过就自动重建提交头。
+
 本地开发库升级请用 `scripts/migrate-local-db.sh`（本地启动链自动调用，也可人工显式执行；运行时与门禁都不引用它）：
 它读取 `platform.schema_version`，按序号链式执行本目录中可自动应用的脚本，最后与 `PostgresSchema.Version` 对账。首次实际执行迁移前会幂等补齐 `deploy/postgres-local-roles.sql` 定义的五个 NOLOGIN 权限组（`daohua_bootstrap`/`daohua_api`/`daohua_worker`/`daohua_archive`/`daohua_metrics`），保证迁移文件中面向生产的 OWNER/GRANT 语句在本地同样可执行；`--dry-run` 不产生任何库写入。`0037_v36_to_v37.sql` 涉及真实资产退款与会话散场，脚本会明确中止自动链；必须停止 API、worker、计算节点，备份全库并等待有效租约过期后，再以 `psql -v ON_ERROR_STOP=1 -f migrations/0037_v36_to_v37.sql` 显式执行。迁移失败中止启动，不自动清零。
 
