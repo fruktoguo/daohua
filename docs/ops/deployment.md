@@ -175,6 +175,8 @@ scripts/deploy-prod.sh \
 
 （`daohua-ccr-auto-update.timer` 已随受控发布单轨化下线，生产统一使用 `scripts/release-prod.sh` 或 `scripts/deploy-prod.sh` 按 `@sha256` 摘要发布与回滚。）
 
+显式调用 [prod-release](../../.agents/skills/prod-release/SKILL.md) 默认从原子化提交、推送一直执行到正式服部署和观察验收。发布脚本返回成功后，技能还须执行 `bash .agents/skills/prod-release/watch-production.sh yuohira odin`，连续观察 5 分钟；命令仅输出脱敏统计，非零退出必须核查，不能把日志读取失败当成零异常。
+
 查看状态：
 
 ```bash
