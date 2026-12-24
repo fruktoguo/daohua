@@ -111,7 +111,7 @@ function fallbackMetadata(itemId: string): ItemMetadata {
     label: resolveAssetName(t, itemId, def?.name),
     glyph: isTome ? '谱' : isFragment ? '卷' : '·',
     tone: rarityToTone(grade.rarity),
-    category: resolveItemCategoryLabel(def?.subCategory ?? (isTome ? 'manualTome' : isFragment ? 'manualFragment' : undefined), t),
+    category: resolveItemCategoryLabel(resolveItemSubCategory(itemId, def), t),
     rarity: grade.rarity,
     rarityLabel: grade.label,
     tier,

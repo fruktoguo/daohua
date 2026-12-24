@@ -1,4 +1,5 @@
 import { findAbilityInCatalog, resolveItemSubCategory } from '../../game/ids'
+import { isEquipmentInstrument } from '../../game/marketSort'
 import type { CombatAbilityDefinition } from '../../game/types'
 import type {
   ConsumableKindFilter,
@@ -25,15 +26,7 @@ const TRINKET_SLOTS: Record<string, true> = { trinket: true, ring: true, neck: t
 
 export function isMaterial(item: MarketInstrument): boolean {
   // 材料类标的：包含常规材料（category: 'material'）及特殊奇石材料（如觉醒石 item.awakening-stone）
-  return item.category === 'material' || item.itemId === 'item.awakening-stone'
-}
-
-export function isEquipment(item: MarketInstrument): boolean {
-  return (
-    item.category === 'equipment' ||
-    !!item.equipmentDefinition ||
-    item.itemId.startsWith('equipment.')
-  )
+  return !isEquipmentInstrument(item) && (item.category === 'material' || item.itemId === 'item.awakening-stone')
 }
 
 export function isConsumable(item: MarketInstrument): boolean {
@@ -127,23 +120,27 @@ export function resolveEquipmentSlot(item: MarketInstrument): Exclude<EquipmentS
   if (subKey === 'armor') return 'armor'
   if (subKey === 'legs') return 'legs'
   if (subKey === 'qiwu') return 'qiwu'
+  if (subKey === 'fabao') return 'fabao'
   if (TRINKET_SLOTS[subKey]) return 'trinket'
   return null
 }
 
-/** 装备过滤：部位与战斗类型 AND；工具和奇物无战斗类型，仅按部位过滤且不参与类型筛选 */
+/** 工具、奇物和法宝不按普通装备的攻防属性分类。 */
+export function ignoresEquipmentKind(slot: EquipmentSlotFilter | null): boolean {
+  return slot === 'tool' || slot === 'qiwu' || slot === 'fabao'
+}
+
 export function matchesEquipment(
   item: MarketInstrument,
   kind: EquipmentKindFilter,
   slot: EquipmentSlotFilter,
 ): boolean {
-  if (!isEquipment(item)) return false
+  if (!isEquipmentInstrument(item)) return false
   const itemSlot = resolveEquipmentSlot(item)
   if (slot !== 'any' && itemSlot !== slot) return false
-  if (slot === 'tool' || slot === 'qiwu') return true
+  if (ignoresEquipmentKind(slot)) return true
   if (kind === 'any') return true
-  // 工具和奇物对战斗属性零贡献，选中任一战斗类型时一律排除，避免归入防御的误导
-  if (itemSlot === 'tool' || itemSlot === 'qiwu') return false
+  if (ignoresEquipmentKind(itemSlot)) return false
   return resolveEquipmentKind(item) === kind
 }
 

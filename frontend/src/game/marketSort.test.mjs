@@ -6,10 +6,15 @@ import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-// 编译 marketSort.ts 获得纯净 ESM 模块（mock 掉对 React/Zustand 的 i18n 目录依赖）
+// 合并坊市排序与筛选入口，验证两者使用相同的标的分类。
 const tempOut = path.join(tmpdir(), `daohua-market-sort-test-${Date.now()}.mjs`)
 await build({
-  entryPoints: [path.resolve(process.cwd(), 'frontend/src/game/marketSort.ts')],
+  stdin: {
+    resolveDir: path.resolve('frontend/src'),
+    contents: `export * from './game/marketSort'
+      export { isMaterial, matchesEquipment } from './components/market/marketFilters'
+      export { resolveCatalogItemMetadata, resolveInventoryGroup } from './game/ids'`,
+  },
   bundle: true,
   format: 'esm',
   outfile: tempOut,
@@ -29,12 +34,30 @@ await build({
 })
 
 const {
+  isMaterial, matchesEquipment, resolveCatalogItemMetadata, resolveInventoryGroup,
   compareMarketInstruments,
   resolveMarketInstrumentLevel,
   resolvePrimaryCategoryKey,
   PRIMARY_CATEGORY_ORDER,
   getSubCategoryOrder,
 } = await import(pathToFileURL(tempOut).href)
+
+test('法宝成品归装备，标签为法宝，不混入材料或普通防具', () => {
+  const items = JSON.parse(fs.readFileSync('config/game-data/items/materials.json', 'utf8'))
+  const fabao = items.filter(it => it.id.startsWith('item.fabao-'))
+  assert.ok(fabao.length > 0)
+  for (const raw of fabao) {
+    const definition = { ...raw, itemId: raw.id }
+    const item = { ...definition, definition }
+    assert.equal(resolveInventoryGroup(raw.id, [definition], []), 'equipment')
+    assert.equal(resolveCatalogItemMetadata(raw.id, { itemDefinition: definition }).category, 'fabao')
+    assert.equal(resolvePrimaryCategoryKey(item), 'equipment')
+    assert.equal(isMaterial(item), false)
+    assert.equal(matchesEquipment(item, 'any', 'any'), true)
+    assert.equal(matchesEquipment(item, 'defense', 'any'), false)
+    assert.equal(matchesEquipment(item, 'defense', 'fabao'), true)
+  }
+})
 
 test.after(() => {
   try {

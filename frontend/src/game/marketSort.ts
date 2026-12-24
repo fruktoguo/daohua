@@ -3,7 +3,7 @@ import { resolveItemSubCategory } from './ids'
 import type { MarketInstrument } from './marketStore'
 
 /**
- * 装备标的判定：标的包含 equipmentDefinition、属于 equipment 品类或以 equipment. 开头
+ * 法宝在物品目录中，但按装备分组和交易。
  */
 export function isEquipmentInstrument(item: MarketInstrument): boolean {
   return Boolean(isFabao(item.itemId) || item.equipmentDefinition || item.category === 'equipment' || item.itemId.startsWith('equipment.'))
@@ -23,7 +23,7 @@ export const PRIMARY_CATEGORY_ORDER: Readonly<Record<string, number>> = {
  * 解析标的的一级品类键名
  */
 export function resolvePrimaryCategoryKey(item: MarketInstrument): string {
-  if (!isFabao(item.itemId) && isEquipmentInstrument(item)) return 'equipment'
+  if (isEquipmentInstrument(item)) return 'equipment'
   if (item.category === 'material' || item.definition?.kind === 'material') return 'material'
   if (item.category === 'consumable' || item.definition?.category === 'consumable') return 'consumable'
   if (item.category === 'manual' || item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')) return 'manual'

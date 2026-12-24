@@ -1033,7 +1033,7 @@ export interface ItemMetadata {
 export type ItemCategoryKey =
   | 'general' | 'special' | 'material' | 'spiritMaterial' | 'mineral' | 'exoticMaterial' | 'refinedMaterial'
   | 'herb' | 'pill' | 'food' | 'drink'
-  | 'talisman' | 'formation' | 'manual' | 'manualTome' | 'equipment' | 'chest' | 'currency' | 'resource'
+  | 'talisman' | 'formation' | 'manual' | 'manualTome' | 'fabao' | 'equipment' | 'chest' | 'currency' | 'resource'
   | 'spiritFood' | 'spiritDrink' | 'loot' | 'rareLoot' | 'manualFragment' | 'tool'
   | 'explorationSupply' | 'alchemySupply' | 'enhancementSupply' | 'weapon' | 'two-hand' | 'off-hand' | 'head' | 'armor'
   | 'legs' | 'qiwu' | 'trinket' | 'ring' | 'neck' | 'mainHandImplement' | 'twoHandImplement'
@@ -1074,6 +1074,7 @@ export function resolveItemSubCategory(
   equipmentDef?: { slot?: string | null } | null,
   fallbackSubCategory?: string | null,
 ): string | undefined {
+  if (isFabao(itemId)) return 'fabao'
   if (equipmentDef?.slot) return equipmentDef.slot
   if (definition?.subCategory) return definition.subCategory
   if (itemId.startsWith('item.tome.')) return 'manualTome'

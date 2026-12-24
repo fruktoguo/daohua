@@ -51,6 +51,7 @@ export const gameZh = {
       formation: '阵法',
       manual: '功法',
       equipment: '装备',
+      fabao: '法宝',
       chest: '宝箱',
       currency: '货币',
       resource: '资源',

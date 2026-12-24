@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatNumber } from '../../game/format'
 import { resolveAssetName } from '../../game/entityNames'
+import { resolvePrimaryCategoryKey } from '../../game/marketSort'
 import { resolveItemCategoryLabel, resolveItemSubCategory } from '../../game/ids'
 import { useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
@@ -21,6 +22,7 @@ import { ItemActionMenuPopover } from '../ItemActionMenu'
 import { ItemTile, ItemTooltipTarget } from '../ItemDisplay'
 import { OptionToggle, type OptionToggleOption } from '../OptionToggle'
 import {
+  ignoresEquipmentKind,
   isMaterial,
   matchesConsumable,
   matchesEquipment,
@@ -490,6 +492,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
     { value: 'trinket', label: t('market.browse.sub.trinket') },
     { value: 'qiwu', label: t('market.browse.sub.qiwu') },
     { value: 'tool', label: t('market.browse.sub.tool') },
+    { value: 'fabao', label: t('game.category.fabao') },
   ], [t])
 
   const consumableKindOptions = useMemo<ReadonlyArray<OptionToggleOption<ConsumableKindFilter>>>(() => [
@@ -550,10 +553,11 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
 
     if (!normalizedQuery) return true
     const localizedName = resolveAssetName(t, item.itemId, item.name)
-    const catLabel = resolveItemCategoryLabel(
-      resolveItemSubCategory(item.itemId, item.definition, item.equipmentDefinition, item.subCategory || item.category), t)
-    const primaryCatLabel = resolveItemCategoryLabel(item.category, t)
-    const searchTarget = `${localizedName} ${item.name} ${item.itemId} ${item.category} ${item.subCategory ?? ''} ${catLabel} ${primaryCatLabel}`.toLowerCase()
+    const primary = resolvePrimaryCategoryKey(item)
+    const sub = resolveItemSubCategory(item.itemId, item.definition, item.equipmentDefinition, item.subCategory || primary)
+    const catLabel = resolveItemCategoryLabel(sub, t)
+    const primaryCatLabel = resolveItemCategoryLabel(primary, t)
+    const searchTarget = `${localizedName} ${item.name} ${item.itemId} ${primary} ${sub} ${catLabel} ${primaryCatLabel}`.toLowerCase()
     return searchTarget.includes(normalizedQuery)
   }), [
     instruments,
@@ -702,7 +706,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
             <FilterDimension
               ariaLabel={t('market.browse.filter.kindAria')}
               compact={compactFilters}
-              disabled={equipmentSlot === 'tool' || equipmentSlot === 'qiwu'}
+              disabled={ignoresEquipmentKind(equipmentSlot)}
               label={t('market.browse.filter.kindLabel')}
               onChange={next => {
                 setEquipmentKind(next)

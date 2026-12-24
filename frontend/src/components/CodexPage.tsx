@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useMemo } from 'react'
+import { isFabao } from '../game/fabaoAssets'
 import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 
 import {
@@ -240,7 +241,7 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
   )
 
   // ===== 0. 天地材料 =====
-  const allMaterials = useMemo(() => items.filter(it => it.category === 'material'), [items])
+  const allMaterials = useMemo(() => items.filter(it => it.category === 'material' && !isFabao(it.itemId)), [items])
 
   const isItemUnlocked = useCallback(
     (item: ItemDefinition): boolean => isMaterialUnlocked(item, realmLevel, ownedBaseItemMap, techniqueLevels),
