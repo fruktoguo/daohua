@@ -324,6 +324,7 @@ export function ItemUseSlot({
   hidden = false,
   ignoreQuantity = false,
   item,
+  sustainedPoints,
   queuePaused = false,
   remainingDurationSeconds = 0,
   totalDurationSeconds = 0,
@@ -347,6 +348,7 @@ export function ItemUseSlot({
   disabled?: boolean
   /** 沙盒/模拟器模式：忽略库存数量限制与角标展示 */
   ignoreQuantity?: boolean
+  sustainedPoints?: number
   /** 当前装配的物品信息 (null 为空槽) */
   item: ItemPickerEntry | null
   /** 已开启的持续消耗品剩余有效秒数（银河奶牛式） */
@@ -378,6 +380,7 @@ export function ItemUseSlot({
     <ItemTooltipTarget
       amount={ignoreQuantity ? undefined : item.amount}
       className="item-use-slot-tooltip"
+      sustainedPoints={sustainedPoints}
       definition={item.definition}
       disableActionMenu
       enhancementLevel={item.enhancementLevel}

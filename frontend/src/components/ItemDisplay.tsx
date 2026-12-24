@@ -1,4 +1,4 @@
-import { consumableCooldown, resolveQiwu } from '../game/qiwu'
+import { consumableCooldown, resolveQiwu, sustainedEffectScale } from '../game/qiwu'
 import { isFabao } from '../game/fabaoAssets'
 import { describeFabao } from '../game/fabaoPreview'
 import { memo, type ReactNode, useCallback } from 'react'
@@ -61,6 +61,8 @@ export interface ItemTooltipTargetProps {
   equipmentDefinition?: CombatEquipmentDefinition
   /** 装备强化等级（如 +3） */
   enhancementLevel?: number
+  /** 仅非战斗已装配槽传入，普通物品详情保留基础值。 */
+  sustainedPoints?: number
   /** 键盘焦点 tab 索引 */
   tabIndex?: number
   /** 是否使用 CSS display: contents 消除外层包裹容器布局影响 */
@@ -97,6 +99,12 @@ export interface ItemTileProps {
   name: string
   /** 稀有度品质（决定边框与背景光效） */
   rarity: ItemRarity
+}
+
+function sustainedPercent(ratio: number, points?: number): string {
+  const percent = (value: number) => `+${formatNumber(value * 100, { maxDecimals: 2, roundMode: 'round' })}%`
+  const base = percent(ratio)
+  return points ? `${base}→${percent(ratio * sustainedEffectScale(points))}` : base
 }
 
 /** 未在注册表登记的物品的最小兜底元数据（凡品/金字兜底，品类走默认标签） */
@@ -152,6 +160,7 @@ interface ItemTooltipCardContentProps {
   itemDefOverride?: ItemDefinition
   eqDefOverride?: CombatEquipmentDefinition
   enhancementLevel?: number
+  sustainedPoints?: number
 }
 
 /**
@@ -165,6 +174,7 @@ function ItemTooltipCardContent({
   itemDefOverride,
   eqDefOverride,
   enhancementLevel = 0,
+  sustainedPoints,
 }: ItemTooltipCardContentProps): React.JSX.Element {
   const t = useT()
   const itemCatalog = useGameStore((state) => state.items)
@@ -212,7 +222,7 @@ function ItemTooltipCardContent({
 
   // 主卡片只展示直接基础效果与秘籍修习说明，装备攻防数值与加成全面解耦至独立 Aside 悬浮副窗
   const effectLines = [
-    ...describeItemEffects(itemDef, { enhancementLevel }),
+    ...describeItemEffects(itemDef, { enhancementLevel, sustainedPoints }),
     ...describeManualEffects(itemId, abilityCatalog),
     ...describeStorageBagEffects(itemId),
   ]
@@ -297,7 +307,8 @@ export function resolveItemTooltipAsideCards(
   itemDefOverride?: ItemDefinition,
   eqDefOverride?: CombatEquipmentDefinition,
   enhancementLevel = 0,
-  extraAsideCards?: readonly FloatingAsideCard[]
+  extraAsideCards?: readonly FloatingAsideCard[],
+  sustainedPoints?: number,
 ): FloatingAsideCard[] {
   const store = useGameStore.getState()
   const itemCatalog = store.items
@@ -360,7 +371,7 @@ export function resolveItemTooltipAsideCards(
   }
 
   // 2. 丹药/持续消耗品效果独立副气泡
-  const itemAsides = resolveItemAsideCards(itemDef, label)
+  const itemAsides = resolveItemAsideCards(itemDef, label, sustainedPoints)
   list.push(...itemAsides)
 
   // 3. 秘籍参悟与内功增益/倾向说明
@@ -426,6 +437,7 @@ export function ItemTooltipTarget({
   tabIndex = 0,
   displayContents,
   extraAsideCards,
+  sustainedPoints,
   openDelay = 60,
   fitAnchorSide,
   disableActionMenu = false,
@@ -434,6 +446,7 @@ export function ItemTooltipTarget({
   const renderContent = useCallback(
     () => (
       <ItemTooltipCardContent
+        sustainedPoints={sustainedPoints}
         amount={amount}
         enhancementLevel={enhancementLevel}
         eqDefOverride={eqDefOverride}
@@ -442,7 +455,7 @@ export function ItemTooltipTarget({
         metadataOverride={metadataOverride}
       />
     ),
-    [amount, enhancementLevel, eqDefOverride, itemDefOverride, itemId, metadataOverride]
+    [amount, sustainedPoints, enhancementLevel, eqDefOverride, itemDefOverride, itemId, metadataOverride]
   )
 
   const renderAsideCards = useCallback(
@@ -453,9 +466,10 @@ export function ItemTooltipTarget({
         itemDefOverride,
         eqDefOverride,
         enhancementLevel,
-        extraAsideCards
+        extraAsideCards,
+        sustainedPoints,
       ),
-    [itemId, metadataOverride, itemDefOverride, eqDefOverride, enhancementLevel, extraAsideCards]
+    [itemId, metadataOverride, itemDefOverride, eqDefOverride, enhancementLevel, extraAsideCards, sustainedPoints]
   )
 
   const tooltipNode = (
@@ -519,7 +533,7 @@ function formatFormationCoefficient(base: number, scale: number): string {
 
 export function describeItemEffects(
   definition?: ItemDefinition,
-  options?: { formationDamageBonusPoints?: number; enhancementLevel?: number },
+  options?: { formationDamageBonusPoints?: number; enhancementLevel?: number; sustainedPoints?: number },
 ): ReactNode[] {
   if (!definition) return []
   const t = getT()
@@ -613,7 +627,7 @@ export function describeItemEffects(
         icon={<StatGlyph glyph="forging" size={14.5} />}
         label={t('market.aside.badgeTechniqueSpeed')}
         tone="gold"
-        value={`+${Math.round(definition.techniqueSpeedRatio * 100)}%`}
+        value={sustainedPercent(definition.techniqueSpeedRatio, options?.sustainedPoints)}
       />
     )
   }
@@ -624,7 +638,7 @@ export function describeItemEffects(
         icon={<StatGlyph glyph="threat-bonus" size={14.5} />}
         label={t('market.aside.badgeEnhancementSuccess')}
         tone="gold"
-        value={`+${formatNumber(definition.enhancementSuccessBonus * 100, { maxDecimals: 1 })}%`}
+        value={sustainedPercent(definition.enhancementSuccessBonus, options?.sustainedPoints)}
       />
     )
   }
@@ -635,7 +649,7 @@ export function describeItemEffects(
         icon={<StatGlyph glyph="bio-cultivation" size={14.5} />}
         label={t('market.aside.badgeCultivation')}
         tone="qi"
-        value={`+${Math.round((definition.cultivationMultiplier - 1) * 100)}%`}
+        value={sustainedPercent(definition.cultivationMultiplier - 1, options?.sustainedPoints)}
       />
     )
   }
@@ -646,7 +660,7 @@ export function describeItemEffects(
         icon={<StatGlyph glyph="alchemy" size={14.5} />}
         label={t('market.aside.badgeGathering')}
         tone="jade"
-        value={`+${Math.round((definition.gatheringMultiplier - 1) * 100)}%`}
+        value={sustainedPercent(definition.gatheringMultiplier - 1, options?.sustainedPoints)}
       />
     )
   }
@@ -657,7 +671,7 @@ export function describeItemEffects(
         icon={<StatGlyph glyph="alchemy" size={14.5} />}
         label={t('market.aside.badgeAlchemy')}
         tone="gold"
-        value={`+${Math.round((definition.alchemyMultiplier - 1) * 100)}%`}
+        value={sustainedPercent(definition.alchemyMultiplier - 1, options?.sustainedPoints)}
       />
     )
   }
@@ -2206,7 +2220,8 @@ function resolveMarketStatsAsideCard(
  */
 export function resolveItemAsideCards(
   definition?: ItemDefinition,
-  fallbackName?: string
+  fallbackName?: string,
+  sustainedPoints?: number,
 ): FloatingAsideCard[] {
   if (!definition) return []
   const t = getT()
@@ -2222,7 +2237,7 @@ export function resolveItemAsideCards(
         glyph: 'bio-cultivation',
         label: t('market.aside.badgeCultivation'),
         tone: 'qi',
-        value: `+${Math.round((definition.cultivationMultiplier - 1) * 100)}%`,
+        value: sustainedPercent(definition.cultivationMultiplier - 1, sustainedPoints),
       },
     ]
     cards.push(
@@ -2244,7 +2259,7 @@ export function resolveItemAsideCards(
         glyph: 'alchemy',
         label: t('market.aside.badgeGathering'),
         tone: 'jade',
-        value: `+${Math.round((definition.gatheringMultiplier - 1) * 100)}%`,
+        value: sustainedPercent(definition.gatheringMultiplier - 1, sustainedPoints),
       },
     ]
     cards.push(
@@ -2266,7 +2281,7 @@ export function resolveItemAsideCards(
         glyph: 'alchemy',
         label: t('market.aside.badgeAlchemy'),
         tone: 'gold',
-        value: `+${Math.round((definition.alchemyMultiplier - 1) * 100)}%`,
+        value: sustainedPercent(definition.alchemyMultiplier - 1, sustainedPoints),
       },
     ]
     cards.push(
@@ -2288,7 +2303,7 @@ export function resolveItemAsideCards(
         glyph: 'forging',
         label: t('market.aside.badgeTechniqueSpeed'),
         tone: 'gold',
-        value: `+${Math.round(definition.techniqueSpeedRatio * 100)}%`,
+        value: sustainedPercent(definition.techniqueSpeedRatio, sustainedPoints),
       },
     ]
     cards.push(
@@ -2310,7 +2325,7 @@ export function resolveItemAsideCards(
         glyph: 'threat-bonus',
         label: t('market.aside.badgeEnhancementSuccess'),
         tone: 'gold',
-        value: `+${formatNumber(definition.enhancementSuccessBonus * 100, { maxDecimals: 1 })}%`,
+        value: sustainedPercent(definition.enhancementSuccessBonus, sustainedPoints),
       },
     ]
     cards.push(

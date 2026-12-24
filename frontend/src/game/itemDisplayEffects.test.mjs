@@ -242,6 +242,15 @@ test('resolveItemAsideCards: 技艺增益与强化物品生成规范的副卡片
     enhancementSuccessBonus: 0.03,
   }
 
+  for (const [item, expected] of [
+    [dingshen, '+30%→+31.8%'],
+    [cuiling, '+3%→+3.18%'],
+    [{ ...dingshen, techniqueSpeedRatio: 0, alchemyMultiplier: 1.2 }, '+20%→+21.2%'],
+  ]) {
+    assert.ok(describeItemEffects(item, { sustainedPoints: 6 }).some(line => line.props.value === expected))
+    assert.equal(resolveItemAsideCards(item, undefined, 6)[0].content.props.items[0].value, expected)
+    assert.equal(resolveItemAsideCards(item)[0].content.props.items[0].value, expected.split('→')[0])
+  }
   const cuilingCards = resolveItemAsideCards(cuiling)
   assert.equal(cuilingCards.length, 1, '淬灵粉应生成 1 张强化成功率副卡片')
   assert.equal(cuilingCards[0].id, 'aside-enhancement-item.cuiling-powder')

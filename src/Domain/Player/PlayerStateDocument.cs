@@ -1229,6 +1229,7 @@ public sealed partial class PlayerAggregate
                 Buffs.Active.Clear();
                 Buffs.Active.AddRange(data.Items);
                 Buffs.Active.RestoreVersion(data.Version);
+                Buffs.AppliedQiwu = default;
                 break;
             }
             case PlayerSectionKind.Loadout:

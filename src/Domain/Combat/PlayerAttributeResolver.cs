@@ -678,6 +678,9 @@ public static class PlayerAttributeResolver
     /// <returns>结算完成的属性面板。</returns>
     public static PlayerAttributes Apply(PlayerAggregate player, GameDataCatalog catalog)
     {
+        // 战中编辑的是下场装备，当前场次由战斗装配作用域刷新。
+        if (player.Actions.Count == 0 || player.Actions[0] is { FrozenLoadout: null, Participation: null })
+            QiwuRules.RefreshActiveEffects(player, catalog);
         var attributes = Resolve(player, catalog);
         var r = player.Resources;
         var c = player.Combat;

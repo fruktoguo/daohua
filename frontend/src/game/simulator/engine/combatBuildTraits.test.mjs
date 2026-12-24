@@ -303,18 +303,24 @@ test('奇物节用按槽位而非数组下标判定，未启用的组队阵盘�
   assert.deepEqual(results, new Set([0, 1]))
 })
 
-test('奇物模拟：配表和强化写入参战快照，增效不叠乘，阵盘增效点数定格', () => {
+test('奇物模拟：配表和强化写入参战快照，增效不叠乘，剩余阵盘增效按本场定格', () => {
   const nodeId = 'node.yunxi-village'
   const node = { nodeId, buildings: [], effects: { monsterWeakenRatio: 0 }, usages: [] }
   const snapshot = (name, enhancementLevel = 0) => {
     const profile = { ...createDefaultProfile(catalog), realmLevel: 54,
+      combatAutoUseSlots: [{ actionType: 'combat', group: 'general', slotIndex: 0, enabled: true, quantity: 1,
+        itemId: 'item.tianlei-formation-disk', remainingDurationSeconds: 90, consumableEffectPoints: 6, cooldownUntilUnixSeconds: 0 }],
       equipment: [{ itemId: `equipment.qiwu-${name}`, enhancementLevel }] }
     return buildActionParticipantSnapshot(restoreToState(profile, 0, nodeId, node, catalog, 0), catalog)
   }
   const clock = snapshot('zhouyeshuanggui', 20).stats
   assert.equal(resolveConsumableCooldownSeconds({ displaySubCategory: 'pill' }, { cooldownSeconds: 60 },
     [], null, clock.consumableCooldownReductionPoints).toFixed(2), '40.61')
-  const potency = snapshot('yusuidanding').stats
+  const active = snapshot('yusuidanding')
+  const potency = active.stats
+  assert.equal(active.sustainedBuffs[0].remainingSeconds, 90)
+  assert.deepEqual(active.sustainedBuffs[0].effects, [{ channel: BuffEffectChannel.FormationEffectPoints, value: 10 }])
+  assert.equal(snapshot('zhouyeshuanggui').sustainedBuffs[0].effects, null)
   const damage = resolveConsumableStrikePower({ displaySubCategory: 'talisman' }, {
     flatDamage: 1000, manaDamageRatio: 0, hitpointDamageRatio: 0, spellAttackRatio: 0, physicalAttackRatio: 0,
   }, { ...potency, talismanDamageBonusPoints: 0 })

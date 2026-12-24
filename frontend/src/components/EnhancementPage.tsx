@@ -21,7 +21,7 @@ import {
 } from '../game/combatConstants'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
-import { mergeWornAndQueueOccupiedCounts, resolvePresetCandidateEquipment } from '../game/loadoutPresets'
+import { mergeWornAndQueueOccupiedCounts, previewSustainedSlots, resolvePresetCandidateEquipment } from '../game/loadoutPresets'
 import {
   resolveEffectiveConsumableSpeedBonuses,
   resolveEffectiveEnhancementSuccessBonuses,
@@ -155,7 +155,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     state => state.queue?.entries?.find(e => e.actionId === ENHANCE_ACTION_ID)?.entryId ?? null,
   )
   const queueLength = useGameStoreWhenVisible(hidden, state => state.queue?.entries?.length ?? 0)
-  const enhancementAutoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
+  const currentSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
   const heavenGateEntered = useGameStoreWhenVisible(hidden, state => Boolean(state.stats?.heavenGateEntered))
   const heavenGateMetal = useGameStoreWhenVisible(hidden, state => state.stats?.heavenGateConfirmed?.metal ?? 0)
   const equippedTraitIds = useGameStoreWhenVisible(hidden, state => state.stats?.traitIds)
@@ -174,6 +174,10 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const selectedPreset = useMemo(
     () => (loadout.id ? (presets?.find(p => p.id === loadout.id) ?? null) : null),
     [loadout.id, presets],
+  )
+  const enhancementAutoUseSlots = useMemo(
+    () => previewSustainedSlots('enhancement', currentSlots, selectedPreset),
+    [currentSlots, selectedPreset],
   )
   const presetTechLevelsSig = useGameStoreWhenVisible(hidden, state => {
     if (!selectedPreset) return ''
@@ -319,7 +323,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   // speedRatio 与技艺等级加成并入同一除数（服务端 TimedActionDuration 同口径）。
   const toolSpeedRatio = useMemo(() => {
     let ratio = 0
-    for (const eq of combatEquipment ?? []) {
+    for (const eq of wornAtSelection ?? []) {
       const bonus = findEquipmentInCatalog(equipmentCatalog, eq.itemId)?.techniqueBonus
       if (bonus && bonus.technique === 'enhancement' && Number.isFinite(bonus.speedRatio) && bonus.speedRatio > 0) {
         const level = eq.enhancementLevel ?? 0
@@ -327,7 +331,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
       }
     }
     return ratio
-  }, [combatEquipment, equipmentCatalog])
+  }, [wornAtSelection, equipmentCatalog])
   // 金灵根对装备强化速度的加成（100 点 = +25%）
   const linggenSpeedRatio = useMemo(() => {
     if (!heavenGateEntered) return 0
@@ -376,8 +380,8 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     [enhancementAutoUseSlots, items, inventory, consumableEffectPoints],
   )
   const toolSuccessBonuses = useMemo(
-    () => resolveEquippedEnhancementToolBonuses(combatEquipment, equipmentCatalog),
-    [combatEquipment, equipmentCatalog],
+    () => resolveEquippedEnhancementToolBonuses(wornAtSelection, equipmentCatalog),
+    [wornAtSelection, equipmentCatalog],
   )
   const successBonusSummary = useMemo(() => ({
     totalBonus: toolSuccessBonuses.totalBonus + consumableBonuses.totalBonus,
@@ -626,14 +630,14 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
                   <span aria-hidden="true" className="enhancement-level-arrow">→</span>
                   <strong className="enhancement-level-next">{`+${nextLevel}`}</strong>
                   <strong className="enhancement-rate" style={{ marginLeft: 8 }}>
-                    {`(${formatNumber(preview.successRate * 100, { maxDecimals: 1 })}%)`}
+                    {`(${formatNumber(preview.successRate * 100, { maxDecimals: 2, roundMode: 'round' })}%)`}
                   </strong>
                 </div>
                 {successBonusSummary.items.length > 0 && (
                   <span className="enhancement-duration-note">
                     {(() => {
                       const [prefix, suffix = ''] = t('app.enhancement.successBonusNote', {
-                        percent: formatNumber(successBonusSummary.totalBonus * 100, { maxDecimals: 1 }),
+                        percent: formatNumber(successBonusSummary.totalBonus * 100, { maxDecimals: 2, roundMode: 'round' }),
                         sources: '\0',
                       }).split('\0')
                       return (
@@ -646,7 +650,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
                                 itemId={item.itemId}
                                 label={resolveAssetName(t, item.itemId, item.name)}
                               />
-                              {` +${formatNumber(item.bonus * 100, { maxDecimals: 1 })}%`}
+                              {` +${formatNumber(item.bonus * 100, { maxDecimals: 2, roundMode: 'round' })}%`}
                             </Fragment>
                           ))}
                           {suffix}
@@ -741,7 +745,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
                 </span>
                 <span className="enhancement-history-rate">
                   {t('app.enhancement.historyRate', {
-                    rate: formatNumber(row.successRate * 100, { maxDecimals: 1 }),
+                    rate: formatNumber(row.successRate * 100, { maxDecimals: 2, roundMode: 'round' }),
                   })}
                 </span>
               </div>

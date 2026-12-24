@@ -90,7 +90,7 @@ export function resolveEffectiveEnhancementSuccessBonuses(
       uniqueEffectType: item.uniqueEffectType ?? 0,
       level: item.level ?? 1,
       tier: item.tier ?? 1,
-      entry: { itemId: item.itemId, name: item.name, bonus: bonus * sustainedEffectScale(slot, effectPoints) },
+      entry: { itemId: item.itemId, name: item.name, bonus: bonus * sustainedEffectScale(effectPoints) },
     })
   }
 
@@ -155,7 +155,7 @@ export function resolveEffectiveConsumableSpeedBonuses(
       reservedByItem.set(item.itemId, reserved + 1)
     }
 
-    const effective = ratio * sustainedEffectScale(slot, effectPoints)
+    const effective = ratio * sustainedEffectScale(effectPoints)
     totalRatio += effective
     bonusItems.push({ itemId: item.itemId, name: item.name, ratio: effective })
   }

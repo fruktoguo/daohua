@@ -1539,7 +1539,7 @@ public sealed partial class ActionParticipationSessionEngine
                     {
                         if (!parsedEffectsReady)
                         {
-                            parsedEffects = BuffEffectParser.ParseSustained(buff, row.ConsumableEffectPoints);
+                            parsedEffects = BuffEffectParser.ParseSustained(buff, _spec.Members[row.MemberIndex].Stats.ConsumableEffectPoints);
                             parsedEffectsReady = true;
                         }
                         parsedName ??= BuffName(buff, buffId);
@@ -1842,7 +1842,7 @@ public sealed partial class ActionParticipationSessionEngine
                     if (buff.ValueKind != JsonValueKind.Object) continue;
                     var teamWide = IsBuffTeamWide(baseTeamWide, buff);
                     if (!teamWide && row.MemberIndex != memberIndex) continue;
-                    var effects = BuffEffectParser.ParseSustained(buff, row.ConsumableEffectPoints);
+                    var effects = BuffEffectParser.ParseSustained(buff, _spec.Members[row.MemberIndex].Stats.ConsumableEffectPoints);
                     if (BuffEffectRegistry.ResolveClockScope(buff, effects) != BuffClockScope.WallClock || effects is not { Count: > 0 })
                         continue;
                     var buffId = buff.GetProperty("buffId").GetString()!;

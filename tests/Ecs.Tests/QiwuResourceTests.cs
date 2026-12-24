@@ -30,7 +30,7 @@ public sealed class QiwuResourceTests
     }
 
     [Fact]
-    public void SustainedBonusesFreezeOnlyTheGainAtActivation()
+    public void SustainedBonusesFollowEquipmentWithoutRecharging()
     {
         var (player, wallet) = Setup("wenyuyaochu", AutoUseBar.Alchemy, "item.alchemy-flame", "alchemy.refine-qi-pill");
         var action = player.Actions[0];
@@ -38,14 +38,42 @@ public sealed class QiwuResourceTests
         var batch = new ActionMutationBatch();
         Assert.Equal(1 + 0.25 * 1.06, SimulationEngine.PrepareTimedAction(player, action, definition, Catalog, wallet, Start, batch), 10);
         player.Loadout.Equipment.Clear();
-        Assert.Equal(1 + 0.25 * 1.06, SimulationEngine.PrepareTimedAction(player, action, definition, Catalog, wallet, Start, batch), 10);
+        Assert.Equal(1.25, SimulationEngine.PrepareTimedAction(player, action, definition, Catalog, wallet, Start, batch), 10);
+        player.Loadout.Equipment.Add(new("equipment.qiwu-yusuidanding", 0));
+        Assert.Equal(1 + 0.25 * 1.10, SimulationEngine.PrepareTimedAction(player, action, definition, Catalog, wallet, Start, batch), 10);
         Assert.Equal(-1, Assert.Single(batch.ItemDeltas).Value);
         Assert.Equal(300, Assert.Single(player.Settings.AutoUseSlots).RemainingDurationSeconds);
 
         var (smith, supplies) = Setup("wenyuyaochu", AutoUseBar.Enhancement, "item.cuiling-powder", EnhancementRules.ActionId);
         SimulationEngine.PrepareTimedAction(smith, smith.Actions[0], Catalog.Actions.Get(smith.Actions[0].Intent.ActionId), Catalog, supplies, Start, new());
+        double Bonus() => EnhancementRules.EffectiveEnhancementSuccessBonus(smith.Settings.AutoUseSlots, Catalog,
+            smith.Progression.RealmLevel, smith.Loadout.Equipment);
+        Assert.Equal(0.0318, Bonus(), 10);
         smith.Loadout.Equipment.Clear();
-        Assert.Equal(0.03 * 1.06, EnhancementRules.EffectiveEnhancementSuccessBonus(smith.Settings.AutoUseSlots, Catalog), 10);
+        Assert.Equal(0.03, Bonus(), 10);
+        smith.Loadout.Equipment.Add(new("equipment.qiwu-yusuidanding", 0));
+        Assert.Equal(0.033, Bonus(), 10);
+    }
+
+    [Fact]
+    public void GatheringDurationFollowsCurrentEquipmentInRuntimeAndPanel()
+    {
+        var (player, wallet) = Setup("wenyuyaochu", AutoUseBar.Exploration, "item.dingshen-incense", "explore.gather-ningxue-grass");
+        var action = player.Actions[0];
+        var definition = Catalog.Actions.Get(action.Intent.ActionId);
+        SimulationEngine.PrepareTimedAction(player, action, definition, Catalog, wallet, Start, new());
+        void Check(double speed)
+        {
+            var expected = definition.DurationSeconds / (1 + speed);
+            Assert.Equal(expected, TimedActionDurationRules.Calculate(player, action, definition, Catalog, wallet), 10);
+            var view = player.ExportState();
+            Assert.Equal(expected, TimedActionDurationRules.Calculate(view, view.Actions[0], definition, Catalog), 10);
+        }
+        Check(0.318);
+        player.Loadout.Equipment.Clear();
+        Check(0.30);
+        player.Loadout.Equipment.Add(new("equipment.qiwu-yusuidanding", 0));
+        Check(0.33);
     }
 
     [Theory]
@@ -56,9 +84,20 @@ public sealed class QiwuResourceTests
         var (player, wallet) = Setup(qiwu, AutoUseBar.Combat, "item.zhixue-powder", "combat.hunt-qi-beast");
         var events = new SimulationEngine.SimulationEventTail();
         Assert.Single(ActionExecutionRules.ActivateInstantConsumables(player, Catalog, wallet, Start, events));
-        player.Loadout.Equipment.Clear();
         var buff = Assert.Single(player.Buffs.Active);
         Assert.Equal(36 * (1 + effectPoints / 100), buff.EffectValue(BuffEffectChannel.HpRegen), 10);
+        player.Loadout.Equipment.Clear();
+        var online = player.CaptureActionParticipantSnapshot(Catalog);
+        var offline = ActionParticipantSnapshot.FromState(player.ExportState(), Catalog);
+        Assert.Same(buff, Assert.Single(player.Buffs.Active));
+        PlayerAttributeResolver.Apply(player, Catalog);
+        Assert.Equal(36, Assert.Single(player.Buffs.Active).EffectValue(BuffEffectChannel.HpRegen), 10);
+        Assert.Equal(PlayerAttributeResolver.Resolve(player, Catalog).HpRegen, online.Stats.HpRegen, 10);
+        Assert.Equal(online.Stats.HpRegen, offline.Stats.HpRegen, 10);
+        player.Loadout.Equipment.Add(new("equipment.qiwu-yusuidanding", 0));
+        PlayerAttributeResolver.Apply(player, Catalog);
+        buff = Assert.Single(player.Buffs.Active);
+        Assert.Equal(39.6, buff.EffectValue(BuffEffectChannel.HpRegen), 10);
         Assert.Equal(Start.ToUnixTimeSeconds() + 30, buff.ExpiresAtUnixSeconds);
         Assert.Equal(Start.ToUnixTimeSeconds() + 60 / (1 + cooldownPoints / 100),
             Assert.Single(player.Settings.AutoUseSlots).CooldownUntilUnixSeconds, 6);

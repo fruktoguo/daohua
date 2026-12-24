@@ -196,7 +196,9 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 var techniqueLevel = TechniqueCatalog.LevelFor(
                     player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
                     gameData?.RealmProgression);
-                var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(candidateAutoUse ?? player.Settings.AutoUseSlots, gameData);
+                var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(
+                    candidateAutoUse ?? player.Settings.AutoUseSlots, gameData,
+                    player.Progression.RealmLevel, (candidateLoadout ?? player.Loadout).Equipment);
                 var effectiveTraits = action.LockedTechniqueTraits
                     ?? candidateTechniqueTraits
                     ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
@@ -434,7 +436,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                         player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
                         gameData.RealmProgression);
                     var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(
-                        candidateAutoUse ?? player.Settings.AutoUseSlots, gameData);
+                        candidateAutoUse ?? player.Settings.AutoUseSlots, gameData,
+                        player.Progression.RealmLevel, (candidateLoadout ?? player.Loadout).Equipment);
                     var effectiveTraits = action.LockedTechniqueTraits
                         ?? candidateTechniqueTraits
                         ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);

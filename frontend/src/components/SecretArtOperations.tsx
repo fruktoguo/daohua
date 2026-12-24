@@ -22,7 +22,7 @@ import {
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
-import { mergeWornAndQueueOccupiedCounts, resolvePresetCandidateEquipment } from '../game/loadoutPresets'
+import { mergeWornAndQueueOccupiedCounts, previewSustainedSlots, resolvePresetCandidateEquipment } from '../game/loadoutPresets'
 import { resolveEffectiveConsumableSpeedBonuses } from '../game/sustainedConsumables'
 import {
   findEquipmentInCatalog,
@@ -136,7 +136,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const buildingSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
   const heavenGateEntered = useGameStoreWhenVisible(hidden, state => Boolean(state.stats?.heavenGateEntered))
   const heavenGateMetal = useGameStoreWhenVisible(hidden, state => state.stats?.heavenGateConfirmed?.metal ?? 0)
-  const enhancementAutoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
+  const currentSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
   const equippedTraitIds = useGameStoreWhenVisible(hidden, state => state.stats?.traitIds)
   const unlockedTraits = useGameStoreWhenVisible(hidden, state => state.stats?.unlockedTraits)
   const playerId = useGameStore(state => state.playerId)
@@ -175,6 +175,10 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const selectedPreset = useMemo(
     () => (loadout.id ? (presets?.find(p => p.id === loadout.id) ?? null) : null),
     [loadout.id, presets],
+  )
+  const enhancementAutoUseSlots = useMemo(
+    () => previewSustainedSlots('enhancement', currentSlots, selectedPreset),
+    [currentSlots, selectedPreset],
   )
   const presetTechLevelsSig = useGameStoreWhenVisible(hidden, state => {
     if (!selectedPreset) return ''
@@ -245,7 +249,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   // 秘法技艺等级与加速（统称秘法速度，与增强曲线同源立方公式）
   const toolSpeedRatio = useMemo(() => {
     let ratio = 0
-    for (const eq of combatEquipment ?? []) {
+    for (const eq of wornAtSelection ?? []) {
       const bonus = findEquipmentInCatalog(equipment, eq.itemId)?.techniqueBonus
       if (bonus && bonus.technique === 'enhancement' && Number.isFinite(bonus.speedRatio) && bonus.speedRatio > 0) {
         const level = eq.enhancementLevel ?? 0
@@ -253,7 +257,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
       }
     }
     return ratio
-  }, [combatEquipment, equipment])
+  }, [wornAtSelection, equipment])
 
   const linggenSpeedRatio = useMemo(() => {
     if (!heavenGateEntered) return 0

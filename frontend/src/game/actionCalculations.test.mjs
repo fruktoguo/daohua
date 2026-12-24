@@ -157,3 +157,25 @@ test('技艺特质行动预览：流水线速度+200%且零感悟、慢工×3耗
   assert.equal(foundationPreview.slowCraftExtraOutputRatio, 0)
   assert.ok(Math.abs((foundationPreview.techniqueExpBonusRatio ?? 0) - 0.4) < 1e-9)
 })
+
+test('持续消耗品：采集速度和制造增产只读取当前装备，不沿用充能时点数', () => {
+  const itemId = 'item.test'
+  const qiwu = 'equipment.qiwu-test'
+  const preview = (gather, worn) => {
+    const bar = gather ? 'exploration' : 'alchemy'
+    return calculateActionYieldPreview({
+      action: { id: 'test', type: bar, technique: gather ? 'gathering' : bar, durationSeconds: 10, yields: [] },
+      inventory: [], stats: { realmLevel: 54 },
+      items: [{ itemId, name: '测试', isContinuous: true, durationSeconds: 300, usableBars: [bar],
+        techniqueSpeedRatio: 0.3, alchemyMultiplier: 1.2 }],
+      autoUseSlots: { [bar]: [{ enabled: true, itemId, remainingDurationSeconds: 120, consumableEffectPoints: 12 }] },
+      combat: { equipment: worn ? [{ itemId: qiwu }] : [] },
+      equipmentCatalog: [{ equipmentId: qiwu, slot: 'qiwu', flatStats: { consumableEffectPoints: 6 } }],
+    })
+  }
+  const boosted = preview(true, true)
+  assert.ok(boosted.bonuses.some(b => b.tag.includes('31.8%')))
+  assert.ok(boosted.actualDurationSeconds < preview(true, false).actualDurationSeconds)
+  assert.equal(preview(false, true).bonuses.find(b => b.type === 'pill').tag, '+21.2%')
+  assert.equal(preview(false, false).bonuses.find(b => b.type === 'pill').tag, '+20%')
+})

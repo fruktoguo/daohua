@@ -588,6 +588,7 @@ internal static partial class ActionExecutionRules
         ref SimulationEventTail? events)
     {
         if (gameData is null || player.Settings.AutoUseSlots.Count == 0) return 1d;
+        var qiwu = QiwuRules.Resolve(player, gameData);
         var multiplier = 1d;
         for (var i = 0; i < player.Settings.AutoUseSlots.Count; i++)
         {
@@ -607,7 +608,6 @@ internal static partial class ActionExecutionRules
                 if (deltas is not null && deltas.TryGetValue(new AssetKey(item.Id), out var pendingDelta)) available += pendingDelta;
                 if (available + 1e-12 >= 1d)
                 {
-                    var qiwu = QiwuRules.Resolve(player, gameData);
                     var saved = SavesConsumable(action.Id, item.Id, slot.SlotIndex, action.CompletedRepeats, qiwu.ConsumableSavePoints);
                     if (!saved)
                     {
@@ -629,7 +629,7 @@ internal static partial class ActionExecutionRules
             }
             if (slot.RemainingDurationSeconds <= 0) continue;
             var itemMultiplier = consumable.GetMultiplier(definition.Kind);
-            multiplier *= itemMultiplier + Math.Max(0, itemMultiplier - 1) * slot.ConsumableEffectPoints / 100;
+            multiplier *= itemMultiplier + Math.Max(0, itemMultiplier - 1) * qiwu.ConsumableEffectPoints / 100;
             if (!double.IsFinite(multiplier) || multiplier <= 0)
                 throw new DomainException(DomainErrorCode.InvariantViolation, "持续消耗品倍率无效。");
         }
@@ -924,7 +924,8 @@ internal static partial class ActionExecutionRules
         var lockedTraits = action.LockedTechniqueTraits
             ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
         var spiritStoneMultiplier = CombatTraitRules.EnhancementSpiritStoneMultiplier(lockedTraits);
-        var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(player.Settings.AutoUseSlots, gameData);
+        var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(player.Settings.AutoUseSlots, gameData,
+            player.Progression.RealmLevel, player.Loadout.Equipment);
         var prep = EnhancementRules.Resolve(player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
             out var check, out var reason, action.EnhancementCurrentLevel, enhancementBonus,
             player.Actions, action.Id, spiritStoneMultiplier, player.PlayerId);

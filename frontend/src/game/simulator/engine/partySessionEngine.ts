@@ -185,6 +185,7 @@ export function calculateLevelMalus(memberLevel: number, highestLevel: number): 
 export function captureSustainedBuffs(
   slots: readonly PlayerState['autoUseSlots'][number][],
   catalog: GameDataCatalog,
+  effectPoints: number,
 ): ActionSustainedBuff[] | null {
   let list: ActionSustainedBuff[] | null = null
   for (let i = 0; i < slots.length; i++) {
@@ -230,7 +231,7 @@ export function captureSustainedBuffs(
         stacks: 1,
         name,
         teamWide,
-        effects: parseConsumableEffects(buff, slot.consumableEffectPoints, true),
+        effects: parseConsumableEffects(buff, effectPoints, true),
         statRatios: null,
       })
     }
@@ -403,7 +404,7 @@ export function buildActionParticipantSnapshot(
     dropBonusPoints: attributes.dropBonusPoints,
     levelMalus: 0, // 由 createActionParticipationSpec 统一计算填充
     externalBuffs: hasExternal ? externalBuffs : null,
-    sustainedBuffs: captureSustainedBuffs(state.autoUseSlots, catalog),
+    sustainedBuffs: captureSustainedBuffs(state.autoUseSlots, catalog, combatantStats.consumableEffectPoints),
     combatSkills,
     combatBuffs: state.combatBuffCarry
       .filter(b => !isAttackConversionBuff(b.buffId) && b.buffId !== BuffIds.Shengjizhanfang)
@@ -1709,7 +1710,7 @@ export class ActionParticipationSessionEngine {
               buffId,
               name,
               remainingSeconds,
-              effects: parseConsumableEffects(buff, row.consumableEffectPoints, true),
+              effects: parseConsumableEffects(buff, this._spec.members[row.memberIndex].stats.consumableEffectPoints, true),
             })
           }
         }
@@ -1911,7 +1912,7 @@ export class ActionParticipationSessionEngine {
     const bonuses = this._members.map(() => new PreparationRegen())
     for (const row of this._consumables ?? []) {
       if (row.sustainedExpiresAtUnixSeconds <= from) continue
-      const buffs = recoveryBuffs(this._catalog, row.itemId, row.consumableEffectPoints)
+      const buffs = recoveryBuffs(this._catalog, row.itemId, this._spec.members[row.memberIndex].stats.consumableEffectPoints)
       if (!buffs.length) {
         // 组队槽以绝对到期时间表示；只平移纯战斗阵盘的期限，不平移使用冷却。
         row.sustainedExpiresAtUnixSeconds = until + (row.sustainedExpiresAtUnixSeconds - from)

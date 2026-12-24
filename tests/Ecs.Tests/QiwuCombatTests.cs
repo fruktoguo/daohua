@@ -20,7 +20,7 @@ public sealed class QiwuCombatTests
     private const string Juling = "item.juling-formation-disk";
 
     [Fact]
-    public void SoloFormationFreezesShieldGainButNotManaCostAndStillRequiresStock()
+    public void SoloFormationUsesEachBattleLoadoutWithoutRechargingOrScalingManaCost()
     {
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "镇岳", Start, Catalog.Fingerprint);
         var disk = new ItemId("item.zhenyue-formation-disk");
@@ -40,11 +40,42 @@ public sealed class QiwuCombatTests
         Assert.True(Activate());
         Assert.Null(deltas);
         Assert.Equal(10, Assert.Single(player.Settings.AutoUseSlots).ConsumableEffectPoints);
+        DeterministicCombatEngine.AdvanceTo(battle, 5);
+        Assert.Equal(55, battle.Player.Shield, 8);
+        Assert.Equal(98, battle.Player.Manapoints, 8);
         var next = DeterministicCombatEngine.Start("next", 76, stats with { ConsumableEffectPoints = 0 }, stats);
         CombatActionRules.ReconcileSustainedCombatBuffs(player, Catalog, next);
         DeterministicCombatEngine.AdvanceTo(next, 5);
-        Assert.Equal(55, next.Player.Shield, 8);
+        Assert.Equal(50, next.Player.Shield, 8);
         Assert.Equal(98, next.Player.Manapoints, 8);
+    }
+
+    [Fact]
+    public void SearchAndActiveBuffsFollowFrozenEquipmentUntilNextBattle()
+    {
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "守阵", Start, Catalog.Fingerprint);
+        player.Progression.RealmLevel = 20;
+        player.Loadout.Equipment.Add(new("equipment.qiwu-wenyuyaochu", 0));
+        player.Settings.AutoUseSlots.Add(new(AutoUseBar.Combat, 0, Juling, 1, true, 30, ConsumableEffectPoints: 12));
+        player.Buffs.Active.Add(new("buff.zhixue", Start.ToUnixTimeSeconds() + 30, SourceItemId: "item.zhixue-powder"));
+        player.Enqueue(new ActionIntent(new ActionId("combat.hunt-qi-beast"), -1), Start, Catalog.Actions);
+        var action = player.Actions[0];
+        CombatLoadouts.Freeze(player, action, Catalog, _ => 1);
+        player.Loadout.Equipment.Clear();
+        double Regen() => Assert.Single(player.Buffs.Active).EffectValue(BuffEffectChannel.HpRegen);
+        using (CombatLoadouts.Enter(player, action.FrozenLoadout, Catalog))
+        {
+            Assert.Equal(5.3, CombatActionRules.ComputeActiveWallClockSustainedRegen(player, Catalog).MpRegenFlat, 8);
+            Assert.Equal(38.16, Regen(), 8);
+        }
+        Assert.Empty(player.Loadout.Equipment);
+        Assert.Equal(38.16, Regen(), 8);
+        CombatLoadouts.Freeze(player, action, Catalog, _ => 1);
+        using (CombatLoadouts.Enter(player, action.FrozenLoadout, Catalog))
+        {
+            Assert.Equal(5, CombatActionRules.ComputeActiveWallClockSustainedRegen(player, Catalog).MpRegenFlat, 8);
+            Assert.Equal(36, Regen(), 8);
+        }
     }
 
     [Fact]
@@ -162,7 +193,8 @@ public sealed class QiwuCombatTests
         };
         const string normal = "item.mizong-formation-disk";
         const string duel = "item.zhenyue-formation-disk";
-        var preset = Loadout(normal, 20) with { BossLoadout = Loadout(Juling, 0.25), DuelLoadout = Loadout(duel, 0.01) };
+        var boss = Loadout(Juling, 0.25) with { Stats = stats with { ConsumableEffectPoints = 20 } };
+        var preset = Loadout(normal, 20) with { BossLoadout = boss, DuelLoadout = Loadout(duel, 0.01) };
         var spec = new ActionParticipationSpec("session.qiwu-loadout", encounter.Id, nodeId, 71, 0,
             Start.ToUnixTimeSeconds(), [preset]) { ActionId = action.Id };
         var initial = ActionParticipationSessionEngine.Create(spec, Catalog).Export();
@@ -174,6 +206,11 @@ public sealed class QiwuCombatTests
         var restored = ActionParticipationSessionEngine.Restore(session.Export(), Catalog);
         Assert.True(restored.NextVisibleBoundaryUtc > entry.AddSeconds(0.01));
         restored.AdvanceTo(entry.AddSeconds(0.1));
+        if (bossRound)
+        {
+            var buff = Assert.Single(restored.Export().Expedition!.PlayerState!.Buffs!, b => b.BuffId == "formation.juling");
+            Assert.Equal(6, Assert.Single(buff.Effects!, e => e.Channel == BuffEffectChannel.MpRegen).Value, 8);
+        }
         var ledger = restored.Export().ConsumableLedger!;
         double Remaining(string id) => Assert.Single(ledger, row => row.ItemId == id).SustainedRemainingSeconds;
         Assert.Equal(bossRound ? 20 : 19.9, Remaining(normal), 7);

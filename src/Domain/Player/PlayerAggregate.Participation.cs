@@ -326,38 +326,10 @@ public sealed partial class PlayerAggregate
         var referenceUnix = atUnixSeconds is { } explicitUnix && double.IsFinite(explicitUnix)
             ? Math.Max(simulatedUnix, explicitUnix)
             : simulatedUnix;
-        var hasExpiredBuff = false;
-        for (var i = 0; i < Buffs.Active.Count; i++)
-        {
-            if (Buffs.Active[i].ExpiresAtUnixSeconds <= referenceUnix)
-            {
-                hasExpiredBuff = true;
-                break;
-            }
-        }
-        PlayerAttributes attributes;
-        var externalBuffs = new Dictionary<string, double>(StringComparer.Ordinal);
-        if (hasExpiredBuff)
-        {
-            var activeBuffs = new List<ActiveBuff>(Buffs.Active.Count);
-            for (var i = 0; i < Buffs.Active.Count; i++)
-            {
-                var buff = Buffs.Active[i];
-                if (buff.ExpiresAtUnixSeconds <= referenceUnix) continue;
-                activeBuffs.Add(buff);
-                externalBuffs[buff.BuffId] = externalBuffs.GetValueOrDefault(buff.BuffId) + buff.Stacks;
-            }
-            attributes = PlayerAttributeResolver.Resolve(ExportState() with { Buffs = activeBuffs }, gameData);
-        }
-        else
-        {
-            for (var i = 0; i < Buffs.Active.Count; i++)
-            {
-                var buff = Buffs.Active[i];
-                externalBuffs[buff.BuffId] = externalBuffs.GetValueOrDefault(buff.BuffId) + buff.Stacks;
-            }
-            attributes = PlayerAttributeResolver.Resolve(this, gameData);
-        }
+        var activeBuffs = CaptureActiveBuffs(Buffs.Active, referenceUnix, Progression.RealmLevel, Loadout.Equipment, gameData, out var externalBuffs);
+        var attributes = ReferenceEquals(activeBuffs, Buffs.Active)
+            ? PlayerAttributeResolver.Resolve(this, gameData)
+            : PlayerAttributeResolver.Resolve(ExportState() with { Buffs = activeBuffs }, gameData);
         var idleElapsed = Math.Max(0d, referenceUnix - simulatedUnix);
         var inCombatPhase = _actions.Count > 0 && _actions[0].Expedition?.Phase == CombatExpeditionPhase.Combat;
         var frozenSkills = idleElapsed > 0d && !inCombatPhase
@@ -386,7 +358,7 @@ public sealed partial class PlayerAggregate
             externalBuffs.Count > 0 ? externalBuffs : null,
             frozenSkills,
             AttackConversionRules.WithoutConversion(Combat.Buffs),
-            CaptureSustainedBuffs(Settings.AutoUseSlots, gameData),
+            CaptureSustainedBuffs(Settings.AutoUseSlots, gameData, attributes.ConsumableEffectPoints),
             Loadout.Equipment.ToArray(),
             Resources.RegenCarrySeconds,
             consumableSlots,
@@ -444,11 +416,31 @@ public sealed partial class PlayerAggregate
         return cloned;
     }
 
+    /// <summary>按候选配装投影墙钟增益，不把临时战斗配装写回原角色。</summary>
+    internal static IReadOnlyList<ActiveBuff> CaptureActiveBuffs(IReadOnlyList<ActiveBuff> buffs, double referenceUnix,
+        int realmLevel, IReadOnlyList<PlayerEquipmentSlot> equipment, GameDataCatalog data, out Dictionary<string, double> stacks)
+    {
+        stacks = new(StringComparer.Ordinal);
+        if (buffs.Count == 0) return buffs;
+        var points = QiwuRules.Resolve(realmLevel, equipment, data).ConsumableEffectPoints;
+        List<ActiveBuff>? active = null;
+        for (var i = 0; i < buffs.Count; i++)
+        {
+            var buff = buffs[i];
+            var projected = buff.ExpiresAtUnixSeconds <= referenceUnix ? null : QiwuRules.ResolveActiveEffect(buff, data, points);
+            if (active is null && !ReferenceEquals(projected, buff)) active = [.. buffs.Take(i)];
+            if (projected is null) continue;
+            active?.Add(projected);
+            stacks[buff.BuffId] = stacks.GetValueOrDefault(buff.BuffId) + buff.Stacks;
+        }
+        return active ?? buffs;
+    }
+
     /// <summary>
     /// 开打采集已生效的持续消耗品 Buff，入场由会话槽时钟覆盖，防止冻结效果重复生效。
     /// general/potion 两组沿用同一非耐久战斗消耗品资格。
     /// </summary>
-    internal static List<ActionSustainedBuff>? CaptureSustainedBuffs(IReadOnlyList<AutoUseSlotState> slots, GameDataCatalog gameData)
+    internal static List<ActionSustainedBuff>? CaptureSustainedBuffs(IReadOnlyList<AutoUseSlotState> slots, GameDataCatalog gameData, double effectPoints)
     {
         List<ActionSustainedBuff>? list = null;
         for (var i = 0; i < slots.Count; i++)
@@ -473,13 +465,13 @@ public sealed partial class PlayerAggregate
                 // 同槽位同 Buff 重复命中时后者覆盖（与战内 Buff 注入的 RemoveAll+Add 语义一致）。
                 list ??= [];
                 list.RemoveAll(entry => entry.BuffId == buffId);
-                // 效果键按注册表解析（按激活时增效定格）；statRatios 沿用既有定格口径不采集。
+                // 效果键按注册表解析（按本场使用者配装定格）；statRatios 沿用既有定格口径不采集。
                 list.Add(new ActionSustainedBuff(buffId, slot.RemainingDurationSeconds, 1,
                     JsonRead.Text(buff, "name") ?? buffId,
                     // 阵法类（subCategory=formation）持续消耗品 Buff 默认全队生效；若显式声明 teamWide: false 则仅个人独立生效。
                     TeamWide: string.Equals(item.SubCategory, Domain.GameData.AutoUseBar.Formation, StringComparison.Ordinal)
                         && (!buff.TryGetProperty("teamWide", out var tw) || tw.GetBoolean()),
-                    Effects: BuffEffectParser.ParseSustained(buff, slot.ConsumableEffectPoints)));
+                    Effects: BuffEffectParser.ParseSustained(buff, effectPoints)));
             }
         }
         return list;
@@ -585,35 +577,10 @@ public sealed partial record ActionParticipantSnapshot
         var referenceUnix = atUnixSeconds is { } explicitUnix && double.IsFinite(explicitUnix)
             ? Math.Max(simulatedUnix, explicitUnix)
             : simulatedUnix;
-        var stateBuffs = state.Buffs;
-        var hasExpiredBuff = false;
-        if (stateBuffs is not null)
-        {
-            for (var i = 0; i < stateBuffs.Count; i++)
-            {
-                if (stateBuffs[i].ExpiresAtUnixSeconds <= referenceUnix)
-                {
-                    hasExpiredBuff = true;
-                    break;
-                }
-            }
-        }
-        List<ActiveBuff>? activeBuffs = null;
         var loadout = state.Loadout;
-        var externalBuffs = new Dictionary<string, double>(StringComparer.Ordinal);
-        if (stateBuffs is not null)
-        {
-            if (hasExpiredBuff) activeBuffs = new List<ActiveBuff>(stateBuffs.Count);
-            for (var i = 0; i < stateBuffs.Count; i++)
-            {
-                var buff = stateBuffs[i];
-                if (buff.ExpiresAtUnixSeconds <= referenceUnix) continue;
-                activeBuffs?.Add(buff);
-                externalBuffs[buff.BuffId] = externalBuffs.GetValueOrDefault(buff.BuffId) + buff.Stacks;
-            }
-        }
-        var effectiveState = hasExpiredBuff ? state with { Buffs = activeBuffs ?? [] } : state;
-        var attributes = PlayerAttributeResolver.Resolve(effectiveState, catalog);
+        var activeBuffs = PlayerAggregate.CaptureActiveBuffs(state.Buffs, referenceUnix, state.Progression.RealmLevel,
+            loadout.Equipment, catalog, out var externalBuffs);
+        var attributes = PlayerAttributeResolver.Resolve(state with { Buffs = activeBuffs }, catalog);
         var idleElapsed = Math.Max(0d, referenceUnix - simulatedUnix);
         var inCombatPhase = state.Actions is { Count: > 0 }
             && state.Actions[0].Expedition?.Phase == CombatExpeditionPhase.Combat;
@@ -643,7 +610,7 @@ public sealed partial record ActionParticipantSnapshot
             externalBuffs.Count > 0 ? externalBuffs : null,
             frozenSkills,
             AttackConversionRules.WithoutConversion(state.Combat.Buffs),
-            PlayerAggregate.CaptureSustainedBuffs(state.Settings.AutoUseSlots ?? [], catalog),
+            PlayerAggregate.CaptureSustainedBuffs(state.Settings.AutoUseSlots ?? [], catalog, attributes.ConsumableEffectPoints),
             loadout.Equipment,
             state.Combat.RegenCarrySeconds,
             consumableSlots,

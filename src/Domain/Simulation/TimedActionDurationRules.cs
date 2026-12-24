@@ -92,7 +92,8 @@ public static class TimedActionDurationRules
             targetLevel = current >= 0 ? current + 1 : null;
         }
 
-        var consumableSpeed = EffectiveConsumableSpeedRatio(candidateAutoUse ?? player.Settings.AutoUseSlots, definition, gameData);
+        var consumableSpeed = EffectiveConsumableSpeedRatio(candidateAutoUse ?? player.Settings.AutoUseSlots, definition, gameData,
+            player.Progression.RealmLevel, candidateEquipment ?? player.Loadout.Equipment);
         var effectiveTraits = candidateTechniqueTraits
             ?? action.LockedTechniqueTraits
             ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
@@ -131,7 +132,8 @@ public static class TimedActionDurationRules
             targetLevel = current >= 0 && current < EnhancementRules.MaxLevel ? current + 1 : null;
         }
 
-        var consumableSpeed = EffectiveConsumableSpeedRatio(state.Settings.AutoUseSlots, definition, gameData);
+        var consumableSpeed = EffectiveConsumableSpeedRatio(state.Settings.AutoUseSlots, definition, gameData,
+            state.Progression.RealmLevel, state.Loadout.Equipment);
         var effectiveTraits = action.LockedTechniqueTraits
             ?? CombatTraitRules.CaptureTechniqueTraits(state.Progression.TraitIds, state.Progression.UnlockedTraits);
         var traitSpeed = CombatTraitRules.ResolveTechniqueSpeedRatio(effectiveTraits, definition.Technique);
@@ -175,7 +177,8 @@ public static class TimedActionDurationRules
     public static double EffectiveConsumableSpeedRatio(
         IReadOnlyList<AutoUseSlotState>? slots,
         ActionDefinition definition,
-        GameDataCatalog? gameData)
+        GameDataCatalog? gameData,
+        int realmLevel, IReadOnlyList<PlayerEquipmentSlot> equipment)
     {
         if (slots is null || slots.Count == 0 || gameData is null) return 0;
         var bar = AutoUseBar.For(definition);
@@ -188,9 +191,9 @@ public static class TimedActionDurationRules
             if (!string.Equals(slot.ActionType, bar, StringComparison.OrdinalIgnoreCase)) continue;
             if (!gameData.Items.TryGetValue(new ItemId(slot.ItemId), out var item) || item.Consumable is null) continue;
             if (item.Consumable.TechniqueSpeedRatio > 0)
-                ratio += item.Consumable.TechniqueSpeedRatio * (1 + slot.ConsumableEffectPoints / 100);
+                ratio += item.Consumable.TechniqueSpeedRatio;
         }
-        return ratio;
+        return ratio > 0 ? ratio * (1 + QiwuRules.Resolve(realmLevel, equipment, gameData).ConsumableEffectPoints / 100) : 0;
     }
 
     private static Dictionary<AssetKey, double> EnhancementEffectiveBalances(

@@ -180,11 +180,12 @@ test('resolveEffectiveEnhancementSuccessBonuses 对同 uniqueEffectType 仅取�
   )
   assert.ok(Math.abs(activeNoInventory.totalBonus - 0.03) < 1e-12)
 
-  // 已充能的加成取使用时的增效；下一轮充能才按换装后的点数预估。
+  // 已充能与下轮充能均取当前装备，卸下即恢复基础值。
   const activated = { itemId: powder.itemId, enabled: true, remainingDurationSeconds: 120, consumableEffectPoints: 10 }
   const charged = resolveEffectiveEnhancementSuccessBonuses([activated], catalog, [], 6)
   const next = resolveEffectiveEnhancementSuccessBonuses([{ ...activated, remainingDurationSeconds: 0 }], catalog, { [powder.itemId]: 1 }, 6)
-  assert.ok(Math.abs(charged.totalBonus - 0.033) < 1e-12)
+  assert.ok(Math.abs(charged.totalBonus - 0.0318) < 1e-12)
+  assert.equal(resolveEffectiveEnhancementSuccessBonuses([activated], catalog, [], 0).totalBonus, 0.03)
   assert.ok(Math.abs(next.totalBonus - 0.0318) < 1e-12)
 
   // 3. 禁用或无库存且无残余时长：不计入

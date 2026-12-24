@@ -1794,14 +1794,10 @@ internal static partial class ActionExecutionRules
                 && (deltas is null || ReferenceEquals(deltas, execution.Core.Deltas))
                 ? execution.DurableBuffWork.Dispatch(execution, default)
                 : SyncDurableConsumableBuffs(player, gameData, wallet, deltas);
-            if (changed && execution is not null)
-            {
-                execution.Versions.MarkRequestChanged(true);
-                execution.Changed = true;
-            }
         }
+        changed |= QiwuRules.RefreshActiveEffects(player, gameData);
         ApplyResourceAttributes(player, gameData, out var attributesChanged);
-        if (attributesChanged && execution is not null)
+        if ((changed || attributesChanged) && execution is not null)
         {
             execution.Versions.MarkRequestChanged(true);
             execution.Changed = true;
@@ -1841,9 +1837,9 @@ internal static partial class ActionExecutionRules
             {
                 var buffId = buff.GetProperty("buffId").GetString()!;
                 // durable buff 用 double.MaxValue 而非 +∞：Strict JSON 下 +∞ 不可序列化，MaxValue 永不触发过期且可落库。
-                // 已激活阵盘沿用首次注入的效果，卸下再装才按当前奇物重新计算。
-                var frozen = activeBuffs.FirstOrDefault(b => b.BuffId == buffId && b.SourceItemId == id.Value && IsDurableManagedBuff(b));
-                desired.Add(frozen ?? new ActiveBuff(buffId, double.MaxValue, 1,
+                // 复用现有条目，随后与其他墙钟增益一起按当前奇物刷新。
+                var existingBuff = activeBuffs.FirstOrDefault(b => b.BuffId == buffId && b.SourceItemId == id.Value && IsDurableManagedBuff(b));
+                desired.Add(existingBuff ?? new ActiveBuff(buffId, double.MaxValue, 1,
                     buff.TryGetProperty("name", out var nameEl) ? nameEl.GetString()! : item.Name,
                     item.Id.Value, Effects: BuffEffectParser.ParseSustained(buff, QiwuRules.Resolve(player, gameData).ConsumableEffectPoints)));
             }

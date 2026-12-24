@@ -1,5 +1,3 @@
-import type { AutoUseSlot } from './types'
-
 interface EquipmentEntry {
   itemId: string
   enhancementLevel?: number
@@ -30,9 +28,8 @@ export function resolveQiwu(
   }
 }
 
-/** 已充能槽保留当时的效果，未充能槽按下次使用时的装备预估。 */
-export function sustainedEffectScale(slot: AutoUseSlot, currentPoints: number): number {
-  const points = (slot.remainingDurationSeconds ?? 0) > 0 ? slot.consumableEffectPoints ?? 0 : currentPoints
+/** 持续效果只跟随有效装备，剩余时间不锁定倍率。 */
+export function sustainedEffectScale(points: number): number {
   return 1 + points / 100
 }
 

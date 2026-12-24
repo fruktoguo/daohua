@@ -3,7 +3,7 @@ namespace Domain.Tests;
 public sealed class QiwuRulesTests
 {
     [Fact]
-    public void ProductionBonusesUseFrozenPointsOfEachActiveSlot()
+    public void ProductionBonusesUseCurrentQiwuAcrossAllActiveSlots()
     {
         var data = GameDataCatalog.LoadEmbedded();
         var action = data.Actions.Get(new ActionId("forge.qiwu-chengfengzhuye"));
@@ -13,8 +13,9 @@ public sealed class QiwuRulesTests
             new(AutoUseBar.Forging, 1, "item.dingshen-incense", 1, true, 60),
             new(AutoUseBar.Enhancement, 0, "item.cuiling-powder", 1, true, 60, ConsumableEffectPoints: 12)
         ];
-        Assert.Equal(0.63, TimedActionDurationRules.EffectiveConsumableSpeedRatio(slots, action, data), 12);
-        Assert.Equal(0.0336, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, data), 12);
+        PlayerEquipmentSlot[] equipment = [new("equipment.qiwu-wenyuyaochu", 1)];
+        Assert.Equal(0.60 * 1.063, TimedActionDurationRules.EffectiveConsumableSpeedRatio(slots, action, data, 54, equipment), 12);
+        Assert.Equal(0.03 * 1.063, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, data, 54, equipment), 12);
     }
 
     [Fact]

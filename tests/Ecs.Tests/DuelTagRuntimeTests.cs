@@ -114,6 +114,23 @@ public sealed class DuelTagRuntimeTests
     }
 
     [Fact]
+    public async Task 已充能阵盘按斗法镜像而非上场充能点数提供护盾()
+    {
+        var (left, right, seed) = DuelTagFixture.Build("consumable");
+        left[0] = left[0] with
+        {
+            Stats = left[0].Stats with { ConsumableEffectPoints = 10 },
+            ConsumableSlots = [new(0, AutoUseSlotState.SlotGroupGeneral, "item.zhenyue-formation-disk", 0, 30, 20)]
+        };
+        right[0] = right[0] with { ConsumableSlots = [] };
+        using var runtime = Start(left[0].PlayerId);
+        var owner = left[0].PlayerId.Value;
+        var trace = EnableTrace(runtime.GetWorld(owner));
+        await runtime.ResolveSelectedDuelAsync(owner, left, right, seed);
+        Assert.Equal(275, trace.First(entry => entry.At == 5 && entry.Shield[0] > 0).Shield[0], 8);
+    }
+
+    [Fact]
     public async Task SelectedMirrors_InstantConsumablesReplanAfterStrikeCommitAtTheSameTime()
     {
         var (left, right, seed) = DuelTagFixture.Build("consumable");

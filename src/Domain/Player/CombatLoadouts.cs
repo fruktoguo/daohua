@@ -54,6 +54,8 @@ public static class CombatLoadouts
         if (frozen is null) return null;
         var action = player.Actions.Count > 0 ? player.Actions[0] : null;
         var matches = Matches(player, frozen);
+        // 仅进入有效配装时刷新，退出作用域恢复的编辑态不是本场装备。
+        if (matches) QiwuRules.RefreshActiveEffects(player, data);
         if (matches && action?.FrozenLoadout?.CombatClocks is null) return null;
         // 进入子作用域前先保存外层尚未提交的扣时，否则反向切回时会从旧值重放。
         player.Settings.CombatClockScope?.Save();
@@ -62,7 +64,11 @@ public static class CombatLoadouts
         var previous = matches ? null : player.Settings.AutoUseSlots.ToArray();
         try
         {
-            if (!matches) Install(player, frozen, data);
+            if (!matches)
+            {
+                Install(player, frozen, data);
+                QiwuRules.RefreshActiveEffects(player, data);
+            }
             if (clocks is not null) ApplyClocks(player, clocks);
         }
         catch

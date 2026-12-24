@@ -37,6 +37,43 @@ public static class QiwuRules
         return default;
     }
 
+    /// <summary>按有效装配从物品原始效果重算墙钟增益。保留层数和到期时刻，不对上次结果重复放大。</summary>
+    internal static bool RefreshActiveEffects(IPlayerResourceContext player, GameDataCatalog gameData)
+    {
+        var buffs = player.Buffs;
+        var active = buffs.Active;
+        if (active.Count == 0) return false;
+        var points = Resolve(player, gameData).ConsumableEffectPoints;
+        if (buffs.AppliedQiwu == (active.Version, points)) return false;
+        var changed = false;
+        for (var i = 0; i < active.Count; i++)
+        {
+            var current = active[i];
+            var updated = ResolveActiveEffect(current, gameData, points);
+            if (ReferenceEquals(current, updated)) continue;
+            active[i] = updated;
+            changed = true;
+        }
+        buffs.AppliedQiwu = (active.Version, points);
+        if (changed) player.MarkDirty(PlayerSectionKind.Buffs);
+        return changed;
+    }
+
+    /// <summary>从来源物品解析指定增益，供装备变更写回和组队只读投影共用。</summary>
+    internal static ActiveBuff ResolveActiveEffect(ActiveBuff current, GameDataCatalog gameData, double points)
+    {
+        if (current.SourceItemId is not { } id || !gameData.RawItems.TryGetValue(id, out var item)
+            || !item.TryGetProperty("consumable", out var consumable)
+            || !consumable.TryGetProperty("buffs", out var specs)) return current;
+        foreach (var spec in specs.EnumerateArray())
+        {
+            if (!spec.GetProperty("buffId").ValueEquals(current.BuffId)) continue;
+            var effects = BuffEffectParser.ParseSustained(spec, points);
+            return (current.Effects ?? []).SequenceEqual(effects ?? []) ? current : current with { Effects = effects };
+        }
+        return current;
+    }
+
     /// <summary>仅缩放正向幅度；开关、消耗、次数、抵挡上限与阵法定格点数保持原值。</summary>
     public static BuffEffect ScaleEffect(BuffEffect effect, double effectPoints)
     {

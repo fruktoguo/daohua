@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Domain.Combat;
 using Domain.Common;
 using Domain.Economy;
 using Domain.GameData;
@@ -22,7 +23,7 @@ public sealed class LoadoutRealmRequirementTests
     private const string Fabao = "item.fabao-zijinhulu";
 
     [Fact]
-    public async Task 阵盘充能后卸下奇物再读档仍按充能时增效进队()
+    public async Task 阵盘充能后卸下奇物再读档保留记录但按进队装备结算()
     {
         var data = GameDataCatalog.LoadEmbedded();
         var id = Guid.NewGuid();
@@ -33,8 +34,26 @@ public sealed class LoadoutRealmRequirementTests
         Assert.Equal(0, frozen.Stats.ConsumableEffectPoints);
         Assert.Equal(12, Assert.Single(frozen.ConsumableSlots!).ConsumableEffectPoints);
         var buff = Assert.Single(frozen.SustainedBuffs!);
-        var regen = Assert.Single(buff.Effects!, effect => effect.Channel == Domain.Combat.BuffEffectChannel.MpRegen);
-        Assert.Equal(5.6, regen.Value, 10);
+        var regen = Assert.Single(buff.Effects!, effect => effect.Channel == BuffEffectChannel.MpRegen);
+        Assert.Equal(5, regen.Value, 10);
+    }
+
+    [Fact]
+    public void 斗法面板按本人镜像而非队长或上场增效展示阵盘()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var stats = CombatantStats.Create(100, 10, 1, 2);
+        var captain = new DuelCombatant(PlayerId.New(), "队长", 1, stats, [], [], []);
+        var viewer = captain with { PlayerId = PlayerId.New(), Stats = stats with { ConsumableEffectPoints = 10 } };
+        var duel = DuelPlaybackState.ForTeamViewer(new(CombatOutcome.Draw, 10, [], [], []), "duel.qiwu",
+            [captain, viewer], [captain with { PlayerId = PlayerId.New() }], true, 1);
+        var wave = new CombatExpeditionState("encounter.test", CombatExpeditionPhase.Duel, 0, 10, 1, 0,
+            100, 0, 0, 0, 0, CombatOutcome.Running) { Duel = duel };
+        var buffs = ProtocolSnapshotMapper.ToExpeditionPlayerBuffsDto(wave, null,
+            [new(AutoUseBar.Combat, 0, "item.juling-formation-disk", 1, true, 30, ConsumableEffectPoints: 12)], data);
+        var effects = JsonSerializer.SerializeToElement(Assert.Single(buffs!)).GetProperty("effects");
+        var regen = Assert.Single(effects.EnumerateArray(), e => e.GetProperty("channel").GetString() == BuffEffectRegistry.ChannelName(BuffEffectChannel.MpRegen));
+        Assert.Equal(5.5, regen.GetProperty("value").GetDouble(), 10);
     }
 
     [Fact]

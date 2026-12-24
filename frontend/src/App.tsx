@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow'
 import { YuanshenButton } from './components/YuanshenPanel'
 import { consumableCooldown, resolveQiwu } from './game/qiwu'
 import { fabaoKey } from './game/fabaoAssets'
@@ -48,6 +49,7 @@ import { WorldMapPanel } from './components/WorldMapPanel'
 import { LoginPage } from './components/LoginPage'
 import { ConnectingPage, ConnectionErrorPage } from './components/ConnectingPage'
 import { RightSidebar } from './components/RightSidebar'
+import { previewSustainedSlots, resolvePresetCandidateEquipment } from './game/loadoutPresets'
 import { ActionLoadoutGroup, resolveActionLoadoutScope, useActionLoadoutGroup } from './components/ActionLoadoutSelect'
 import { TaijiToggle } from './components/TaijiToggle'
 import { TopbarActionsMenu } from './components/TopbarActionsMenu'
@@ -2034,6 +2036,8 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   }, [activeEntryClockKey, bar])
   const activeAction = activeEntry ? resolveActionDefinition(activeEntry.actionId) ?? null : null
   const queuePaused = useGameStoreWhenVisible(hidden, state => state.queue.paused)
+  const sustainedPoints = useGameStoreWhenVisible(hidden, state => bar === 'combat'
+    ? undefined : resolveQiwu(state.combat?.equipment, state.equipment, state.stats.realmLevel ?? 1).consumableEffectPoints)
   // 消耗品冷却仅 combat 栏域槽位由服务端按双组下标定长下发（药品栏 0-2、通用栏 3-5）。
   const qiwuCooldownPoints = useGameStoreWhenVisible(hidden, state => bar === 'combat'
     ? resolveQiwu(state.combat?.equipment, state.equipment, state.stats.realmLevel ?? 1).consumableCooldownReductionPoints : 0) ?? 0
@@ -2184,6 +2188,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
                 ) : null}
                 hidden={hidden}
                 item={selectedItem}
+                sustainedPoints={sustainedPoints}
                 queuePaused={queuePaused}
                 onCondition={!locked && isCombat && selectedItem ? () => setEditingTriggerItemId(selectedItem.itemId) : undefined}
                 remainingDurationSeconds={slot.remainingDurationSeconds}
@@ -2456,6 +2461,34 @@ function useActionContext(action: ActionDefinition, startsImmediately: boolean, 
   return { worldMapId, worldNodeId, worldAnchorNodeId, worldLocationName, worldCultivationMultiplier, worldBuildingEffects, queueLength, autoTravelEnabled }
 }
 
+/** 仅预设涉及的装备库存参与候选解析，避免无关掉落刷新预览。 */
+function useActionPreviewLoadout(
+  actionAutoUseBar: AutoUseBarType | null, presetId: string, needsEquipment: boolean,
+  equipmentCatalog: readonly CombatEquipmentDefinition[], realmLevel: number,
+) {
+  const preset = useGameStore(state => actionAutoUseBar && presetId
+    ? state.combat?.presets?.find(entry => entry.id === presetId) : undefined)
+  const currentEquipment = useGameStore(state =>
+    needsEquipment ? state.combat?.equipment : undefined,
+  )
+  const wantedIds = useMemo(() => preset && new Set(preset.config.equipment.map(eq => eq.itemId)), [preset])
+  const presetInventory = useGameStore(useShallow(state => wantedIds
+    ? state.inventory.filter(item => wantedIds.has(item.itemId)) : undefined))
+  const presetLocks = useGameStore(state => preset ? getOccupiedEquipmentCounts(undefined, state.queue.entries) : undefined)
+  const presetExps = useGameStore(state => preset ? state.combat?.techniqueExperiences : undefined)
+  const combatEquipment = useMemo(() => preset ? resolvePresetCandidateEquipment({
+    preset, currentEquipment, equipmentCatalog, inventory: presetInventory, queueLockedCounts: presetLocks,
+    realmLevel, techniqueExperiences: presetExps,
+  }) : currentEquipment, [preset, currentEquipment, equipmentCatalog, presetInventory, presetLocks, realmLevel, presetExps])
+  const currentSlots = useGameStore(state =>
+    actionAutoUseBar ? state.queue.autoUseSlots?.[actionAutoUseBar] : undefined,
+  )
+  const barAutoUseSlots = useMemo(() => actionAutoUseBar
+    ? previewSustainedSlots(actionAutoUseBar, currentSlots, preset) : undefined,
+    [actionAutoUseBar, currentSlots, preset])
+  return { combatEquipment, barAutoUseSlots }
+}
+
 const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshen = false }: { yuanshen?: boolean; action: ActionDefinition; nodeId?: string | null; onClose: () => void }): React.JSX.Element {
   const t = useT()
   const startsImmediately = action.executionKind === 'combat-encounter'
@@ -2497,11 +2530,10 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshe
   const actionTechniqueExp = useGameStore(state =>
     actionTechnique ? (state.combat?.techniqueExperiences?.[actionTechnique] ?? 0) : 0,
   )
-  const combatEquipment = useGameStore(state =>
-    !startsImmediately && (actionTechnique || actionAutoUseBar) ? state.combat?.equipment : undefined,
-  )
-  const barAutoUseSlots = useGameStore(state =>
-    actionAutoUseBar ? state.queue.autoUseSlots?.[actionAutoUseBar] : undefined,
+  const [pvpEnabled, setPvpEnabled] = useState(false)
+  const loadout = useActionLoadoutGroup(resolveActionLoadoutScope(action), startsImmediately, pvpEnabled)
+  const { combatEquipment, barAutoUseSlots } = useActionPreviewLoadout(
+    actionAutoUseBar, loadout.normal.id, !startsImmediately && Boolean(actionTechnique || actionAutoUseBar), equipmentCatalog, realmLevel,
   )
   const actionInputIds = useMemo(() => Object.keys(action.inputs ?? {}), [action.inputs])
   const occupiedSignature = useGameStore(state => {
@@ -2547,8 +2579,6 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshe
   const stoneScale = resolveCultivationSpiritStoneScale(action.level)
   const [repeats, setRepeats] = useState(isManufacture ? 1 : -1)
   const [spiritStoneTier, setSpiritStoneTier] = useState<number>(0)
-  const [pvpEnabled, setPvpEnabled] = useState(false)
-  const loadout = useActionLoadoutGroup(resolveActionLoadoutScope(action), startsImmediately, pvpEnabled)
   const [difficulty, setDifficulty] = useState(0)
   const currentBracket = getDifficultyBracket(difficulty)
   const displayedDuelTeams = nodeDuelCombatTeamsByBracket

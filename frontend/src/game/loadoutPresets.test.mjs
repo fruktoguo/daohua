@@ -8,9 +8,19 @@ const {
   areTriggerListsEqual,
   captureCurrentLoadoutPresetConfig,
   configForSave,
+  previewSustainedSlots,
 } = await import('./loadoutPresets.ts')
 
 describe('loadoutPresets', () => {
+  it('强化预设仅原槽同物继承时长，不继承旧增效，留空即卸下', () => {
+    const powder = { itemId: 'item.cuiling-powder', actionType: 'enhancement', slotIndex: 0, enabled: true }
+    const current = [{ ...powder, remainingDurationSeconds: 120, consumableEffectPoints: 12 }]
+    const select = (...autoUseSlots) => previewSustainedSlots('enhancement', current, { config: { autoUseSlots } })
+    assert.deepEqual(select(powder), [{ ...powder, remainingDurationSeconds: 120 }])
+    assert.equal(select({ ...powder, itemId: 'item.guling-sand' })[0].remainingDurationSeconds, 0)
+    assert.deepEqual(select(), [])
+  })
+
   it('抓取当前装配时正确映射槽位与过滤锁定装备，且释放条件默认保持不修改', () => {
     const equipmentById = new Map([
       ['equipment.blade', { slot: 'weapon' }],

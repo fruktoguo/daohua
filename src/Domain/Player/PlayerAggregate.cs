@@ -554,6 +554,9 @@ public sealed class PlayerCombatState
 /// </summary>
 public sealed class PlayerBuffState
 {
+    /// <summary>仅运行时使用，避免每个资源窗口重复解析未变更的消耗品效果。</summary>
+    internal (long Version, double Points) AppliedQiwu { get; set; }
+
     /// <summary>活跃 Buff 列表，快进模拟时按过期时间顺序剔除；写入递增版本号供属性缓存失效检测。</summary>
     public VersionedList<ActiveBuff> Active { get; } = new();
 }

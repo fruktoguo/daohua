@@ -1189,7 +1189,7 @@ public static class ProtocolSnapshotMapper
         => expedition.Phase switch
         {
             CombatExpeditionPhase.Combat => ToCombatBuffsDto(expedition.PlayerState?.Buffs),
-            CombatExpeditionPhase.Duel => ToDuelPlayerBuffsDto(carried, autoUseSlots, gameData, expedition.BattleElapsedSeconds),
+            CombatExpeditionPhase.Duel => ToDuelPlayerBuffsDto(carried, autoUseSlots, gameData, expedition.BattleElapsedSeconds, expedition.Duel!),
             _ => ToCombatBuffsDto(carried, expedition.BattleElapsedSeconds)
         };
 
@@ -1223,7 +1223,7 @@ public static class ProtocolSnapshotMapper
         PlayerCombatBuffState? carried,
         IReadOnlyList<AutoUseSlotState>? autoUseSlots,
         GameDataCatalog? gameData,
-        double battleElapsedSeconds)
+        double battleElapsedSeconds, DuelPlaybackState duel)
     {
         List<object>? list = null;
         if (carried is { Buffs.Count: > 0 })
@@ -1240,8 +1240,9 @@ public static class ProtocolSnapshotMapper
                 });
             }
         }
-        if (autoUseSlots is { Count: > 0 } && gameData is not null)
+        if (autoUseSlots is { Count: > 0 } && gameData is not null && duel.SelfUnits is { } units)
         {
+            var effectPoints = units[duel.SelfUnitIndex].Stats.ConsumableEffectPoints;
             for (var i = 0; i < autoUseSlots.Count; i++)
             {
                 var slot = autoUseSlots[i];
@@ -1259,7 +1260,7 @@ public static class ProtocolSnapshotMapper
                 foreach (var buff in buffs.EnumerateArray())
                 {
                     var buffId = buff.GetProperty("buffId").GetString()!;
-                    var effects = Domain.Combat.BuffEffectParser.ParseSustained(buff, slot.ConsumableEffectPoints);
+                    var effects = Domain.Combat.BuffEffectParser.ParseSustained(buff, effectPoints);
                     var buffName = buff.TryGetProperty("name", out var nameEl) && nameEl.ValueKind == System.Text.Json.JsonValueKind.String
                         ? nameEl.GetString()
                         : null;

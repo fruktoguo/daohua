@@ -1465,6 +1465,7 @@ internal static class CombatActionRules
         CombatTribulationTrial? tribulationTrial = null;
         CombatantTemplate[] enemyTemplates;
         string waveNames;
+        if (spec is null && action.FrozenLoadout is null) QiwuRules.RefreshActiveEffects(player, gameData);
         var soloStats = spec is null ? player.ResolveAttributes(gameData).ToCombatant(player.Progression.CombatExperience) : null;
         if (completedSearch.PoJing is { } opening)
         {
@@ -3129,6 +3130,7 @@ internal static class CombatActionRules
     {
         var cache = s_sustainedCombatCatalogCache.GetValue(gameData, s_buildSustainedCombatCatalogCache);
         if (cache.WallClockItemIds.Count == 0) return default;
+        var effectPoints = QiwuRules.Resolve(player, gameData).ConsumableEffectPoints;
         var slots = player.Settings.AutoUseSlots;
         HashSet<string>? seenBuffs = null;
         double hpFlat = 0, mpFlat = 0, hpPost = 0, mpPost = 0;
@@ -3142,7 +3144,7 @@ internal static class CombatActionRules
             for (var k = 0; k < specs.Length; k++)
             {
                 var spec = specs[k];
-                if (spec.ClockScope != BuffClockScope.WallClock || spec.ResolveEffects(slot.ConsumableEffectPoints) is not { Count: > 0 } effects)
+                if (spec.ClockScope != BuffClockScope.WallClock || spec.ResolveEffects(effectPoints) is not { Count: > 0 } effects)
                     continue;
                 seenBuffs ??= new HashSet<string>(StringComparer.Ordinal);
                 if (!seenBuffs.Add(spec.BuffId)) continue;
@@ -3218,7 +3220,7 @@ internal static class CombatActionRules
             return;
         }
 
-        var desired = new Dictionary<(int UnitIndex, string BuffId), (SustainedCombatBuffSpec Spec, double ExpiresAt, double EffectPoints)>(slots.Count);
+        var desired = new Dictionary<(int UnitIndex, string BuffId), (SustainedCombatBuffSpec Spec, double ExpiresAt)>(slots.Count);
         for (var index = 0; index < slots.Count; index++)
         {
             if (!TryGetCombatSustainedSlot(player, gameData, index, out var slot, out var item, out _)
@@ -3240,7 +3242,7 @@ internal static class CombatActionRules
                     if (!teamWide && !ReferenceEquals(unit, battle.Player)) continue;
                     var key = (u, spec.BuffId);
                     if (!desired.TryGetValue(key, out var prev) || expiresAt >= prev.ExpiresAt)
-                        desired[key] = (spec, expiresAt, slot.ConsumableEffectPoints);
+                        desired[key] = (spec, expiresAt);
                 }
             }
         }
@@ -3260,7 +3262,7 @@ internal static class CombatActionRules
                 else if (Math.Abs(existing.ExpiresAtSeconds - target.ExpiresAt) > 1e-9)
                 {
                     CombatBuffTags.Set(battle, unit, new CombatBuffState(target.Spec.BuffId,
-                        target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.ResolveEffects(target.EffectPoints)), entryOwner);
+                        target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.ResolveEffects(battle.Player.Stats.ConsumableEffectPoints)), entryOwner);
                 }
             }
         }
@@ -3282,7 +3284,7 @@ internal static class CombatActionRules
             if (existing is null || (!existing.ResetOnWave && target.ExpiresAt > existing.ExpiresAtSeconds))
             {
                 CombatBuffTags.Set(battle, unit, new CombatBuffState(key.BuffId,
-                    target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.ResolveEffects(target.EffectPoints)), entryOwner);
+                    target.ExpiresAt, 1, target.Spec.Name, ResetOnWave: true, Effects: target.Spec.ResolveEffects(battle.Player.Stats.ConsumableEffectPoints)), entryOwner);
             }
         }
     }

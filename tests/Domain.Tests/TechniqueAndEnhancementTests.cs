@@ -1379,17 +1379,17 @@ public sealed class TechniqueAndEnhancementTests
 
         // 1. 装配定神香（300s，生效中）：耗时折减为 10 / (1 + 0.3)
         player.Settings.AutoUseSlots.Add(new AutoUseSlotState(AutoUseBar.Alchemy, 0, dingshen.Id.Value, 1, true, RemainingDurationSeconds: 300));
-        Assert.Equal(0.3, TimedActionDurationRules.EffectiveConsumableSpeedRatio(player.Settings.AutoUseSlots, alchemy, catalog), 12);
+        Assert.Equal(0.3, TimedActionDurationRules.EffectiveConsumableSpeedRatio(player.Settings.AutoUseSlots, alchemy, catalog, player.Progression.RealmLevel, player.Loadout.Equipment), 12);
         Assert.Equal(10.0 / 1.3, SimulationEngine.TimedActionDuration(player, action, alchemy, catalog, wallet, null), 12);
 
         // 2. 切换为青灵香（50%）：耗时折减为 10 / (1 + 0.5)
         player.Settings.AutoUseSlots[0] = new AutoUseSlotState(AutoUseBar.Alchemy, 0, qingling.Id.Value, 1, true, RemainingDurationSeconds: 200);
-        Assert.Equal(0.5, TimedActionDurationRules.EffectiveConsumableSpeedRatio(player.Settings.AutoUseSlots, alchemy, catalog), 12);
+        Assert.Equal(0.5, TimedActionDurationRules.EffectiveConsumableSpeedRatio(player.Settings.AutoUseSlots, alchemy, catalog, player.Progression.RealmLevel, player.Loadout.Equipment), 12);
         Assert.Equal(10.0 / 1.5, SimulationEngine.TimedActionDuration(player, action, alchemy, catalog, wallet, null), 12);
 
         // 3. 持续时间耗尽（RemainingDurationSeconds <= 0）：速度加成归零，恢复 10 秒
         player.Settings.AutoUseSlots[0] = player.Settings.AutoUseSlots[0] with { RemainingDurationSeconds = 0 };
-        Assert.Equal(0.0, TimedActionDurationRules.EffectiveConsumableSpeedRatio(player.Settings.AutoUseSlots, alchemy, catalog), 12);
+        Assert.Equal(0.0, TimedActionDurationRules.EffectiveConsumableSpeedRatio(player.Settings.AutoUseSlots, alchemy, catalog, player.Progression.RealmLevel, player.Loadout.Equipment), 12);
         Assert.Equal(10.0, SimulationEngine.TimedActionDuration(player, action, alchemy, catalog, wallet, null), 12);
     }
 
@@ -1466,26 +1466,26 @@ public sealed class TechniqueAndEnhancementTests
         };
 
         // 1. 淬灵粉：解析为 +0.03，成功率精准上浮 0.03
-        Assert.Equal(0.03, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog), 12);
+        Assert.Equal(0.03, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog, 1, []), 12);
         var baseRate = EnhancementRules.SuccessRate(1, 0, 0);
         var boostedRate = EnhancementRules.SuccessRate(1, 0, 0.03);
         Assert.Equal(baseRate + 0.03, boostedRate, 12);
 
         // 2. 固灵砂：解析为 +0.05，成功率精准上浮 0.05
         slots[0] = new AutoUseSlotState(AutoUseBar.Enhancement, 0, guling.Id.Value, 1, true, RemainingDurationSeconds: 150);
-        Assert.Equal(0.05, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog), 12);
+        Assert.Equal(0.05, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog, 1, []), 12);
         var gulingRate = EnhancementRules.SuccessRate(1, 0, 0.05);
         Assert.Equal(baseRate + 0.05, gulingRate, 12);
 
         // 3. 存量双槽同时激活时：独特效果类型互斥，仅取最高等级固灵砂 +0.05（绝不叠成 +0.08）
         slots.Add(new AutoUseSlotState(AutoUseBar.Enhancement, 1, cuiling.Id.Value, 1, true, RemainingDurationSeconds: 300));
-        Assert.Equal(0.05, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog), 12);
+        Assert.Equal(0.05, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog, 1, []), 12);
 
         // 4. 高级槽位耗竭而低级仍有残余时：平滑回落低级 +0.03；全部耗竭时归零
         slots[0] = slots[0] with { RemainingDurationSeconds = 0 };
-        Assert.Equal(0.03, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog), 12);
+        Assert.Equal(0.03, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog, 1, []), 12);
         slots[1] = slots[1] with { RemainingDurationSeconds = 0 };
-        Assert.Equal(0.0, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog), 12);
+        Assert.Equal(0.0, EnhancementRules.EffectiveEnhancementSuccessBonus(slots, catalog, 1, []), 12);
     }
 
     /// <summary>

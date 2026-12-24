@@ -375,7 +375,8 @@ export function calculateActionYieldPreview({
   const slotsForType = actionBar ? (autoUseSlots?.[actionBar] ?? []) : []
   const reservedStock = new Map<string, number>()
   const { consumableEffectPoints } = resolveQiwu(combat?.equipment, equipmentCatalog, stats?.realmLevel ?? 1)
-  const activeSustainedSlots: Array<{ slot: AutoUseSlot; itemDef: ItemDefinition }> = []
+  const scale = sustainedEffectScale(consumableEffectPoints)
+  const activeSustainedSlots: ItemDefinition[] = []
   for (const slot of slotsForType) {
     if (!slot || !slot.enabled || !slot.itemId) continue
     const itemDef = items.find(item => item.itemId === slot.itemId)
@@ -390,10 +391,10 @@ export function calculateActionYieldPreview({
       if (getItemAmount(inventory, slot.itemId) - used + 1e-12 < 1) continue
       reservedStock.set(slot.itemId, used + 1)
     }
-    activeSustainedSlots.push({ slot, itemDef })
+    activeSustainedSlots.push(itemDef)
   }
 
-  for (const { slot, itemDef } of activeSustainedSlots) {
+  for (const itemDef of activeSustainedSlots) {
     let itemMult = 1.0
     if (actionType === 'cultivation' && itemDef.cultivationMultiplier && itemDef.cultivationMultiplier > 0) {
       itemMult = itemDef.cultivationMultiplier
@@ -403,7 +404,7 @@ export function calculateActionYieldPreview({
       itemMult = itemDef.alchemyMultiplier
     }
     if (itemMult !== 1.0) {
-      if (itemMult > 1) itemMult = 1 + (itemMult - 1) * sustainedEffectScale(slot, consumableEffectPoints)
+      if (itemMult > 1) itemMult = 1 + (itemMult - 1) * scale
       autoUseMultiplier *= itemMult
       const percent = +((itemMult - 1) * 100).toFixed(2)
       const localizedItemName = resolveAssetName(t, itemDef.itemId, itemDef.name)
@@ -522,9 +523,9 @@ export function calculateActionYieldPreview({
       }
     }
     // 持续消耗品通用百艺速度加成（与服务端 TimedActionDurationRules.EffectiveConsumableSpeedRatio 同口径）
-    for (const { slot, itemDef } of activeSustainedSlots) {
+    for (const itemDef of activeSustainedSlots) {
       if (itemDef.techniqueSpeedRatio && itemDef.techniqueSpeedRatio > 0) {
-        const speed = itemDef.techniqueSpeedRatio * sustainedEffectScale(slot, consumableEffectPoints)
+        const speed = itemDef.techniqueSpeedRatio * scale
         techniqueSpeedRatio += speed
         const speedPercent = +(speed * 100).toFixed(2)
         const localizedItemName = resolveAssetName(t, itemDef.itemId, itemDef.name)

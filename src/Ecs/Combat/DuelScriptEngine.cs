@@ -536,7 +536,7 @@ public static partial class DuelScriptEngine
         {
             var buffId = buff.GetProperty("buffId").GetString()!;
             var name = JsonRead.Text(buff, "name") ?? buffId;
-            var effects = BuffEffectParser.ParseSustained(buff, slot.ConsumableEffectPoints);
+            var effects = BuffEffectParser.ParseSustained(buff, caster.Stats.ConsumableEffectPoints);
             var isTeamWide = teamTargets is not null && (!buff.TryGetProperty("teamWide", out var tw) || tw.GetBoolean());
             if (isTeamWide)
             {

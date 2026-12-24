@@ -501,11 +501,12 @@ public static class EnhancementRules
     /// </summary>
     public static double EffectiveEnhancementSuccessBonus(
         IReadOnlyList<AutoUseSlotState>? slots,
-        GameDataCatalog? gameData)
+        GameDataCatalog? gameData,
+        int realmLevel, IReadOnlyList<PlayerEquipmentSlot> equipment)
     {
         if (slots is null || slots.Count == 0 || gameData is null) return 0;
         var bonus = 0d;
-        Dictionary<ConsumableUniqueEffect, ((int Level, int Tier, double Bonus) Rank, double Bonus)>? uniqueWinners = null;
+        Dictionary<ConsumableUniqueEffect, (int Level, int Tier, double Bonus)>? uniqueWinners = null;
         for (var i = 0; i < slots.Count; i++)
         {
             var slot = slots[i];
@@ -513,19 +514,17 @@ public static class EnhancementRules
             if (!string.Equals(slot.ActionType, Domain.GameData.AutoUseBar.Enhancement, StringComparison.OrdinalIgnoreCase)) continue;
             if (!gameData.Items.TryGetValue(new ItemId(slot.ItemId), out var item) || item.Consumable is null) continue;
             if (item.Consumable.EnhancementSuccessBonus <= 0) continue;
-            // 同类辅料仍按原强度择优，只放大获胜槽位在使用时定格的加成。
-            var effectiveBonus = item.Consumable.EnhancementSuccessBonus * (1 + slot.ConsumableEffectPoints / 100);
             if (item.Consumable.UniqueEffect != ConsumableUniqueEffect.None)
             {
                 uniqueWinners ??= [];
                 var rank = (item.Level, item.Tier, item.Consumable.EnhancementSuccessBonus);
                 if (!uniqueWinners.TryGetValue(item.Consumable.UniqueEffect, out var current)
-                    || rank.CompareTo(current.Rank) > 0)
-                    uniqueWinners[item.Consumable.UniqueEffect] = (rank, effectiveBonus);
+                    || rank.CompareTo(current) > 0)
+                    uniqueWinners[item.Consumable.UniqueEffect] = rank;
             }
             else
             {
-                bonus += effectiveBonus;
+                bonus += item.Consumable.EnhancementSuccessBonus;
             }
         }
         if (uniqueWinners is not null)
@@ -533,7 +532,7 @@ public static class EnhancementRules
             foreach (var winner in uniqueWinners.Values)
                 bonus += winner.Bonus;
         }
-        return bonus;
+        return bonus > 0 ? bonus * (1 + QiwuRules.Resolve(realmLevel, equipment, gameData).ConsumableEffectPoints / 100) : 0;
     }
 
     /// <summary>

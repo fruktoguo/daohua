@@ -250,6 +250,25 @@ function hasMutuallyExclusivePair(traitIds: readonly string[]): boolean {
   return false
 }
 
+/** 非战斗预览按开场预设重绑，只有原槽同物且启用才保留剩余时长。 */
+export function previewSustainedSlots(
+  bar: AutoUseBarType,
+  current: AutoUseSlot[] | undefined,
+  preset: LoadoutPreset | undefined | null,
+): AutoUseSlot[] | undefined {
+  if (!preset) return current
+  return preset.config.autoUseSlots
+    .filter(slot => slot.actionType === bar)
+    .sort((a, b) => a.slotIndex - b.slotIndex)
+    .map(slot => {
+      const old = current?.[slot.slotIndex]
+      return {
+        ...slot,
+        remainingDurationSeconds: slot.enabled && old?.itemId === slot.itemId ? old.remainingDurationSeconds : 0,
+      }
+    })
+}
+
 export interface ResolvePresetCandidateEquipmentOptions {
   preset: LoadoutPreset | LoadoutPresetConfig
   currentEquipment?: readonly EquippedItem[]

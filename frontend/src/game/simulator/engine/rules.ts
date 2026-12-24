@@ -249,7 +249,7 @@ export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(
   BUFF_CHANNELS.map((info) => [info.configKey, info]),
 )
 
-/** 奇物只放大一次正向幅度；无静态通道的阵盘单独携带使用时的增效点数。 */
+/** 奇物只放大一次正向幅度；无静态通道的阵盘单独携带本场有效的增效点数。 */
 export function parseConsumableEffects(buff: Record<string, unknown>, points = 0, sustained = false): BuffEffect[] | null {
   const effects = parseBuffEffects(buff, 1)
   if (!points) return effects

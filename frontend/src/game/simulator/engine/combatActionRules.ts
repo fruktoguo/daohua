@@ -802,7 +802,7 @@ export function injectSustainedCombatBuffs(
     for (const buff of rawBuffs) {
       const teamWide = baseTeamWide && buff.teamWide !== false
       const buffId = String(buff.buffId)
-      const effects = parseConsumableEffects(buff, slot.consumableEffectPoints, true)
+      const effects = parseConsumableEffects(buff, battle.player.stats.consumableEffectPoints, true)
       const name = typeof buff.name === 'string' ? buff.name : buffId
       for (let u = 0; u < battle.playerAllies.length; u++) {
         const unit = battle.playerAllies[u]
@@ -844,7 +844,7 @@ export function drainCombatSustainedSlots(
     if (slot.remainingDurationSeconds <= 0) continue
     let remaining = slot.remainingDurationSeconds - seconds
     if (preparing) {
-      const buffs = recoveryBuffs(catalog, item.id, slot.consumableEffectPoints)
+      const buffs = recoveryBuffs(catalog, item.id, player.resolveAttributes(catalog).consumableEffectPoints)
       if (!buffs.length) continue
       // 同刻先回复再耗尽；早于窗口末端耗尽的效果不计入该跳。
       if (remaining >= -1e-7) {
