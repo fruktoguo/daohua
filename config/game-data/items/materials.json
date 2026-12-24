@@ -974,6 +974,18 @@
     "level": 54
   },
   {
+    "id": "item.awakening-stone-choice",
+    "name": "自选觉醒石",
+    "description": "通玄定慧，宿命可择。\n蕴含定向觉醒之力的天品奇石。使用后可指定一项先天特质，并将本次消耗的每颗觉醒石逐颗注入该特质。",
+    "kind": "material",
+    "category": "special",
+    "tier": 5,
+    "sellPrice": 500,
+    "isTradable": true,
+    "subCategory": "special",
+    "level": 54
+  },
+  {
     "id": "item.rough-wolf-hide",
     "name": "粗韧狼皮",
     "description": "古道妖狼身上剥取的坚韧外皮，毛刺如针，抗风挡煞。",

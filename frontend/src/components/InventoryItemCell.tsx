@@ -19,6 +19,7 @@ import { refreshTraitCatalog, useTraitCatalog } from '../game/useTraitCatalog'
 import { useUiStore } from '../uiStore'
 import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '../game/types'
 import { AwakeningSettlementButton } from './AwakeningSettlementButton'
+import { AwakeningChoiceDialog } from './AwakeningChoiceDialog'
 import { FloatingMenuDivider, FloatingMenuGroup, FloatingMenuItem, FloatingPopover } from './FloatingPopover'
 import { ItemCard } from './ItemDisplay'
 import { MingshiModal } from './MingshiModal'
@@ -285,8 +286,10 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   }
   const [dialog, setDialog] = useState<ItemQuantityDialogMode | null>(null)
   const [mingshiOpen, setMingshiOpen] = useState(false)
+  const [awakeningChoiceOpen, setAwakeningChoiceOpen] = useState(false)
 
   const isAwakeningStone = item.itemId === 'item.awakening-stone'
+  const isChoiceAwakeningStone = item.itemId === 'item.awakening-stone-choice'
   const isStorageBag = item.itemId.startsWith('item.storage-bag')
   const isMonthlyCard = item.itemId === 'item.monthly-card'
   const isMingshi = item.itemId === 'item.mingshi'
@@ -294,7 +297,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   const isSuilingPill = item.itemId === 'item.suiling-pill'
   const isGanwu = item.itemId === 'item.ganwu'
   const isManual = item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
-  const usable = !occupied && (fabao || isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || isSuilingPill || isGanwu || equipmentDef !== undefined)
+  const usable = !occupied && (fabao || isManual || isAwakeningStone || isChoiceAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || isSuilingPill || isGanwu || equipmentDef !== undefined)
   const tradable = equipmentDef !== undefined || definition?.isTradable === true
   const discardable = definition?.isDiscardable !== false
   const recyclable = !occupied
@@ -305,6 +308,10 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   const use = () => {
     if (isMingshi) {
       setMingshiOpen(true)
+      return
+    }
+    if (isChoiceAwakeningStone) {
+      setAwakeningChoiceOpen(true)
       return
     }
     if (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isZhujiPill || isSuilingPill || isGanwu) {
@@ -372,7 +379,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
         <FloatingMenuItem
           disabled={equipLocked}
           hint={equipLocked ? t('app.partyLoadout.locked') : undefined}
-          label={fabao || equipmentDef ? t('app.inventoryPanel.useEquip') : isMingshi ? t('app.inventoryPanel.useMingshi') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : isGanwu ? t('app.inventoryPanel.useGanwu') : isSuilingPill ? t('app.inventoryPanel.useSuilingPill') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
+          label={fabao || equipmentDef ? t('app.inventoryPanel.useEquip') : isMingshi ? t('app.inventoryPanel.useMingshi') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : isGanwu ? t('app.inventoryPanel.useGanwu') : isSuilingPill ? t('app.inventoryPanel.useSuilingPill') : isChoiceAwakeningStone ? t('app.awakeningChoice.use') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
           onClick={use}
           tone="jade"
         />
@@ -444,6 +451,9 @@ export const InventoryItemCell = memo(function InventoryItemCell({
           item={bagItem}
           onClose={() => setMingshiOpen(false)}
         />
+      )}
+      {awakeningChoiceOpen && (
+        <AwakeningChoiceDialog item={bagItem} onClose={() => setAwakeningChoiceOpen(false)} />
       )}
     </>
   )

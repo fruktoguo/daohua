@@ -97,6 +97,9 @@ public static class StorageBagOpenRules
     /// <summary>觉醒石物品 ID。</summary>
     public static readonly ItemId AwakeningStoneItemId = new("item.awakening-stone");
 
+    /// <summary>自选觉醒石物品 ID。</summary>
+    public static readonly ItemId ChoiceAwakeningStoneItemId = new("item.awakening-stone-choice");
+
     /// <summary>
     /// 开启指定数量的破损储物袋，逐个判定独立概率并累加产物。
     /// <list type="bullet">

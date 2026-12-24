@@ -21,6 +21,12 @@
 
 ## 1. 悬浮提示、信息卡片与浮层菜单 (Hover / Click Floating Popovers)
 
+### 自选觉醒石特质选择界面 (`AwakeningChoiceDialog`)
+
+- **适用场景**：背包点击 `item.awakening-stone-choice` 后打开独立选择弹窗。复用权威特质目录，提供名称/效果搜索、主标签筛选、单项选择和批量数量选择，批次内所有石头注入同一特质。
+- **组件源码**：`frontend/src/components/AwakeningChoiceDialog.tsx`
+- **复用约束**：结果沿用 `AwakeningSettlementButton`、`AwakenResultModal` 和现有觉醒幂等查询链，不在组件内直接修改玩家状态。
+
 - 可关闭的操作提醒：`showFloatingHint(category, content, anchor?, tone?)` / `FloatingHint`（`frontend/src/components/FloatingHint.tsx`、`frontend/src/styles.css`）。仅在玩家编辑时使用，按冲突、警告、说明（`danger` / `warning` / `info`）择一展示；用稳定槽位或条件行锚定箭头，未指定目标才在底部展示。仅按钮接收点击。关闭仅本次，“不再提示”按类别在当前浏览器记忆，可在设置 → 引导恢复。规则见 `frontend/src/game/operationHints.ts`，接入示例见 `SkillHints.tsx`、`QueueHints.ts`、`LoadoutHints.tsx`、`CombatTriggerEditor.tsx`。
 
 - **适用场景**：

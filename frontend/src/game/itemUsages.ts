@@ -377,6 +377,7 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
   const isGongde = itemId === 'item.gongde' || itemId === 'item.gongde-bound' || itemId === 'gongde'
   const isGanwu = itemId === 'item.ganwu'
   const isAwakeningStone = itemId === 'item.awakening-stone'
+  const isChoiceAwakeningStone = itemId === 'item.awakening-stone-choice'
   const isStorageBag = itemId.startsWith('item.storage-bag.')
   const isMonthlyCard = itemId === 'item.monthly-card'
   const isMingshi = itemId === 'item.mingshi'
@@ -424,11 +425,11 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
         desc: t('game.itemUsages.ganwuUseDesc'),
       },
     )
-  } else if (isAwakeningStone) {
+  } else if (isAwakeningStone || isChoiceAwakeningStone) {
     generals.push({
       tag: t('game.itemUsages.tagTrait'),
-      title: t('game.itemUsages.awakeningStoneTitle'),
-      desc: t('game.itemUsages.awakeningStoneDesc'),
+      title: t(isChoiceAwakeningStone ? 'game.itemUsages.choiceAwakeningStoneTitle' : 'game.itemUsages.awakeningStoneTitle'),
+      desc: t(isChoiceAwakeningStone ? 'game.itemUsages.choiceAwakeningStoneDesc' : 'game.itemUsages.awakeningStoneDesc'),
     })
   } else if (isStorageBag) {
     generals.push({

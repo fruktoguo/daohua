@@ -416,7 +416,7 @@ export function resolveInventoryGroup(
 ): InventoryGroupKey {
   if (isFabao(itemId) || itemId.startsWith('equipment.') || findEquipmentInCatalog(equipment, itemId) !== undefined) return 'equipment'
   if (itemId.startsWith('item.tome.') || itemId.startsWith('item.fragment.')) return 'manual'
-  if (itemId.startsWith('currency.') || itemId === 'item.awakening-stone' || itemId === 'item.monthly-card' || itemId === 'item.mingshi' || itemId.startsWith('item.storage-bag')) return 'important'
+  if (itemId.startsWith('currency.') || itemId === 'item.awakening-stone' || itemId === 'item.awakening-stone-choice' || itemId === 'item.monthly-card' || itemId === 'item.mingshi' || itemId.startsWith('item.storage-bag')) return 'important'
   const definition = findItemInCatalog(items, itemId)
   if (!definition) return 'material'
   if (definition.category === 'manual') return 'manual'
@@ -1828,6 +1828,7 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.gongde-bound': { glyph: '德', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
   'item.ganwu': { glyph: '悟', tone: 'cyan', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
   'item.awakening-stone': { glyph: '醒', tone: 'gold', rarity: 'heaven', level: 54, subCategory: 'special' },
+  'item.awakening-stone-choice': { glyph: '择', tone: 'gold', rarity: 'heaven', level: 54, subCategory: 'special' },
   'item.storage-bag.broken': { glyph: '囊', tone: 'gold', rarity: 'mundane', level: 1, subCategory: 'special' },
   'item.monthly-card': { glyph: '令', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'special' },
   'item.mingshi': { glyph: '命', tone: 'jade', rarity: 'yellow', level: 1, subCategory: 'special' },
@@ -2531,6 +2532,18 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
     tier: 5,
     level: 54,
     sellPrice: 100,
+    isTradable: true,
+  },
+  'item.awakening-stone-choice': {
+    itemId: 'item.awakening-stone-choice',
+    name: '自选觉醒石',
+    description: '通玄定慧，宿命可择。\n蕴含定向觉醒之力的天品奇石。使用后可指定一项先天特质，并将本次消耗的每颗觉醒石逐颗注入该特质。',
+    kind: 'material',
+    category: 'special',
+    subCategory: 'special',
+    tier: 5,
+    level: 54,
+    sellPrice: 500,
     isTradable: true,
   },
   'item.storage-bag.broken': {

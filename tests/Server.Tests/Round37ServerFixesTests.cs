@@ -318,6 +318,43 @@ public sealed class Round37ServerFixesTests
         Assert.True(secondRes.Snapshot.State.Progression.Experience > 0d);
     }
 
+    [Fact]
+    public async Task TraitAwakenChoice_UsesOneSelectedTraitForEveryStoneInBatch()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var playerId = Guid.NewGuid();
+        var clock = new TestSimulationClock(Epoch);
+        var assets = new MutableAssetRepo(playerId);
+        assets.Set(StorageBagOpenRules.ChoiceAwakeningStoneItemId.Value, 3d);
+        var traitId = Domain.Combat.CombatTraitRules.ThreatOnTakenTraitId;
+        var repo = new InMemoryStateRepo(playerId, catalog, agg =>
+        {
+            agg.World.NodeId = "node.yunxi-village";
+            agg.SkipTutorial();
+            agg.Progression.RealmLevel = 20;
+        });
+        await using var adapter = new EcsPlayerRuntimeAdapter(
+            new EcsGameRuntime(catalog, Epoch), repo, assets, new RecordingEconomy(assets),
+            catalog, NullLogger<EcsPlayerRuntimeAdapter>.Instance, simulationClock: clock);
+        await adapter.LoadAsync(playerId);
+
+        var requestId = Guid.NewGuid();
+        var result = await adapter.ExecuteAsync(playerId, TraitAwakeningCatalog.ChoiceCommand,
+            JsonSerializer.SerializeToElement(new
+            {
+                requestId = requestId.ToString("D"),
+                quantity = 3,
+                catalogRevision = TraitAwakeningCatalog.Value.Revision,
+                traitId,
+            }), 0, requestId);
+
+        Assert.True(result.Success, $"{result.Code}: {result.Message}");
+        var progress = Assert.Single(result.Snapshot.State.Progression.UnlockedTraits, item => item.Id == traitId);
+        Assert.Equal(2, progress.Level);
+        Assert.Equal(1, progress.Exp);
+        Assert.DoesNotContain(result.Snapshot.Assets, item => item.AssetId == StorageBagOpenRules.ChoiceAwakeningStoneItemId.Value && item.Quantity > 0);
+    }
+
     private sealed class InMemoryStateRepo : IPlayerStateRepository
     {
         private PlayerStateBundle _bundle;

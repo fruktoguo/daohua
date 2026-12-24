@@ -496,7 +496,7 @@ export class GameClient {
       this.trackRequest(requestId, hint ? (ok, code) => {
         onResult?.(ok, code)
         if (ok) hint()
-      } : onResult, command === 'trait.awaken', command)
+      } : onResult, command === 'trait.awaken' || command === 'trait.awaken.choose', command)
       return true
     } catch {
       useGameStore.getState().setNotice(getT()('common.net.queueOffline'))
@@ -1523,6 +1523,7 @@ export const COMMAND_SUCCESS_I18N_KEYS: Readonly<Record<string, string>> = {
   'player.unlock_avatar': 'common.net.cmdSuccess.playerUnlockAvatar',
   'trait.set': 'common.net.cmdSuccess.traitSet',
   'trait.awaken': 'common.net.cmdSuccess.traitAwakened',
+  'trait.awaken.choose': 'common.net.cmdSuccess.traitAwakened',
   'loadout.preset.apply': 'common.net.cmdSuccess.loadoutPresetApply',
   'loadout.preset.delete': 'common.net.cmdSuccess.loadoutPresetDelete',
   'loadout.preset.save': 'common.net.cmdSuccess.loadoutPresetSave',

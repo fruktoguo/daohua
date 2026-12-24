@@ -393,6 +393,13 @@ export interface TraitAwakenRequestDto {
   mainTagIds?: readonly string[]
 }
 
+/** `trait.awaken.choose`：指定目录版本与单一特质，批量逐颗注入同一特质。 */
+export interface TraitAwakenChoiceRequestDto {
+  quantity: number
+  catalogRevision: string
+  traitId: string
+}
+
 export interface TraitSecondaryTagDto {
   id: string
   name: string

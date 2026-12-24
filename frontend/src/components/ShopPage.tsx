@@ -47,8 +47,12 @@ const ShopItemSlot = memo(function ShopItemSlot({
     t,
   })
   const name = metadata.label
-  const limited = offer.dailyLimit !== null
-  const remaining = limited ? Math.max(0, (offer.dailyLimit ?? 0) - offer.purchasedToday) : Number.POSITIVE_INFINITY
+  const dailyLimited = offer.dailyLimit !== null
+  const weeklyLimited = !dailyLimited && offer.weeklyLimit !== null && offer.weeklyLimit !== undefined
+  const limited = dailyLimited || weeklyLimited
+  const limit = dailyLimited ? offer.dailyLimit ?? 0 : offer.weeklyLimit ?? 0
+  const purchased = dailyLimited ? offer.purchasedToday : offer.purchasedThisWeek ?? 0
+  const remaining = limited ? Math.max(0, limit - purchased) : Number.POSITIVE_INFINITY
   const soldOut = limited && remaining <= 0
 
   return (
@@ -91,7 +95,7 @@ const ShopItemSlot = memo(function ShopItemSlot({
               />
               {limited && (
                 <span className={`shop-slot-badge${soldOut ? ' is-sold-out' : ''}`}>
-                  {soldOut ? t('shop.soldOut') : t('shop.dailyLimitTag', { limit: offer.dailyLimit ?? 0 })}
+                  {soldOut ? t(weeklyLimited ? 'shop.weeklySoldOut' : 'shop.soldOut') : t(weeklyLimited ? 'shop.weeklyLimitTag' : 'shop.dailyLimitTag', { limit })}
                 </span>
               )}
             </div>
@@ -166,8 +170,12 @@ const ShopBuyModal = memo(function ShopBuyModal({
     t,
   })
   const name = metadata.label
-  const limited = offer.dailyLimit !== null
-  const remaining = limited ? Math.max(0, (offer.dailyLimit ?? 0) - offer.purchasedToday) : Number.POSITIVE_INFINITY
+  const dailyLimited = offer.dailyLimit !== null
+  const weeklyLimited = !dailyLimited && offer.weeklyLimit !== null && offer.weeklyLimit !== undefined
+  const limited = dailyLimited || weeklyLimited
+  const limit = dailyLimited ? offer.dailyLimit ?? 0 : offer.weeklyLimit ?? 0
+  const purchased = dailyLimited ? offer.purchasedToday : offer.purchasedThisWeek ?? 0
+  const remaining = limited ? Math.max(0, limit - purchased) : Number.POSITIVE_INFINITY
   const soldOut = limited && remaining <= 0
 
   const maxQuota = limited ? remaining : MAX_PURCHASE_QUANTITY
@@ -209,7 +217,9 @@ const ShopBuyModal = memo(function ShopBuyModal({
             <span>{t('shop.owned', { amount: formatNumber(ownedAmount) })}</span>
             {limited && (
               <span className={`shop-modal-limit-note${soldOut ? ' is-exhausted' : ''}`}>
-                {soldOut ? t('shop.soldOut') : t('shop.dailyProgress', { purchased: offer.purchasedToday, limit: offer.dailyLimit ?? 0 })}
+                {soldOut
+                  ? t(weeklyLimited ? 'shop.weeklySoldOut' : 'shop.soldOut')
+                  : t(weeklyLimited ? 'shop.weeklyProgress' : 'shop.dailyProgress', { purchased, limit })}
               </span>
             )}
           </div>

@@ -6,7 +6,8 @@ namespace Domain.Economy;
 /// <param name="Id">商品标识，必须以 <c>shop.</c> 前缀开头。</param>
 /// <param name="ItemId">发放的物品 ID。</param>
 /// <param name="UnitPrice">单价（灵石），正整数。</param>
-/// <param name="DailyLimit">每日限购件数；null 表示不限购。</param>
+/// <param name="DailyLimit">每日限购件数；null 表示不按日限购。</param>
+/// <param name="WeeklyLimit">每周限购件数；null 表示不按周限购。</param>
 /// <param name="SortOrder">货架排序权重，升序。</param>
 public sealed record ShopOfferDefinition(
     string Id,
@@ -14,13 +15,17 @@ public sealed record ShopOfferDefinition(
     double UnitPrice,
     int? DailyLimit = null,
     int SortOrder = 0,
-    int? MonthlyCardDailyLimitBonus = null)
+    int? MonthlyCardDailyLimitBonus = null,
+    int? WeeklyLimit = null)
 {
     /// <summary>商品标识统一前缀。</summary>
     public const string IdPrefix = "shop.";
 
     /// <summary>是否受每日限购约束。</summary>
     public bool IsDailyLimited => DailyLimit is > 0;
+
+    /// <summary>是否受每周限购约束。</summary>
+    public bool IsWeeklyLimited => WeeklyLimit is > 0;
 
     /// <summary>结合月卡状态计算当日有效限购件数；不限购商品返回 null。</summary>
     public int? EffectiveDailyLimit(bool hasActiveMonthlyCard)
@@ -29,6 +34,9 @@ public sealed record ShopOfferDefinition(
         if (!hasActiveMonthlyCard) return baseLimit;
         return baseLimit + (MonthlyCardDailyLimitBonus ?? MonthlyCardRules.ShopDailyLimitBonus);
     }
+
+    /// <summary>每周有效限购。月卡只增加每日配额，不增加每周配额。</summary>
+    public int? EffectiveWeeklyLimit() => WeeklyLimit;
 }
 
 /// <summary>
@@ -65,6 +73,10 @@ public sealed class ShopCatalog
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {offer.Id} 的单价必须为正整数。");
             if (offer.DailyLimit is <= 0)
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {offer.Id} 的每日限购必须为正整数。");
+            if (offer.WeeklyLimit is <= 0)
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {offer.Id} 的每周限购必须为正整数。");
+            if (offer.DailyLimit is not null && offer.WeeklyLimit is not null)
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {offer.Id} 不能同时配置每日和每周限购。");
             if (offer.MonthlyCardDailyLimitBonus is < 0)
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {offer.Id} 的月卡限购加成不能为负。");
             if (!_byId.TryAdd(offer.Id, offer))
@@ -113,6 +125,17 @@ public static class ShopDailyWindow
 
     /// <summary>当前时刻所在的自然日序号（生产路径统一由宿主注入的模拟时钟传入 <see cref="DayIndexOf"/>）。</summary>
     public static long CurrentDayIndex(DateTimeOffset now) => DayIndexOf(now);
+}
+
+/// <summary>系统商店每周限购口径：UTC+8 自然周，周一 00:00 重置。</summary>
+public static class ShopWeeklyWindow
+{
+    /// <summary>1970-01-01 为周四，向前偏移 3 天即可得到周一锚点。</summary>
+    private const long MondayAnchorOffsetDays = 3;
+
+    /// <summary>由时间点换算 UTC+8 自然周序号。</summary>
+    public static long WeekIndexOf(DateTimeOffset at)
+        => (long)Math.Floor((ShopDailyWindow.DayIndexOf(at) + MondayAnchorOffsetDays) / 7d);
 }
 
 /// <summary>

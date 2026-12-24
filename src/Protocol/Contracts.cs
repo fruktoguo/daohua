@@ -585,8 +585,11 @@ public sealed record CommandEnvelopeDto(
     JsonElement Payload,
     long ExpectedStateVersion = 0);
 
-/// <summary>定向觉醒命令的业务载荷；未选择主标签时使用全池。</summary>
+/// <summary>随机定向觉醒命令的业务载荷；未选择主标签时使用全池。</summary>
 public sealed record TraitAwakenRequestDto(int Quantity, string CatalogRevision, IReadOnlyList<string>? MainTagIds = null);
+
+/// <summary>自选觉醒命令的业务载荷；一次批量只注入同一个特质。</summary>
+public sealed record TraitAwakenChoiceRequestDto(int Quantity, string CatalogRevision, string TraitId);
 
 /// <summary>副标签 ID 与可用于无本地译文时的显示名。</summary>
 public sealed record TraitSecondaryTagDto(string Id, string Name);
@@ -640,15 +643,18 @@ public sealed record AwakenedTraitResultDto(string TraitId, int Level, int Exp, 
 /// <param name="OfferId">商品标识。</param>
 /// <param name="ItemId">发放的物品标识。</param>
 /// <param name="UnitPrice">单价（灵石）。</param>
-/// <param name="DailyLimit">每日限购件数；null 表示不限购。</param>
+/// <param name="DailyLimit">每日限购件数；null 表示不按日限购。</param>
+/// <param name="WeeklyLimit">每周限购件数；null 表示不按周限购。</param>
 /// <param name="PurchasedToday">当日已购件数（不限购商品按实际成交件数展示）。</param>
-public sealed record ShopOfferDto(string OfferId, string ItemId, double UnitPrice, int? DailyLimit, int PurchasedToday, int? BaseDailyLimit = null);
+public sealed record ShopOfferDto(string OfferId, string ItemId, double UnitPrice, int? DailyLimit, int PurchasedToday,
+    int? BaseDailyLimit = null, int? WeeklyLimit = null, int PurchasedThisWeek = 0, int? BaseWeeklyLimit = null);
 
-/// <summary>系统商店货架状态：当日自然日序号与全部商品的限购进度。</summary>
+/// <summary>系统商店货架状态：当日与当周自然序号及全部商品的限购进度。</summary>
 /// <param name="DayIndex">UTC+8 自然日序号。</param>
+/// <param name="WeekIndex">UTC+8 自然周序号，周一零点切换。</param>
 /// <param name="Offers">商品与限购进度。</param>
 /// <param name="MonthlyCardActive">当前玩家是否处于月卡生效期。</param>
-public sealed record ShopStateDto(long DayIndex, IReadOnlyList<ShopOfferDto> Offers, bool MonthlyCardActive = false);
+public sealed record ShopStateDto(long DayIndex, long WeekIndex, IReadOnlyList<ShopOfferDto> Offers, bool MonthlyCardActive = false);
 
 /// <summary>资产持有余额传输 DTO</summary>
 /// <param name="AssetId">资产配置 ID</param>

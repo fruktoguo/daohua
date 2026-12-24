@@ -62,6 +62,19 @@ public sealed class MonthlyCardRulesTests
     }
 
     [Fact]
+    public void ShopWeeklyWindow_ResetsOnChinaMonday_AndMonthlyCardDoesNotAddQuota()
+    {
+        var sundayUtc = new DateTimeOffset(2026, 12, 13, 15, 59, 59, TimeSpan.Zero); // UTC+8 周日 23:59:59
+        var mondayUtc = sundayUtc.AddSeconds(1);
+        var weekly = new ShopOfferDefinition("shop.awakening-stone-choice.weekly-500", "item.awakening-stone-choice", 500, WeeklyLimit: 1);
+
+        Assert.Equal(ShopWeeklyWindow.WeekIndexOf(sundayUtc) + 1, ShopWeeklyWindow.WeekIndexOf(mondayUtc));
+        Assert.Equal(ShopWeeklyWindow.WeekIndexOf(mondayUtc), ShopWeeklyWindow.WeekIndexOf(mondayUtc.AddSeconds(1)));
+        Assert.Equal(1, weekly.EffectiveWeeklyLimit());
+        Assert.Null(weekly.EffectiveDailyLimit(hasActiveMonthlyCard: true));
+    }
+
+    [Fact]
     public void OfflineIdleLimit_Resolves72hWhenMonthlyCardActiveAtAnchor()
     {
         var anchor = new DateTimeOffset(2026, 12, 6, 0, 0, 0, TimeSpan.Zero);

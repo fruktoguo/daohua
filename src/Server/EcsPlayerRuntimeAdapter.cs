@@ -534,9 +534,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     || !Guid.TryParse(requestElement.GetString(), out var payloadRequestId)
                     || payloadRequestId != requestId))
                 return new PlayerCommandResult(false, "REQUEST_ID_MISMATCH", "命令载荷中的请求 ID 无效或不一致。", before);
-            var isAwakening = command == TraitAwakeningCatalog.Command;
-            var awakeningRequest = isAwakening ? TraitAwakeningCatalog.ReadRequest(payload) : null;
-            if (isAwakening && awakeningRequest is null)
+            var isAwakening = command is TraitAwakeningCatalog.Command or TraitAwakeningCatalog.ChoiceCommand;
+            var isChoiceAwakening = command == TraitAwakeningCatalog.ChoiceCommand;
+            var awakeningRequest = command == TraitAwakeningCatalog.Command ? TraitAwakeningCatalog.ReadRequest(payload) : null;
+            var choiceAwakeningRequest = isChoiceAwakening ? TraitAwakeningCatalog.ReadChoiceRequest(payload) : null;
+            if (isAwakening && (awakeningRequest is null && choiceAwakeningRequest is null))
                 return new PlayerCommandResult(false, "INVALID_PAYLOAD", "觉醒参数或数量无效。", before);
             var payloadHash = Convert.ToHexStringLower(SHA256.HashData(
                 JsonSerializer.SerializeToUtf8Bytes(payload, ServerJson.Options)));
@@ -558,17 +560,27 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             }
             EconomyTransactionRequest? awakeningTransaction = null;
             IReadOnlyList<string>? awakeningPool = null;
-            if (awakeningRequest is not null)
+            if (awakeningRequest is not null || choiceAwakeningRequest is not null)
             {
                 // 回执可能早于短期幂等键过期，先按历史请求认领，不能提示已结算的请求重新确认消费。
-                awakeningTransaction = TraitAwakeningCatalog.CreateTransaction(playerId, requestId);
+                awakeningTransaction = isChoiceAwakening
+                    ? TraitAwakeningCatalog.CreateChoiceTransaction(playerId, requestId)
+                    : TraitAwakeningCatalog.CreateTransaction(playerId, requestId);
                 if (await economy.FindCommittedAsync(awakeningTransaction, cancellationToken).ConfigureAwait(false) is { Applied: true })
                     return new PlayerCommandResult(true, "IDEMPOTENT_REPLAY", SuccessNotice(command), before);
-                if (!string.Equals(awakeningRequest.CatalogRevision, TraitAwakeningCatalog.Value.Revision, StringComparison.Ordinal))
+                var catalogRevision = awakeningRequest?.CatalogRevision ?? choiceAwakeningRequest!.CatalogRevision;
+                if (!string.Equals(catalogRevision, TraitAwakeningCatalog.Value.Revision, StringComparison.Ordinal))
                     return new PlayerCommandResult(false, TraitAwakeningCatalog.CatalogChanged, "觉醒候选已更新，请重新确认。", before);
-                awakeningPool = CombatTraitRules.ResolveAwakeningPool(awakeningRequest.MainTagIds ?? []);
-                if (awakeningPool is null)
-                    return new PlayerCommandResult(false, "INVALID_PAYLOAD", "主标签重复、无效或没有候选。", before);
+                if (awakeningRequest is not null)
+                {
+                    awakeningPool = CombatTraitRules.ResolveAwakeningPool(awakeningRequest.MainTagIds ?? []);
+                    if (awakeningPool is null)
+                        return new PlayerCommandResult(false, "INVALID_PAYLOAD", "主标签重复、无效或没有候选。", before);
+                }
+                else if (!CombatTraitRules.AllTraits.ContainsKey(choiceAwakeningRequest!.TraitId))
+                {
+                    return new PlayerCommandResult(false, "INVALID_PAYLOAD", "请选择有效的觉醒特质。", before);
+                }
             }
             if (expectedStateVersion > 0 && (publishedAtReceipt is { } published
                     ? !published.Contains(expectedStateVersion)
@@ -1312,9 +1324,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         break;
                     }
                     case TraitAwakeningCatalog.Command:
+                    case TraitAwakeningCatalog.ChoiceCommand:
                     {
-                        var quantity = awakeningRequest!.Quantity;
-                        var stoneKey = StorageBagOpenRules.AwakeningStoneItemId;
+                        var quantity = awakeningRequest?.Quantity ?? choiceAwakeningRequest!.Quantity;
+                        var stoneKey = isChoiceAwakening
+                            ? StorageBagOpenRules.ChoiceAwakeningStoneItemId
+                            : StorageBagOpenRules.AwakeningStoneItemId;
                         (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
                             playerId, before, dirtySectionsBefore, wallet, notifications, cancellationToken).ConfigureAwait(false);
                         if (ecs.GetDirtySections(playerId).Length > 0
@@ -1337,14 +1352,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (wallet.Get(new AssetKey(stoneKey)) + 1e-9 < quantity)
                             return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "觉醒石数量不足。", before);
 
-                        var candidates = awakeningPool!;
+                        var candidates = awakeningPool ?? [choiceAwakeningRequest!.TraitId];
                         var awakenedList = new List<AwakenedTraitResultDto>(quantity);
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
                             for (var i = 0; i < quantity; i++)
                             {
                                 var (traitId, level, exp, leveledUp, isNew) =
-                                    aggregate.Progression.AwakenTrait(candidates[Random.Shared.Next(candidates.Count)]);
+                                    aggregate.Progression.AwakenTrait(isChoiceAwakening
+                                        ? choiceAwakeningRequest!.TraitId
+                                        : candidates[Random.Shared.Next(candidates.Count)]);
                                 awakenedList.Add(new AwakenedTraitResultDto(traitId, level, exp, leveledUp, isNew));
                             }
                             aggregate.Touch(PlayerSectionKind.Progression);
@@ -1404,7 +1421,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         if (string.IsNullOrWhiteSpace(useItemId) || useQuantityDouble <= 0d)
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "物品或数量无效。", before);
-                        if (string.Equals(useItemId, StorageBagOpenRules.AwakeningStoneItemId.Value, StringComparison.Ordinal))
+                        if (string.Equals(useItemId, StorageBagOpenRules.AwakeningStoneItemId.Value, StringComparison.Ordinal)
+                            || string.Equals(useItemId, StorageBagOpenRules.ChoiceAwakeningStoneItemId.Value, StringComparison.Ordinal))
                             return new PlayerCommandResult(false, TraitAwakeningCatalog.CatalogChanged, "觉醒方式已更新，请刷新后再试。", before);
 
                         before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
@@ -3014,9 +3032,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var hasMonthlyCard = monthlyCards is not null
                             && await monthlyCards.IsActiveAsync(playerId, shopNow, cancellationToken).ConfigureAwait(false);
                         var effectiveDailyLimit = offer.EffectiveDailyLimit(hasMonthlyCard);
+                        var effectiveWeeklyLimit = offer.EffectiveWeeklyLimit();
                         // 限购商品一次买多件必然超配额：提前拒绝，避免走到事务内才靠守卫回滚。
                         if (effectiveDailyLimit is { } dailyLimit && buyQuantity > dailyLimit)
                             return new PlayerCommandResult(false, "SHOP_LIMIT_REACHED", "该商品今日限购已达上限。", before);
+                        if (effectiveWeeklyLimit is { } weeklyLimit && buyQuantity > weeklyLimit)
+                            return new PlayerCommandResult(false, "SHOP_LIMIT_REACHED", "该商品本周限购已达上限。", before);
                         var totalPrice = offer.UnitPrice * buyQuantity;
                         if (!double.IsFinite(totalPrice) || totalPrice <= 0)
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "商品价格无效。", before);
@@ -3043,6 +3064,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var shopClaim = effectiveDailyLimit is { } claimLimit
                             ? new ShopPurchaseClaim(playerId, offer.Id, ShopDailyWindow.DayIndexOf(shopNow), buyQuantity, claimLimit)
                             : null;
+                        var weeklyClaim = effectiveWeeklyLimit is { } weeklyClaimLimit
+                            ? new ShopWeeklyPurchaseClaim(playerId, offer.Id, ShopWeeklyWindow.WeekIndexOf(shopNow), buyQuantity, weeklyClaimLimit)
+                            : null;
                         EconomyTransactionResult shopResult;
                         try
                         {
@@ -3055,12 +3079,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 shopNow,
                                 JsonSerializer.SerializeToUtf8Bytes(new { offerId = offer.Id, itemId = offer.ItemId, unitPrice = offer.UnitPrice, quantity = buyQuantity }),
                                 Receipts: [CreateReceipt(playerId, requestId, command, payloadHash, before.StateVersion)],
-                                ShopPurchase: shopClaim),
+                                ShopPurchase: shopClaim,
+                                ShopWeeklyPurchase: weeklyClaim),
                                 cancellationToken).ConfigureAwait(false);
                         }
                         catch (ShopDailyLimitExceededException)
                         {
                             return new PlayerCommandResult(false, "SHOP_LIMIT_REACHED", "该商品今日限购已达上限。", before);
+                        }
+                        catch (ShopWeeklyLimitExceededException)
+                        {
+                            return new PlayerCommandResult(false, "SHOP_LIMIT_REACHED", "该商品本周限购已达上限。", before);
                         }
                         catch (EconomyInsufficientBalanceException)
                         {
@@ -4817,20 +4846,22 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 throw fenced;
 
             var evidence = await economy.FindCommittedAsync(
-                TraitAwakeningCatalog.CreateTransaction(playerId, requestId), cancellationToken).ConfigureAwait(false);
+                TraitAwakeningCatalog.CreateTransaction(playerId, requestId), cancellationToken).ConfigureAwait(false)
+                ?? await economy.FindCommittedAsync(
+                    TraitAwakeningCatalog.CreateChoiceTransaction(playerId, requestId), cancellationToken).ConfigureAwait(false);
             if (evidence is { Applied: true })
             {
                 confirmed = true;
             }
             else if (_recentRequests.TryGetValue(playerId, out var recent)
                 && recent.Entries.TryGetValue(requestId, out var mem)
-                && mem.Command == TraitAwakeningCatalog.Command)
+                && mem.Command is TraitAwakeningCatalog.Command or TraitAwakeningCatalog.ChoiceCommand)
             {
                 confirmed = true;
             }
             else if (commandReceipts is not null
                 && await commandReceipts.FindAsync(playerId, requestId, cancellationToken).ConfigureAwait(false) is { } receipt
-                && receipt.Command == TraitAwakeningCatalog.Command)
+                && receipt.Command is TraitAwakeningCatalog.Command or TraitAwakeningCatalog.ChoiceCommand)
             {
                 confirmed = true;
             }
@@ -5265,7 +5296,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         "trait.set" => "特质装配已保存。",
         "loadout.preset.apply" => "已应用配装。",
         "loadout.preset.delete" => "已删除配装。",
-        TraitAwakeningCatalog.Command => "觉醒请求已处理。",
+        TraitAwakeningCatalog.Command or TraitAwakeningCatalog.ChoiceCommand => "觉醒请求已处理。",
         "shop.buy" => "购买成功，货物已入储物袋。",
         var c when c.StartsWith("zongmen.", StringComparison.Ordinal) => "宗门操作成功。",
         var c when c.StartsWith("dongfu.", StringComparison.Ordinal) => "洞府操作成功。",
@@ -5814,7 +5845,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         "queue.configure" or "queue.move" or "queue.set_anchor" or "queue.clear" or "queue.auto_use.configure" or
         "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "progression.jindan.choose" or "progression.jindan.condense" or "progression.jindan.select" or "progression.jindan.tribulation" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
-        "item.discard" or "item.sell" or "trait.set" or TraitAwakeningCatalog.Command or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
+        "item.discard" or "item.sell" or "trait.set" or TraitAwakeningCatalog.Command or TraitAwakeningCatalog.ChoiceCommand or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
 
     private async ValueTask<bool> ReloadWalletAfterMarketCommitAsync(Guid playerId)
     {

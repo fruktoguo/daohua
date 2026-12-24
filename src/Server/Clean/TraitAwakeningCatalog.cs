@@ -10,6 +10,8 @@ public static class TraitAwakeningCatalog
 {
     /// <summary>特质觉醒命令与经济事务类型标识。</summary>
     public const string Command = "trait.awaken";
+    /// <summary>自选觉醒命令。</summary>
+    public const string ChoiceCommand = "trait.awaken.choose";
     /// <summary>客户端提交的特质目录版本与服务端不一致时的错误码。</summary>
     public const string CatalogChanged = "AWAKENING_CATALOG_CHANGED";
     /// <summary>觉醒扣费提交结局未知时的错误码（需按原请求幂等查证）。</summary>
@@ -23,6 +25,10 @@ public static class TraitAwakeningCatalog
     /// <summary>消费和只读查询共用同一个玩家级短期幂等键，不写不可变账本。</summary>
     public static EconomyTransactionRequest CreateTransaction(Guid playerId, Guid requestId) =>
         new(requestId, $"trait-awaken:{playerId:D}:{requestId:D}", Command, playerId, [], PersistLedger: false);
+
+    /// <summary>自选觉醒使用独立幂等键，避免与随机觉醒请求互相碰撞。</summary>
+    public static EconomyTransactionRequest CreateChoiceTransaction(Guid playerId, Guid requestId) =>
+        new(requestId, $"trait-awaken-choice:{playerId:D}:{requestId:D}", ChoiceCommand, playerId, [], PersistLedger: false);
 
     private static TraitCatalogDto Create()
     {
@@ -74,5 +80,39 @@ public static class TraitAwakeningCatalog
 
         return quantity is >= 1 and <= CombatTraitRules.MaxAwakeningBatchQuantity && !string.IsNullOrEmpty(revision)
             ? new TraitAwakenRequestDto(quantity, revision, tags) : null;
+    }
+
+    /// <summary>严格读取自选觉醒载荷。</summary>
+    public static TraitAwakenChoiceRequestDto? ReadChoiceRequest(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object) return null;
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var quantity = 0;
+        string? revision = null;
+        string? traitId = null;
+        foreach (var property in payload.EnumerateObject())
+        {
+            if (!keys.Add(property.Name)) return null;
+            switch (property.Name)
+            {
+                case "requestId":
+                    break;
+                case "quantity" when property.Value.ValueKind == JsonValueKind.Number
+                    && property.Value.TryGetInt32(out quantity):
+                    break;
+                case "catalogRevision" when property.Value.ValueKind == JsonValueKind.String:
+                    revision = property.Value.GetString();
+                    break;
+                case "traitId" when property.Value.ValueKind == JsonValueKind.String:
+                    traitId = property.Value.GetString();
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return quantity is >= 1 and <= CombatTraitRules.MaxAwakeningBatchQuantity
+            && !string.IsNullOrWhiteSpace(revision) && !string.IsNullOrWhiteSpace(traitId)
+            ? new TraitAwakenChoiceRequestDto(quantity, revision!, traitId!.Trim()) : null;
     }
 }

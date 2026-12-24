@@ -38,6 +38,7 @@ public sealed class PostgresRetentionRepository(
         TerminalOrders,
         TerminalReservations,
         ShopDailyPurchases,
+        ShopWeeklyPurchases,
         ExpiredPlayerMails,
         ExpiredBroadcastMails,
         TerminalScheduledMails,
@@ -284,6 +285,19 @@ public sealed class PostgresRetentionRepository(
                 WHERE p.player_id = doomed.player_id AND p.offer_id = doomed.offer_id AND p.day_index = doomed.day_index
                 """),
 
+            // 9. 过期系统商店每周限购记录。
+            new(CleanupStepKind.ShopWeeklyPurchases, ledgerBefore, largeBatch, """
+                SELECT player_id, offer_id, week_index
+                FROM economy.shop_weekly_purchases
+                WHERE updated_at < $1
+                ORDER BY updated_at
+                LIMIT $2
+                """, """
+                DELETE FROM economy.shop_weekly_purchases p
+                USING ({0}) doomed
+                WHERE p.player_id = doomed.player_id AND p.offer_id = doomed.offer_id AND p.week_index = doomed.week_index
+                """),
+
             new(CleanupStepKind.ExpiredPlayerMails, now, normalBatch, """
                 SELECT mail_id
                 FROM social.player_mails
@@ -520,6 +534,7 @@ public sealed class PostgresRetentionRepository(
             totals[(int)CleanupStepKind.TerminalOrders],
             totals[(int)CleanupStepKind.TerminalReservations],
             totals[(int)CleanupStepKind.ShopDailyPurchases],
+            totals[(int)CleanupStepKind.ShopWeeklyPurchases],
             totals[(int)CleanupStepKind.StaleRuntimeLeases],
             totals[(int)CleanupStepKind.DeadFlushQueue],
             totals[(int)CleanupStepKind.DeadOutbox],
@@ -539,12 +554,12 @@ public sealed class PostgresRetentionRepository(
 
         if (result.Total > 0)
             logger.LogInformation(
-                "已完成运行与白名单流水清理 outbox={Outbox} deadOutbox={DeadOutbox} deadQueue={DeadQueue} staleLeases={StaleLeases} sessions={Sessions} audit={Audit} compute={Compute} dataProtectionKeys={DataProtectionKeys} settlementClaims={SettlementClaims} accountRiskEvents={AccountRiskEvents} participationInboxes={ParticipationInboxes} transactions={Transactions} transientIdempotency={TransientIdempotency} expiredMails={ExpiredMails} duelLogs={DuelLogs} marketTrades={MarketTrades} terminalOrders={TerminalOrders} terminalReservations={TerminalReservations} shopDailyPurchases={ShopDailyPurchases} stickerTombstones={StickerTombstones} arenaReplays={ArenaReplays}",
+                "已完成运行与白名单流水清理 outbox={Outbox} deadOutbox={DeadOutbox} deadQueue={DeadQueue} staleLeases={StaleLeases} sessions={Sessions} audit={Audit} compute={Compute} dataProtectionKeys={DataProtectionKeys} settlementClaims={SettlementClaims} accountRiskEvents={AccountRiskEvents} participationInboxes={ParticipationInboxes} transactions={Transactions} transientIdempotency={TransientIdempotency} expiredMails={ExpiredMails} duelLogs={DuelLogs} marketTrades={MarketTrades} terminalOrders={TerminalOrders} terminalReservations={TerminalReservations} shopDailyPurchases={ShopDailyPurchases} shopWeeklyPurchases={ShopWeeklyPurchases} stickerTombstones={StickerTombstones} arenaReplays={ArenaReplays}",
                 result.Outbox, result.DeadOutboxRows, result.DeadQueueRows, result.StaleRuntimeLeases,
                 result.Sessions, result.Audit, result.ComputeJobs, result.DataProtectionKeys,
                 result.SettlementClaims, result.AccountRiskEvents, result.ParticipationInboxes, result.EmptyTransactions,
                 result.TransientIdempotency, result.ExpiredMails, result.DuelLogs, result.MarketTrades,
-                result.TerminalOrders, result.TerminalReservations, result.ShopDailyPurchases, result.StickerTombstones, result.ArenaReplays);
+                result.TerminalOrders, result.TerminalReservations, result.ShopDailyPurchases, result.ShopWeeklyPurchases, result.StickerTombstones, result.ArenaReplays);
         return result;
     }
 
@@ -630,6 +645,7 @@ public sealed class PostgresRetentionRepository(
 /// <param name="TerminalOrders">已删除的超期无引用终态挂单行数。</param>
 /// <param name="TerminalReservations">已删除的超期终态冻结记录行数。</param>
 /// <param name="ShopDailyPurchases">已删除的超期系统商店每日限购记录行数。</param>
+/// <param name="ShopWeeklyPurchases">已删除的超期系统商店每周限购记录行数。</param>
 /// <param name="StaleRuntimeLeases">已删除的超期玩家运行时租约行数。</param>
 /// <param name="DeadQueueRows">已删除的超期 section 死信队列行数。</param>
 /// <param name="DeadOutboxRows">已删除的超期 outbox 死信行数。</param>
@@ -652,6 +668,7 @@ public sealed record RetentionResult(
     int TerminalOrders = 0,
     int TerminalReservations = 0,
     int ShopDailyPurchases = 0,
+    int ShopWeeklyPurchases = 0,
     int StaleRuntimeLeases = 0,
     int DeadQueueRows = 0,
     int DeadOutboxRows = 0,
@@ -662,7 +679,7 @@ public sealed record RetentionResult(
     /// <summary>本轮删除总行数。</summary>
     public int Total => Outbox + Sessions + Audit + ComputeJobs + DataProtectionKeys + SettlementClaims
         + AccountRiskEvents + ParticipationInboxes + EmptyTransactions + TransientIdempotency + ExpiredMails
-        + DuelLogs + ArenaReplays + MarketTrades + TerminalOrders + TerminalReservations + ShopDailyPurchases
+        + DuelLogs + ArenaReplays + MarketTrades + TerminalOrders + TerminalReservations + ShopDailyPurchases + ShopWeeklyPurchases
         + StaleRuntimeLeases + DeadQueueRows + DeadOutboxRows + StickerTombstones + GuideAndPrivacyPruned;
 }
 
