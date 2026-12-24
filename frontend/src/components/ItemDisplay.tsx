@@ -1,6 +1,6 @@
 import { consumableCooldown, resolveQiwu, sustainedEffectScale } from '../game/qiwu'
 import { isFabao } from '../game/fabaoAssets'
-import { describeFabao } from '../game/fabaoPreview'
+import { describeFabaoPills } from '../game/fabaoPreview'
 import { memo, type ReactNode, useCallback } from 'react'
 import { calculateRealmInfo, ENHANCE_MAX_LEVEL, getTraitLevelScale } from '../game/combatConstants'
 import {
@@ -538,7 +538,15 @@ export function describeItemEffects(
   if (!definition) return []
   const t = getT()
   if (isFabao(definition.itemId) && definition.level) {
-    return describeFabao(t, definition.itemId, definition.level, options?.enhancementLevel ?? 0)
+    return describeFabaoPills(t, definition.itemId, definition.level, options?.enhancementLevel ?? 0).map(pill => (
+      <PillBonusLabel
+        icon={<StatGlyph glyph={pill.glyph} size={14.5} />}
+        key={pill.key}
+        label={pill.label}
+        tone={pill.tone}
+        value={pill.value}
+      />
+    ))
   }
   const lines: ReactNode[] = []
   const state = useGameStore.getState()
