@@ -493,16 +493,11 @@ public sealed class PostgresAccountRiskRepository(
         IReadOnlyList<ActiveDeviceAccountCandidate> ActiveOthers,
         IReadOnlyList<string> AssociatedAccountNames);
 
-    /// <summary>仅使用受保护的设备标识和桌面端稳定主体，不把同网段或同型号视为同设备。</summary>
-    public string[] GetDeviceHashes(AccountRiskSignals? signals)
-    {
-        var hashes = new List<string>(2);
-        if (!string.IsNullOrWhiteSpace(signals?.DeviceId))
-            hashes.Add(hasher.HashValue(AccountRiskSignalKind.DeviceId, signals.DeviceId.Trim().ToUpperInvariant()));
-        if (signals?.PersonKey is { } key && key.StartsWith("fp:", StringComparison.OrdinalIgnoreCase))
-            hashes.Add(hasher.HashValue(AccountRiskSignalKind.Person, key.Trim().ToUpperInvariant()));
-        return hashes.ToArray();
-    }
+    /// <summary>互踢只认服务端签发的设备标识。浏览器指纹可能跨设备碰撞，不能作为下线依据。</summary>
+    public string[] GetDeviceHashes(AccountRiskSignals? signals) =>
+        string.IsNullOrWhiteSpace(signals?.DeviceId)
+            ? []
+            : [hasher.HashValue(AccountRiskSignalKind.DeviceId, signals.DeviceId.Trim().ToUpperInvariant())];
 
     /// <summary>按账号整体替换归属；不能合并历史摘要，否则换设备后旧设备仍能踢人。</summary>
     public async ValueTask SetActiveDeviceAsync(Guid accountId, string[] hashes, CancellationToken cancellationToken)

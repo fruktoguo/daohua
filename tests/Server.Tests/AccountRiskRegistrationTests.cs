@@ -26,14 +26,18 @@ public sealed class AccountRiskRegistrationTests
         var account = registered.AccountId!.Value;
         var player = registered.PlayerId!.Value;
         var previous = risk.GetDeviceHashes(old);
-        var current = risk.GetDeviceHashes(new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("D")));
+        var current = risk.GetDeviceHashes(old with { DeviceId = Guid.NewGuid().ToString("D") });
         var other = Guid.NewGuid();
         ValueTask<PostgresAccountRiskRepository.ActiveDeviceAccountsSnapshot> Find(string[] hashes) =>
             risk.FindActiveDeviceAccountsAsync(other, hashes, DateTimeOffset.UtcNow, inMemoryActivePlayerIds: [player]);
 
         Assert.Empty((await Find(previous)).ActiveOthers);
-        await risk.SetActiveDeviceAsync(account, previous, default);
-        Assert.Equal(player, Assert.Single((await Find([previous[1]])).ActiveOthers).Account.PlayerId);
+        Assert.Empty(risk.GetDeviceHashes(old with { DeviceId = null }));
+        // 线上已有同时记录设备和指纹的归属，不清库也必须立即消除指纹误踢。
+        var fingerprint = fixture.Hasher.HashValue(AccountRiskSignalKind.Person, old.PersonKey!.ToUpperInvariant());
+        await risk.SetActiveDeviceAsync(account, [Assert.Single(previous), fingerprint], default);
+        Assert.Empty((await Find(current)).ActiveOthers);
+        Assert.Equal(player, Assert.Single((await Find(previous)).ActiveOthers).Account.PlayerId);
         await risk.SetActiveDeviceAsync(account, current, default);
         Assert.False(await risk.MatchesActiveDeviceAsync(player, previous, default));
         Assert.Empty((await Find(previous)).AssociatedAccountNames);

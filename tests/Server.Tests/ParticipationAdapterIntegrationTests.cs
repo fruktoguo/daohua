@@ -1281,8 +1281,9 @@ public sealed class ParticipationAdapterIntegrationTests
             fixture.Adapter, await fixture.CreateSocialRuntimeAsync(), fixture.Clock, NullLogger<DeviceSingleActiveCoordinator>.Instance);
         var owner = fixture.Players[0];
         var friend = fixture.Players[1];
-        var old = new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("D"));
-        var current = new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("D"));
+        // 两台不同设备上报相同浏览器指纹，不能因此互踢。
+        var old = new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("D"), PersonKey: $"fp:{Guid.NewGuid():N}");
+        var current = old with { DeviceId = Guid.NewGuid().ToString("D") };
         async Task Login(Guid player, AccountRiskSignals device) =>
             Assert.Empty(await coordinator.EnforceAsync(player, player, device, risk.CurrentPolicy, default, null));
 
