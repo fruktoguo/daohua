@@ -362,5 +362,214 @@
       "item.guiche-crimson-plume"
     ],
     "level": 28
+  },
+  {
+    "id": "equipment.jindan-04",
+    "name": "逐浪分水刺",
+    "description": "刺身开有分水槽，反握可趁浪隙连出数锋。",
+    "slot": "off-hand",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalAttack": 0.28
+    },
+    "flatStats": {
+      "physicalAttack": 28,
+      "accuracy": 11,
+      "breakPower": 10,
+      "physicalDamageBonusPoints": 6,
+      "basicAttackBonusPoints": 8,
+      "attackSpeedPoints": 6
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-13",
+    "name": "负岳镇海盾",
+    "description": "盾面潮纹回旋，迎头巨浪到此也要分流。",
+    "slot": "off-hand",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalArmor": 0.2,
+      "spellResistance": 0.2
+    },
+    "flatStats": {
+      "maxHitpoints": 37,
+      "damageAbsorptionPoints": 8
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-17",
+    "name": "逆鳞棘盾",
+    "description": "盾缘密布倒刺，来者用力越猛，收手越难。",
+    "slot": "off-hand",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "maxHitpoints": 0.2,
+      "physicalArmor": 0.12,
+      "spellResistance": 0.1
+    },
+    "flatStats": {
+      "maxHitpoints": 19,
+      "physicalArmor": 8,
+      "spellResistance": 8,
+      "damageReflectPoints": 7,
+      "damageAbsorptionPoints": 4,
+      "threatOnTakenPoints": 100
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-21",
+    "name": "沉星海珠",
+    "description": "海珠沉入水底，满天星辰也随之下坠。",
+    "slot": "off-hand",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.28
+    },
+    "flatStats": {
+      "spellAttack": 28,
+      "accuracy": 21,
+      "spellDamageBonusPoints": 8,
+      "skillBonusPoints": 4
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-25",
+    "name": "回潮雷珠",
+    "description": "潮水漫过珠心时，细小电光往复不息。",
+    "slot": "off-hand",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.22,
+      "maxManapoints": 0.06
+    },
+    "flatStats": {
+      "spellAttack": 22,
+      "accuracy": 15,
+      "spellDamageBonusPoints": 6,
+      "skillBonusPoints": 3,
+      "actionSpeedPoints": 6,
+      "cooldownReductionPoints": 4,
+      "maxManapoints": 12
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-32",
+    "name": "引灯琉璃盏",
+    "description": "琉璃盏中一星灯火，映得满船人面生辉。",
+    "slot": "off-hand",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "maxManapoints": 0.09
+    },
+    "flatStats": {
+      "hitpointRegen": 5,
+      "manapointRegen": 6,
+      "healingBonusPoints": 10,
+      "cooldownReductionPoints": 10,
+      "maxManapoints": 24
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-35",
+    "name": "赤篆朱砂囊",
+    "description": "囊口只容一指，探入时总能沾得正好一笔朱砂。",
+    "slot": "off-hand",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.16
+    },
+    "flatStats": {
+      "spellAttack": 16,
+      "accuracy": 9,
+      "criticalChance": 12,
+      "manapointRegen": 6,
+      "talismanDamageBonusPoints": 12,
+      "criticalDamageBonusPoints": 6,
+      "spellDamageBonusPoints": 2,
+      "skillBonusPoints": 1
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-39",
+    "name": "鲸脊镇海盾",
+    "description": "鲸骨玉作脊，浪涛撞上盾面便循原路反卷。",
+    "slot": "off-hand",
+    "tier": 5,
+    "quality": 5,
+    "baseStatRatios": {
+      "physicalArmor": 0.26,
+      "spellResistance": 0.26
+    },
+    "flatStats": {
+      "maxHitpoints": 39,
+      "damageAbsorptionPoints": 8,
+      "damageReflectPoints": 4
+    },
+    "level": 42,
+    "enhanceProtectionItems": [
+      "item.jinggu-yu"
+    ]
+  },
+  {
+    "id": "equipment.jindan-42",
+    "name": "丹羽两仪囊",
+    "description": "祭日朱砂分藏阴阳两格，一面书符，一面布阵。",
+    "slot": "off-hand",
+    "tier": 5,
+    "quality": 5,
+    "baseStatRatios": {
+      "spellAttack": 0.18
+    },
+    "flatStats": {
+      "spellAttack": 18,
+      "accuracy": 13,
+      "criticalChance": 14,
+      "manapointRegen": 7,
+      "talismanDamageBonusPoints": 12,
+      "criticalDamageBonusPoints": 6,
+      "spellDamageBonusPoints": 2,
+      "skillBonusPoints": 1,
+      "formationDamageBonusPoints": 10
+    },
+    "level": 42,
+    "enhanceProtectionItems": [
+      "item.jiri-zhusha"
+    ]
+  },
+  {
+    "id": "equipment.jindan-43",
+    "name": "悬海归墟珠",
+    "description": "【归潮】主动功法实扣灵力后，若剩余灵力不高于30%，返还本次实耗的20%，最多返还灵力上限的5%。冷却10秒。",
+    "slot": "off-hand",
+    "tier": 6,
+    "quality": 6,
+    "baseStatRatios": {
+      "spellAttack": 0.36
+    },
+    "flatStats": {
+      "spellAttack": 36,
+      "accuracy": 22,
+      "manapointRegen": 4,
+      "spellDamageBonusPoints": 8,
+      "skillBonusPoints": 4
+    },
+    "level": 42,
+    "enhanceProtectionItems": [
+      "item.daohaizhutai"
+    ]
   }
 ]

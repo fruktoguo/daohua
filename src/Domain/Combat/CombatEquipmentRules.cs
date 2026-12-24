@@ -21,8 +21,12 @@ public enum EquipmentPassives : byte
     QingmingJianyi = 1 << 3,
     /// <summary>苍梧天枢杖 ·【玄枢衍法】：每次完成主动术法神通施放后叠加 1 层天枢（上限 10 层，每层 +5% 技能增幅）。</summary>
     XuanshuYanfa = 1 << 4,
+    /// <summary>悬海归墟珠 · 归潮。</summary>
+    Guichao = 1 << 5,
+    /// <summary>不夜衔灯戒 · 明灭。</summary>
+    Mingmie = 1 << 6,
     /// <summary>全部合法标记位掩码。</summary>
-    AllMask = Elei | Jianjue | Xingyun | QingmingJianyi | XuanshuYanfa
+    AllMask = Elei | Jianjue | Xingyun | QingmingJianyi | XuanshuYanfa | Guichao | Mingmie
 }
 
 /// <summary>追忆副本专属核心装备被动常量与解析规则（总纲 §4.3.1 / §30.6）。</summary>
@@ -38,6 +42,12 @@ public static class CombatEquipmentRules
     public const string WuyinSpiritSwordId = "equipment.wuyin-spirit-sword";
     /// <summary>苍梧天枢杖（玄枢衍法）。</summary>
     public const string CangwuTianshuStaffId = "equipment.cangwu-tianshu-staff";
+    public const string XuanhaiGuixuPearlId = "equipment.jindan-43";
+    public const string BuyeXiandengRingId = "equipment.jindan-44";
+    internal const string GuichaoCooldownId = "equipment.guichao-cooldown";
+    internal const string GuichaoId = "equipment.guichao";
+    internal const string MingmieId = "equipment.mingmie";
+    internal const int MingmieMaxStacks = 3;
 
     /// <summary>金背撼岳甲受击叠层状态「坚决」标识。</summary>
     public const string JianjueBuffId = "buff.jianjue";
@@ -99,6 +109,8 @@ public static class CombatEquipmentRules
         StarfallCrownId => EquipmentPassives.Xingyun,
         WuyinSpiritSwordId => EquipmentPassives.QingmingJianyi,
         CangwuTianshuStaffId => EquipmentPassives.XuanshuYanfa,
+        XuanhaiGuixuPearlId => EquipmentPassives.Guichao,
+        BuyeXiandengRingId => EquipmentPassives.Mingmie,
         _ => EquipmentPassives.None
     };
 }

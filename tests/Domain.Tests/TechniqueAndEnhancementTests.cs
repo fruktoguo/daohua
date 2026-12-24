@@ -173,6 +173,8 @@ public sealed class TechniqueAndEnhancementTests
             "item.xuanyu-beast-core",
             "item.zixiao-thunder-crystal",
             "item.taigu-xuan-heart",
+            "item.daohaizhutai",
+            "item.buxidengxin",
         ];
         foreach (var id in rareMaterials)
         {

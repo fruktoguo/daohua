@@ -240,7 +240,20 @@ public sealed class DungeonRulesTests
             // 保底和现世奖励之外，每座副本另有独立的法宝主材，不要求先打现世。
             Assert.Contains(dungeon.ClearLootTable, e => e.Kind == "guaranteed" && e.MinDifficulty == 0);
             Assert.Contains(dungeon.ClearLootTable, e => e.Kind == "rare" && e.MinDifficulty == 3);
-            var material = Assert.Single(dungeon.ClearLootTable, e => e.Kind == "rare" && e.MinDifficulty == 0);
+            var forgingId = id switch
+            {
+                "dungeon.xuanhai-yingong" => "item.daohaizhutai",
+                "dungeon.buye-wangting" => "item.buxidengxin",
+                _ => null
+            };
+            var independent = dungeon.ClearLootTable.Where(e => e.Kind == "rare" && e.MinDifficulty == 0).ToArray();
+            if (forgingId is not null)
+            {
+                var forging = Assert.Single(independent, e => e.ItemId.Value == forgingId);
+                Assert.Equal(0.1, forging.DropChance);
+                Assert.True(catalog.Items[forging.ItemId].IsTradable);
+            }
+            var material = Assert.Single(independent, e => e.ItemId.Value != forgingId);
             Assert.True(material.DropChance is > 0 and < 1);
             Assert.True(catalog.Items[material.ItemId].IsTradable);
             Assert.True(rareMaterials.Add(material.ItemId));

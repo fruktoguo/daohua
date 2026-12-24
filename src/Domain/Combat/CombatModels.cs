@@ -369,6 +369,11 @@ public sealed class CombatantState
         // 每场战斗开始时全体单位基础威胁重置为常量值（总纲 §7.8.1）。
         Threat = BaseThreat;
         Skills = skills ?? [];
+        // 零层保留本波入场资格。恢复时由战内快照整体替换，刷新面板不能凭空取得资格。
+        if (!IsSummon && (stats.EquipmentPassives & EquipmentPassives.Guichao) != 0)
+            SetBuff(new(CombatEquipmentRules.GuichaoId, CombatTraitRules.BattleLifetimeSeconds, 0, "归潮", true));
+        if (!IsSummon && (stats.EquipmentPassives & EquipmentPassives.Mingmie) != 0)
+            SetBuff(new(CombatEquipmentRules.MingmieId, CombatTraitRules.BattleLifetimeSeconds, 0, "明灭", true));
     }
 
     /// <summary>单位进入战斗的基础威胁值：每场战斗开始时重置为该值（总纲 §7.8.1）。</summary>
@@ -424,7 +429,26 @@ public sealed class CombatantState
     /// <summary>战外 Buff 层数视图：由宿主注入（如玩家持久 Buff）；怪物与斗法镜像不注入，恒为 0。</summary>
     internal Func<string?, double>? ExternalBuffStacks { get; set; }
     /// <summary>当前剩余气血值</summary>
-    public double Hitpoints { get; internal set; }
+    public double Hitpoints
+    {
+        get;
+        internal set
+        {
+            field = value;
+            if (!IsAlive && (Stats.EquipmentPassives & EquipmentPassives.Mingmie) != 0) ClearMingmie();
+        }
+    }
+
+    /// <summary>死亡、卸下与出手消费只熄灯，不取消入场资格。</summary>
+    internal void ClearMingmie()
+    {
+        foreach (var buff in _buffs)
+            if (buff.BuffId == CombatEquipmentRules.MingmieId && buff.Stacks > 0)
+            {
+                SetBuff(buff with { Stacks = 0 });
+                return;
+            }
+    }
     /// <summary>当前剩余灵力值</summary>
     public double Manapoints { get; internal set; }
     // 金丹与法宝按参战单位独立结算；吞日记录起手实付，不能在命中时按余额重算。
@@ -844,6 +868,7 @@ public sealed class CombatantState
         if (!double.IsFinite(Hitpoints) || Hitpoints < 0 || !double.IsFinite(Manapoints) || Manapoints < 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "当前战斗单位的气血或灵力无效。");
         Stats = stats with { Traits = TraitState.Ids, TraitLevels = TraitState.Levels };
+        if ((stats.EquipmentPassives & EquipmentPassives.Mingmie) == 0) ClearMingmie();
         Hitpoints = Math.Min(Hitpoints, stats.MaxHitpoints);
         Manapoints = Math.Min(Manapoints, stats.MaxManapoints);
         // 面板是折叠缓存的一部分：换面板后聚合面板必须重建，并重算基于已损气血派生的层数。
@@ -1981,6 +2006,7 @@ public sealed class CombatEncounterState
         state.RespawnWaitingUntilSeconds = snapshot.RespawnWaitingUntilSeconds ?? double.PositiveInfinity;
         // 战内 Buff 随快照恢复：过期时刻是战斗时钟值，恢复后按原时刻到期，事件序列不漂移。
         state.ReplaceBuffs(snapshot.Buffs);
+        if (!state.IsAlive || (state.Stats.EquipmentPassives & EquipmentPassives.Mingmie) == 0) state.ClearMingmie();
         state.RestoreTraits(snapshot.Traits);
     }
 }

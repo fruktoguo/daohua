@@ -23,7 +23,7 @@ internal static class CombatDamageSettlement
         CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false,
         bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0,
         bool isDirectHit = true, bool accumulateXueji = true, bool isHealthCost = false, ArenaEventDetail? arena = null,
-        bool elemental = true)
+        bool elemental = true, bool basicHit = false)
     {
         // 进入伤害裁决即是攻击；同刻目标先行倒地、未命中或零伤也要区别于纯增益和治疗。
         if (arena is not null) arena.HpLost = arena.ShieldAbsorbed = 0;
@@ -38,7 +38,7 @@ internal static class CombatDamageSettlement
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
-                rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost, arena, elemental);
+                rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost, arena, elemental, basicHit);
             return (deferred.Damage, deferred.Actual);
         }
         CombatantState? dan = null;
@@ -86,6 +86,7 @@ internal static class CombatDamageSettlement
         var before = target.Hitpoints;
         target.Hitpoints = Math.Max(0, before - hpDamage);
         var actual = before - target.Hitpoints;
+        if (basicHit && actual > 0) CombatEquipmentReactions.LightMingmie(attacker);
         // 转嫁段只派发一次命中。丹体扣血不进护盾、吸血、反伤或新的命中链。
         if (dan is not null) dan.Hitpoints = Math.Max(0, dan.Hitpoints - actual);
         ArenaBattle.Record(encounter, attacker, target, actual, shieldAbsorbed, arena);

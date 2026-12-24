@@ -199,7 +199,7 @@ public sealed class PlayerAttributeMultiplierTests
             Assert.Equal(spellBonus * 0.5, skillBonusProp.GetDouble(), precision: 9);
             checkedCount++;
         }
-        Assert.Equal(32, checkedCount);
+        Assert.Equal(49, checkedCount); // 原有 32 件，金丹追加 17 件术伤装备。
     }
 
     [Fact]

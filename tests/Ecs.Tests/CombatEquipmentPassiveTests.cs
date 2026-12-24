@@ -13,7 +13,7 @@ using YuoCore.Runtime;
 
 namespace Ecs.Tests;
 
-/// <summary>追忆副本核心装备品阶预算与四大专属机制被动回归测试。</summary>
+/// <summary>追忆副本核心装备品阶预算与专属机制被动回归测试。</summary>
 [Collection("ECS telemetry")]
 public sealed class CombatEquipmentPassiveTests
 {
@@ -49,14 +49,16 @@ public sealed class CombatEquipmentPassiveTests
             "追忆测试者",
             DateTimeOffset.UnixEpoch,
             catalog.Fingerprint);
-        player.Progression.RealmLevel = 30;
+        player.Progression.RealmLevel = 42;
         foreach (var eqId in new[]
         {
             CombatEquipmentRules.ChanghuPendantId,
             CombatEquipmentRules.GoldenApeCloakId,
             CombatEquipmentRules.StarfallCrownId,
             CombatEquipmentRules.WuyinSpiritSwordId,
-            CombatEquipmentRules.CangwuTianshuStaffId
+            CombatEquipmentRules.CangwuTianshuStaffId,
+            CombatEquipmentRules.XuanhaiGuixuPearlId,
+            CombatEquipmentRules.BuyeXiandengRingId
         })
         {
             player.Loadout.EquippedItemIds.Add(new ItemId(eqId));
@@ -69,6 +71,154 @@ public sealed class CombatEquipmentPassiveTests
         Assert.Contains(CombatEquipmentRules.JianjueBuffId, catalog.TriggerBuffIds);
         Assert.Contains(CombatEquipmentRules.CantianJueyiBuffId, catalog.TriggerBuffIds);
         Assert.Contains(CombatEquipmentRules.TianshuBuffId, catalog.TriggerBuffIds);
+    }
+
+    private static CombatantStats JindanStats()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(new PlayerId(Guid.NewGuid()), new AccountId(Guid.NewGuid()),
+            "追忆双器", DateTimeOffset.UnixEpoch, catalog.Fingerprint);
+        player.Progression.RealmLevel = 42;
+        foreach (var item in new[] { "equipment.jindan-43", "equipment.jindan-44" })
+        {
+            Assert.True(catalog.RawEquipments.ContainsKey(item));
+            player.Loadout.EquippedItemIds.Add(new ItemId(item));
+            player.Loadout.Equipment.Add(new PlayerEquipmentSlot(item, 10));
+        }
+        var flags = PlayerAttributeResolver.Resolve(player, catalog).ToCombatant(0).EquipmentPassives;
+        Assert.Equal(EquipmentPassives.Guichao | EquipmentPassives.Mingmie, flags);
+        return Stats(interval: 1) with { EquipmentPassives = flags, MaxManapoints = 1000 };
+    }
+
+    [Theory]
+    [InlineData(650, 300, 350)]
+    [InlineData(651, 201, 201)]
+    public async Task Guichao_UsesPaymentThresholdAndChannelCompletionAcrossRestore(double initial, double remaining, double expected)
+    {
+        var skill = JsonSerializer.SerializeToElement(new { id = "ability.test-guichao", category = "spell",
+            targetType = "self", effectType = "heal", flatHealing = 10, castMilliseconds = 1000, cooldownMilliseconds = 30000,
+            manaCost = 350, channel = new { ticks = 2, buffId = "buff.test-channel", name = "引导" } });
+        var player = new CombatantTemplate(JindanStats(), [new SkillSlot(skill, Triggers: [])]);
+        var enemy = new CombatantTemplate(Stats());
+        var battle = CombatEncounterState.Create("guichao", 17, player, [enemy]);
+        battle.Player.Manapoints = initial;
+        await InWorld(battle, host =>
+        {
+            CombatEventAdvanceSystem.StartPve(host);
+            Assert.Equal(initial - 350, battle.Player.Manapoints);
+            battle.Player.Manapoints = remaining; // 吟唱期间另有灵力变化，不重判门槛。
+            return Advance(host, 1.1);
+        });
+        Assert.Equal(remaining, battle.Player.Manapoints);
+        var restored = CombatEncounterState.Restore("guichao", 17, player, CombatEncounterState.Snapshot(battle.Player),
+            [enemy], [CombatEncounterState.Snapshot(battle.Enemies[0])], battle.ElapsedSeconds, battle.Outcome, battle.Sequence);
+        var direct = await InWorld(battle, host => Advance(host, 2));
+        var resumed = CombatEventAdvanceSystem.AdvanceTo(restored, 2);
+        Assert.Equal(direct.Events, resumed.Events);
+        Assert.Equal(expected, restored.Player.Manapoints);
+        var carry = PlayerCombatBuffState.FromCombatant(restored.Player, 2);
+        Assert.True(AttackConversionRules.WithoutConversion(carry).IsEmpty);
+        if (expected == remaining) { Assert.True(carry.IsEmpty); return; }
+        Assert.False(FabaoCombat.DispelOne(restored.Player));
+        var next = new CombatantState("player", player.Stats);
+        AttackConversionRules.ConversionCarry(carry)!.ApplyTo(next, 0);
+        next.Manapoints = 100;
+        CombatEquipmentReactions.MarkGuichao(next, 50);
+        CombatEquipmentReactions.CompleteGuichao(next, 50, 9.99);
+        Assert.Equal(100, next.Manapoints);
+        CombatEquipmentReactions.MarkGuichao(next, 50);
+        CombatEquipmentReactions.CompleteGuichao(next, 50, 10);
+        Assert.Equal(110, next.Manapoints);
+    }
+
+    [Theory]
+    [InlineData("targetEnemy", 2)]
+    [InlineData("allEnemies", 1)]
+    public async Task Mingmie_OnlyHpLossLightsAndOnlyFirstStrikeSpends(string targetType, int hitCount)
+    {
+        var skill = JsonSerializer.SerializeToElement(new { id = "ability.test-mingmie", category = "martial",
+            damageRatio = 1, targetType, hitCount, castMilliseconds = 1000, cooldownMilliseconds = 30000 });
+        var player = new CombatantTemplate(JindanStats(), [new SkillSlot(skill, Triggers: [])]);
+        var enemy = new CombatantTemplate(Stats());
+        var battle = CombatEncounterState.Create("mingmie", 21, player, [enemy, enemy]);
+        battle.Player.SkillCooldownUntil = [4];
+        foreach (var foe in battle.Enemies) foe.Shield = 1000;
+        await InWorld(battle, host =>
+        {
+            CombatEventAdvanceSystem.StartPve(host);
+            Advance(host, 1);
+            Assert.Equal(0, battle.Player.BuffStacks(CombatEquipmentRules.MingmieId));
+            foreach (var foe in battle.Enemies) foe.Shield = 0;
+            return Advance(host, 4);
+        });
+        Assert.Equal(3, battle.Player.BuffStacks(CombatEquipmentRules.MingmieId));
+        Assert.True(PlayerCombatBuffState.FromCombatant(battle.Player, 4).IsEmpty);
+        var restored = CombatEncounterState.Restore("mingmie", 21, player, CombatEncounterState.Snapshot(battle.Player),
+            [enemy, enemy], battle.Enemies.Select(CombatEncounterState.Snapshot).ToArray(), 4, battle.Outcome, battle.Sequence);
+        var hits = (await InWorld(restored, host => Advance(host, 5))).Events;
+        Assert.Equal(2, hits.Count);
+        Assert.Equal(CombatResistanceTestMath.Damage(118, 0), hits[0].Damage, 6);
+        Assert.Equal(CombatResistanceTestMath.Damage(100, 0), hits[1].Damage, 6);
+        Assert.Equal(0, restored.Player.BuffStacks(CombatEquipmentRules.MingmieId));
+        var hpBefore = battle.Enemies.Select(foe => foe.Hitpoints).ToArray();
+        foreach (var foe in battle.Enemies)
+        {
+            if (hitCount > 1) foe.RefreshStats(foe.Stats with { Evasion = 1_000_000_000 });
+            else foe.Shield = 1000;
+        }
+        var blocked = await InWorld(battle, host => Advance(host, 5));
+        Assert.Equal(2, blocked.Events.Count);
+        Assert.All(blocked.Events, hit => Assert.Equal(hitCount == 1, hit.Hit));
+        Assert.Equal(hpBefore, battle.Enemies.Select(foe => foe.Hitpoints));
+        Assert.Equal(0, battle.Player.BuffStacks(CombatEquipmentRules.MingmieId));
+    }
+
+    [Fact]
+    public void Guichao_TunriUsesItsOwnPaymentInSymmetricWaveAndDoesNotChargeJindan()
+    {
+        var skill = GameDataCatalog.LoadEmbedded().Abilities["ability.tunri"];
+        var caster = new CombatantTemplate(JindanStats(), [new SkillSlot(skill, Triggers: [])]);
+        var battle = CombatEncounterState.CreateSymmetric("guichao-tunri", 33, [caster], [caster]);
+        foreach (var unit in new[] { battle.SideA[0], battle.SideB[0] })
+        {
+            unit.Manapoints = 400;
+            unit.MaxJindanMana = 1000;
+        }
+        CombatActSystem.DecideInitialActions(battle);
+        Assert.Equal(120, battle.SideA[0].TunriMana);
+        battle.SideA[0].Manapoints -= 80;
+        battle.SideB[0].Manapoints = 1000;
+        CombatEventAdvanceSystem.AdvanceTo(battle, battle.SideA[0].NextAttackAtSeconds);
+        Assert.Equal(224, battle.SideA[0].Manapoints, 6);
+        Assert.Equal(0, battle.SideA[0].JindanMana);
+        Assert.Equal(1, battle.SideA[0].BuffStacks(CombatEquipmentRules.GuichaoCooldownId));
+        Assert.Equal(0, battle.SideB[0].BuffStacks(CombatEquipmentRules.GuichaoCooldownId));
+    }
+
+    [Fact]
+    public void Mingmie_InterruptionPreservesLampsButDeathAndUnequipClearThem()
+    {
+        var stats = JindanStats();
+        var skill = GameDataCatalog.LoadEmbedded().Abilities["ability.tunri"];
+        var caster = new CombatantTemplate(stats, [new SkillSlot(skill, Triggers: [])]);
+        var battle = CombatEncounterState.Create("mingmie-stun", 40, caster, [new(Stats())]);
+        var unit = battle.Player;
+        unit.Manapoints = 400;
+        unit.SkillCooldownUntil = [3];
+        CombatActSystem.DecideInitialActions(battle);
+        CombatEventAdvanceSystem.AdvanceTo(battle, 3);
+        Assert.Equal(3, unit.BuffStacks(CombatEquipmentRules.MingmieId));
+        FabaoCombat.Stun(battle, unit, 1);
+        Assert.Equal(3, unit.BuffStacks(CombatEquipmentRules.MingmieId));
+        Assert.Equal(280, unit.Manapoints);
+        Assert.Equal(0, unit.BuffStacks(CombatEquipmentRules.GuichaoId));
+        unit.RefreshStats(stats with { EquipmentPassives = EquipmentPassives.None });
+        unit.RefreshStats(stats);
+        Assert.Equal(0, unit.BuffStacks(CombatEquipmentRules.MingmieId));
+        CombatEquipmentReactions.LightMingmie(unit);
+        Assert.Equal(1, unit.BuffStacks(CombatEquipmentRules.MingmieId));
+        CombatDamageSettlement.Apply(battle, battle.Enemies[0], unit, unit.Hitpoints);
+        Assert.Equal(0, unit.BuffStacks(CombatEquipmentRules.MingmieId));
     }
 
     [Fact]

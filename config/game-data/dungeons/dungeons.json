@@ -313,6 +313,14 @@
         "maxQuantity": 1,
         "dropChance": 0.1,
         "minDifficulty": 0
+      },
+      {
+        "itemId": "item.daohaizhutai",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
       }
     ],
     "affixes": []
@@ -361,6 +369,14 @@
       },
       {
         "itemId": "item.changming-yaosui",
+        "kind": "rare",
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "dropChance": 0.1,
+        "minDifficulty": 0
+      },
+      {
+        "itemId": "item.buxidengxin",
         "kind": "rare",
         "minQuantity": 1,
         "maxQuantity": 1,

@@ -204,11 +204,12 @@ internal static class CombatTraitReactions
             {
                 var unit = units[i];
                 CombatQingtianRules.ClearStacks(enc, unit);
+                if ((unit.Stats.EquipmentPassives & EquipmentPassives.Mingmie) != 0) unit.ClearMingmie();
                 if (enc.IsSymmetric)
                     for (var j = unit.Buffs.Count - 1; j >= 0; j--)
                     {
                         var id = unit.Buffs[j].BuffId;
-                        if (AttackConversionRules.IsConversionBuff(id))
+                        if (AttackConversionRules.IsConversionBuff(id) || id == CombatEquipmentRules.GuichaoCooldownId)
                             CombatBuffTags.Commit(enc, new(CombatBuffWriteKind.Remove, unit, id));
                     }
                 var remainingShield = unit.Shield;

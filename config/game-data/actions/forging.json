@@ -4342,5 +4342,1257 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "forge.jindan-01",
+    "name": "逐浪剑",
+    "description": "锻造逐浪剑。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.jiying-sword": 2,
+      "item.xuanyu-essence": 7,
+      "item.chixiao-feather": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-01",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-02",
+    "name": "逐浪短褐",
+    "description": "锻造逐浪短褐。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.jiying-armor": 2,
+      "item.cangwu-brocade": 7,
+      "item.chixiao-feather": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-02",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-03",
+    "name": "逐浪束发带",
+    "description": "锻造逐浪束发带。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.jiying-scarf": 2,
+      "item.cangwu-brocade": 5,
+      "item.ye-qingtong": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-03",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-04",
+    "name": "逐浪分水刺",
+    "description": "锻造逐浪分水刺。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.jiying-dagger": 2,
+      "item.cangwu-brocade": 5,
+      "item.chenxing-jingsha": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-04",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-05",
+    "name": "断潮重剑",
+    "description": "锻造断潮重剑。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.qingming-greatsword": 2,
+      "item.xuanyu-essence": 7,
+      "item.chixiao-feather": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-05",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-06",
+    "name": "断潮战袍",
+    "description": "锻造断潮战袍。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.qingming-robe": 2,
+      "item.cangwu-brocade": 7,
+      "item.chixiao-feather": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-06",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-07",
+    "name": "断潮金冠",
+    "description": "锻造断潮金冠。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.qingming-crown": 2,
+      "item.xuanyu-essence": 5,
+      "item.ye-qingtong": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-07",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-08",
+    "name": "断潮缚腿",
+    "description": "锻造断潮缚腿。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.qingming-pants": 2,
+      "item.cangwu-brocade": 5,
+      "item.rirong-cao": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-08",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-09",
+    "name": "听涛戒",
+    "description": "锻造听涛戒。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.hupo-ring": 2,
+      "item.xuanyu-essence": 5,
+      "item.dengxin-teng": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-09",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-10",
+    "name": "负岳斩鲸刀",
+    "description": "锻造负岳斩鲸刀。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.zhenyue-blade": 2,
+      "item.xuanyu-essence": 7,
+      "item.xuanjia-shell": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-10",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-11",
+    "name": "负岳鲸骨铠",
+    "description": "锻造负岳鲸骨铠。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.zhenyue-armor": 2,
+      "item.xuanyu-essence": 7,
+      "item.xuanjia-shell": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-11",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-12",
+    "name": "负岳覆额盔",
+    "description": "锻造负岳覆额盔。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.zhenyue-helmet": 2,
+      "item.xuanyu-essence": 5,
+      "item.ye-qingtong": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-12",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-13",
+    "name": "负岳镇海盾",
+    "description": "锻造负岳镇海盾。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.xuantie-buckler": 2,
+      "item.xuanyu-essence": 5,
+      "item.chaowen-jia": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-13",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-14",
+    "name": "逆鳞环首刀",
+    "description": "锻造逆鳞环首刀。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.xuanji-blade": 2,
+      "item.xuanyu-essence": 7,
+      "item.xuanjia-shell": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-14",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-15",
+    "name": "逆鳞镜铠",
+    "description": "锻造逆鳞镜铠。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.xuanji-armor": 2,
+      "item.xuanyu-essence": 7,
+      "item.xuanjia-shell": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-15",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-16",
+    "name": "逆鳞护胫",
+    "description": "锻造逆鳞护胫。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.xuanji-greaves": 2,
+      "item.xuanyu-essence": 5,
+      "item.rirong-cao": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-16",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-17",
+    "name": "逆鳞棘盾",
+    "description": "锻造逆鳞棘盾。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.xuanji-shield": 2,
+      "item.xuanyu-essence": 5,
+      "item.chaowen-jia": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-17",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-18",
+    "name": "沉星照海杖",
+    "description": "锻造沉星照海杖。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.taiqing-staff": 2,
+      "item.xuanyu-essence": 7,
+      "item.chixiao-feather": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-18",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-19",
+    "name": "沉星墨羽袍",
+    "description": "锻造沉星墨羽袍。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.taiqing-robe": 2,
+      "item.cangwu-brocade": 7,
+      "item.chixiao-feather": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-19",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-20",
+    "name": "沉星月冠",
+    "description": "锻造沉星月冠。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.taiqing-crown": 2,
+      "item.cangwu-brocade": 5,
+      "item.ye-qingtong": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-20",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-21",
+    "name": "沉星海珠",
+    "description": "锻造沉星海珠。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.xuanling-bead": 2,
+      "item.cangwu-brocade": 5,
+      "item.chenxing-jingsha": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-21",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-22",
+    "name": "回潮引雷杖",
+    "description": "锻造回潮引雷杖。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.lingxiao-staff": 2,
+      "item.xuanyu-essence": 7,
+      "item.chixiao-feather": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-22",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-23",
+    "name": "回潮云纹袍",
+    "description": "锻造回潮云纹袍。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.lingxiao-robe": 2,
+      "item.cangwu-brocade": 7,
+      "item.chixiao-feather": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-23",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-24",
+    "name": "回潮水云裳",
+    "description": "锻造回潮水云裳。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.lingxiao-skirt": 2,
+      "item.cangwu-brocade": 5,
+      "item.rirong-cao": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-24",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-25",
+    "name": "回潮雷珠",
+    "description": "锻造回潮雷珠。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.lingxiao-bead": 2,
+      "item.cangwu-brocade": 5,
+      "item.chenxing-jingsha": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-25",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-26",
+    "name": "照夜凝神佩",
+    "description": "锻造照夜凝神佩。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.taiqing-pendant": 2,
+      "item.xuanyu-essence": 5,
+      "item.dengxin-teng": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-26",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-27",
+    "name": "鲸歌冰弦琴",
+    "description": "锻造鲸歌冰弦琴。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.jinglian-zither": 2,
+      "item.xuanyu-essence": 7,
+      "item.ruin-seal": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-27",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-28",
+    "name": "鲸歌素纱衣",
+    "description": "锻造鲸歌素纱衣。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.jinglian-robe": 2,
+      "item.cangwu-brocade": 7,
+      "item.ruin-seal": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-28",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-29",
+    "name": "鲸歌泪玉",
+    "description": "锻造鲸歌泪玉。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.jinglian-pendant": 2,
+      "item.xuanyu-essence": 5,
+      "item.dengxin-teng": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-29",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-30",
+    "name": "引灯七弦琴",
+    "description": "锻造引灯七弦琴。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.liuguang-zither": 2,
+      "item.xuanyu-essence": 7,
+      "item.ruin-seal": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-30",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-31",
+    "name": "引灯长袖衣",
+    "description": "锻造引灯长袖衣。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.liuguang-robe": 2,
+      "item.cangwu-brocade": 7,
+      "item.ruin-seal": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-31",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-32",
+    "name": "引灯琉璃盏",
+    "description": "锻造引灯琉璃盏。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.biyu-censer": 2,
+      "item.cangwu-brocade": 5,
+      "item.huohuan-sha": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-32",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-33",
+    "name": "赤篆点睛笔",
+    "description": "锻造赤篆点睛笔。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.xuanzhuan-brush": 2,
+      "item.xuanyu-essence": 7,
+      "item.ruin-seal": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-33",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-34",
+    "name": "赤篆百符衣",
+    "description": "锻造赤篆百符衣。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.xuanzhuan-robe": 2,
+      "item.cangwu-brocade": 7,
+      "item.ruin-seal": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-34",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-35",
+    "name": "赤篆朱砂囊",
+    "description": "锻造赤篆朱砂囊。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.xuanzhuan-pouch": 2,
+      "item.cangwu-brocade": 5,
+      "item.huohuan-sha": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-35",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-36",
+    "name": "封海定星盘",
+    "description": "锻造封海定星盘。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.bagua-disk": 2,
+      "item.xuanyu-essence": 7,
+      "item.ruin-seal": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-36",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-37",
+    "name": "封海八门袍",
+    "description": "锻造封海八门袍。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 32,
+    "inputs": {
+      "equipment.qimen-robe": 2,
+      "item.cangwu-brocade": 7,
+      "item.ruin-seal": 3,
+      "item.chaowen-jia": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-37",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-38",
+    "name": "封海阵玉",
+    "description": "锻造封海阵玉。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.qimen-pendant": 2,
+      "item.xuanyu-essence": 5,
+      "item.dengxin-teng": 10
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-38",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-39",
+    "name": "鲸脊镇海盾",
+    "description": "锻造鲸脊镇海盾。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 45,
+    "inputs": {
+      "item.jinggu-yu": 1,
+      "equipment.jindan-13": 2,
+      "item.chaowen-jia": 30
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-39",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-40",
+    "name": "鲛泪同心佩",
+    "description": "锻造鲛泪同心佩。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 45,
+    "inputs": {
+      "item.jiaolei-zhu": 5,
+      "equipment.jindan-29": 2,
+      "item.chenxing-jingsha": 30
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-40",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-41",
+    "name": "窃影夜行巾",
+    "description": "锻造窃影夜行巾。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 45,
+    "inputs": {
+      "item.wuying-wei": 1,
+      "equipment.jindan-03": 2,
+      "item.wuying-tai": 30
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-41",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-42",
+    "name": "丹羽两仪囊",
+    "description": "锻造丹羽两仪囊。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 45,
+    "inputs": {
+      "item.jiri-zhusha": 5,
+      "equipment.jindan-35": 2,
+      "item.rijing-sha": 30
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-42",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-43",
+    "name": "悬海归墟珠",
+    "description": "锻造悬海归墟珠。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.daohaizhutai": 10,
+      "equipment.jindan-21": 2,
+      "item.zhenhai-xuantie": 30
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-43",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jindan-44",
+    "name": "不夜衔灯戒",
+    "description": "锻造不夜衔灯戒。",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 42,
+    "durationSeconds": 60,
+    "inputs": {
+      "item.buxidengxin": 10,
+      "equipment.jindan-09": 2,
+      "item.fusang-zhi": 30
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jindan-44",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

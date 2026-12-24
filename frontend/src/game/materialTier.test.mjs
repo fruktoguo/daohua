@@ -39,7 +39,9 @@ const rareEquipmentIds = new Set([
   'equipment.cangwu-tianshu-staff',
   'equipment.black-croc-shield',
   'equipment.guiche-crimson-fan',
-  'equipment.dragon-pearl-pendant'
+  'equipment.dragon-pearl-pendant',
+  'equipment.jindan-39', 'equipment.jindan-40', 'equipment.jindan-41',
+  'equipment.jindan-42', 'equipment.jindan-43', 'equipment.jindan-44',
 ])
 
 /** 顶级功能丹药与高阶奇阵允许消耗蕴灵石（总纲 §6.7 / §20.3：高阶消耗品以蕴灵石作为珍稀催化剂）。 */
@@ -152,6 +154,63 @@ test('材料品阶：专属特殊装备锻造必须消耗对应稀有材料', ()
   for (const [equipId, inputs] of rareEquipmentInputs) {
     const rareInputs = inputs.filter(id => (materialById.get(id)?.tier ?? 1) >= 2)
     assert.equal(rareInputs.length, 1, `${equipId} 锻造配方必须且只能消耗 1 种稀有材料`)
+  }
+})
+
+test('金丹：44 张配方都有新料，四珍与追忆的锻材、代护、来源一致', () => {
+  const special = ['jinggu-yu', 'jiaolei-zhu', 'wuying-wei', 'jiri-zhusha', 'daohaizhutai', 'buxidengxin']
+  const dungeons = readJson('dungeons/dungeons.json')
+  const equipment = readDir('equipment').flatMap(f => readJson(`equipment/${f}`))
+  for (let i = 1; i <= 44; i++) {
+    const id = `equipment.jindan-${String(i).padStart(2, '0')}`
+    const recipes = actions.filter(a => a.technique === 'forging' && a.yields?.some(y => y.id === id && y.amount === 1))
+    assert.equal(recipes.length, 1, id)
+    const inputs = Object.keys(recipes[0].inputs)
+    assert.ok(inputs.some(key => {
+      const mat = materialById.get(key)
+      return mat?.category === 'material' && mat.level >= 43 && mat.level <= 54 && mat.tier === 1
+    }), `${id} 缺少金丹两图常规材料`)
+    if (i <= 38) continue
+    const key = `item.${special[i - 39]}`
+    assert.ok(recipes[0].inputs[key] > 0, id)
+    assert.deepEqual(equipment.find(e => e.id === id).enhanceProtectionItems, [key], id)
+    if (i <= 42) assert.ok(dropSources.get(key)?.some(s => s.chance > 0), key)
+    else {
+      const dungeonId = i === 43 ? 'dungeon.xuanhai-yingong' : 'dungeon.buye-wangting'
+      const loot = dungeons.find(d => d.id === dungeonId).clearLootTable
+      assert.ok(loot.some(e => e.itemId === key && e.dropChance > 0 && !e.minDifficulty), key)
+    }
+  }
+})
+
+test('金丹升阶：同槽原型各项属性不降，白板预算符合品质与部位权重', () => {
+  const byId = new Map(readDir('equipment').flatMap(f => readJson(`equipment/${f}`)).map(e => [e.id, e]))
+  const gear = [...byId.values()].filter(e => e.id.startsWith('equipment.jindan-'))
+  assert.equal(gear.length, 44)
+  for (const e of gear) {
+    const recipe = actions.find(a => a.yields?.some(y => y.id === e.id))
+    const [baseId] = Object.keys(recipe.inputs).filter(id => byId.has(id))
+    const base = byId.get(baseId)
+    assert.equal(e.slot, base.slot, e.name)
+    assert.equal(e.level, 42)
+    assert.equal(e.quality, Number(e.id.slice(-2)) <= 38 ? 4 : Number(e.id.slice(-2)) <= 42 ? 5 : 6)
+    assert.equal(base.quality, e.quality === 4 ? 3 : 4)
+    // 同强化时倍率相同，原表逐项比较可防止把百分比改成固定值后暗降。
+    for (const part of ['baseStatRatios', 'flatStats']) {
+      for (const [key, value] of Object.entries(base[part] ?? {})) {
+        assert.ok(e[part]?.[key] >= value, `${base.name} → ${e.name}：${part}.${key}`)
+      }
+    }
+    const ratios = Object.values(e.baseStatRatios ?? {}).reduce((sum, v) => sum + v * 100, 0)
+    const flat = Object.entries(e.flatStats).reduce((sum, [k, v]) =>
+      sum + (k.endsWith('Points') ? 0 : k.endsWith('Regen') ? 4 : 1) * v, 0)
+    const weight = e.slot === 'armor' || e.slot === 'weapon' ? 1.4 : 0.8
+    const quality = { 4: 1.6, 5: 1.9, 6: 2.3 }[e.quality]
+    const expected = Math.round(60 * weight * quality * (baseId.endsWith('-zither') ? 0.75 : 1))
+    assert.ok(Math.abs(ratios + flat - expected) < 1e-6, `${e.name} 预算应为 ${expected}`)
+    if (e.slot !== 'trinket' && e.flatStats.spellAttack) {
+      assert.equal(e.flatStats.skillBonusPoints, e.flatStats.spellDamageBonusPoints / 2, e.name)
+    }
   }
 })
 

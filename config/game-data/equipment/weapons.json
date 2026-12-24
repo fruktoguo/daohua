@@ -491,5 +491,213 @@
       "damageAbsorptionPoints": 3
     },
     "level": 30
+  },
+  {
+    "id": "equipment.jindan-01",
+    "name": "逐浪剑",
+    "description": "剑锋随浪起落，一浪未平，新锋又至。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalAttack": 0.44
+    },
+    "flatStats": {
+      "physicalAttack": 44,
+      "accuracy": 26,
+      "breakPower": 20,
+      "physicalDamageBonusPoints": 16,
+      "basicAttackBonusPoints": 20,
+      "attackSpeedPoints": 12
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-05",
+    "name": "断潮重剑",
+    "description": "剑脊厚如船龙骨，一剑横江，潮声为断。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalAttack": 0.5
+    },
+    "flatStats": {
+      "physicalAttack": 50,
+      "accuracy": 18,
+      "criticalChance": 16,
+      "physicalDamageBonusPoints": 22,
+      "skillBonusPoints": 16,
+      "criticalDamageBonusPoints": 12
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-10",
+    "name": "负岳斩鲸刀",
+    "description": "刀背刻有鲸群负山北去的长卷。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalAttack": 0.2,
+      "physicalArmor": 0.54
+    },
+    "flatStats": {
+      "physicalAttack": 20,
+      "physicalArmor": 40,
+      "threatBonusPoints": 420
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-14",
+    "name": "逆鳞环首刀",
+    "description": "刀环嵌逆鳞，格开敌刃时鳞锋随势回挑。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalAttack": 0.16,
+      "maxHitpoints": 0.28,
+      "physicalArmor": 0.2,
+      "spellResistance": 0.14
+    },
+    "flatStats": {
+      "physicalAttack": 16,
+      "maxHitpoints": 18,
+      "physicalArmor": 12,
+      "spellResistance": 10,
+      "damageReflectPoints": 11,
+      "threatBonusPoints": 320,
+      "threatOnTakenPoints": 100
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-18",
+    "name": "沉星照海杖",
+    "description": "杖首一粒寒星，照见倒悬千丈的海底。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.5
+    },
+    "flatStats": {
+      "spellAttack": 50,
+      "accuracy": 34,
+      "spellDamageBonusPoints": 24,
+      "skillBonusPoints": 12
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-22",
+    "name": "回潮引雷杖",
+    "description": "杖中雷声未散，潮水已把下一道雷送来。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.4,
+      "maxManapoints": 0.08
+    },
+    "flatStats": {
+      "spellAttack": 40,
+      "accuracy": 20,
+      "manapointRegen": 4,
+      "spellDamageBonusPoints": 16,
+      "skillBonusPoints": 8,
+      "actionSpeedPoints": 10,
+      "cooldownReductionPoints": 8,
+      "maxManapoints": 10
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-27",
+    "name": "鲸歌冰弦琴",
+    "description": "冰弦轻颤，远海传来长鲸温厚的和声。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.36
+    },
+    "flatStats": {
+      "spellAttack": 36,
+      "maxManapoints": 5,
+      "manapointRegen": 6,
+      "healingBonusPoints": 115,
+      "spellDamageBonusPoints": 20,
+      "skillBonusPoints": 10
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-30",
+    "name": "引灯七弦琴",
+    "description": "七弦应七灯，一音落下，下一盏灯已明。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.3,
+      "maxManapoints": 0.07
+    },
+    "flatStats": {
+      "spellAttack": 30,
+      "manapointRegen": 6,
+      "healingBonusPoints": 75,
+      "cooldownReductionPoints": 12,
+      "spellDamageBonusPoints": 18,
+      "skillBonusPoints": 9,
+      "maxManapoints": 10
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-33",
+    "name": "赤篆点睛笔",
+    "description": "笔尖一点朱红，纸上游龙便睁开双眼。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.36
+    },
+    "flatStats": {
+      "spellAttack": 36,
+      "accuracy": 22,
+      "criticalChance": 16,
+      "manapointRegen": 6,
+      "talismanDamageBonusPoints": 16,
+      "criticalDamageBonusPoints": 8,
+      "spellDamageBonusPoints": 4,
+      "skillBonusPoints": 2
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-36",
+    "name": "封海定星盘",
+    "description": "盘上星位不移，任谁也挪不走阵中一滴海水。",
+    "slot": "weapon",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalArmor": 0.3,
+      "spellResistance": 0.3
+    },
+    "flatStats": {
+      "evasion": 22,
+      "criticalAvoidance": 12,
+      "hitpointRegen": 4,
+      "manapointRegen": 6,
+      "formationDamageBonusPoints": 16,
+      "damageAbsorptionPoints": 3
+    },
+    "level": 42
   }
 ]

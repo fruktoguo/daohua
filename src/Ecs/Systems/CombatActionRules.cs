@@ -501,6 +501,11 @@ internal static class CombatActionRules
         }
         // 玩家技能与普攻共用同一条动作时间线：战后把通用槽位状态折算回跨战持久化形态。
         player.Combat.Skills = PlayerCombatSkillState.FromCombatant(battleState.Player, battleState.ElapsedSeconds);
+        // 副本连刷会沿用行动与队员携带态，但下一把已是新场，不能继承上把的归潮冷却。
+        if (combatResult.Outcome != CombatOutcome.Running && expedition.DungeonTotalWaves is { } waves
+            && (combatResult.Outcome != CombatOutcome.PlayerWon || expedition.WaveNumber >= waves))
+            foreach (var member in battleState.PlayerAllies)
+                member.RemoveBuffsWhere(static b => b.BuffId == CombatEquipmentRules.GuichaoCooldownId);
         // 战内 Buff 同口径折算为跨波携带态：战斗时钟剩余秒数定格，resetOnWave 条目不携带。
         var carriedBuffs = PlayerCombatBuffState.FromCombatant(battleState.Player, battleState.ElapsedSeconds);
         player.Combat.Buffs = spec is null ? AttackConversionRules.WithoutConversion(carriedBuffs) : carriedBuffs;

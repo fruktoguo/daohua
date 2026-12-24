@@ -794,6 +794,9 @@ export function xueqihuadunConversionRatio(
 }
 
 export const BuffIds = {
+  Guichao: 'equipment.guichao',
+  GuichaoCooldown: 'equipment.guichao-cooldown',
+  Mingmie: 'equipment.mingmie',
   Xuyi: 'buff.xuyi',
   Shengjizhanfang: 'buff.shengjizhanfang',
   Ranhun: 'buff.ranhun',
@@ -837,6 +840,11 @@ export function isAttackConversionBuff(buffId: string): boolean {
   return buffId === BuffIds.ShuangjiYin || buffId === BuffIds.ShuangjiYang
 }
 
+/** 仅随当前行动跨波，不能经玩家通用状态带入另一场。 */
+export function isSoloActionCarry(buffId: string): boolean {
+  return isAttackConversionBuff(buffId) || buffId === BuffIds.GuichaoCooldown
+}
+
 export function isQingtianBuff(buffId: string): boolean {
   return buffId === BuffIds.Qingtian || buffId === BuffIds.QingtianRage
 }
@@ -849,6 +857,8 @@ export const EquipmentIds = {
   StarfallCrown: 'equipment.starfall-crown',
   WuyinSpiritSword: 'equipment.wuyin-spirit-sword',
   CangwuTianshuStaff: 'equipment.cangwu-tianshu-staff',
+  XuanhaiGuixuZhu: 'equipment.jindan-43',
+  BuyeXiandengJie: 'equipment.jindan-44',
 } as const
 
 export const EquipmentPassives = {
@@ -858,6 +868,8 @@ export const EquipmentPassives = {
   Xingyun: 1 << 2,
   QingmingJianyi: 1 << 3,
   XuanshuYanfa: 1 << 4,
+  Guichao: 1 << 5,
+  Mingmie: 1 << 6,
 } as const
 
 export const ELEI_COOLDOWN_SECONDS = 5.0
@@ -888,6 +900,10 @@ export function passiveOfEquipment(itemId: string | null | undefined): number {
       return EquipmentPassives.QingmingJianyi
     case EquipmentIds.CangwuTianshuStaff:
       return EquipmentPassives.XuanshuYanfa
+    case EquipmentIds.XuanhaiGuixuZhu:
+      return EquipmentPassives.Guichao
+    case EquipmentIds.BuyeXiandengJie:
+      return EquipmentPassives.Mingmie
     default:
       return EquipmentPassives.None
   }

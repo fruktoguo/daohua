@@ -1907,5 +1907,29 @@
     "sellPrice": 10200,
     "subCategory": "refinedMaterial",
     "level": 43
+  },
+  {
+    "id": "item.daohaizhutai",
+    "name": "倒海珠胎",
+    "description": "追忆·悬海印宫的独有锻材，可锻造悬海归墟珠。",
+    "disassembleOutputs": { "item.yunling-stone": 2 },
+    "kind": "material",
+    "category": "material",
+    "tier": 6,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 54
+  },
+  {
+    "id": "item.buxidengxin",
+    "name": "不熄灯心",
+    "description": "追忆·不夜王庭的独有锻材，可锻造不夜衔灯戒。",
+    "disassembleOutputs": { "item.yunling-stone": 2 },
+    "kind": "material",
+    "category": "material",
+    "tier": 6,
+    "sellPrice": 5000,
+    "subCategory": "exoticMaterial",
+    "level": 54
   }
 ]

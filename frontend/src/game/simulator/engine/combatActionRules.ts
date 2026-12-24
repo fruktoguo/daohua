@@ -49,6 +49,7 @@ import {
   CombatMonsterRank,
   CombatRespawnPolicy,
   DUNGEON_IN_BATTLE_RESPAWN_SECONDS,
+  BuffIds,
   DUNGEON_INITIAL_SEARCH_SECONDS,
   DUNGEON_WAVE_TIMEOUT_SECONDS,
   PartyWipeRule,
@@ -65,7 +66,7 @@ import {
   dungeonEnergyCostScale,
   dungeonRareDropRateMultiplier,
   dungeonTotalRewardMultiplier,
-  isAttackConversionBuff,
+  isSoloActionCarry,
   mergeBuffExpiry,
   parseConsumableEffects,
   percentMultiplier,
@@ -1076,7 +1077,7 @@ export function prepareCombatEntry(
     battle.player.externalBuffStacks = (buffId) =>
       sumUnmergedActiveBuffStacks(battle.player.buffs, activeBuffs, buffId, entryUnix + battle.elapsedSeconds)
     applyCombatSkillsToCombatant(player.state.combatSkills, battle.player)
-    applyCombatBuffsToCombatant(player.state.combatBuffCarry.filter(b => !isAttackConversionBuff(b.buffId)),
+    applyCombatBuffsToCombatant(player.state.combatBuffCarry.filter(b => !isSoloActionCarry(b.buffId)),
       battle.player, battle.elapsedSeconds)
     if (completedSearch.soloConversionCarry)
       applyCombatBuffsToCombatant(completedSearch.soloConversionCarry, battle.player, battle.elapsedSeconds)
@@ -2023,11 +2024,18 @@ export function completeCombatAdvanceCore(
     battleState.player,
     battleState.elapsedSeconds,
   )
+  // 追忆连刷共用同一行动，通关或团灭后新一场不能带入上一场的归潮冷却。
+  if (combatResult.outcome !== CombatOutcome.Running && expedition.dungeonTotalWaves != null &&
+      (combatResult.outcome !== CombatOutcome.PlayerWon || expedition.waveNumber >= expedition.dungeonTotalWaves)) {
+    for (const member of battleState.playerAllies) {
+      member.removeBuffsWhere(b => b.buffId === BuffIds.GuichaoCooldown)
+    }
+  }
   const carriedBuffs = combatBuffsFromCombatant(
     battleState.player,
     battleState.elapsedSeconds,
   )
-  player.state.combatBuffCarry = spec === null ? carriedBuffs.filter(b => !isAttackConversionBuff(b.buffId)) : carriedBuffs
+  player.state.combatBuffCarry = spec === null ? carriedBuffs.filter(b => !isSoloActionCarry(b.buffId)) : carriedBuffs
   stateRef.remainingSeconds -= consumed
   player.state.hitpoints = battleState.player.hitpoints
   player.state.manapoints = battleState.player.manapoints
@@ -2211,7 +2219,7 @@ export function completeCombatAdvanceCore(
   flushDowned(Number.MAX_VALUE)
 
   if (combatResult.outcome === CombatOutcome.Running) return
-  const soloConversionCarry = spec === null ? carriedBuffs.filter(b => isAttackConversionBuff(b.buffId)) : undefined
+  const soloConversionCarry = spec === null ? carriedBuffs.filter(b => isSoloActionCarry(b.buffId)) : undefined
 
   const dungeonDifficulty = dungeon
     ? clampDungeonDifficulty(spec ? spec.difficulty : action.difficulty)

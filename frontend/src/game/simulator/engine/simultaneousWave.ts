@@ -112,6 +112,7 @@ interface PendingDamageEntry {
   accumulateXuyi: boolean
   bypassShield: boolean
   basicHit: BasicHitDamageSegment | null
+  directBasic: boolean
   healthCost: boolean
   elemental: boolean
   accumulateXueji: boolean
@@ -155,6 +156,7 @@ export class SimultaneousCombatWave {
   private readonly _damages: PendingDamageEntry[] = []
   private readonly _heals: PendingHealEntry[] = []
   private readonly _manaDeltas = new Map<CombatantState, number>()
+  private _guichao?: Array<{ unit: CombatantState; paid: number }>
   private readonly _shieldGains = new Map<CombatantState, number>()
   private readonly _shieldConsumed = new Set<CombatantState>()
   private readonly _threatDeltas = new Map<CombatantState, number>()
@@ -215,6 +217,7 @@ export class SimultaneousCombatWave {
     accumulateXueji = true,
     elemental = true,
     healthCost = false,
+    directBasic = false,
   ): { damage: number; actual: number } {
     const virtualHp = this.getLocalVirtualHp(target)
     if (virtualHp <= 1e-12) return { damage: 0, actual: 0 }
@@ -245,7 +248,7 @@ export class SimultaneousCombatWave {
     const actual = virtualHp - nextVirtualHp
     this._localVirtualHp.set(target, nextVirtualHp)
     const totalDealt = shieldAbsorbed + limitedHp
-    this._damages.push({ attacker, target, damage: totalDealt, accumulateXuyi, bypassShield, basicHit, accumulateXueji, elemental, healthCost })
+    this._damages.push({ attacker, target, damage: totalDealt, accumulateXuyi, bypassShield, basicHit, directBasic, accumulateXueji, elemental, healthCost })
     return { damage: totalDealt, actual }
   }
 
@@ -266,6 +269,10 @@ export class SimultaneousCombatWave {
   addManaDelta(unit: CombatantState, delta: number): void {
     if (delta === 0) return
     this._manaDeltas.set(unit, (this._manaDeltas.get(unit) ?? 0) + delta)
+  }
+
+  recordGuichao(unit: CombatantState, paid: number): void {
+    ;(this._guichao ??= []).push({ unit, paid })
   }
 
   /** 读取单位在波初快照上的可用灵力（叠加本波已发生的灵力变动）。 */
@@ -350,6 +357,7 @@ export class SimultaneousCombatWave {
       const before = entry.target.hitpoints
       entry.target.hitpoints = Math.max(0, before - applied)
       const actual = before - entry.target.hitpoints
+      if (entry.directBasic && actual > 0) entry.attacker.lightMingmie()
       if (!entry.healthCost) onFabaoDamage(encounter, entry.attacker, entry.target, actual, entry.elemental && !entry.basicHit?.rage, this)
       if (entry.accumulateXueji && actual > 0) {
         xuejiDamageGain += normalizeBuffStacks(actual)
@@ -466,6 +474,9 @@ export class SimultaneousCombatWave {
     // 3. 统一应用灵力、威胁、延迟 Buff 与派生层数
     for (const [unit, delta] of this._manaDeltas.entries()) {
       unit.manapoints = Math.max(0, Math.min(unit.stats.maxManapoints, unit.manapoints + delta))
+    }
+    if (this._guichao) {
+      for (const { unit, paid } of this._guichao) unit.completeGuichao(paid, encounter.elapsedSeconds)
     }
     for (const [unit, delta] of this._threatDeltas.entries()) {
       unit.threat = Math.max(0, unit.threat + delta)

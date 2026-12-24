@@ -13,6 +13,9 @@ internal sealed class SimultaneousCombatWave
 {
     internal List<(CombatantState Owner, string Id, CombatantStats Stats, double MirrorMana)>? Summons { get; set; }
     private List<(CombatantState Target, double Seconds)>? _stuns;
+    private List<(CombatantState Unit, double Paid)>? _guichao;
+
+    internal void RecordGuichao(CombatantState unit, double paid) => (_guichao ??= []).Add((unit, paid));
 
     internal void RecordStun(CombatantState target, double seconds) => (_stuns ??= []).Add((target, seconds));
 
@@ -27,6 +30,7 @@ internal sealed class SimultaneousCombatWave
         bool AccumulateXueji,
         bool IsHealthCost,
         bool Elemental,
+        bool BasicHit,
         ArenaEventDetail? Arena,
         object? RecorderActionHandle);
 
@@ -123,7 +127,7 @@ internal sealed class SimultaneousCombatWave
         bool countQingtian = true,
         bool isDirectHit = true,
         bool accumulateXueji = true,
-        bool isHealthCost = false, ArenaEventDetail? arena = null, bool elemental = true)
+        bool isHealthCost = false, ArenaEventDetail? arena = null, bool elemental = true, bool basicHit = false)
     {
         var virtualHp = GetLocalVirtualHp(target);
         if (virtualHp <= 1e-12) return (0, 0, false);
@@ -161,7 +165,7 @@ internal sealed class SimultaneousCombatWave
         var totalDealt = shieldAbsorbed + limitedHp;
         var handle = (encounter.ActionRecorder as DuelActionRecorder)?.CaptureActiveAction();
         _damages.Add(new PendingDamageEntry(attacker, target, totalDealt, accumulateXuyi, bypassShield,
-            rageFollowup, countQingtian, accumulateXueji, isHealthCost, elemental, arena, handle));
+            rageFollowup, countQingtian, accumulateXueji, isHealthCost, elemental, basicHit, arena, handle));
         var localDowned = virtualHp > 1e-12 && nextVirtualHp <= 1e-12;
         if (localDowned) _downedRecorded.Add(target);
         return (totalDealt, actual, localDowned);
@@ -321,6 +325,7 @@ internal sealed class SimultaneousCombatWave
             var before = entry.Target.Hitpoints;
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
+            if (entry.BasicHit && actual > 0) CombatEquipmentReactions.LightMingmie(entry.Attacker);
             ArenaBattle.Record(encounter, entry.Attacker, entry.Target, actual, absorbed, entry.Arena);
             if (!entry.IsHealthCost)
                 FabaoCombat.OnDamage(encounter, entry.Attacker, entry.Target, actual, entry.Elemental && !entry.RageFollowup, this, entry.RecorderActionHandle);
@@ -469,6 +474,9 @@ internal sealed class SimultaneousCombatWave
                 overflow -= excess;
             }
         }
+        if (_guichao is not null)
+            foreach (var (unit, paid) in _guichao)
+                CombatEquipmentReactions.CompleteGuichao(unit, paid, encounter.ElapsedSeconds);
         foreach (var (unit, delta) in _threatDeltas)
             unit.Threat = Math.Max(0, unit.Threat + delta);
         foreach (var (unit, delta) in _threatBonusDeltas)

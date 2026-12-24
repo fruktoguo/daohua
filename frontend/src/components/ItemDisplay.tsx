@@ -1799,6 +1799,31 @@ export function extractBuffBonusItems(buff: {
 export function resolveEquipmentPassiveAsideCards(equipmentId: string): FloatingAsideCard[] {
   const t = getT()
   switch (equipmentId) {
+    case 'equipment.jindan-43':
+    case 'equipment.jindan-44': {
+      const guichao = equipmentId === 'equipment.jindan-43'
+      return [createBonusAsideCard({
+        id: guichao ? 'aside-eq-passive-guichao' : 'aside-eq-passive-mingmie',
+        mark: t('market.aside.equipmentPassive'),
+        title: guichao ? t('market.effect.passiveGuichaoTitle') : t('market.effect.passiveMingmieTitle'),
+        subtitle: guichao ? t('market.effect.passiveGuichaoCooldown') : t('market.effect.passiveMingmieDuration'),
+        tone: guichao ? 'cyan' : 'purple',
+        items: [
+          {
+            glyph: guichao ? 'spell-atk' : 'phys-damage',
+            label: t('market.effect.badgeTriggerCondition'),
+            tone: 'indigo',
+            value: guichao ? t('market.effect.passiveGuichaoTrigger') : t('market.effect.passiveMingmieTrigger'),
+          },
+          {
+            glyph: guichao ? 'mp-regen' : 'skill-bonus',
+            label: t('market.effect.badgeGeneral'),
+            tone: 'gold',
+            value: guichao ? t('market.effect.passiveGuichaoGrant') : t('market.effect.passiveMingmieGrant'),
+          },
+        ],
+      })]
+    }
     case 'equipment.changhu-pendant':
       return [
         createBonusAsideCard({

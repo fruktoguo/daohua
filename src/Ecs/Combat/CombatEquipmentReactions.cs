@@ -4,11 +4,51 @@ using Domain.Combat;
 namespace DaoHua.Ecs;
 
 /// <summary>
-/// 追忆副本核心装备机制被动反应结算规则（恶雷 / 坚决·参天决意 / 星陨 / 青冥剑意 / 玄枢衍法）。
+/// 追忆副本核心装备机制被动反应结算规则。
 /// 所有反应均由对应的 ECS System Tag 驱动执行，并在对称同刻波次下自动接入波次缓冲以消除先后手偏差。
 /// </summary>
 internal static class CombatEquipmentReactions
 {
+    /// <summary>只在实付当刻记录低灵资格，不把吟唱期间的供灵、抽取或回复算入门槛。</summary>
+    internal static void MarkGuichao(CombatantState unit, double paid)
+    {
+        if ((unit.Stats.EquipmentPassives & EquipmentPassives.Guichao) == 0) return;
+        foreach (var buff in unit.Buffs)
+            if (buff.BuffId == CombatEquipmentRules.GuichaoId)
+            {
+                var ready = paid > 0 && unit.Manapoints <= unit.Stats.MaxManapoints * 0.30 ? 1 : 0;
+                if (buff.Stacks != ready) unit.SetBuff(buff with { Stacks = ready });
+                return;
+            }
+    }
+
+    /// <summary>仅成功完成一整次功法时结算；同刻互击先统一扣血，阵亡者不能回灵。</summary>
+    internal static void CompleteGuichao(CombatantState unit, double paid, double at)
+    {
+        if (!unit.IsAlive || (unit.Stats.EquipmentPassives & EquipmentPassives.Guichao) == 0
+            || unit.BuffStacks(CombatEquipmentRules.GuichaoId) <= 0) return;
+        MarkGuichao(unit, 0);
+        foreach (var buff in unit.Buffs)
+            if (buff.BuffId == CombatEquipmentRules.GuichaoCooldownId && buff.ExpiresAtSeconds > at + 1e-9) return;
+        var max = unit.Stats.MaxManapoints;
+        var after = Math.Min(max, unit.Manapoints + Math.Min(paid * 0.20, max * 0.05));
+        if (after <= unit.Manapoints) return;
+        unit.Manapoints = after;
+        unit.SetBuff(new(CombatEquipmentRules.GuichaoCooldownId, at + 10, Name: "归潮冷却"));
+    }
+
+    /// <summary>只由直接普攻的实际扣血落账点调用，护盾与任何附伤不计。</summary>
+    internal static void LightMingmie(CombatantState unit)
+    {
+        if (!unit.IsAlive || (unit.Stats.EquipmentPassives & EquipmentPassives.Mingmie) == 0) return;
+        foreach (var buff in unit.Buffs)
+            if (buff.BuffId == CombatEquipmentRules.MingmieId && buff.Stacks < CombatEquipmentRules.MingmieMaxStacks)
+            {
+                unit.SetBuff(buff with { Stacks = buff.Stacks + 1 });
+                return;
+            }
+    }
+
     /// <summary>开战第 0 秒反应：雾隐青冥剑【青冥剑意】直接授予 2 层剑意（持续 10s，造成直伤后散去）。</summary>
     internal static void ApplyBattleStart(CombatEncounterState encounter, CombatantState unit)
     {

@@ -765,6 +765,7 @@ export function applyCombatDamage(
   shieldMultiplier = 1,
   elemental = true,
   healthCost = false,
+  directBasic = false,
 ): { damage: number; actual: number } {
   // 镜像乘区在同刻分支之前只结算一次，不能折入本体面板的增减伤点数。
   if (!healthCost) {
@@ -784,6 +785,7 @@ export function applyCombatDamage(
       accumulateXueji,
       elemental,
       healthCost,
+      directBasic,
     )
   }
   if (!target.isAlive) return { damage: 0, actual: 0 }
@@ -809,6 +811,7 @@ export function applyCombatDamage(
   const before = target.hitpoints
   target.hitpoints = Math.max(0, before - hpDamage)
   const actual = before - target.hitpoints
+  if (directBasic && actual > 0) attacker.lightMingmie()
   if (!target.isAlive) target.shield = 0
   target.syncDerivedStacks()
   if (encounter && !healthCost) onFabaoDamage(encounter, attacker, target, actual, elemental && !basicHit?.rage)
@@ -1225,6 +1228,7 @@ export function settleWaveEndShields(
   const settleSide = (units: readonly CombatantState[]) => {
     for (let i = 0; i < units.length; i++) {
       const unit = units[i]
+      if ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie) unit.clearMingmie()
       unit.removeBuffsWhere((buff) => isQingtianBuff(buff.buffId) ||
         (encounter.isSymmetric && isAttackConversionBuff(buff.buffId)))
       const remainingShield = unit.shield
@@ -2396,12 +2400,14 @@ function resolveAttack(
   friendlyFire = false,
   ability?: AbilityJson,
   followup = false,
+  mingmie = false,
 ): boolean {
   if (!attacker.isAlive || !isTargetAlive(encounter, target)) return false
   const wave = getActiveWave(encounter)
   let rawAttackStats = statsOverride ?? attacker.stats
   const burnStacks = abilityId === 'ability.weihaijue' ? target.buffStacks(BuffIds.Ranhun) : 0
   if (burnStacks) rawAttackStats = { ...rawAttackStats, attackPower: rawAttackStats.attackPower + burnStacks * 3 }
+  if (mingmie) rawAttackStats = { ...rawAttackStats, attackPower: rawAttackStats.attackPower * 1.18 }
   const resolvedElement = resolveUnitElement(attacker, rawAttackStats.element)
   const attackStats =
     resolvedElement === rawAttackStats.element
@@ -2438,9 +2444,11 @@ function resolveAttack(
   const ragePower = oldRage > 0 && context.hit ? qingtianRagePower(attacker, oldRage) : 0
   const rageDamage = ragePower > 0 ? calculateQingtianRageDamage(ragePower, attackStats.resistanceBase, target) : 0
   const linkedHit = rageDamage > 0 ? { counted: false } : null
+  // 同刻互击要等统一落账，虚拟扣血不代表最终扣血。
+  const basic = abilityId === null && context.hit && attacker.side !== target.side
   const settled = applyCombatDamage(encounter, attacker, target, context.damage, true, false,
     linkedHit ? { qingtianHit: linkedHit, rage: false } : null, true, true,
-    ability ? Math.max(1, abilityNumber(ability, 'shieldDamageMultiplier')) : 1)
+    ability ? Math.max(1, abilityNumber(ability, 'shieldDamageMultiplier')) : 1, true, false, basic)
   context.damage = settled.damage
   context.actualDamage = settled.actual
   let dealtDirectDamage = context.hit && context.damage > 0
@@ -2591,7 +2599,8 @@ function resolveAttack(
 
 /** 吞噬状态：统计并移除己方与对方全部存活单位身上指定状态的层数，返回吞噬总层数（总纲 §7.8.5）。 */
 function devourBuff(encounter: CombatEncounterState, caster: CombatantState, buffId: string): number {
-  if (isAttackConversionBuff(buffId)) return 0
+  if (isAttackConversionBuff(buffId) || buffId === BuffIds.Guichao ||
+      buffId === BuffIds.GuichaoCooldown || buffId === BuffIds.Mingmie) return 0
   const wave = getActiveWave(encounter)
   let total = 0
   const collect = (units: readonly CombatantState[]) => {
@@ -2936,6 +2945,10 @@ function castSkill(
   const attackedTargets: CombatantState[] = []
   const friendlyDamageRatio = abilityNumber(ability, 'friendlyDamageRatio')
   const strike = (foe: CombatantState, rollCountOverride: number | null, friendly = false) => {
+    const mingmie = !friendly && !attackedTargets.length && hasDamage &&
+      ((caster.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie) !== 0 &&
+      caster.buffStacks(BuffIds.Mingmie) === 3
+    if (mingmie) caster.clearMingmie()
     // 友伤不是敌对攻击行为：不计入吟唱受袭通知。
     if (!friendly && !attackedTargets.includes(foe)) attackedTargets.push(foe)
     const wasAlive = isTargetAlive(encounter, foe)
@@ -2960,6 +2973,8 @@ function castSkill(
         (foe.buffStacks(BuffIds.Mabi) + foe.buffStacks(BuffIds.Yehuo) + foe.buffStacks(BuffIds.Leiyin)) : 1),
       friendly,
       ability,
+      false,
+      mingmie,
     )
     if (dealt) dealtAnyDirectDamage = true
     if (wasAlive && !isTargetAlive(encounter, foe)) killedAnyTarget = true
@@ -3156,6 +3171,8 @@ function resolvePending(
   unit.pendingSkillIndex = -1
   if (pending >= 0 && pending < unit.skills.length) {
     const slot = unit.skills[pending]
+    const firstEvent = events.length
+    const paid = slot.ability.id === 'ability.tunri' ? unit.tunriMana : abilityNumber(slot.ability, 'manaCost')
     castSkill(
       encounter,
       unit,
@@ -3181,6 +3198,17 @@ function resolvePending(
       }
     }
     unit.skillCastCount += 1
+    if (castCompleted && paid > 0 && events.length > firstEvent &&
+        ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Guichao) !== 0) {
+      const wave = getActiveWave(encounter)
+      if (wave) wave.recordGuichao(unit, paid)
+      else {
+        unit.completeGuichao(paid, encounter.elapsedSeconds)
+        const tail = events[events.length - 1]
+        if (tail.attackerId === unit.id) tail.attackerManapointsAfter = unit.manapoints
+        if (tail.targetId === unit.id) tail.targetManapointsAfter = unit.manapoints
+      }
+    }
     triggerCantianJueyi(encounter, unit, opponents, events)
     if (castCompleted && abilityText(slot.ability, 'category') === 'spell') {
       applyXuanshuYanfa(encounter, unit)
@@ -3361,6 +3389,7 @@ export function decideNextAction(
       unit.manapoints -= manaCost
       if (!dryRun) {
         unit.tunriMana = tunri ? manaCost : 0
+        if (manaCost > 0) unit.markGuichao(manaCost)
         onManaSpent(unit, manaCost)
       }
       if (hpCost > 0) {
@@ -3498,6 +3527,7 @@ function decideNextActionsSimultaneously(
     if (p.skillIndex >= 0) {
       p.unit.manapoints -= p.manaCost
       p.unit.tunriMana = p.unit.skills[p.skillIndex].ability.id === 'ability.tunri' ? p.manaCost : 0
+      if (p.manaCost > 0) p.unit.markGuichao(p.manaCost)
       onManaSpent(p.unit, p.manaCost)
       if (p.hpCost > 0) {
         const hpBefore = p.unit.hitpoints
@@ -4143,6 +4173,7 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
 }
 
 function interruptUnitCast(unit: CombatantState): void {
+  unit.markGuichao(0)
   const pending = unit.pendingSkillIndex
   unit.pendingSkillIndex = -1
   if (pending >= 0) unit.pendingActionDurationSeconds = 0

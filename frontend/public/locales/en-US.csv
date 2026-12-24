@@ -3671,6 +3671,94 @@ game.action.forge.hunyuan-scarf.description,以桃木晶与破碎灵核炼制的
 game.action.forge.hunyuan-scarf.name,混元巾,Primordial Scarf
 game.action.forge.hupo-ring.description,,
 game.action.forge.hupo-ring.name,青冥虎魄戒,Azure-Nether Tiger Amber Ring
+game.action.forge.jindan-01.description,锻造逐浪剑。,Forge Wavechaser Sword.
+game.action.forge.jindan-01.name,逐浪剑,Wavechaser Sword
+game.action.forge.jindan-02.description,锻造逐浪短褐。,Forge Wavechaser Tunic.
+game.action.forge.jindan-02.name,逐浪短褐,Wavechaser Tunic
+game.action.forge.jindan-03.description,锻造逐浪束发带。,Forge Wavechaser Headband.
+game.action.forge.jindan-03.name,逐浪束发带,Wavechaser Headband
+game.action.forge.jindan-04.description,锻造逐浪分水刺。,Forge Wavechaser Dirk.
+game.action.forge.jindan-04.name,逐浪分水刺,Wavechaser Dirk
+game.action.forge.jindan-05.description,锻造断潮重剑。,Forge Tidebreaker Greatsword.
+game.action.forge.jindan-05.name,断潮重剑,Tidebreaker Greatsword
+game.action.forge.jindan-06.description,锻造断潮战袍。,Forge Tidebreaker Mantle.
+game.action.forge.jindan-06.name,断潮战袍,Tidebreaker Mantle
+game.action.forge.jindan-07.description,锻造断潮金冠。,Forge Tidebreaker Crown.
+game.action.forge.jindan-07.name,断潮金冠,Tidebreaker Crown
+game.action.forge.jindan-08.description,锻造断潮缚腿。,Forge Tidebreaker Leg Wraps.
+game.action.forge.jindan-08.name,断潮缚腿,Tidebreaker Leg Wraps
+game.action.forge.jindan-09.description,锻造听涛戒。,Forge Surfwhisper Ring.
+game.action.forge.jindan-09.name,听涛戒,Surfwhisper Ring
+game.action.forge.jindan-10.description,锻造负岳斩鲸刀。,Forge Peakbearer Whaling Saber.
+game.action.forge.jindan-10.name,负岳斩鲸刀,Peakbearer Whaling Saber
+game.action.forge.jindan-11.description,锻造负岳鲸骨铠。,Forge Peakbearer Whalebone Mail.
+game.action.forge.jindan-11.name,负岳鲸骨铠,Peakbearer Whalebone Mail
+game.action.forge.jindan-12.description,锻造负岳覆额盔。,Forge Peakbearer Helm.
+game.action.forge.jindan-12.name,负岳覆额盔,Peakbearer Helm
+game.action.forge.jindan-13.description,锻造负岳镇海盾。,Forge Peakbearer Sea Shield.
+game.action.forge.jindan-13.name,负岳镇海盾,Peakbearer Sea Shield
+game.action.forge.jindan-14.description,锻造逆鳞环首刀。,Forge Backscale Ring Saber.
+game.action.forge.jindan-14.name,逆鳞环首刀,Backscale Ring Saber
+game.action.forge.jindan-15.description,锻造逆鳞镜铠。,Forge Backscale Mirror Mail.
+game.action.forge.jindan-15.name,逆鳞镜铠,Backscale Mirror Mail
+game.action.forge.jindan-16.description,锻造逆鳞护胫。,Forge Backscale Greaves.
+game.action.forge.jindan-16.name,逆鳞护胫,Backscale Greaves
+game.action.forge.jindan-17.description,锻造逆鳞棘盾。,Forge Backscale Thorn Shield.
+game.action.forge.jindan-17.name,逆鳞棘盾,Backscale Thorn Shield
+game.action.forge.jindan-18.description,锻造沉星照海杖。,Forge Sunken Star Staff.
+game.action.forge.jindan-18.name,沉星照海杖,Sunken Star Staff
+game.action.forge.jindan-19.description,锻造沉星墨羽袍。,Forge Sunken Star Feather Robe.
+game.action.forge.jindan-19.name,沉星墨羽袍,Sunken Star Feather Robe
+game.action.forge.jindan-20.description,锻造沉星月冠。,Forge Sunken Star Moon Crown.
+game.action.forge.jindan-20.name,沉星月冠,Sunken Star Moon Crown
+game.action.forge.jindan-21.description,锻造沉星海珠。,Forge Sunken Star Pearl.
+game.action.forge.jindan-21.name,沉星海珠,Sunken Star Pearl
+game.action.forge.jindan-22.description,锻造回潮引雷杖。,Forge Rising Tide Thunderstaff.
+game.action.forge.jindan-22.name,回潮引雷杖,Rising Tide Thunderstaff
+game.action.forge.jindan-23.description,锻造回潮云纹袍。,Forge Rising Tide Cloud Robe.
+game.action.forge.jindan-23.name,回潮云纹袍,Rising Tide Cloud Robe
+game.action.forge.jindan-24.description,锻造回潮水云裳。,Forge Rising Tide Skirt.
+game.action.forge.jindan-24.name,回潮水云裳,Rising Tide Skirt
+game.action.forge.jindan-25.description,锻造回潮雷珠。,Forge Rising Tide Thunder Pearl.
+game.action.forge.jindan-25.name,回潮雷珠,Rising Tide Thunder Pearl
+game.action.forge.jindan-26.description,锻造照夜凝神佩。,Forge Nightwatch Pendant.
+game.action.forge.jindan-26.name,照夜凝神佩,Nightwatch Pendant
+game.action.forge.jindan-27.description,锻造鲸歌冰弦琴。,Forge Whalesong Frost Zither.
+game.action.forge.jindan-27.name,鲸歌冰弦琴,Whalesong Frost Zither
+game.action.forge.jindan-28.description,锻造鲸歌素纱衣。,Forge Whalesong Gauze Robe.
+game.action.forge.jindan-28.name,鲸歌素纱衣,Whalesong Gauze Robe
+game.action.forge.jindan-29.description,锻造鲸歌泪玉。,Forge Whalesong Tear Jade.
+game.action.forge.jindan-29.name,鲸歌泪玉,Whalesong Tear Jade
+game.action.forge.jindan-30.description,锻造引灯七弦琴。,Forge Lamplighter Zither.
+game.action.forge.jindan-30.name,引灯七弦琴,Lamplighter Zither
+game.action.forge.jindan-31.description,锻造引灯长袖衣。,Forge Lamplighter Robe.
+game.action.forge.jindan-31.name,引灯长袖衣,Lamplighter Robe
+game.action.forge.jindan-32.description,锻造引灯琉璃盏。,Forge Lamplighter Glass Cup.
+game.action.forge.jindan-32.name,引灯琉璃盏,Lamplighter Glass Cup
+game.action.forge.jindan-33.description,锻造赤篆点睛笔。,Forge Vermilion Seal Brush.
+game.action.forge.jindan-33.name,赤篆点睛笔,Vermilion Seal Brush
+game.action.forge.jindan-34.description,锻造赤篆百符衣。,Forge Vermilion Seal Robe.
+game.action.forge.jindan-34.name,赤篆百符衣,Vermilion Seal Robe
+game.action.forge.jindan-35.description,锻造赤篆朱砂囊。,Forge Vermilion Seal Pouch.
+game.action.forge.jindan-35.name,赤篆朱砂囊,Vermilion Seal Pouch
+game.action.forge.jindan-36.description,锻造封海定星盘。,Forge Sea Seal Astrolabe.
+game.action.forge.jindan-36.name,封海定星盘,Sea Seal Astrolabe
+game.action.forge.jindan-37.description,锻造封海八门袍。,Forge Sea Seal Gate Robe.
+game.action.forge.jindan-37.name,封海八门袍,Sea Seal Gate Robe
+game.action.forge.jindan-38.description,锻造封海阵玉。,Forge Sea Seal Jade.
+game.action.forge.jindan-38.name,封海阵玉,Sea Seal Jade
+game.action.forge.jindan-39.description,锻造鲸脊镇海盾。,Forge Whalebone Sea Shield.
+game.action.forge.jindan-39.name,鲸脊镇海盾,Whalebone Sea Shield
+game.action.forge.jindan-40.description,锻造鲛泪同心佩。,Forge Siren Tear Pendant.
+game.action.forge.jindan-40.name,鲛泪同心佩,Siren Tear Pendant
+game.action.forge.jindan-41.description,锻造窃影夜行巾。,Forge Shadowstealer Headband.
+game.action.forge.jindan-41.name,窃影夜行巾,Shadowstealer Headband
+game.action.forge.jindan-42.description,锻造丹羽两仪囊。,Forge Sunfeather Duality Pouch.
+game.action.forge.jindan-42.name,丹羽两仪囊,Sunfeather Duality Pouch
+game.action.forge.jindan-43.description,锻造悬海归墟珠。,Forge Hanging Sea Abyss Pearl.
+game.action.forge.jindan-43.name,悬海归墟珠,Hanging Sea Abyss Pearl
+game.action.forge.jindan-44.description,锻造不夜衔灯戒。,Forge Evernight Lantern Ring.
+game.action.forge.jindan-44.name,不夜衔灯戒,Evernight Lantern Ring
 game.action.forge.jinfeng-scarf.description,以百炼铁与兽皮编织的武行束发带，束发齐整。,A martial headband woven from hundred-tempered iron and beast hide to keep hair neatly bound.
 game.action.forge.jinfeng-scarf.name,劲风巾,Brisk-Wind Headband
 game.action.forge.jinglian-pendant.description,,
@@ -4237,6 +4325,94 @@ game.item.equipment.hupo-ring.description,"虎魄凝光绕玄指，杀气内敛�
 玄玉精髓嵌古兽虎魄雕琢而成的指环，强健气血并助益锋锐暴击。","Tiger amber glows upon the hand, sheathing killing intent while fortifying blood and qi.
 Carved from Xuan-Jade Essence and ancient tiger amber, bolstering vitality and lethal critical strikes."
 game.item.equipment.hupo-ring.label,青冥虎魄戒,Azure-Nether Tiger Amber Ring
+game.item.equipment.jindan-01.description,剑锋随浪起落，一浪未平，新锋又至。,"Before one wave subsides, the next blade is already upon you."
+game.item.equipment.jindan-01.label,逐浪剑,Wavechaser Sword
+game.item.equipment.jindan-02.description,短褐束腰收袖，踏浪挥剑不挂一丝水。,A cinched waist and tight sleeves keep the sea spray off your sword arm.
+game.item.equipment.jindan-02.label,逐浪短褐,Wavechaser Tunic
+game.item.equipment.jindan-03.description,带尾缀两枚银鳞，海风再烈也吹不乱鬓发。,Two silver scales keep every strand of hair in place even in a gale.
+game.item.equipment.jindan-03.label,逐浪束发带,Wavechaser Headband
+game.item.equipment.jindan-04.description,刺身开有分水槽，反握可趁浪隙连出数锋。,A channeled blade slips between the waves for quick reverse-grip strikes.
+game.item.equipment.jindan-04.label,逐浪分水刺,Wavechaser Dirk
+game.item.equipment.jindan-05.description,剑脊厚如船龙骨，一剑横江，潮声为断。,"Thick as a ship's keel, its spine cuts short the roar of the tide."
+game.item.equipment.jindan-05.label,断潮重剑,Tidebreaker Greatsword
+game.item.equipment.jindan-06.description,袍上金线绷紧时，正是重剑蓄足劲力之际。,Its gold threads pull taut just as the greatsword gathers its full force.
+game.item.equipment.jindan-06.label,断潮战袍,Tidebreaker Mantle
+game.item.equipment.jindan-07.description,金冠压住乱发，双目只看潮头最薄处。,"With unruly hair pinned back, the eye finds the weakest point in the crest."
+game.item.equipment.jindan-07.label,断潮金冠,Tidebreaker Crown
+game.item.equipment.jindan-08.description,束带内缝沉玉，踏定礁石再发千钧之力。,Weighted jade sewn into the straps anchors the wearer for a crushing blow.
+game.item.equipment.jindan-08.label,断潮缚腿,Tidebreaker Leg Wraps
+game.item.equipment.jindan-09.description,贴耳细听，戒中潮声与心跳渐合一拍。,Hold it to your ear and the waves within fall in step with your heart.
+game.item.equipment.jindan-09.label,听涛戒,Surfwhisper Ring
+game.item.equipment.jindan-10.description,刀背刻有鲸群负山北去的长卷。,Whales carrying mountains northward are etched along its spine.
+game.item.equipment.jindan-10.label,负岳斩鲸刀,Peakbearer Whaling Saber
+game.item.equipment.jindan-11.description,重甲层叠如鲸骨，合身时宛如一座山落进海里。,The ribs of this heavy armor settle like a mountain sinking into the sea.
+game.item.equipment.jindan-11.label,负岳鲸骨铠,Peakbearer Whalebone Mail
+game.item.equipment.jindan-12.description,宽大的覆额只留一线视野，正对来袭的刀锋。,A slit beneath the broad brow frames the oncoming blade.
+game.item.equipment.jindan-12.label,负岳覆额盔,Peakbearer Helm
+game.item.equipment.jindan-13.description,盾面潮纹回旋，迎头巨浪到此也要分流。,Spiraling tide marks part even the mightiest breaker.
+game.item.equipment.jindan-13.label,负岳镇海盾,Peakbearer Sea Shield
+game.item.equipment.jindan-14.description,刀环嵌逆鳞，格开敌刃时鳞锋随势回挑。,A reversed scale in the pommel ring hooks back at every parried blade.
+game.item.equipment.jindan-14.label,逆鳞环首刀,Backscale Ring Saber
+game.item.equipment.jindan-15.description,镜铠乍看光洁如水，触之才知片片逆生。,"Smooth as still water to the eye, sharp against the grain to the touch."
+game.item.equipment.jindan-15.label,逆鳞镜铠,Backscale Mirror Mail
+game.item.equipment.jindan-16.description,胫甲棱锋向外，贴身而战也难讨得便宜。,Outward ridges make close combat a painful proposition.
+game.item.equipment.jindan-16.label,逆鳞护胫,Backscale Greaves
+game.item.equipment.jindan-17.description,盾缘密布倒刺，来者用力越猛，收手越难。,"The harder the blow, the deeper its barbed rim bites."
+game.item.equipment.jindan-17.label,逆鳞棘盾,Backscale Thorn Shield
+game.item.equipment.jindan-18.description,杖首一粒寒星，照见倒悬千丈的海底。,A cold star at its tip illuminates the floor of the hanging sea.
+game.item.equipment.jindan-18.label,沉星照海杖,Sunken Star Staff
+game.item.equipment.jindan-19.description,墨羽层叠，袍角轻扬便有星光透出。,Starlight slips through layers of ink-black feathers at the slightest movement.
+game.item.equipment.jindan-19.label,沉星墨羽袍,Sunken Star Feather Robe
+game.item.equipment.jindan-20.description,冠中玉轮随月相盈亏，月暗时星辉最盛。,"The jade moon waxes and wanes, revealing the brightest stars on dark nights."
+game.item.equipment.jindan-20.label,沉星月冠,Sunken Star Moon Crown
+game.item.equipment.jindan-21.description,海珠沉入水底，满天星辰也随之下坠。,"As the pearl sinks, the entire night sky follows."
+game.item.equipment.jindan-21.label,沉星海珠,Sunken Star Pearl
+game.item.equipment.jindan-22.description,杖中雷声未散，潮水已把下一道雷送来。,The tide brings another bolt before the last rumble fades.
+game.item.equipment.jindan-22.label,回潮引雷杖,Rising Tide Thunderstaff
+game.item.equipment.jindan-23.description,流云绕袖，散去的灵气循着纹路流回掌心。,Cloud patterns along the sleeves guide scattered qi back to the palm.
+game.item.equipment.jindan-23.label,回潮云纹袍,Rising Tide Cloud Robe
+game.item.equipment.jindan-24.description,裙裾随水舒卷，转身便又聚起一层薄云。,The hem flows like water and gathers clouds at every turn.
+game.item.equipment.jindan-24.label,回潮水云裳,Rising Tide Skirt
+game.item.equipment.jindan-25.description,潮水漫过珠心时，细小电光往复不息。,Lightning flickers through the heart of the pearl with each passing tide.
+game.item.equipment.jindan-25.label,回潮雷珠,Rising Tide Thunder Pearl
+game.item.equipment.jindan-26.description,夜航人凭此佩辨明群星，不惧浓雾迷心。,Sailors use this pendant to read the stars through the thickest fog.
+game.item.equipment.jindan-26.label,照夜凝神佩,Nightwatch Pendant
+game.item.equipment.jindan-27.description,冰弦轻颤，远海传来长鲸温厚的和声。,A tremor of the icy strings draws a warm reply from distant whales.
+game.item.equipment.jindan-27.label,鲸歌冰弦琴,Whalesong Frost Zither
+game.item.equipment.jindan-28.description,素纱浸透海雾，披在伤处却如春日般温暖。,"Soaked in sea mist, the gauze feels like spring sunlight on a wound."
+game.item.equipment.jindan-28.label,鲸歌素纱衣,Whalesong Gauze Robe
+game.item.equipment.jindan-29.description,玉中悬着一滴鲸泪，捂暖后有低歌入耳。,Warm the suspended whale tear in your hands to hear its low song.
+game.item.equipment.jindan-29.label,鲸歌泪玉,Whalesong Tear Jade
+game.item.equipment.jindan-30.description,七弦应七灯，一音落下，下一盏灯已明。,"Seven strings for seven lamps. As one note fades, another lamp stirs."
+game.item.equipment.jindan-30.label,引灯七弦琴,Lamplighter Zither
+game.item.equipment.jindan-31.description,长袖拂过灯火，余光随指尖牵入下一道法诀。,"Long sleeves brush a flame, drawing its afterglow into the next spell."
+game.item.equipment.jindan-31.label,引灯长袖衣,Lamplighter Robe
+game.item.equipment.jindan-32.description,琉璃盏中一星灯火，映得满船人面生辉。,One spark in the glass lights every face aboard the ship.
+game.item.equipment.jindan-32.label,引灯琉璃盏,Lamplighter Glass Cup
+game.item.equipment.jindan-33.description,笔尖一点朱红，纸上游龙便睁开双眼。,One dot of red opens the eyes of the dragon on the page.
+game.item.equipment.jindan-33.label,赤篆点睛笔,Vermilion Seal Brush
+game.item.equipment.jindan-34.description,内衬缀满小符，抬袖便能取到所需那张。,"A hundred talismans line the sleeves, each within easy reach."
+game.item.equipment.jindan-34.label,赤篆百符衣,Vermilion Seal Robe
+game.item.equipment.jindan-35.description,囊口只容一指，探入时总能沾得正好一笔朱砂。,Its narrow opening measures out just enough cinnabar for one stroke.
+game.item.equipment.jindan-35.label,赤篆朱砂囊,Vermilion Seal Pouch
+game.item.equipment.jindan-36.description,盘上星位不移，任谁也挪不走阵中一滴海水。,"While its stars hold their positions, not a drop within the formation can move."
+game.item.equipment.jindan-36.label,封海定星盘,Sea Seal Astrolabe
+game.item.equipment.jindan-37.description,八门环身，衣襟一合，阵门尽闭。,Eight gates circle the wearer and close as the lapels meet.
+game.item.equipment.jindan-37.label,封海八门袍,Sea Seal Gate Robe
+game.item.equipment.jindan-38.description,方玉四角各藏两门，在掌中一转便换了阵势。,Each corner hides two gates. A turn of the wrist changes the formation.
+game.item.equipment.jindan-38.label,封海阵玉,Sea Seal Jade
+game.item.equipment.jindan-39.description,鲸骨玉作脊，浪涛撞上盾面便循原路反卷。,A spine of whalebone jade turns each wave back upon itself.
+game.item.equipment.jindan-39.label,鲸脊镇海盾,Whalebone Sea Shield
+game.item.equipment.jindan-40.description,两行细纹在鲛泪珠心相合，隔海也能听见彼此心跳。,"Two veins meet inside the pearl, carrying a heartbeat across the sea."
+game.item.equipment.jindan-40.label,鲛泪同心佩,Siren Tear Pendant
+game.item.equipment.jindan-41.description,白尾窃影君遗下的一缕尾毫，能将额前的月光也偷走。,A strand of white tail fur steals even the moonlight from your brow.
+game.item.equipment.jindan-41.label,窃影夜行巾,Shadowstealer Headband
+game.item.equipment.jindan-42.description,祭日朱砂分藏阴阳两格，一面书符，一面布阵。,Twin chambers hold cinnabar for talismans and formations.
+game.item.equipment.jindan-42.label,丹羽两仪囊,Sunfeather Duality Pouch
+game.item.equipment.jindan-43.description,【归潮】主动功法实扣灵力后，若剩余灵力不高于30%，返还本次实耗的20%，最多返还灵力上限的5%。冷却10秒。,"Returning Tide: After spending mana on an active art at 30% mana or less remaining, restore 20% of the cost, capped at 5% of maximum mana. Cooldown: 10s."
+game.item.equipment.jindan-43.label,悬海归墟珠,Hanging Sea Abyss Pearl
+game.item.equipment.jindan-44.description,【明灭】普攻命中并扣除敌方生命时点亮一盏灯。集齐三盏后，下次主动攻击功法消耗全部灯火，首段对首个主目标的攻击威力提高18%。,"Flicker: Basic attacks that take enemy HP light a lamp. At three lamps, the next attack art consumes them to boost its first hit on the primary target by 18%."
+game.item.equipment.jindan-44.label,不夜衔灯戒,Evernight Lantern Ring
 game.item.equipment.jinfeng-scarf.description,"劲风束发，目朗神清。
 细密皮革混织的武行束发带，束发齐整，目视精明。","Brisk winds bind the hair; eyes clear, spirit keen.
 A martial headband woven of fine leather and thread, keeping hair tidy and gaze sharp."
@@ -4722,6 +4898,8 @@ game.item.item.broken-spirit-core.description,"灵核虽碎，微芒未泯。
 初具灵机的精怪异兽体内残留的微弱灵核碎屑，晶芒微弱。","Though the core is shattered, a faint spark endures.
 Crystal shards of a weak spirit core left inside fledgling spirit beasts."
 game.item.item.broken-spirit-core.label,破碎灵核,Shattered Spirit Core
+game.item.item.buxidengxin.description,追忆·不夜王庭的独有锻材，可锻造不夜衔灯戒。,Exclusive to the Evernight Court memory. Used to forge the Evernight Lantern Ring.
+game.item.item.buxidengxin.label,不熄灯心,Undying Wick
 game.item.item.buye-jinzhi.description,追忆·不夜王庭中留存的奇珍，可分解为蕴灵石。,A treasure from Everbright Court. Refine it into spirit stones.
 game.item.item.buye-jinzhi.label,不夜金脂,Everbright Resin
 game.item.item.cangming-yinsui.description,追忆·悬海印宫的稀有主材，可炼制法宝。,Rare artifact material from Hanging Sea Palace.
@@ -4770,6 +4948,8 @@ game.item.item.dahuan-pill.description,"丹火归真，起死回生。
 气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 500% 恢复气血。","The pill fire returns to truth, raising life from the brink.
 Automatically used when HP is at or below 70%, instantly restoring HP equal to 500% of your current HP regeneration per 5 seconds."
 game.item.item.dahuan-pill.label,大还丹,Grand Restoration Pill
+game.item.item.daohaizhutai.description,追忆·悬海印宫的独有锻材，可锻造悬海归墟珠。,Exclusive to the Hanging Sea Seal Palace memory. Used to forge the Hanging Sea Abyss Pearl.
+game.item.item.daohaizhutai.label,倒海珠胎,Inverted Sea Pearl Seed
 game.item.item.dark-iron.description,"乌金沉矿色如墨。
 深山老矿采掘出的未淬原铁，色沉如墨，质地沉重坚硬。","Dark metal ore, black as ink.
 Unrefined raw iron mined from deep mountain shafts, ink-black, heavy, and unyielding."
@@ -7324,9 +7504,17 @@ market.effect.passiveEleiCooldown,固定冷却 5 秒,Fixed CD: 5s
 market.effect.passiveEleiDamage,100%物攻 + 50%术攻（木·术法）,100% AD + 50% AP (Wood · Spell)
 market.effect.passiveEleiTitle,恶雷,Bane-Thunder
 market.effect.passiveEleiTrigger,造成暴击时,On Critical Hit
+market.effect.passiveGuichaoCooldown,固定冷却 10 秒，跨波保留,Fixed 10s cooldown across waves
+market.effect.passiveGuichaoGrant,返还本次实耗的 20%，最多回复灵力上限的 5%，不补充储灵,"Recover 20% of the cost, up to 5% of max mana. Does not refill reserves."
+market.effect.passiveGuichaoTitle,归潮,Returning Tide
+market.effect.passiveGuichaoTrigger,施放耗灵功法后灵力不超过 30%,After an art costs mana and leaves 30% mana or less
 market.effect.passiveJianjueAwaken,30 层获得参天决意,Grants Sky-Reaching Resolve at 30 stacks
 market.effect.passiveJianjueTitle,坚决,Resolute
 market.effect.passiveJianjueTrigger,受击获得 1 层坚决,Gain 1 stack of Resolute when hit
+market.effect.passiveMingmieDuration,最多 3 盏，每波重置,Up to 3 lamps. Resets each wave.
+market.effect.passiveMingmieGrant,满灯后下次攻击功法耗尽灯火，主目标首段威力提高 18%，落空也消耗,"At 3 lamps, the next attack art consumes all lamps even on a miss. Its first hit on the primary target gains 18% power."
+market.effect.passiveMingmieTitle,明灭,Flicker
+market.effect.passiveMingmieTrigger,普攻扣敌气血点亮 1 盏，每次最多 1 盏,Basic attacks that take enemy HP light one lamp per attack.
 market.effect.passiveOncePerBattle,每场战斗触发 1 次,Once per Battle
 market.effect.passiveQingmingGrant,剑意 ×2 层（持续 10 秒）,Sword Intent ×2 (10s)
 market.effect.passiveQingmingTitle,青冥剑意,Azure-Abyss Sword Intent

@@ -152,6 +152,7 @@ export function stun(encounter: CombatEncounterState, target: CombatantState): v
   target.pendingSkillIndex = -1
   target.pendingActionDurationSeconds = 0
   target.tunriMana = 0
+  target.markGuichao(0)
   target.removeBuffsWhere(b => isChannel(target, b.buffId))
   requireDecision(encounter, target)
   pause(target, 'buff.xuanyun', '眩晕', encounter.elapsedSeconds + 1)

@@ -13,6 +13,7 @@ import {
   CombatElement,
   CombatMonsterRank,
   CombatRespawnPolicy,
+  EquipmentPassives,
   PercentCurveMode,
   TraitIds,
   UNSEEN_BUFF_DURATION_SECONDS,
@@ -352,6 +353,48 @@ export class CombatantState {
     this.manapoints = stats.maxManapoints
     this.nextAttackAtSeconds = stats.attackIntervalSeconds
     this.skills = skills ? [...skills] : []
+    if (!this.isSummon) {
+      const mask = stats.equipmentPassives ?? 0
+      if (mask & EquipmentPassives.Guichao) this.initEquipmentBuff(BuffIds.Guichao, '归潮')
+      if (mask & EquipmentPassives.Mingmie) this.initEquipmentBuff(BuffIds.Mingmie, '明灭')
+    }
+  }
+
+  private initEquipmentBuff(buffId: string, name: string): void {
+    this.setBuff({ buffId, name, stacks: 0, resetOnWave: true, expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+      missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null })
+  }
+
+  /** 只有入场装备才有常驻标记；用实付后的余灵判定，不计吟唱期间的供灵和抽取。 */
+  markGuichao(paid: number): void {
+    if (!((this.stats.equipmentPassives ?? 0) & EquipmentPassives.Guichao)) return
+    const mark = this.buffs.find(b => b.buffId === BuffIds.Guichao)
+    const stacks = paid > 0 && this.manapoints <= this.stats.maxManapoints * 0.3 ? 1 : 0
+    if (mark && mark.stacks !== stacks) this.setBuff({ ...mark, stacks })
+  }
+
+  completeGuichao(paid: number, at: number): void {
+    if (!this.isAlive || !((this.stats.equipmentPassives ?? 0) & EquipmentPassives.Guichao) ||
+        !this.buffStacks(BuffIds.Guichao)) return
+    this.markGuichao(0)
+    if (this.buffs.some(b => b.buffId === BuffIds.GuichaoCooldown && b.expiresAtSeconds > at + 1e-9)) return
+    const max = this.stats.maxManapoints
+    const after = Math.min(max, this.manapoints + Math.min(paid * 0.2, max * 0.05))
+    if (after <= this.manapoints) return
+    this.manapoints = after
+    this.setBuff({ buffId: BuffIds.GuichaoCooldown, name: '归潮冷却', stacks: 1, expiresAtSeconds: at + 10,
+      resetOnWave: false, missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null })
+  }
+
+  lightMingmie(): void {
+    if (!this.isAlive || !((this.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie)) return
+    const mark = this.buffs.find(b => b.buffId === BuffIds.Mingmie)
+    if (mark && mark.stacks < 3) this.setBuff({ ...mark, stacks: mark.stacks + 1 })
+  }
+
+  clearMingmie(): void {
+    const mark = this.buffs.find(b => b.buffId === BuffIds.Mingmie)
+    if (mark && mark.stacks > 0) this.setBuff({ ...mark, stacks: 0 })
   }
 
   get isPlayer(): boolean {
@@ -618,6 +661,7 @@ export class CombatantState {
   }
 
   refreshStats(stats: CombatantStats): void {
+    if (!((stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie)) this.clearMingmie()
     this.stats = {
       ...stats,
       traits: this.traits,
@@ -701,6 +745,7 @@ export class CombatantState {
 
   syncDerivedStacks(): void {
     if (this._buffs.length === 0) return
+    if (!this.isAlive) this.clearMingmie()
     if (!this.isAlive) this.removeBuffsWhere((buff) => isQingtianBuff(buff.buffId))
     const missing = Math.max(0, this.stats.maxHitpoints - this.hitpoints)
     for (let i = 0; i < this._buffs.length; i++) {
@@ -1821,6 +1866,7 @@ export class CombatEncounterState {
     state.respawnDeadlineSeconds = snap.respawnDeadlineSeconds ?? Number.POSITIVE_INFINITY
     state.respawnWaitingUntilSeconds = snap.respawnWaitingUntilSeconds ?? Number.POSITIVE_INFINITY
     state.replaceBuffs(snap.buffs)
+    if (!state.isAlive || !((state.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie)) state.clearMingmie()
     if (!state.isAlive) state.removeBuffsWhere((buff) => isQingtianBuff(buff.buffId))
     state.restoreTraits(snap.traits, snap.traitLevels)
   }

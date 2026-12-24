@@ -233,5 +233,121 @@
       "item.dragon-pearl"
     ],
     "level": 30
+  },
+  {
+    "id": "equipment.jindan-09",
+    "name": "听涛戒",
+    "description": "贴耳细听，戒中潮声与心跳渐合一拍。",
+    "slot": "trinket",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalAttack": 0.12
+    },
+    "flatStats": {
+      "physicalAttack": 12,
+      "criticalChance": 13,
+      "hitpointRegen": 10
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-26",
+    "name": "照夜凝神佩",
+    "description": "夜航人凭此佩辨明群星，不惧浓雾迷心。",
+    "slot": "trinket",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.16
+    },
+    "flatStats": {
+      "spellAttack": 16,
+      "criticalChance": 13,
+      "manapointRegen": 8
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-29",
+    "name": "鲸歌泪玉",
+    "description": "玉中悬着一滴鲸泪，捂暖后有低歌入耳。",
+    "slot": "trinket",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "spellAttack": 0.12
+    },
+    "flatStats": {
+      "spellAttack": 12,
+      "maxHitpoints": 13,
+      "hitpointRegen": 4,
+      "manapointRegen": 6,
+      "healingBonusPoints": 25
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-38",
+    "name": "封海阵玉",
+    "description": "方玉四角各藏两门，在掌中一转便换了阵势。",
+    "slot": "trinket",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalArmor": 0.12,
+      "spellResistance": 0.12
+    },
+    "flatStats": {
+      "evasion": 9,
+      "hitpointRegen": 5,
+      "manapointRegen": 6,
+      "formationDamageBonusPoints": 12,
+      "cooldownReductionPoints": 4
+    },
+    "level": 42
+  },
+  {
+    "id": "equipment.jindan-40",
+    "name": "鲛泪同心佩",
+    "description": "两行细纹在鲛泪珠心相合，隔海也能听见彼此心跳。",
+    "slot": "trinket",
+    "tier": 5,
+    "quality": 5,
+    "baseStatRatios": {
+      "spellAttack": 0.14
+    },
+    "flatStats": {
+      "spellAttack": 14,
+      "maxHitpoints": 15,
+      "hitpointRegen": 5,
+      "manapointRegen": 7,
+      "healingBonusPoints": 25,
+      "cooldownReductionPoints": 5
+    },
+    "level": 42,
+    "enhanceProtectionItems": [
+      "item.jiaolei-zhu"
+    ]
+  },
+  {
+    "id": "equipment.jindan-44",
+    "name": "不夜衔灯戒",
+    "description": "【明灭】普攻命中并扣除敌方生命时点亮一盏灯。集齐三盏后，下次主动攻击功法消耗全部灯火，首段对首个主目标的攻击威力提高18%。",
+    "slot": "trinket",
+    "tier": 6,
+    "quality": 6,
+    "baseStatRatios": {
+      "physicalAttack": 0.18
+    },
+    "flatStats": {
+      "physicalAttack": 18,
+      "criticalChance": 18,
+      "hitpointRegen": 14
+    },
+    "level": 42,
+    "enhanceProtectionItems": [
+      "item.buxidengxin"
+    ]
   }
 ]

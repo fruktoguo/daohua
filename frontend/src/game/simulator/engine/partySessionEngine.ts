@@ -112,7 +112,7 @@ import {
   nextCastingRemainingWakeSeconds,
   resolveConsumableTriggers,
 } from './triggerEvaluator.ts'
-import { isAttackConversionBuff, resolveBattleActionSpeed } from './rules.ts'
+import { isSoloActionCarry, resolveBattleActionSpeed } from './rules.ts'
 import {
   BattleFact,
   EMPTY_WAKE_MASK,
@@ -407,7 +407,7 @@ export function buildActionParticipantSnapshot(
     sustainedBuffs: captureSustainedBuffs(state.autoUseSlots, catalog, combatantStats.consumableEffectPoints),
     combatSkills,
     combatBuffs: state.combatBuffCarry
-      .filter(b => !isAttackConversionBuff(b.buffId) && b.buffId !== BuffIds.Shengjizhanfang)
+      .filter(b => !isSoloActionCarry(b.buffId) && b.buffId !== BuffIds.Shengjizhanfang)
       .map(b => ({ ...b })),
     respawnPolicy: state.respawnPolicy as CombatRespawnPolicy,
     respawnTargetPlayerId: state.respawnTargetPlayerId,
