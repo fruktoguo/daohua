@@ -1010,26 +1010,9 @@ public sealed class GameDataCatalog
     {
         var itemId = JsonRead.Text(entry, "itemId", string.Empty);
         var unitPrice = JsonRead.Number(entry, "unitPrice");
-        var stock = entry.TryGetProperty("stock", out var stockProperty) && stockProperty.TryGetInt32(out var parsedStock) ? parsedStock : 0;
-        var periodText = JsonRead.Text(entry, "period", "once").Trim().ToLowerInvariant();
-        var period = periodText switch
-        {
-            "once" => AuctionOfferPeriod.Once,
-            "daily" => AuctionOfferPeriod.Daily,
-            "weekly" => AuctionOfferPeriod.Weekly,
-            _ => throw new DomainException(DomainErrorCode.InvalidArgument, $"商会商品 {id} 的周期无效：{periodText}。")
-        };
-        DateTimeOffset? startsAt = null;
-        DateTimeOffset? endsAt = null;
-        if (entry.TryGetProperty("startsAt", out var starts) && starts.ValueKind == JsonValueKind.String
-            && DateTimeOffset.TryParse(starts.GetString(), out var start)) startsAt = start.ToUniversalTime();
-        if (entry.TryGetProperty("endsAt", out var ends) && ends.ValueKind == JsonValueKind.String
-            && DateTimeOffset.TryParse(ends.GetString(), out var end)) endsAt = end.ToUniversalTime();
-        int? purchaseLimit = null;
-        if (entry.TryGetProperty("purchaseLimit", out var limit) && limit.ValueKind != JsonValueKind.Null)
-            purchaseLimit = limit.TryGetInt32(out var parsedLimit) ? parsedLimit : throw new DomainException(DomainErrorCode.InvalidArgument, $"商会商品 {id} 的购买限制无效。");
-        var sortOrder = entry.TryGetProperty("sortOrder", out var sort) && sort.TryGetInt32(out var parsedSort) ? parsedSort : 0;
-        return new AuctionOfferDefinition(id, itemId, unitPrice, stock, period, startsAt, endsAt, purchaseLimit, sortOrder);
+        var quantity = entry.GetProperty("quantity").GetInt32();
+        var sortOrder = entry.GetProperty("sortOrder").GetInt32();
+        return new AuctionOfferDefinition(id, itemId, unitPrice, quantity, sortOrder);
     }
 
     /// <summary>商店目录归一：未配置时返回空目录；已配置时校验引用的物品是否存在。</summary>

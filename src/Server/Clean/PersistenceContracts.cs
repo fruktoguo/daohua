@@ -206,7 +206,7 @@ public sealed record MonthlyCardFreeAvatarClaim(Guid PlayerId);
 public sealed record AuctionMutation(
     string Kind,
     Guid LotId,
-    Guid SellerPlayerId,
+    Guid? SellerPlayerId,
     string AssetId,
     string Variant,
     double Quantity,
@@ -215,11 +215,6 @@ public sealed record AuctionMutation(
     Guid? BidId = null,
     double? ExpectedPrice = null,
     Guid? PreviousBidderId = null,
-    double? PreviousBidAmount = null,
-    string? OfferId = null,
-    string? WindowKey = null,
-    int? Stock = null,
-    int? PurchaseLimit = null,
     DateTimeOffset? EndsAt = null);
 
 /// <summary>首次月卡免费解锁形象机会已消耗或不可用。</summary>

@@ -110,6 +110,7 @@ Vite 默认监听 `http://127.0.0.1:15172`，把 `/api`、`/ops/api` 和 `/ws` �
 - `/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/auth/logout`、`/api/v1/auth/session`：账号和会话；内测密码长度为 6-24 个字符。
 - `/api/v1/players/{playerId}`：授权后的完整玩家快照。
 - `/api/v1/players/{playerId}/commands`：带 `requestId`、`expectedStateVersion` 的通用命令入口。
+- `/api/v1/auction/lots`：GET 查询商会（`sellerPlayerId=null`）及玩家拍品，POST 上架（必填 `requestId` UUID，同次重试必须复用，参数冲突返回 409）；`POST /api/v1/auction/lots/{lotId}/bids` 按整包总价竞拍，首价不低于起拍价，后续至少加 1 灵石。商会北京时间每日 00:00 开拍、21:00 截止，移除商会直购接口。现有库停写备份后执行 `migrations/0109_v108_to_v109.sql`，玩家载荷不变。
 - `/api/v1/market/book`、`/api/v1/market/metrics`、`/api/v1/players/{playerId}/market/orders`：市场读模型。
 - `POST /api/v1/market/orders`、`DELETE /api/v1/market/orders/{orderId}`：授权后的市场挂单与撤单写入口。
 

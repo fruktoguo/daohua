@@ -1,6 +1,8 @@
 import { memo, useId, useMemo, useState } from 'react'
 import { formatNumber } from '../game/format'
-import { traitMainTagLabel } from '../game/traitCatalog'
+import { TraitFilters, useTraitFilters } from './TraitFilters'
+import { ValueText } from './ValueText'
+import { filterAwakeningTraits, traitMainTagLabel, traitSecondaryTagLabel } from '../game/traitCatalog'
 import { finishPendingAwakening, markPendingAwakeningUncertain, rememberPendingAwakening, usePendingAwakening } from '../game/traitAwakeningSettlement'
 import { refreshTraitCatalog, useTraitCatalog } from '../game/useTraitCatalog'
 import { useGameStore } from '../game/gameStore'
@@ -23,8 +25,9 @@ export const AwakeningChoiceDialog = memo(function AwakeningChoiceDialog({ item,
   const { catalog, status } = useTraitCatalog(true)
   const pendingRequestId = usePendingAwakening(playerId)
   const [quantity, setQuantity] = useState(1)
-  const [mainTag, setMainTag] = useState('all')
-  const [query, setQuery] = useState('')
+  const filters = useTraitFilters(catalog)
+  const unlocked = useGameStore(state => state.stats.unlockedTraits)
+  const levels = useMemo(() => new Map(unlocked?.map(trait => [trait.id, trait.level])), [unlocked])
   const [selectedTraitId, setSelectedTraitId] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [staleRevision, setStaleRevision] = useState<string | null>(null)
@@ -32,17 +35,8 @@ export const AwakeningChoiceDialog = memo(function AwakeningChoiceDialog({ item,
   const max = Math.max(1, Math.min(Math.floor(item.amount), catalog?.maxBatchQuantity ?? 1))
   const useQuantity = Math.min(max, quantity)
   const stale = staleRevision !== null && catalog?.revision === staleRevision
-  const filteredTraits = useMemo(() => {
-    if (!catalog) return []
-    const normalized = query.trim().toLocaleLowerCase()
-    return catalog.traits.filter(trait => {
-      if (mainTag !== 'all' && !trait.mainTagIds.includes(mainTag)) return false
-      if (!normalized) return true
-      return trait.name.toLocaleLowerCase().includes(normalized)
-        || trait.description.toLocaleLowerCase().includes(normalized)
-    })
-  }, [catalog, mainTag, query])
-  const selectedTrait = catalog?.byId.get(selectedTraitId ?? '') ?? null
+  const filteredTraits = filterAwakeningTraits(catalog?.traits ?? [], levels, filters)
+  const selectedTrait = filteredTraits.find(trait => trait.id === selectedTraitId) ?? null
   const canSubmit = status === 'ready' && !stale && selectedTrait !== null && !pending && !pendingRequestId
 
   const confirm = () => {
@@ -73,7 +67,7 @@ export const AwakeningChoiceDialog = memo(function AwakeningChoiceDialog({ item,
   }
 
   return (
-    <Modal dismissible={!pending} labelledBy={titleId} onClose={onClose} open size="medium">
+    <Modal dismissible={!pending} labelledBy={titleId} onClose={onClose} open size="large" className="awakening-choice-modal">
       <div className="awakening-choice-dialog">
         <header className="awakening-choice-header">
           <h2 id={titleId}>{t('app.awakeningChoice.title')}</h2>
@@ -87,32 +81,34 @@ export const AwakeningChoiceDialog = memo(function AwakeningChoiceDialog({ item,
           </div>
         ) : (
           <>
-            <div className="awakening-choice-toolbar">
-              <input aria-label={t('app.awakeningChoice.searchAria')} onChange={event => setQuery(event.target.value)}
-                placeholder={t('app.awakeningChoice.searchPlaceholder')} type="search" value={query} />
-              <select aria-label={t('app.awakeningChoice.tagAria')} onChange={event => setMainTag(event.target.value)} value={mainTag}>
-                <option value="all">{t('app.awakeningPool.all')}</option>
-                {catalog?.activeMainTagIds.map(tag => <option key={tag} value={tag}>{traitMainTagLabel(t, tag)}</option>)}
-              </select>
-            </div>
+            <TraitFilters filters={filters} showState />
             <div aria-live="polite" className="awakening-choice-summary">
               {status === 'error' || stale ? <button className="option-toggle-btn" onClick={() => void refreshTraitCatalog()} type="button">{t('app.awakeningPool.retry')}</button>
                 : status !== 'ready' ? t('app.awakeningPool.loading')
                   : t('app.awakeningChoice.count', { count: filteredTraits.length })}
             </div>
-            <div aria-label={t('app.awakeningChoice.listAria')} className="awakening-choice-grid" role="listbox">
+            <div aria-label={t('app.awakeningChoice.listAria')} className="awakening-choice-grid"
+              key={JSON.stringify([filters.keyword, filters.mainTag, filters.secondaryTag, filters.state])} role="listbox">
               {filteredTraits.map(trait => (
                 <button aria-selected={selectedTraitId === trait.id} className={`awakening-choice-card${selectedTraitId === trait.id ? ' is-selected' : ''}`}
                   key={trait.id} onClick={() => setSelectedTraitId(trait.id)} role="option" type="button">
-                  <strong>{trait.name}</strong>
-                  <span>{trait.description}</span>
+                  <span className="awakening-choice-name">
+                    <strong>{selectedTraitId === trait.id && '✓ '}{trait.name}</strong>
+                    <small>{levels.has(trait.id) ? 'Lv.' + levels.get(trait.id) : t('app.awakeningChoice.locked')}</small>
+                  </span>
+                  <span className="awakening-choice-tags">
+                    {trait.mainTagIds.map(id => <b key={id}>{traitMainTagLabel(t, id)}</b>)}
+                    {catalog && trait.secondaryTagIds.map(id =>
+                      <span key={id}>{traitSecondaryTagLabel(t, { id, name: catalog.secondaryTagNames.get(id)! })}</span>)}
+                  </span>
+                  <span><ValueText text={trait.description} /></span>
                 </button>
               ))}
               {status === 'ready' && filteredTraits.length === 0 && <div className="awakening-choice-empty">{t('app.awakeningChoice.empty')}</div>}
             </div>
             <div className="awakening-choice-selection">
               <span>{selectedTrait ? t('app.awakeningChoice.selected', { name: selectedTrait.name }) : t('app.awakeningChoice.unselected')}</span>
-              <QuantitySelector ariaLabel={t('app.awakeningChoice.quantityAria')} max={max}
+              <QuantitySelector compact ariaLabel={t('app.awakeningChoice.quantityAria')} max={max}
                 onChange={value => setQuantity(Math.max(1, Math.min(max, value)))}
                 presets={[1, 10, 100, max].filter((value, index, values) => value <= max && values.indexOf(value) === index)} value={useQuantity} />
             </div>

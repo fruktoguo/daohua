@@ -110,7 +110,7 @@ import { useT, getT } from './i18n'
 // 非首屏页面按首次进入时拆包；页面组件仍只挂载于 activeTab，保持原有隐藏/卸载生命周期语义。
 const InsightPage = lazy(() => import('./components/InsightPage').then(module => ({ default: module.InsightPage })))
 const MarketPage = lazy(() => import('./components/MarketPage').then(module => ({ default: module.MarketPage })))
-const AuctionPage = lazy(() => import('./components/AuctionPage').then(module => ({ default: module.AuctionPage })))
+const AuctionModal = lazy(() => import('./components/AuctionModal').then(module => ({ default: module.AuctionModal })))
 const ShopPage = lazy(() => import('./components/ShopPage').then(module => ({ default: module.ShopPage })))
 const SocialPage = lazy(() => import('./components/SocialPage').then(module => ({ default: module.SocialPage })))
 const SettingsPage = lazy(() => import('./components/SettingsPage').then(module => ({ default: module.SettingsPage })))
@@ -4331,6 +4331,7 @@ export default function App(): React.JSX.Element {
   const helpPromptOpen = useUiStore(state => state.helpPromptOpen)
   const helpModalOpen = useUiStore(state => state.helpModalOpen)
   const setHelpModalOpen = useUiStore(state => state.setHelpModalOpen)
+  const auctionModalOpen = useUiStore(state => state.auctionModalOpen)
   const checkinModalOpen = useUiStore(state => state.checkinModalOpen)
   const setCheckinModalOpen = useUiStore(state => state.setCheckinModalOpen)
   const checkinSummary = useCheckinStore(state => state.summary)
@@ -4691,7 +4692,6 @@ export default function App(): React.JSX.Element {
               </Suspense>
               <Suspense fallback={null}>
                 {activeTab === 'shop' && <ShopPage />}
-                {activeTab === 'auction' && <AuctionPage />}
               </Suspense>
               <Suspense fallback={null}>
                 {activeTab === 'settings' && <SettingsPage />}
@@ -4729,6 +4729,11 @@ export default function App(): React.JSX.Element {
         {mailOpen && (
           <Suspense fallback={null}>
             <MailModal open={mailOpen} onClose={() => setMailOpen(false)} />
+          </Suspense>
+        )}
+        {auctionModalOpen && (
+          <Suspense fallback={null}>
+            <AuctionModal />
           </Suspense>
         )}
         {checkinModalOpen && (

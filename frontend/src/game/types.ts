@@ -2901,10 +2901,10 @@ export interface MarketOrder {
   npcOffer?: MarketNpcOffer | null
 }
 
-/** 拍卖行玩家拍品。 */
+/** 整包拍品，商会拍品无玩家卖家。 */
 export interface AuctionLot {
   lotId: string
-  sellerPlayerId: string
+  sellerPlayerId: string | null
   assetId: string
   variant: string
   quantity: number
@@ -2915,19 +2915,6 @@ export interface AuctionLot {
   startsAt: string
   endsAt: string
   createdAt: string
-}
-
-/** 拍卖行商会固定价格商品。 */
-export interface AuctionShopOffer {
-  id: string
-  itemId: string
-  unitPrice: number
-  stock: number
-  period: 'once' | 'daily' | 'weekly' | string
-  purchaseLimit: number | null
-  sold: number
-  remaining: number
-  windowKey: string
 }
 
 /**

@@ -21,9 +21,13 @@
 
 ## 1. 悬浮提示、信息卡片与浮层菜单 (Hover / Click Floating Popovers)
 
+### 拍卖行
+
+- 商会与玩家竞价、玩家上架共用 [AuctionModal](../../frontend/src/components/AuctionModal.tsx) 的独立大弹窗和 [auction.css](../../frontend/src/styles/auction.css)。
+
 ### 自选觉醒石特质选择界面 (`AwakeningChoiceDialog`)
 
-- **适用场景**：背包点击 `item.awakening-stone-choice` 后打开独立选择弹窗。复用权威特质目录，提供名称/效果搜索、主标签筛选、单项选择和批量数量选择，批次内所有石头注入同一特质。
+- **适用场景**：背包点击 `item.awakening-stone-choice` 后打开独立选择弹窗。复用权威特质目录，与配置特质共用 [TraitFilters](../../frontend/src/components/TraitFilters.tsx) 和 [trait-config.css](../../frontend/src/styles/trait-config.css) 的名称/效果搜索、主副标签与重置，另可按觉醒状态筛选、单项选择和批量数量选择，批次内所有石头注入同一特质。
 - **组件源码**：`frontend/src/components/AwakeningChoiceDialog.tsx`
 - **复用约束**：结果沿用 `AwakeningSettlementButton`、`AwakenResultModal` 和现有觉醒幂等查询链，不在组件内直接修改玩家状态。
 

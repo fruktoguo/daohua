@@ -4,7 +4,8 @@ namespace Server.Clean;
 public sealed class PostgresEconomyRepository(
     NpgsqlDataSource dataSource,
     ILogger<PostgresEconomyRepository> logger,
-    Social.IParticipationAssetBoundary? participationAssets = null) : IEconomyTransactionStore
+    Social.IParticipationAssetBoundary? participationAssets = null,
+    IPlayerSimulationClock? clock = null) : IEconomyTransactionStore
 {
     private const int SerializableRetryAttempts = 6;
     private static readonly TimeSpan[] SerializableRetryBackoff =
@@ -108,7 +109,7 @@ public sealed class PostgresEconomyRepository(
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
         await CheckRuntimeOwnerAsync(connection, transaction, request.ActorId, request.RequiredRuntimeOwner, cancellationToken);
-        var result = await CommitCoreAsync(connection, transaction, request, cancellationToken);
+        var result = await CommitCoreAsync(connection, transaction, request, cancellationToken, clock);
         await CommitTransactionAsync(transaction, request.TransactionId, cancellationToken);
         return result;
     }
@@ -244,7 +245,7 @@ public sealed class PostgresEconomyRepository(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         EconomyTransactionRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IPlayerSimulationClock? clock = null)
     {
         Validate(request);
         var occurredAt = request.OccurredAt ?? DateTimeOffset.UtcNow;
@@ -350,7 +351,7 @@ public sealed class PostgresEconomyRepository(
                 connection, transaction, cardClaim.PlayerId, cardClaim.AddDays, occurredAt, cancellationToken);
 
         if (request.Auction is { } auction)
-            await ApplyAuctionMutationAsync(connection, transaction, auction, occurredAt, cancellationToken);
+            await ApplyAuctionMutationAsync(connection, transaction, auction, occurredAt, clock, cancellationToken);
 
         // 固定排序后逐行单语句 upsert：行锁按序获取，避免两个跨玩家交易以不同顺序锁余额而死锁。
         // 每行一次往返完成「存在则累加、不存在则插入」，RETURNING 顺路带回提交后余额与版本，
@@ -470,6 +471,7 @@ public sealed class PostgresEconomyRepository(
         NpgsqlTransaction transaction,
         AuctionMutation mutation,
         DateTimeOffset occurredAt,
+        IPlayerSimulationClock? clock,
         CancellationToken cancellationToken)
     {
         switch (mutation.Kind)
@@ -483,7 +485,7 @@ public sealed class PostgresEconomyRepository(
                     """, connection, transaction))
                 {
                     insert.Parameters.AddWithValue(mutation.LotId);
-                    insert.Parameters.AddWithValue(mutation.SellerPlayerId);
+                    insert.Parameters.AddWithValue(mutation.SellerPlayerId!.Value);
                     insert.Parameters.AddWithValue(mutation.AssetId);
                     insert.Parameters.AddWithValue(mutation.Variant);
                     insert.Parameters.AddWithValue(mutation.Quantity);
@@ -495,16 +497,21 @@ public sealed class PostgresEconomyRepository(
                 return;
             case "bid":
                 await using (var bid = new NpgsqlCommand("""
-                    SELECT seller_player_id, status, current_price, ends_at FROM market.auction_lots WHERE lot_id=$1 FOR UPDATE
+                    SELECT status, current_price, highest_bidder_id, starts_at, ends_at
+                    FROM market.auction_lots WHERE lot_id=$1 FOR UPDATE
                     """, connection, transaction))
                 {
                     bid.Parameters.AddWithValue(mutation.LotId);
                     await using var reader = await bid.ExecuteReaderAsync(cancellationToken);
-                    if (!await reader.ReadAsync(cancellationToken)) throw new InvalidOperationException("拍品不存在。");
-                    if (reader.GetString(1) != "active" || reader.GetFieldValue<DateTimeOffset>(3) <= occurredAt)
-                        throw new InvalidOperationException("拍卖已结束。");
-                    if (mutation.ExpectedPrice is not { } expected || Math.Abs(reader.GetDouble(2) - expected) > 1e-9)
-                        throw new InvalidOperationException("拍品价格已变化，请刷新后重新出价。");
+                    if (!await reader.ReadAsync(cancellationToken)) throw new DomainException(DomainErrorCode.NotFound, "拍品不存在。");
+                    // 等待玩家门、行锁或串行化重试都可能跨过截止时间，不能按请求到达时间放行。
+                    var now = clock?.UtcNow ?? DateTimeOffset.UtcNow;
+                    if (reader.GetString(0) != "active" || reader.GetFieldValue<DateTimeOffset>(3) > now || reader.GetFieldValue<DateTimeOffset>(4) <= now)
+                        throw new DomainException(DomainErrorCode.Conflict, "拍卖已结束。");
+                    Guid? previous = reader.IsDBNull(2) ? null : reader.GetGuid(2);
+                    // 首价可以等于起拍价，必须同时核对领先者，防止丢失首位买家的退款。
+                    if (reader.GetDouble(1) != mutation.ExpectedPrice || previous != mutation.PreviousBidderId)
+                        throw new DomainException(DomainErrorCode.Conflict, "拍品价格已变化，请刷新后重新出价。");
                 }
                 await using (var update = new NpgsqlCommand("""
                     UPDATE market.auction_lots SET current_price=$2, highest_bidder_id=$3, updated_at=$4 WHERE lot_id=$1 AND status='active'
@@ -532,48 +539,15 @@ public sealed class PostgresEconomyRepository(
             case "fail":
                 await using (var settle = new NpgsqlCommand("""
                     UPDATE market.auction_lots SET status=$2, updated_at=$3, settled_at=$3 WHERE lot_id=$1 AND status='active'
+                      AND ends_at <= $3 AND current_price=$4 AND highest_bidder_id IS NOT DISTINCT FROM $5
                     """, connection, transaction))
                 {
                     settle.Parameters.AddWithValue(mutation.LotId);
                     settle.Parameters.AddWithValue(mutation.Kind == "settle" ? "sold" : "failed");
                     settle.Parameters.AddWithValue(occurredAt);
+                    settle.Parameters.AddWithValue(mutation.Price);
+                    settle.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)mutation.BidderPlayerId ?? DBNull.Value);
                     if (await settle.ExecuteNonQueryAsync(cancellationToken) != 1) throw new InvalidOperationException("拍品已经结算或不存在。");
-                }
-                return;
-            case "shop":
-                if (mutation.OfferId is null || mutation.WindowKey is null || mutation.Stock is not { } stock)
-                    throw new ArgumentException("商会认领参数不完整。");
-                await using (var stockCommand = new NpgsqlCommand("""
-                    INSERT INTO market.auction_shop_windows(offer_id, window_key, sold_quantity, updated_at)
-                    VALUES ($1,$2,$3,$4)
-                    ON CONFLICT (offer_id, window_key) DO UPDATE SET sold_quantity=market.auction_shop_windows.sold_quantity + EXCLUDED.sold_quantity, updated_at=EXCLUDED.updated_at
-                    WHERE market.auction_shop_windows.sold_quantity + EXCLUDED.sold_quantity <= $5
-                    RETURNING sold_quantity
-                    """, connection, transaction))
-                {
-                    stockCommand.Parameters.AddWithValue(mutation.OfferId);
-                    stockCommand.Parameters.AddWithValue(mutation.WindowKey);
-                    stockCommand.Parameters.AddWithValue((int)mutation.Quantity);
-                    stockCommand.Parameters.AddWithValue(occurredAt);
-                    stockCommand.Parameters.AddWithValue(stock);
-                    if (await stockCommand.ExecuteScalarAsync(cancellationToken) is null) throw new InvalidOperationException("商会库存不足。");
-                }
-                if (mutation.PurchaseLimit is { } limit)
-                {
-                    await using var purchase = new NpgsqlCommand("""
-                        INSERT INTO market.auction_shop_purchases(player_id, offer_id, window_key, quantity, updated_at)
-                        VALUES ($1,$2,$3,$4,$5)
-                        ON CONFLICT (player_id, offer_id, window_key) DO UPDATE SET quantity=market.auction_shop_purchases.quantity + EXCLUDED.quantity, updated_at=EXCLUDED.updated_at
-                        WHERE market.auction_shop_purchases.quantity + EXCLUDED.quantity <= $6
-                        RETURNING quantity
-                        """, connection, transaction);
-                    purchase.Parameters.AddWithValue(mutation.BidderPlayerId ?? throw new ArgumentException("购买人不能为空。"));
-                    purchase.Parameters.AddWithValue(mutation.OfferId);
-                    purchase.Parameters.AddWithValue(mutation.WindowKey);
-                    purchase.Parameters.AddWithValue((int)mutation.Quantity);
-                    purchase.Parameters.AddWithValue(occurredAt);
-                    purchase.Parameters.AddWithValue(limit);
-                    if (await purchase.ExecuteScalarAsync(cancellationToken) is null) throw new InvalidOperationException("已达到商会购买限制。");
                 }
                 return;
             default:
@@ -708,14 +682,14 @@ public sealed class PostgresEconomyRepository(
             throw new ArgumentException("月卡免费解锁形象只能由本人发起。", nameof(request));
         if (request.Auction is { } auction)
         {
-            if ((auction.Kind != "shop" && auction.LotId == Guid.Empty) || auction.SellerPlayerId == Guid.Empty || string.IsNullOrWhiteSpace(auction.Kind)
+            if (auction.LotId == Guid.Empty || auction.SellerPlayerId == Guid.Empty || string.IsNullOrWhiteSpace(auction.Kind)
                 || string.IsNullOrWhiteSpace(auction.AssetId) || auction.AssetId.Length > 128 || auction.Variant.Length > 128
                 || !double.IsFinite(auction.Quantity) || auction.Quantity <= 0)
                 throw new ArgumentException("拍卖变更参数无效。", nameof(request));
             if (auction.Kind == "create" && (auction.SellerPlayerId != request.ActorId || auction.EndsAt is null))
                 throw new ArgumentException("拍卖上架只能由卖家发起且必须带结束时间。", nameof(request));
-            if (auction.Kind is "bid" or "shop" && auction.BidderPlayerId != request.ActorId)
-                throw new ArgumentException("竞价或商会购买只能由本人发起。", nameof(request));
+            if (auction.Kind == "bid" && auction.BidderPlayerId != request.ActorId)
+                throw new ArgumentException("竞价只能由本人发起。", nameof(request));
         }
         if (request.ResultPayload.Length > 64 * 1024)
             throw new ArgumentException("资产事务结果载荷超过大小上限。", nameof(request));
@@ -761,7 +735,7 @@ public sealed class PostgresEconomyRepository(
                 .Append(auction.SellerPlayerId).Append('|').Append(auction.BidderPlayerId).Append('|')
                 .Append(auction.AssetId).Append('|').Append(auction.Variant).Append('|').Append(auction.Quantity)
                 .Append('|').Append(auction.Price).Append('|').Append(auction.ExpectedPrice).Append('|')
-                .Append(auction.OfferId).Append('|').Append(auction.WindowKey).Append('\n');
+                .Append(auction.PreviousBidderId).Append('\n');
         foreach (var delta in deltas
                      .OrderBy(value => value.PlayerId)
                      .ThenBy(value => value.AssetId, StringComparer.Ordinal)

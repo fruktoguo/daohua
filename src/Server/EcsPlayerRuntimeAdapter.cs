@@ -49,7 +49,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     IDuelLogRepository? duelLogs = null,
     Server.Clean.MonthlyCard.PostgresMonthlyCardRepository? monthlyCards = null,
     Server.Clean.Social.PostgresDongfuRepository? dongfu = null,
-    LingtianRegistry? lingtian = null) : IPlayerRuntime, IMarketPlayerOrderGateway
+    LingtianRegistry? lingtian = null) : IPlayerRuntime, IMarketPlayerOrderGateway, IAuctionPlayerGateway
 {
     private readonly ConcurrentDictionary<Guid, PlayerRuntimeSnapshot> _loaded = new();
     // 只跟踪断线时为个人斗法保留的实体；重连或卸载后摘除，不接管组队常驻和临时装载。
@@ -4536,7 +4536,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     /// </summary>
     public async ValueTask ReloadWalletAndNotifyAsync(Guid playerId, CancellationToken cancellationToken = default)
     {
-        if (!_loaded.ContainsKey(playerId)) return;
+        // 登录可能已读取旧余额但尚未发布 _loaded，必须等玩家门释放后再判断是否驻留。
         try
         {
             PlayerRuntimeSnapshot? updated = null;
@@ -4613,7 +4613,34 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     {
         if (marketRuntime is null)
             throw new InvalidOperationException("市场运行时未装配。");
-        var playerId = request.OwnerId.Value;
+        return await ExecuteMarketDebitAsync(request.OwnerId.Value, (before, wallet) =>
+        {
+            var assetId = request.Instrument.ItemId.Value;
+            if (!MarketInstrumentRules.IsTradable(assetId, gameData))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
+            var variantLevel = EnhancementRules.ParseLevel(request.Instrument.Variant) ?? 0;
+            if (request.Side == MarketSide.Sell
+                && CheckEquipmentAvailableForConsumption(before, wallet, assetId, variantLevel, request.Instrument.Variant, request.Quantity, "挂单出售") is { } blocked)
+                throw new DomainException(DomainErrorCode.InvalidArgument, blocked.Message);
+            return marketRuntime.PlaceAsync(request, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask CommitAuctionAsync(EconomyTransactionRequest request, CancellationToken ct)
+    {
+        await ExecuteMarketDebitAsync(request.ActorId, (before, wallet) =>
+        {
+            if (request.Auction is { Kind: "create" } lot && CheckEquipmentAvailableForConsumption(before, wallet, lot.AssetId,
+                EnhancementRules.ParseLevel(lot.Variant) ?? 0, lot.Variant, lot.Quantity, "拍卖") is { } blocked)
+                throw new DomainException(DomainErrorCode.InvalidArgument, blocked.Message);
+            return CommitWithConfirmationAsync(request.ActorId, request, ct);
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>坊市与拍卖共用单写者、交易前对账及交易后钱包刷新；不在玩家门内等待交易对方的门。</summary>
+    private async ValueTask<T> ExecuteMarketDebitAsync<T>(Guid playerId,
+        Func<PlayerRuntimeSnapshot, AssetWallet, ValueTask<T>> commit, CancellationToken cancellationToken)
+    {
         var notifications = new List<RuntimeNotification>();
         var ownershipLost = false;
         try
@@ -4647,16 +4674,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
                     before = ToSnapshot(ecs.ExportSnapshot(playerId));
                 }
-                var wallet = WalletOf(playerId);
-                var assetId = request.Instrument.ItemId.Value;
-                if (!MarketInstrumentRules.IsTradable(assetId, gameData))
-                    throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
-                var variantLevel = EnhancementRules.ParseLevel(request.Instrument.Variant) ?? 0;
-                if (request.Side == MarketSide.Sell
-                    && CheckEquipmentAvailableForConsumption(before, wallet, assetId, variantLevel, request.Instrument.Variant, request.Quantity, "挂单出售") is { } blocked)
-                    throw new DomainException(DomainErrorCode.InvalidArgument, blocked.Message);
-
-                var placement = await marketRuntime.PlaceAsync(request, cancellationToken).ConfigureAwait(false);
+                var placement = await commit(before, WalletOf(playerId)).ConfigureAwait(false);
                 var walletChanged = await ReloadWalletAfterMarketCommitAsync(playerId).ConfigureAwait(false);
                 var after = ToSnapshot(ecs.ExportSnapshot(playerId)) with
                 {

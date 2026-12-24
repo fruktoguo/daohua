@@ -224,6 +224,7 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<MarketBailoutService>();
     builder.Services.AddSingleton<AuctionRepository>();
     builder.Services.AddSingleton<AuctionService>();
+    builder.Services.AddSingleton<IAuctionPlayerGateway>(sp => sp.GetRequiredService<EcsPlayerRuntimeAdapter>());
     builder.Services.AddSingleton<IPlayerSimulationClock>(_ => PlayerSimulationClock.FromEnvironment());
     builder.Services.AddSingleton<EcsGameRuntime>(sp =>
     {
@@ -1230,39 +1231,18 @@ if (processRole == ServerProcessRole.Api)
     var market = app.MapGroup("/api/v1/market");
     var auction = app.MapGroup("/api/v1/auction").RequireAuthorization().RequireRateLimiting("command");
     auction.MapGet("/lots", async (AuctionService service, CancellationToken ct) => Results.Ok(await service.GetActiveLotsAsync(ct)));
-    auction.MapGet("/shop", async (AuctionRepository repository, GameDataCatalog gameData, IPlayerSimulationClock clock, CancellationToken ct) =>
-    {
-        var now = clock.UtcNow;
-        var offers = gameData.AuctionOffers.All.Where(offer => offer.IsActive(now)).ToArray();
-        var soldByWindow = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal);
-        foreach (var window in offers.Select(offer => offer.WindowKey(now)).Distinct(StringComparer.Ordinal))
-            soldByWindow[window] = await repository.LoadShopSoldAsync(window, ct);
-        return Results.Ok(offers.Select(offer => new
-        {
-            offer.Id, offer.ItemId, offer.UnitPrice, offer.Stock, offer.Period, offer.PurchaseLimit,
-            sold = soldByWindow.GetValueOrDefault(offer.WindowKey(now))?.GetValueOrDefault(offer.Id) ?? 0,
-            remaining = Math.Max(0, offer.Stock - (soldByWindow.GetValueOrDefault(offer.WindowKey(now))?.GetValueOrDefault(offer.Id) ?? 0)),
-            windowKey = offer.WindowKey(now)
-        }));
-    });
     auction.MapPost("/lots", async (AuctionCreateRequest request, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
-        try { return Results.Ok(await service.CreateAsync(playerId, request.AssetId, request.Variant ?? string.Empty, request.Quantity, request.StartingPrice, request.DurationHours ?? AuctionRules.DefaultDurationHours, ct)); }
+        try { return Results.Ok(await service.CreateAsync(playerId, request.RequestId, request.AssetId, request.Variant ?? string.Empty, request.Quantity, request.StartingPrice, request.DurationHours ?? AuctionRules.DefaultDurationHours, ct)); }
         catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
+        catch (EconomyIdempotencyConflictException) { return Results.Conflict(Problem(409, "IDEMPOTENCY_CONFLICT", "同一次上架不能更改拍品或拍卖条件。")); }
         catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "资产余额不足。")); }
     });
     auction.MapPost("/lots/{lotId:guid}/bids", async (Guid lotId, AuctionBidRequest request, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
         try { return Results.Ok(await service.BidAsync(playerId, lotId, request.Amount, ct)); }
-        catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
-        catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "灵石余额不足。")); }
-    });
-    auction.MapPost("/shop/{offerId}/buy", async (string offerId, AuctionShopBuyRequest request, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
-    {
-        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
-        try { await service.BuyShopAsync(playerId, offerId, request.Quantity, ct); return Results.Ok(new { purchased = true }); }
         catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
         catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "灵石余额不足。")); }
     });
@@ -1617,8 +1597,8 @@ public sealed record NativeTapTapLoginRequest(
     string? Kid = null,
     string? MacKey = null,
     AccountRiskClientSignals? RiskSignals = null);
-public sealed record AuctionCreateRequest(string AssetId, int Quantity, double StartingPrice, int? DurationHours = null, string? Variant = null);
+public sealed record AuctionCreateRequest(Guid RequestId, string AssetId, int Quantity, double StartingPrice, int? DurationHours = null, string? Variant = null);
 public sealed record AuctionBidRequest(double Amount);
-public sealed record AuctionShopBuyRequest(int Quantity);
+
 /// <summary>顶级语句入口的 Program 类型占位，供测试项目引用入口程序集。</summary>
 public partial class Program;

@@ -12,6 +12,7 @@ const { outputFiles: [output] } = await build({
 })
 const {
   readTraitCatalog,
+  filterAwakeningTraits,
   resolveAwakeningCandidates,
   displayTraitDefinition,
   normalizeTraitTagFilter,
@@ -110,4 +111,15 @@ test('觉醒石使用弹窗必须以 isAwakeningStone 激活 useTraitCatalog 订
     /useTraitCatalog\(\s*isAwakeningStone\s*,\s*true\s*\)/,
     '觉醒石弹窗须通过 useTraitCatalog(isAwakeningStone, true) 同步订阅状态并在打开时重验目录',
   )
+})
+
+test('自选觉醒同时限定主副标签、效果与觉醒状态，重置可重新选择全目录', () => {
+  const { traits } = readTraitCatalog(payload)
+  const levels = new Map([[traits[0].id, 1]])
+  const filters = { mainTag: 'spell', secondaryTag: 'untested-tag', keyword: '锻造', state: 'locked' }
+  assert.deepEqual(filterAwakeningTraits(traits, levels, filters), [traits[1]])
+  for (const change of [{ secondaryTag: 'other' }, { keyword: '采集' }, { state: 'awakened' }]) {
+    assert.deepEqual(filterAwakeningTraits(traits, levels, { ...filters, ...change }), [])
+  }
+  assert.deepEqual(filterAwakeningTraits(traits, levels, { mainTag: 'all', secondaryTag: 'all', keyword: '', state: 'all' }), traits)
 })

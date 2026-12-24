@@ -267,6 +267,8 @@ interface UiStore {
   checkinModalOpen: boolean
   /** 设置「每日签到」独立弹窗开启状态 */
   setCheckinModalOpen: (open: boolean) => void
+  auctionModalOpen: boolean
+  setAuctionModalOpen: (open: boolean) => void
   /** 纯字符终端挂机伪装模式开启状态（仅接管前端显示层，不影响后台模拟与网络） */
   idleModeOpen: boolean
   /** 开启或退出纯字符终端挂机伪装模式 */
@@ -301,6 +303,7 @@ const CLOSED_NAVIGATION_OVERLAYS = {
   mailOpen: false,
   helpModalOpen: false,
   helpPromptOpen: false,
+  auctionModalOpen: false,
   checkinModalOpen: false,
   itemCodexTarget: null,
   itemCodexHistory: [] as ItemCodexTarget[],
@@ -325,7 +328,11 @@ export const useUiStore = create<UiStore>(set => ({
     }))
   },
   setActiveTab: activeTab => {
-    // 'help' 与 'checkin' 以独立弹窗展示，不替换底层正在查看的主视图与导航记忆
+    // 帮助、签到与拍卖行以独立弹窗展示，不替换底层正在查看的主视图与导航记忆
+    if (activeTab === 'auction') {
+      set({ auctionModalOpen: true })
+      return
+    }
     if (activeTab === 'help') {
       set({ helpModalOpen: true })
       return
@@ -526,7 +533,9 @@ export const useUiStore = create<UiStore>(set => ({
   setHelpPromptOpen: helpPromptOpen => set({ helpPromptOpen }),
   helpModalOpen: false,
   setHelpModalOpen: helpModalOpen => set({ helpModalOpen }),
+  auctionModalOpen: false,
   checkinModalOpen: false,
+  setAuctionModalOpen: auctionModalOpen => set({ auctionModalOpen }),
   setCheckinModalOpen: checkinModalOpen => set({ checkinModalOpen }),
   idleModeOpen: false,
   setIdleModeOpen: idleModeOpen => set({ idleModeOpen }),

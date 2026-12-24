@@ -157,3 +157,13 @@ export function traitSecondaryTagLabel(t: TFunction, tag: TraitSecondaryTagDto):
   const name = t(key)
   return name === key ? tag.name : name
 }
+
+/** 自选石可用于初次觉醒或追加经验，状态按已觉醒目录判定，与是否装配无关。 */
+export function filterAwakeningTraits(
+  traits: readonly TaggedTrait[], levels: ReadonlyMap<string, number>,
+  { mainTag, secondaryTag, keyword, state }: { mainTag: string; secondaryTag: string; keyword: string; state: string },
+): TaggedTrait[] {
+  return traits.filter(trait => matchesTraitTags(trait, mainTag, secondaryTag)
+    && (state === 'all' || levels.has(trait.id) === (state === 'awakened'))
+    && (!keyword || trait.name.toLowerCase().includes(keyword) || trait.description.toLowerCase().includes(keyword)))
+}

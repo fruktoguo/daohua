@@ -1,0 +1,132 @@
+using Domain.Common;
+using Domain.GameData;
+using Domain.Persistence;
+using Domain.Player;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Server.Clean;
+using Xunit;
+
+namespace Server.Tests;
+
+[Collection("PostgresIntegration")]
+[Trait("Category", "PostgresIntegration")]
+public sealed class AuctionIntegrationTests
+{
+    [Fact]
+    public async Task DailyAndPlayerLotsFreezeRefundAndDeliverExactlyOnce()
+    {
+        await using var source = NpgsqlDataSource.Create(PostgresTestSchema.RequireConnectionString("拍卖集成测试"));
+        await PostgresTestSchema.EnsureAsync(source);
+        // 与同一测试库内已生成的日场隔离，重复执行仍从未出价的配置开始。
+        await using var nextDay = source.CreateCommand("""
+            SELECT GREATEST('2091-01-01 16:00:00+00'::timestamptz, MAX(starts_at) + interval '1 day')
+            FROM market.auction_lots WHERE offer_id IS NOT NULL
+            """);
+        var start = new DateTimeOffset((DateTime)(await nextDay.ExecuteScalarAsync())!);
+        var clock = new TestSimulationClock(start);
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var sections = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var assets = new PostgresAssetRepository(source);
+        var economy = new PostgresEconomyRepository(source, NullLogger<PostgresEconomyRepository>.Instance, clock: clock);
+        await using var runtime = EcsRuntimeFactory.Create(sections, assets, economy, catalog, clock, start);
+        var repository = new AuctionRepository(source);
+        AuctionService Service() => new(repository, economy, catalog, clock, runtime, NullLogger<AuctionService>.Instance);
+        var service = Service();
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        const string coins = "currency.spirit-stone";
+        const string stone = "item.awakening-stone";
+        foreach (var pid in new[] { a, b })
+        {
+            var name = pid.ToString("N");
+            await using var seed = source.CreateCommand("""
+                WITH account AS (
+                    INSERT INTO identity.accounts(account_id,login_normalized,password_hash,password_salt,password_iterations,created_at,updated_at)
+                    VALUES ($1,$2,'\x00','\x00',100000,$3,$3) RETURNING account_id
+                ), player AS (
+                    INSERT INTO identity.players(player_id,account_id,display_name,display_name_normalized,created_at,last_seen_at)
+                    SELECT account_id,account_id,$2,$2,$3,$3 FROM account RETURNING player_id
+                )
+                INSERT INTO economy.player_asset_balances(player_id,asset_id,variant,quantity,version,updated_at)
+                SELECT player_id,'currency.spirit-stone','',50000,1,$3 FROM player
+                UNION ALL SELECT player_id,'item.awakening-stone','',2,1,$3 FROM player
+                """);
+            seed.Parameters.AddWithValue(pid);
+            seed.Parameters.AddWithValue(name);
+            seed.Parameters.AddWithValue(start);
+            await seed.ExecuteNonQueryAsync();
+            var aggregate = PlayerAggregate.Create(new(pid), new(pid), name, start, catalog.Fingerprint);
+            aggregate.SkipTutorial();
+            await sections.EnqueueSectionsAsync(SectionCodec.EncodeAggregateFull(aggregate.ExportState(), start));
+            await runtime.AttachConnectionAsync(pid);
+        }
+        async Task Balance(Guid player, string asset, double expected)
+        {
+            Assert.Equal(expected, (await runtime.LoadAsync(player)).Assets.Where(x => x.AssetId == asset).Sum(x => x.Quantity));
+            Assert.Equal(expected, (await assets.LoadBalancesAsync(player, default)).Where(x => x.AssetId == asset).Sum(x => x.Quantity));
+        }
+
+        var lists = await Task.WhenAll(service.GetActiveLotsAsync(default).AsTask(), Service().GetActiveLotsAsync(default).AsTask());
+        var offers = lists[0].Where(x => x.SellerPlayerId is null).ToArray();
+        Assert.Equal(offers, lists[1].Where(x => x.SellerPlayerId is null));
+        Assert.Equal([16000d, 10000d], offers.Select(x => x.StartingPrice));
+        var lot = offers[0];
+        Assert.Equal(start, lot.StartsAt);
+        Assert.Equal(start.AddHours(21), lot.EndsAt);
+        async Task<bool> FirstBid(Guid bidder)
+        {
+            try { await service.BidAsync(bidder, lot.LotId, 16000, default); return true; }
+            catch (DomainException) { return false; }
+        }
+        var bids = await Task.WhenAll(FirstBid(a), FirstBid(b));
+        Assert.NotEqual(bids[0], bids[1]);
+        var (first, second) = bids[0] ? (a, b) : (b, a);
+        await Balance(first, coins, 34000);
+        await Balance(second, coins, 50000);
+        await Assert.ThrowsAsync<EconomyInsufficientBalanceException>(() => service.BidAsync(second, lot.LotId, 50001, default).AsTask());
+        await service.BidAsync(second, lot.LotId, 16001, default);
+        await service.BidAsync(first, lot.LotId, 16000, default);
+        await Balance(first, coins, 50000);
+        await Balance(second, coins, 33999);
+        var requestId = Guid.NewGuid();
+        Task<AuctionLotRecord> ListAsync(int hours) => service.CreateAsync(first, requestId, stone, "", 1, 100, hours, default).AsTask();
+        var receipts = await Task.WhenAll(ListAsync(1), ListAsync(1));
+        var listed = receipts[0];
+        Assert.Equal(listed, receipts[1]);
+        await Assert.ThrowsAsync<EconomyIdempotencyConflictException>(() => ListAsync(2));
+        await Balance(first, stone, 1);
+        await Balance(first, coins, 49000);
+        await service.BidAsync(second, listed.LotId, 100, default);
+        clock.Advance(TimeSpan.FromHours(21));
+        await Assert.ThrowsAsync<DomainException>(() => service.BidAsync(first, lot.LotId, 16002, default).AsTask());
+        Assert.Empty(await service.GetActiveLotsAsync(default));
+        await Task.WhenAll(service.SettleExpiredAsync(default).AsTask(), Service().SettleExpiredAsync(default).AsTask());
+        Assert.Equal(0, await service.SettleExpiredAsync(default));
+        Assert.Equal("failed", (await repository.LoadLotAsync(offers[1].LotId, default))!.Status);
+        Assert.Equal(listed, await ListAsync(1));
+        await Balance(first, coins, 49097);
+        await Balance(second, coins, 33899);
+        await Balance(second, stone, 23);
+        clock.Advance(TimeSpan.FromHours(3));
+        // 玩家拍品先于商会到期且超过列表上限，仍须完整展示商会。
+        await using var bulk = source.CreateCommand("""
+            INSERT INTO market.auction_lots(lot_id,seller_player_id,asset_id,quantity,starting_price,current_price,
+                status,starts_at,ends_at,created_at,updated_at)
+            SELECT gen_random_uuid(),$1,'item.awakening-stone',1,1,1,'active',$2,$2 + interval '1 hour',$2,$2
+            FROM generate_series(1,201)
+            """);
+        bulk.Parameters.AddWithValue(a);
+        bulk.Parameters.AddWithValue(clock.UtcNow);
+        await bulk.ExecuteNonQueryAsync();
+        var next = await service.GetActiveLotsAsync(default);
+        await using var clear = source.CreateCommand("DELETE FROM market.auction_lots WHERE seller_player_id=$1 AND starts_at=$2");
+        clear.Parameters.AddWithValue(a);
+        clear.Parameters.AddWithValue(clock.UtcNow);
+        await clear.ExecuteNonQueryAsync();
+        Assert.Equal(202, next.Count);
+        Assert.Equal(2, next.Count(x => x.SellerPlayerId is null));
+        Assert.All(next, x => Assert.Null(x.HighestBidderId));
+        Assert.DoesNotContain(next, x => x.LotId == lot.LotId);
+    }
+}

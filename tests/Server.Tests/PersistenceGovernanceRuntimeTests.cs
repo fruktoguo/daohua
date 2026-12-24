@@ -35,6 +35,39 @@ public sealed class PersistenceGovernanceRuntimeTests
     private static readonly DateTimeOffset Epoch = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task ExternalCreditDuringLoginRefreshesAfterOldBalancesArePublished()
+    {
+        var player = Guid.NewGuid();
+        var catalog = LoadIsolatedCatalog();
+        var sections = new MultiPlayerSections();
+        sections.Seed(CreateOfflineBundle(player, "登录道友", catalog.Fingerprint, skipTutorial: true));
+        var assets = new MultiPlayerAssets();
+        var pause = new PausedBalanceRead(assets);
+        await using var runtime = EcsRuntimeFactory.Create(sections, pause, new RecordingEconomy(sections, assets),
+            catalog, new TestSimulationClock(Epoch), Epoch);
+        var loading = runtime.LoadAsync(player).AsTask();
+        await pause.Read.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        assets.Apply([new(player, "currency.spirit-stone", "", 100)]);
+        var refresh = runtime.ReloadWalletAndNotifyAsync(player).AsTask();
+        pause.Resume.SetResult();
+        await Task.WhenAll(loading, refresh);
+        Assert.Equal(100, Assert.Single(runtime.TryGetLoaded(player)!.Assets, a => a.AssetId == "currency.spirit-stone").Quantity);
+    }
+
+    private sealed class PausedBalanceRead(IAssetBalanceRepository assets) : IAssetBalanceRepository
+    {
+        public TaskCompletionSource Read { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<IReadOnlyList<AssetBalanceRecord>> LoadBalancesAsync(Guid playerId, CancellationToken cancellationToken = default)
+        {
+            var rows = await assets.LoadBalancesAsync(playerId, cancellationToken);
+            if (Read.TrySetResult()) await Resume.Task.WaitAsync(cancellationToken);
+            return rows;
+        }
+    }
+
+    [Fact]
     public async Task OnlineAdvance_BuffersInMemoryWithZeroPerTickWrites_AndFlushesAtomicallyAtTenMinuteCheckpointAndBoundaries()
     {
         var playerId = Guid.NewGuid();
