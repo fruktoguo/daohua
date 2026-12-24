@@ -769,6 +769,7 @@ static void ValidateReferences(string directory)
         "itemId",
         "unitPrice",
         "dailyLimit",
+        "weeklyLimit",
         "monthlyCardDailyLimitBonus",
         "sortOrder",
         "currencyItemId",
@@ -807,6 +808,14 @@ static void ValidateReferences(string directory)
                         && dailyLimit > 0,
                     $"{Rel(directory, file)} 商店商品 {id} 的 dailyLimit 必须是正整数。");
                 hasDailyLimit = true;
+            }
+            var weeklyLimitProp = Property(offer, "weeklyLimit");
+            if (weeklyLimitProp.ValueKind is not JsonValueKind.Undefined and not JsonValueKind.Null)
+            {
+                Require(weeklyLimitProp.ValueKind == JsonValueKind.Number
+                        && weeklyLimitProp.TryGetInt32(out var weeklyLimit)
+                        && weeklyLimit > 0,
+                    $"{Rel(directory, file)} 商店商品 {id} 的 weeklyLimit 必须是正整数。");
             }
             var monthlyBonusProp = Property(offer, "monthlyCardDailyLimitBonus");
             if (monthlyBonusProp.ValueKind is not JsonValueKind.Undefined and not JsonValueKind.Null)
