@@ -33,13 +33,17 @@
   --surface-card: rgba(255, 255, 255, 0.03);
   --surface-alt: rgba(255, 255, 255, 0.03);
   --surface-soft: rgba(255, 255, 255, 0.04);
+  --surface-raised: var(--bg-raised);
   --surface-input: rgba(0, 0, 0, 0.24);
+  --input-bg: var(--surface-input);
   --surface-translucent: rgba(0, 0, 0, 0.18);
   --bg-card: var(--surface-card);
   --bg-panel: var(--bg-raised);
   --panel-raised: var(--surface-soft);
   --border: rgba(201, 180, 109, 0.22);
   --border-subtle: rgba(201, 180, 109, 0.16);
+  --border-muted: var(--border-subtle);
+  --line: var(--border-subtle);
   --border-dim: var(--border-subtle);
   --border-color: var(--border);
   --border-gold: rgba(201, 180, 109, 0.36);
