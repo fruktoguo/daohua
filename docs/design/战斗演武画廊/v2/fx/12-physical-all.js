@@ -134,13 +134,20 @@
     desc: '剑势连绵环环相扣：三道不同角度的赤金烈焰弯月剑弧（斜劈→逆撩→横斩开山）急如骤雨连斩主目标！',
     duration: 0.56,
     create: function (env) {
-      var F = fit(FX.PAL.explosion, 8);
+      var F = fit(env.bladeCount === 2 ? FX.PAL.water : env.bladeCount === 5 ? FX.PAL.gold : FX.PAL.explosion, 8);
       var R = new Rng(env.seed), o = env.origin, u = env.primaryTarget, dir = env.dir, sK = env.isPortrait ? 0.88 : 1.12;
       var arcs = [
         { t0: 0.05, rot: dir > 0 ? -0.55 : 0.55, a0: dir > 0 ? -2.2 : -0.94, a1: dir > 0 ? 1.0 : -4.14, rx: 32 * sK, ry: 22 * sK, w: 11 * sK, hit: false },
         { t0: 0.165, rot: dir > 0 ? 0.52 : -0.52, a0: dir > 0 ? 1.05 : -4.19, a1: dir > 0 ? -2.15 : -0.99, rx: 35 * sK, ry: 23 * sK, w: 12 * sK, hit: false },
         { t0: 0.28, rot: 0.04, a0: dir > 0 ? -2.35 : -0.79, a1: dir > 0 ? 1.25 : -4.39, rx: 44 * sK, ry: 26 * sK, w: 15 * sK, hit: false, heavy: true },
       ];
+      // 保持末刀与地面冲击同步，前几刀交替变向。
+      if (env.bladeCount === 2) arcs.splice(1, 1);
+      if (env.bladeCount === 5) {
+        arcs[1].t0 = 0.105;
+        arcs.splice(2, 0, Object.assign({}, arcs[0], { t0: 0.16, rot: -dir }),
+          Object.assign({}, arcs[1], { t0: 0.215, rot: dir }));
+      }
       var ps = new Particles({ rng: R, ground: function () { return u.footY; }, sparks: [WHITE, F[6], F[4], F[2]] });
       var lights = new Lights(), t = 0, castSent = false;
       return {
@@ -180,7 +187,7 @@
             if (age < 0 || age > 0.26) continue;
             var su = age / 0.26;
             var head = ease.outExpo(clamp(su / 0.24)), tail = smooth(0.28, 1.0, su);
-            var cx = u.x - dir * ar.rx * 0.38, cy = u.y + (i - 1) * 4 * sK;
+            var cx = u.x - dir * ar.rx * 0.38, cy = u.y + (i - (arcs.length - 1) / 2) * 4 * sK;
             drawCrescentArc(p, cx, cy, ar.rx, ar.ry, ar.rot, ar.a0, ar.a1, ar.w, head, tail, F, F[4]);
             if (age >= 0.02 && age < 0.15) flare(p, u.x, u.y, (ar.heavy ? 36 : 22) * sK * (1 - (age - 0.02) / 0.13), 1 - (age - 0.02) / 0.13, F);
           }

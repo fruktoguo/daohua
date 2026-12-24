@@ -418,6 +418,8 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     clauses.push(t('game.abilityDesc.zhaoyingya'))
   } else if (ability.abilityId === 'ability.huanchaojia') {
     clauses.push(t('game.abilityDesc.huanchaojia'))
+  } else if (ability.abilityId === 'ability.wanjianguizong') {
+    clauses.push(t('game.abilityDesc.wanjianguizong', { expr: damageExpr, damageKind }))
   } else if (conversion) {
     clauses.push(t('game.abilityDesc.attackConversion', {
       stacks: conversion.buff.stacks,
@@ -561,6 +563,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   }
   switch (ability.abilityId) {
     case 'ability.jieliuzhan': clauses.push(t('game.abilityDesc.jieliuzhan')); break
+    case 'ability.lipihuashan': clauses.push(t('game.abilityDesc.lipihuashan')); break
     case 'ability.weihaijue': clauses.push(t('game.abilityDesc.weihaijue')); break
     case 'ability.sanhua': clauses.push(t('game.abilityDesc.sanhua')); break
     case 'ability.chenbeizhang': clauses.push(t('game.abilityDesc.chenbeizhang', { n: abilityRatioPercent(1.2 * levelGrowth) })); break

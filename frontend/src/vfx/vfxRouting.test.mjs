@@ -91,6 +91,14 @@ test('vfxRouting：groupCombatEventBatches 合并同帧多目标 AoE 并保留�
 
   assert.equal(batches[2].abilityId, null)
   assert.equal(batches[2].anyParried, true)
+
+  const swords = groupCombatEventBatches(scheduled.slice(0, 3).map(item => ({
+    ...item, event: { ...item.event, abilityId: 'ability.wanjianguizong' },
+  })), 1)
+  assert.equal(swords.length, 1)
+  assert.deepEqual(swords[0].targetIds, ['enemy:0', 'enemy:1'])
+  assert.equal(swords[0].events.length, 3)
+  assert.equal(swords[0].totalDamage, 360)
 })
 
 test('vfxRouting：斩玉→踏云化形（实时战与斗法剧本）与阵盘反击路由', () => {

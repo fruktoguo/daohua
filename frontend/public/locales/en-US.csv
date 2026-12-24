@@ -3170,6 +3170,8 @@ game.ability.ability.chengfeng-yuxu.description,乘风破云霭，御虚步九�
 game.ability.ability.chengfeng-yuxu.name,乘风御虚经,Wind-Riding Void Scripture
 game.ability.ability.cunshen-jue.description,存神内视，万虑皆空。,"Preserve the spirit in inward vision, and ten thousand thoughts fall empty."
 game.ability.ability.cunshen-jue.name,存神诀,Spirit-Preserving Art
+game.ability.ability.duanlangzhan.description,一刀分浪，二刀截潮。,One cut parts the waves. The next halts the tide.
+game.ability.ability.duanlangzhan.name,断浪斩,Wave Cleaver
 game.ability.ability.feiyan-gong.description,身轻如燕，踏雪无痕。,"Light as a swallow, leaving no trace on snow."
 game.ability.ability.feiyan-gong.name,飞燕功,Flying Swallow Art
 game.ability.ability.fenchaoshi.description,横刀一线，两岸潮分。,One stroke divides the tide.
@@ -3220,6 +3222,8 @@ game.ability.ability.liejiahou.description,一声穿夜市，铜甲裂霜纹。,
 game.ability.ability.liejiahou.name,裂甲吼,Armor-Rending Roar
 game.ability.ability.lightning-attraction.description,九霄雷落，万钧天威。,Nine-heavens thunder descends with ten-thousand-fold majesty.
 game.ability.ability.lightning-attraction.name,雷光引,Lightning Draw
+game.ability.ability.lipihuashan.description,三息凝山势，一击裂华峰。,Three breaths gather the weight of a mountain. One blow splits its peak.
+game.ability.ability.lipihuashan.name,力劈华山,Mount Hua Splitter
 game.ability.ability.manniu-jin.description,力蛮如牛，不尚机巧。,"Brute force like an ox, scorning petty tricks."
 game.ability.ability.manniu-jin.name,蛮牛劲,Raging Ox Force
 game.ability.ability.mingmuzhou.description,灵符借日色，幽巷见秋毫。,A charm borrows sunlight to reveal the darkest alley.
@@ -3274,6 +3278,8 @@ game.ability.ability.tuna-gong.description,一呼一吸，气行周身。,"With 
 game.ability.ability.tuna-gong.name,吐纳功,Breathing Art
 game.ability.ability.tunri.description,金乌吞日去，万里落流焰。,The golden crow swallows the sun and fire rains from the skies.
 game.ability.ability.tunri.name,吞日,Sun Devourer
+game.ability.ability.wanjianguizong.description,万剑应声起，纷纷入阵来。,Ten thousand swords rise as one and rain upon the battlefield.
+game.ability.ability.wanjianguizong.name,万剑归宗,Myriad Swords Return
 game.ability.ability.weihaijue.description,余烬伏波底，星火煨沧溟。,Embers beneath the waves kindle the sea.
 game.ability.ability.weihaijue.name,煨海诀,Smoldering Sea
 game.ability.ability.xiaozhoutian-gong.description,气行任督，周天不息。,Qi moves through Ren and Du in an unending heavenly cycle.
@@ -3301,6 +3307,8 @@ game.ability.ability.zhaoyingya.description,墨羽裁残照，金声破夜来。
 game.ability.ability.zhaoyingya.name,唤影鸦,Summon Shadow Crow
 game.ability.ability.zhenhaijing.description,心如镇海石，风浪两难侵。,Stand like a stone against the sea.
 game.ability.ability.zhenhaijing.name,镇海经,Sea Anchor Scripture
+game.ability.ability.zhuifengwulianzhan.description,五刀追风去，风息刃方收。,Five blades chase the wind and rest only when it dies.
+game.ability.ability.zhuifengwulianzhan.name,追风五连斩,Five Windchaser Cuts
 game.ability.ability.zhuiyue.description,一印唤得玄山倾，万钧坠落裂灵罡。,One seal summons a collapsing mountain peak; ten thousand tons shatter spiritual wards.
 game.ability.ability.zhuiyue.name,坠岳,Falling Peak
 game.ability.ability.zhuoxin.description,隔空种毒炎，余烬灼心腑。,Plant venom flame from afar; embers scorch the heart within.
@@ -3396,6 +3404,7 @@ game.abilityDesc.internalExpUniform,[[六维全数 ×{mult}]],[[All Six Dimensio
 game.abilityDesc.internalExpZero,×0（经验停长）,×0 (EXP halted)
 game.abilityDesc.jieliuzhan,命中后打断行动并眩晕 1 秒,Interrupt and stun for 1s on hit
 game.abilityDesc.level,等级 {n},Lv.{n}
+game.abilityDesc.lipihuashan,命中属性仅按 [[50%]] 计算，命中必定暴击,Uses only [[50%]] of Accuracy. Every hit is critical
 game.abilityDesc.manaCost,灵力消耗 {n},MP Cost {n}
 game.abilityDesc.maxHpStat,最大生命,Max HP
 game.abilityDesc.multiHitEnd,目标中途死亡则连击停止,Stops if the target dies mid-combo
@@ -3415,6 +3424,7 @@ game.abilityDesc.stun,定身 {chance}，持续 {duration} 秒,Stun {chance} for 
 game.abilityDesc.threatRatioClause,威胁获取提升 {n},Threat generation +{n}
 game.abilityDesc.tunri,额外计入实付灵力的 {n},Add {n} of mana spent to power
 game.abilityDesc.tunriCost,消耗当前灵力的 30%（须有灵力）,Spend 30% of current mana (requires mana)
+game.abilityDesc.wanjianguizong,蓄力结束时，双方每个存活单位（含自身与召唤物）各生一剑。每剑按仇恨随机选择存活敌人，可重复选中，每剑造成{expr}{damageKind},"When charging ends, each living unit on either side (including you and summons) grants one sword. Each sword independently picks a living enemy at random weighted by threat, dealing {expr}{damageKind}"
 game.abilityDesc.weihaijue,命中时消耗目标全部燃烧，每层额外增加 3 点火系术法威力,Consume all Burning stacks on hit for 3 extra fire spell power per stack
 game.abilityDesc.yixingMorphClause,拥有[[移形]]时切换为 {name},Morphs into {name} while [[Shifting Form]] is active
 game.abilityDesc.yixingMorphSkillConsumeClause,施放后移除 1 层[[移形]],Consumes 1 stack of [[Shifting Form]] after cast
@@ -5026,6 +5036,8 @@ game.item.item.fragment.cunshen-jue.description,"存神内视，万虑皆空。
 绘有周身神煞穴位图的上乘神识真解，图文玄奥幽微。","Preserve the spirit, gaze inward; ten thousand thoughts fall still.
 A superior Divine Sense manual mapping the body's spirit-fiend acupoints in profound detail."
 game.item.item.fragment.cunshen-jue.label,《存神诀·残卷》,Spirit-Preserving Art Fragment
+game.item.item.fragment.duanlangzhan.description,一刀分浪，二刀截潮。,One cut parts the waves. The next halts the tide.
+game.item.item.fragment.duanlangzhan.label,《断浪斩残卷》,Wave Cleaver Fragment
 game.item.item.fragment.feiyan-gong.description,"身轻如燕，踏雪无痕。
 羽绢抄录的轻身行气图，研读可御气轻身、踏草如飞。","Light as a swallow, leaving no trace upon the snow.
 A feather-silk chart of lightness Qi circulation, teaching one to skim over grass as if flying."
@@ -5106,6 +5118,8 @@ game.item.item.fragment.lightning-attraction.description,"九霄雷落，万钧�
 紫绫包边的上乘雷法真经，通篇流转着纯正的九霄雷意。","Nine-Heavens thunder falls with ten-thousand-fold might.
 A purple-silk-edged thunder scripture pulsing with pure celestial lightning intent."
 game.item.item.fragment.lightning-attraction.label,《雷光引·残卷》,Lightning Attraction Fragment
+game.item.item.fragment.lipihuashan.description,三息凝山势，一击裂华峰。,Three breaths gather the weight of a mountain. One blow splits its peak.
+game.item.item.fragment.lipihuashan.label,《力劈华山残卷》,Mount Hua Splitter Fragment
 game.item.item.fragment.manniu-jin.description,"力蛮如牛，不尚机巧。
 粗粝兽皮缝制的刚猛力修图谱，专修纯粹肉身蛮力。","Fierce as a wild ox, scorning all petty tricks.
 A rugged beast-hide chart devoted to cultivating raw, unyielding physical strength."
@@ -5188,6 +5202,8 @@ An old silk booklet of introductory Taoist breathing exercises to harmonize meri
 game.item.item.fragment.tuna-gong.label,《吐纳功·残卷》,Breathing Art Fragment
 game.item.item.fragment.tunri.description,金乌吞日去，万里落流焰。,The golden crow swallows the sun and fire rains from the skies.
 game.item.item.fragment.tunri.label,《吞日残卷》,Sun Devourer Fragment
+game.item.item.fragment.wanjianguizong.description,万剑应声起，纷纷入阵来。,Ten thousand swords rise as one and rain upon the battlefield.
+game.item.item.fragment.wanjianguizong.label,《万剑归宗残卷》,Myriad Swords Return Fragment
 game.item.item.fragment.weihaijue.description,余烬伏波底，星火煨沧溟。,Embers beneath the waves kindle the sea.
 game.item.item.fragment.weihaijue.label,《煨海诀残卷》,Smoldering Sea Fragment
 game.item.item.fragment.xiaozhoutian-gong.description,"气行任督，周天不息。
@@ -5228,6 +5244,8 @@ game.item.item.fragment.zhaoyingya.description,墨羽裁残照，金声破夜来
 game.item.item.fragment.zhaoyingya.label,《唤影鸦残卷》,Summon Shadow Crow Fragment
 game.item.item.fragment.zhenhaijing.description,心如镇海石，风浪两难侵。,Stand like a stone against the sea.
 game.item.item.fragment.zhenhaijing.label,《镇海经残卷》,Sea Anchor Scripture Fragment
+game.item.item.fragment.zhuifengwulianzhan.description,五刀追风去，风息刃方收。,Five blades chase the wind and rest only when it dies.
+game.item.item.fragment.zhuifengwulianzhan.label,《追风五连斩残卷》,Five Windchaser Cuts Fragment
 game.item.item.fragment.zhuiyue.description,"一印唤得玄山倾，万钧坠落裂灵罡。
 半幅残缺的山岳印诀拓片，隐现崩岩碎石之势。","One seal summons a collapsing mountain peak; ten thousand tons shatter spiritual wards.
 A partial rubbing of a mountain-seal incantation echoing with shattering rock."
@@ -5522,6 +5540,8 @@ game.item.item.tome.cunshen-jue.description,"存神内视，万虑皆空。
 绘有周身神煞穴位图的上乘神识真解，图文玄奥幽微。","Guard the spirit and gaze inward until ten thousand thoughts fade.
 A supreme Divine Sense treatise charted with arcane acupoints, profound and subtle in every stroke."
 game.item.item.tome.cunshen-jue.label,《存神诀秘籍》,Cunshen Art Tome
+game.item.item.tome.duanlangzhan.description,一刀分浪，二刀截潮。,One cut parts the waves. The next halts the tide.
+game.item.item.tome.duanlangzhan.label,《断浪斩秘籍》,Wave Cleaver Manual
 game.item.item.tome.feiyan-gong.description,"身轻如燕，踏雪无痕。
 羽绢抄录的轻身行气图，研读可御气轻身、踏草如飞。","Light as a swallow, treading snow without a trace.
 A lightness-skill scroll copied onto feathered silk. Studying it lets one ride Qi and skim over grass like flight."
@@ -5602,6 +5622,8 @@ game.item.item.tome.lightning-attraction.description,"九霄雷落，万钧天�
 紫绫包边的上乘雷法真经，通篇流转着纯正的九霄雷意。","Nine-heavens lightning descends with ten-thousand-fold majesty.
 A supreme thunder-law scripture trimmed in purple silk, humming throughout with pure celestial lightning."
 game.item.item.tome.lightning-attraction.label,《雷光引秘籍》,Lightning Attraction Tome
+game.item.item.tome.lipihuashan.description,三息凝山势，一击裂华峰。,Three breaths gather the weight of a mountain. One blow splits its peak.
+game.item.item.tome.lipihuashan.label,《力劈华山秘籍》,Mount Hua Splitter Manual
 game.item.item.tome.manniu-jin.description,"力蛮如牛，不尚机巧。
 粗粝兽皮缝制的刚猛力修图谱，专修纯粹肉身蛮力。","Brute strength like a raging bull, scorning petty tricks.
 A fierce body-cultivation manual stitched from coarse beast hide, dedicated to forging pure physical might."
@@ -5684,6 +5706,8 @@ An old silk booklet of introductory Daoist breathing exercises to harmonize meri
 game.item.item.tome.tuna-gong.label,《吐纳功秘籍》,Breathing Art Tome
 game.item.item.tome.tunri.description,金乌吞日去，万里落流焰。,The golden crow swallows the sun and fire rains from the skies.
 game.item.item.tome.tunri.label,《吞日秘籍》,Sun Devourer Manual
+game.item.item.tome.wanjianguizong.description,万剑应声起，纷纷入阵来。,Ten thousand swords rise as one and rain upon the battlefield.
+game.item.item.tome.wanjianguizong.label,《万剑归宗秘籍》,Myriad Swords Return Manual
 game.item.item.tome.weihaijue.description,余烬伏波底，星火煨沧溟。,Embers beneath the waves kindle the sea.
 game.item.item.tome.weihaijue.label,《煨海诀秘籍》,Smoldering Sea Manual
 game.item.item.tome.xiaozhoutian-gong.description,"气行任督，周天不息。
@@ -5724,6 +5748,8 @@ game.item.item.tome.zhaoyingya.description,墨羽裁残照，金声破夜来。,
 game.item.item.tome.zhaoyingya.label,《唤影鸦秘籍》,Summon Shadow Crow Manual
 game.item.item.tome.zhenhaijing.description,心如镇海石，风浪两难侵。,Stand like a stone against the sea.
 game.item.item.tome.zhenhaijing.label,《镇海经秘籍》,Sea Anchor Scripture Manual
+game.item.item.tome.zhuifengwulianzhan.description,五刀追风去，风息刃方收。,Five blades chase the wind and rest only when it dies.
+game.item.item.tome.zhuifengwulianzhan.label,《追风五连斩秘籍》,Five Windchaser Cuts Manual
 game.item.item.tome.zhuiyue.description,"一印唤得玄山倾，万钧坠落裂灵罡。
 苍梧古修召山镇敌之土行秘法，封皮沾染古玉尘辉。","One seal summons a collapsing mountain peak; ten thousand tons shatter spiritual wards.
 An earth-element mountain-summoning art of ancient Cangwu cultivators, dusted with old jade powder."

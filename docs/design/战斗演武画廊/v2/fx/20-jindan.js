@@ -24,6 +24,7 @@
       create: function (env) {
         // 不继承原招式的飘字与治疗、护盾演示数值；真实战斗数值由生产适配器提供。
         return source.create(Object.assign({}, env, {
+          bladeCount: slug === 'zhuifengwulianzhan' ? 5 : slug === 'duanlangzhan' ? 2 : undefined,
           hit: function (info) {
             if (!info.targetIds) return env.hit(info);
             var hit = Object.assign({}, info, { badge: internal ? '周天·' + name : name });
@@ -48,6 +49,10 @@
 
   // 悬海天关：分潮用水色月刃，覆海用整面潮墙；鲸落仅妖王施放。
   register('fenchaoshi', '分潮式', '潮', 'physical', 'water', 'ability.heavy-clouds', '双弧水刃横扫敌阵');
+  register('duanlangzhan', '断浪斩', '浪', 'physical', 'water', 'ability.chain-strike', '双刀叠浪截断潮头');
+  register('zhuifengwulianzhan', '追风五连斩', '追', 'physical', 'metal', 'ability.chain-strike', '五道金锋追风连斩');
+  register('lipihuashan', '力劈华山', '劈', 'physical', 'earth', 'ability.heavy-slash', '重刃开山震起裂地尘暴');
+  register('wanjianguizong', '万剑归宗', '剑', 'physical', 'metal', 'ability.heavy-clouds', '剑雨归阵逐敌落锋');
   register('huanchaojia', '唤潮甲', '甲', 'spell', 'water', 'item.xuandun-talisman', '玄青甲光召来潮甲蟹');
   register('weihaijue', '煨海诀', '煨', 'spell', 'fire', 'ability.zhuoxin', '炎蛇聚火引爆余烬');
   register('zhaohaijue', '照海诀', '照', 'spell', 'water', 'item.jingtao-talisman', '水镜翻浪削弱双攻', 'single');

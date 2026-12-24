@@ -29,6 +29,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     internal const ulong SymmetricDecideTargetChannel = 19;
     /// <summary>全场随机技能（<c>randomAllUnits</c>）的目标抽取通道，与 16/17+/20+ 技能选敌通道及 64 起的触发器通道隔离。</summary>
     private const ulong RandomAllUnitsTargetChannel = 40;
+    private const ulong WanjianTargetChannel = 41;
 
     /// <summary>
     /// 盟友随机侧位：成员 0 沿用单人位 0（单人路径位级不变），其余成员高位偏移，
@@ -1054,7 +1055,23 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             if (dealtThisStrike) dealtAnyDirectDamage = true;
             if (wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, foe)) killedAnyTarget = true;
         }
-        if (effectiveTargetType == "randomAllUnits")
+        if (id == "ability.wanjianguizong")
+        {
+            // 结算时一次定剑数（含召唤物），每剑按当下存活敌方的仇恨重抽，允许重复命中。
+            var swords = 0;
+            for (var i = 0; i < allies.Count; i++)
+                if (CombatDamageSettlement.IsTargetAlive(encounter, allies[i])) swords++;
+            for (var i = 0; i < opponents.Count; i++)
+                if (CombatDamageSettlement.IsTargetAlive(encounter, opponents[i])) swords++;
+            for (var i = 0; i < swords; i++)
+            {
+                var foe = SelectTarget(opponents, encounter.Seed, side, caster.AttackCount,
+                    WanjianTargetChannel, encounter: encounter);
+                if (foe is null) break;
+                Strike(foe, null, ref events);
+            }
+        }
+        else if (effectiveTargetType == "randomAllUnits")
         {
             // 全场随机（总纲 §7.8.2-3）：对方阵列在前、己方阵列（含自身）在后，无视威胁等概率抽取 1 名存活单位。
             var pool = new List<CombatantState>(opponents.Count + allies.Count);
@@ -1081,7 +1098,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 ? target
                 : SelectTarget(opponents, encounter.Seed, side, count, 16, ignorePrimaryThreat, encounter);
             if (single is null) return;
-            Strike(single, count, ref events);
+            // 双刀、五刀从首刀起统一用逐击序号，避免首刀施法序号与第二刀攻击序号重合。
+            Strike(single, id is "ability.duanlangzhan" or "ability.zhuifengwulianzhan" ? null : count, ref events);
             // 多段打击（hitCount>1，连环等）：对同一目标逐段独立结算完整技能伤害。
             var hitCount = Math.Max(1, (int)AbilityNumber(ability, "hitCount"));
             for (var hitIndex = 1; hitIndex < hitCount && CombatDamageSettlement.IsTargetAlive(encounter, single); hitIndex++)

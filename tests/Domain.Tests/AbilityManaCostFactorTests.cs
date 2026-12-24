@@ -90,6 +90,10 @@ public sealed class AbilityManaCostFactorTests
             ["ability.zhaoyingya"] = (2, 17200),
             ["ability.fenshenjue"] = (0, 0),
             ["ability.tunri"] = (0, 0),
+            ["ability.duanlangzhan"] = (1.5, 5550),
+            ["ability.zhuifengwulianzhan"] = (2, 9320),
+            ["ability.lipihuashan"] = (3, 17100),
+            ["ability.wanjianguizong"] = (5, 51200),
         };
 
         var activeCount = 0;

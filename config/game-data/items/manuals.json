@@ -1516,5 +1516,93 @@
     "sellPrice": 1200,
     "subCategory": "manualFragment",
     "level": 52
+  },
+  {
+    "id": "item.tome.duanlangzhan",
+    "name": "《断浪斩秘籍》",
+    "description": "一刀分浪，二刀截潮。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 32000,
+    "subCategory": "manualTome",
+    "level": 44
+  },
+  {
+    "id": "item.fragment.duanlangzhan",
+    "name": "《断浪斩残卷》",
+    "description": "一刀分浪，二刀截潮。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 1600,
+    "subCategory": "manualFragment",
+    "level": 44
+  },
+  {
+    "id": "item.tome.zhuifengwulianzhan",
+    "name": "《追风五连斩秘籍》",
+    "description": "五刀追风去，风息刃方收。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 33000,
+    "subCategory": "manualTome",
+    "level": 46
+  },
+  {
+    "id": "item.fragment.zhuifengwulianzhan",
+    "name": "《追风五连斩残卷》",
+    "description": "五刀追风去，风息刃方收。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 1650,
+    "subCategory": "manualFragment",
+    "level": 46
+  },
+  {
+    "id": "item.tome.lipihuashan",
+    "name": "《力劈华山秘籍》",
+    "description": "三息凝山势，一击裂华峰。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 34000,
+    "subCategory": "manualTome",
+    "level": 48
+  },
+  {
+    "id": "item.fragment.lipihuashan",
+    "name": "《力劈华山残卷》",
+    "description": "三息凝山势，一击裂华峰。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 1700,
+    "subCategory": "manualFragment",
+    "level": 48
+  },
+  {
+    "id": "item.tome.wanjianguizong",
+    "name": "《万剑归宗秘籍》",
+    "description": "万剑应声起，纷纷入阵来。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 37000,
+    "subCategory": "manualTome",
+    "level": 54
+  },
+  {
+    "id": "item.fragment.wanjianguizong",
+    "name": "《万剑归宗残卷》",
+    "description": "万剑应声起，纷纷入阵来。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 1850,
+    "subCategory": "manualFragment",
+    "level": 54
   }
 ]

@@ -61,6 +61,18 @@ test.after(() => {
   } catch {}
 })
 
+test('金丹四招区分锁定连击、命中折损与逐剑重选，万剑按每剑展示升级倍率', () => {
+  const physical = JSON.parse(fs.readFileSync('config/game-data/abilities/physical_abilities.json', 'utf8'))
+  const text = (id, level = 1) => {
+    const ability = physical.find(a => a.id === `ability.${id}`)
+    return describeAbility({ ...ability, abilityId: ability.id }, level).description
+  }
+  assert.match(text('duanlangzhan'), /连续斩击2次.*180%.*目标中途死亡/)
+  assert.match(text('zhuifengwulianzhan'), /连续斩击5次.*90%.*目标中途死亡/)
+  assert.match(text('lipihuashan'), /600%.*命中属性.*50%.*命中必定暴击/)
+  assert.match(text('wanjianguizong', 2), /双方每个存活单位.*召唤物.*按仇恨.*可重复.*204%/)
+})
+
 test('describeAbility：双极图鉴与升级预览按功法等级显示层数和总转化率', () => {
   const yin = { abilityId: 'ability.shuangji-yin', attackConversion: 'yin', targetType: 'self', category: 'spell' }
   assert.match(describeAbility(yin, 1).description, /150 层.*75%/)

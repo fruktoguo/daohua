@@ -406,6 +406,8 @@ export function resolveHit(context: CombatHitContext): void {
         (defense.parryResolve + attackEffective.breakPower + 100)
 
   let accuracy = attackEffective.accuracy * (broken ? 2 : 1) * (context.doubleAccuracy ? 2 : 1)
+  const lipihuashan = abilityId === 'ability.lipihuashan'
+  if (lipihuashan) accuracy *= 0.5
   let evasion = defense.evasion * (parried ? 2 : 1)
   ;[accuracy, evasion] = applyCombatExperienceContest(
     accuracy,
@@ -428,8 +430,8 @@ export function resolveHit(context: CombatHitContext): void {
   const criticalPoints = attackEffective.critical * (broken ? 2 : 1)
   const critical =
     hit &&
-    roll(encounter.seed, side, context.count, 2n) <
-      criticalPoints / (criticalPoints + defense.criticalResistance + 100)
+    (lipihuashan || roll(encounter.seed, side, context.count, 2n) <
+      criticalPoints / (criticalPoints + defense.criticalResistance + 100))
   let resistance = physicalHit ? defense.defense : defense.magicResistance
   resistance *= parried ? 2 : 1
   if (target.trial?.path === 'jindan.buxiu' && target === target.trial.player) resistance = 0
@@ -2980,7 +2982,17 @@ function castSkill(
     if (wasAlive && !isTargetAlive(encounter, foe)) killedAnyTarget = true
   }
 
-  if (effectiveTargetType === 'randomAllUnits') {
+  if (id === 'ability.wanjianguizong') {
+    // 剑数在蓄力完成时锁定；逐剑重选存活敌人，以当前攻击序号独立判定。
+    let swords = 0
+    for (const unit of allies) if (isTargetAlive(encounter, unit)) swords++
+    for (const unit of opponents) if (isTargetAlive(encounter, unit)) swords++
+    for (let i = 0; i < swords; i++) {
+      const foe = selectTarget(opponents, encounter.seed, side, caster.attackCount, 41n, false, encounter)
+      if (!foe) break
+      strike(foe, null)
+    }
+  } else if (effectiveTargetType === 'randomAllUnits') {
     // 全场随机（总纲 §7.8.2-3）：对方阵列在前、己方阵列（含自身）在后，无视威胁等概率抽取 1 名存活单位。
     const pool = [...opponents, ...allies]
     const picked = selectTarget(pool, encounter.seed, side, count, RANDOM_ALL_UNITS_TARGET_CHANNEL, true, encounter)
@@ -3007,7 +3019,8 @@ function castSkill(
         ? target
         : selectTarget(opponents, encounter.seed, side, count, 16n, ignorePrimaryThreat, encounter)
     if (single === null) return
-    strike(single, count)
+    // 两招新连击从首刀起使用攻击序号，避免首刀施法序号与后续攻击序号重合。
+    strike(single, id === 'ability.duanlangzhan' || id === 'ability.zhuifengwulianzhan' ? null : count)
 
     const hitCount = Math.max(1, Math.trunc(abilityNumber(ability, 'hitCount')))
     for (let hitIndex = 1; hitIndex < hitCount && isTargetAlive(encounter, single); hitIndex++) {

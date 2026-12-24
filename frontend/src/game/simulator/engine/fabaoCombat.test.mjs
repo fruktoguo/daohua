@@ -28,6 +28,35 @@ const equip = (unit, name, balance = 165000, threshold = -1, capacity = 165000) 
 }
 const battle = (hero = template(), enemy = template()) => Battle.create('fabao', 7n, hero, [enemy])
 
+test('金丹连斩从首刀独立命中；力劈华山折半命中属性，命中必暴', () => {
+  const cast = (id, seed) => {
+    const hero = template([id], { accuracy: 100 })
+    const b = Battle.create(id, seed, hero, [template([], { evasion: 230 })])
+    decideInitialActions(b)
+    return advanceCombatTo(b, hero.skills[0].ability.castMilliseconds / 1000).events.map(e => [e.damage, e.critical])
+  }
+  assert.deepEqual(cast('duanlangzhan', 2n), [[180, false], [0, false]])
+  assert.deepEqual(cast('zhuifengwulianzhan', 2n), [[90, false], [0, false], [0, false], [90, false], [90, false]])
+  // 种子 3 的施法判定在完整与折半命中率之间。
+  assert.deepEqual(cast('lipihuashan', 3n), [[0, false]])
+  assert.deepEqual(cast('lipihuashan', 1n), [[900, true]])
+})
+
+test('万剑归宗计入召唤物，逐剑按仇恨重选敌人，击杀不减剑数', () => {
+  for (const lethal of [false, true]) {
+    const b = Battle.createAllied('swords', 1n, [template(['wanjianguizong']), { ...template(), isSummon: true }], 0,
+      [template(), template()])
+    if (lethal) {
+      b.enemies[0].threat = 1e9
+      b.enemies[0].hitpoints = 1
+    }
+    decideInitialActions(b)
+    const hits = advanceCombatTo(b, 4).events.filter(e => e.abilityId === 'ability.wanjianguizong')
+    assert.deepEqual(hits.map(e => e.targetId), (lethal ? [0, 1, 1, 1] : [1, 0, 0, 0]).map(i => b.enemies[i].id))
+    for (const hit of hits) close(hit.damage, 200)
+  }
+})
+
 test('翻天印：供灵先于发动，实付只结算一次；五秒先回灵再供灵', () => {
   const b = battle(template([], { mpRegen: 100 }))
   equip(b.player, 'fantianyin', 0, 0, 10000)

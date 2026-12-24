@@ -138,6 +138,18 @@
         "dropChance": 0.02,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.duanlangzhan",
+        "dropChance": 0.001,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.duanlangzhan",
+        "dropChance": 0.02,
+        "minQuantity": 1,
+        "maxQuantity": 1
       }
     ],
     "skills": [
@@ -275,6 +287,18 @@
       },
       {
         "itemId": "item.fragment.jieliuzhan",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.zhuifengwulianzhan",
+        "dropChance": 0.005,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.zhuifengwulianzhan",
         "dropChance": 0.03,
         "minQuantity": 1,
         "maxQuantity": 1
@@ -452,6 +476,18 @@
         "dropChance": 0.4,
         "minQuantity": 1,
         "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.lipihuashan",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.lipihuashan",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
       }
     ],
     "skills": [
@@ -512,6 +548,18 @@
       },
       {
         "itemId": "item.fragment.fuhai",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.wanjianguizong",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.wanjianguizong",
         "dropChance": 0.4,
         "minQuantity": 1,
         "maxQuantity": 2

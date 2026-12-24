@@ -263,7 +263,10 @@ export function groupCombatEventBatches(
     if (abilityId) {
       const candidates = byGroupKey.get(groupKey)
       if (candidates) {
-        targetBatch = isSelfHealEcho
+        // 这些绘制器一次已绘制整套连斩或剑雨；保留全部伤害事件，但不按重复命中叠放整套特效。
+        const fullSequence = abilityId === 'ability.duanlangzhan' || abilityId === 'ability.zhuifengwulianzhan'
+          || abilityId === 'ability.wanjianguizong'
+        targetBatch = isSelfHealEcho || fullSequence
           ? candidates[0]
           : candidates.find(candidate => !candidate.canonicalTargets.has(canonicalTarget))
       }
@@ -367,6 +370,10 @@ const YIXING_CONSUME_DAMAGE_ABILITIES = new Set([
   'ability.zhanyu',
   'ability.heavy-slash',
   'ability.chain-strike',
+  'ability.duanlangzhan',
+  'ability.zhuifengwulianzhan',
+  'ability.lipihuashan',
+  'ability.wanjianguizong',
   'ability.heavy-clouds',
   'ability.star-piercer',
   'ability.palm-lightning',

@@ -250,6 +250,9 @@ public static class DeterministicCombatEngine
         var parried = defense.ParryResolve > attackEffective.BreakPower
             && contestRoll < defense.ParryResolve / (defense.ParryResolve + attackEffective.BreakPower + 100);
         var accuracy = attackEffective.Accuracy * (broken ? 2 : 1) * (context.DoubleAccuracy ? 2 : 1);
+        // 力劈只折算命中属性；仍参与经验与闪避对抗，落空不产生暴击。
+        var lipihuashan = abilityId == "ability.lipihuashan";
+        if (lipihuashan) accuracy *= 0.5;
         var evasion = defense.Evasion * (parried ? 2 : 1);
         // 战斗经验对抗修正（总纲 §7.7.6）：作用于两侧等效输入，不占随机通道，不改暴击/破招判定与伤害链。
         (accuracy, evasion) = ApplyCombatExperienceContest(accuracy, evasion, attack.CombatExperience, defense.CombatExperience);
@@ -266,8 +269,8 @@ public static class DeterministicCombatEngine
             return incomingKind;
         }
         var criticalPoints = attackEffective.Critical * (broken ? 2 : 1);
-        var critical = hit && Roll(encounter.Seed, side, context.Count, 2)
-            < criticalPoints / (criticalPoints + defense.CriticalResistance + 100);
+        var critical = hit && (lipihuashan || Roll(encounter.Seed, side, context.Count, 2)
+            < criticalPoints / (criticalPoints + defense.CriticalResistance + 100));
         var resistance = incomingKind == CombatDamageKind.Physical ? defense.Defense : defense.MagicResistance;
         resistance *= parried ? 2 : 1;
         // 不朽道途天劫磨炼：劫云攻击无视玩家 50% 有效护甲与法抗。
