@@ -340,12 +340,17 @@ public sealed class PostgresEconomyRepository(
         // 商店配额先于余额行认领：超限直接抛错回滚，不会出现「扣了灵石才知限购已满」。
         if (request.ShopPurchase is { } shopClaim)
             await ClaimShopQuotaAsync(connection, transaction, shopClaim, occurredAt, cancellationToken);
+        if (request.ShopWeeklyPurchase is { } weeklyClaim)
+            await ClaimShopWeeklyQuotaAsync(connection, transaction, weeklyClaim, occurredAt, cancellationToken);
         if (request.MonthlyCardFreeAvatar is { } freeAvatarClaim)
             await MonthlyCard.PostgresMonthlyCardRepository.ConsumeFreeAvatarUnlockInTransactionAsync(
                 connection, transaction, freeAvatarClaim.PlayerId, occurredAt, cancellationToken);
         if (request.MonthlyCardActivation is { } cardClaim)
             await MonthlyCard.PostgresMonthlyCardRepository.ApplyActivationInTransactionAsync(
                 connection, transaction, cardClaim.PlayerId, cardClaim.AddDays, occurredAt, cancellationToken);
+
+        if (request.Auction is { } auction)
+            await ApplyAuctionMutationAsync(connection, transaction, auction, occurredAt, cancellationToken);
 
         // 固定排序后逐行单语句 upsert：行锁按序获取，避免两个跨玩家交易以不同顺序锁余额而死锁。
         // 每行一次往返完成「存在则累加、不存在则插入」，RETURNING 顺路带回提交后余额与版本，
@@ -434,6 +439,146 @@ public sealed class PostgresEconomyRepository(
         command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer, Value = claim.DailyLimit });
         if (await command.ExecuteScalarAsync(cancellationToken) is int) return;
         throw new ShopDailyLimitExceededException(claim.OfferId, claim.DayIndex, claim.DailyLimit);
+    }
+
+    /// <summary>单语句认领系统商店当周配额，超限时回滚整个资产事务。</summary>
+    private static async ValueTask ClaimShopWeeklyQuotaAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        ShopWeeklyPurchaseClaim claim, DateTimeOffset occurredAt, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("""
+            INSERT INTO economy.shop_weekly_purchases
+                (player_id, offer_id, week_index, quantity, updated_at)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (player_id, offer_id, week_index) DO UPDATE SET
+                quantity = economy.shop_weekly_purchases.quantity + EXCLUDED.quantity,
+                updated_at = EXCLUDED.updated_at
+            WHERE economy.shop_weekly_purchases.quantity + EXCLUDED.quantity <= $6
+            RETURNING quantity
+            """, connection, transaction);
+        command.Parameters.Add(new NpgsqlParameter { Value = claim.PlayerId });
+        command.Parameters.Add(new NpgsqlParameter { Value = claim.OfferId });
+        command.Parameters.Add(new NpgsqlParameter { Value = claim.WeekIndex });
+        command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer, Value = claim.Quantity });
+        command.Parameters.Add(new NpgsqlParameter { Value = occurredAt });
+        command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer, Value = claim.WeeklyLimit });
+        if (await command.ExecuteScalarAsync(cancellationToken) is int) return;
+        throw new ShopWeeklyLimitExceededException(claim.OfferId, claim.WeekIndex, claim.WeeklyLimit);
+    }
+
+    private static async ValueTask ApplyAuctionMutationAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        AuctionMutation mutation,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
+        switch (mutation.Kind)
+        {
+            case "create":
+                await using (var insert = new NpgsqlCommand("""
+                    INSERT INTO market.auction_lots
+                        (lot_id, seller_player_id, asset_id, variant, quantity, starting_price, current_price,
+                         highest_bidder_id, status, starts_at, ends_at, listing_fee, created_at, updated_at)
+                    VALUES ($1,$2,$3,$4,$5,$6,$6,NULL,'active',$7,$8,1000,$7,$7)
+                    """, connection, transaction))
+                {
+                    insert.Parameters.AddWithValue(mutation.LotId);
+                    insert.Parameters.AddWithValue(mutation.SellerPlayerId);
+                    insert.Parameters.AddWithValue(mutation.AssetId);
+                    insert.Parameters.AddWithValue(mutation.Variant);
+                    insert.Parameters.AddWithValue(mutation.Quantity);
+                    insert.Parameters.AddWithValue(mutation.Price);
+                    insert.Parameters.AddWithValue(occurredAt);
+                    insert.Parameters.AddWithValue(mutation.EndsAt ?? throw new ArgumentException("拍卖结束时间不能为空。"));
+                    await insert.ExecuteNonQueryAsync(cancellationToken);
+                }
+                return;
+            case "bid":
+                await using (var bid = new NpgsqlCommand("""
+                    SELECT seller_player_id, status, current_price, ends_at FROM market.auction_lots WHERE lot_id=$1 FOR UPDATE
+                    """, connection, transaction))
+                {
+                    bid.Parameters.AddWithValue(mutation.LotId);
+                    await using var reader = await bid.ExecuteReaderAsync(cancellationToken);
+                    if (!await reader.ReadAsync(cancellationToken)) throw new InvalidOperationException("拍品不存在。");
+                    if (reader.GetString(1) != "active" || reader.GetFieldValue<DateTimeOffset>(3) <= occurredAt)
+                        throw new InvalidOperationException("拍卖已结束。");
+                    if (mutation.ExpectedPrice is not { } expected || Math.Abs(reader.GetDouble(2) - expected) > 1e-9)
+                        throw new InvalidOperationException("拍品价格已变化，请刷新后重新出价。");
+                }
+                await using (var update = new NpgsqlCommand("""
+                    UPDATE market.auction_lots SET current_price=$2, highest_bidder_id=$3, updated_at=$4 WHERE lot_id=$1 AND status='active'
+                    """, connection, transaction))
+                {
+                    update.Parameters.AddWithValue(mutation.LotId);
+                    update.Parameters.AddWithValue(mutation.Price);
+                    update.Parameters.Add(new NpgsqlParameter { Value = mutation.BidderPlayerId ?? throw new ArgumentException("竞价人不能为空。") });
+                    update.Parameters.AddWithValue(occurredAt);
+                    if (await update.ExecuteNonQueryAsync(cancellationToken) != 1) throw new InvalidOperationException("拍品状态更新失败。");
+                }
+                await using (var history = new NpgsqlCommand("""
+                    INSERT INTO market.auction_bids(bid_id, lot_id, bidder_player_id, amount, created_at) VALUES ($1,$2,$3,$4,$5)
+                    """, connection, transaction))
+                {
+                    history.Parameters.AddWithValue(mutation.BidId ?? throw new ArgumentException("竞价标识不能为空。"));
+                    history.Parameters.AddWithValue(mutation.LotId);
+                    history.Parameters.AddWithValue(mutation.BidderPlayerId ?? throw new ArgumentException("竞价人不能为空。"));
+                    history.Parameters.AddWithValue(mutation.Price);
+                    history.Parameters.AddWithValue(occurredAt);
+                    await history.ExecuteNonQueryAsync(cancellationToken);
+                }
+                return;
+            case "settle":
+            case "fail":
+                await using (var settle = new NpgsqlCommand("""
+                    UPDATE market.auction_lots SET status=$2, updated_at=$3, settled_at=$3 WHERE lot_id=$1 AND status='active'
+                    """, connection, transaction))
+                {
+                    settle.Parameters.AddWithValue(mutation.LotId);
+                    settle.Parameters.AddWithValue(mutation.Kind == "settle" ? "sold" : "failed");
+                    settle.Parameters.AddWithValue(occurredAt);
+                    if (await settle.ExecuteNonQueryAsync(cancellationToken) != 1) throw new InvalidOperationException("拍品已经结算或不存在。");
+                }
+                return;
+            case "shop":
+                if (mutation.OfferId is null || mutation.WindowKey is null || mutation.Stock is not { } stock)
+                    throw new ArgumentException("商会认领参数不完整。");
+                await using (var stockCommand = new NpgsqlCommand("""
+                    INSERT INTO market.auction_shop_windows(offer_id, window_key, sold_quantity, updated_at)
+                    VALUES ($1,$2,$3,$4)
+                    ON CONFLICT (offer_id, window_key) DO UPDATE SET sold_quantity=market.auction_shop_windows.sold_quantity + EXCLUDED.sold_quantity, updated_at=EXCLUDED.updated_at
+                    WHERE market.auction_shop_windows.sold_quantity + EXCLUDED.sold_quantity <= $5
+                    RETURNING sold_quantity
+                    """, connection, transaction))
+                {
+                    stockCommand.Parameters.AddWithValue(mutation.OfferId);
+                    stockCommand.Parameters.AddWithValue(mutation.WindowKey);
+                    stockCommand.Parameters.AddWithValue((int)mutation.Quantity);
+                    stockCommand.Parameters.AddWithValue(occurredAt);
+                    stockCommand.Parameters.AddWithValue(stock);
+                    if (await stockCommand.ExecuteScalarAsync(cancellationToken) is null) throw new InvalidOperationException("商会库存不足。");
+                }
+                if (mutation.PurchaseLimit is { } limit)
+                {
+                    await using var purchase = new NpgsqlCommand("""
+                        INSERT INTO market.auction_shop_purchases(player_id, offer_id, window_key, quantity, updated_at)
+                        VALUES ($1,$2,$3,$4,$5)
+                        ON CONFLICT (player_id, offer_id, window_key) DO UPDATE SET quantity=market.auction_shop_purchases.quantity + EXCLUDED.quantity, updated_at=EXCLUDED.updated_at
+                        WHERE market.auction_shop_purchases.quantity + EXCLUDED.quantity <= $6
+                        RETURNING quantity
+                        """, connection, transaction);
+                    purchase.Parameters.AddWithValue(mutation.BidderPlayerId ?? throw new ArgumentException("购买人不能为空。"));
+                    purchase.Parameters.AddWithValue(mutation.OfferId);
+                    purchase.Parameters.AddWithValue(mutation.WindowKey);
+                    purchase.Parameters.AddWithValue((int)mutation.Quantity);
+                    purchase.Parameters.AddWithValue(occurredAt);
+                    purchase.Parameters.AddWithValue(limit);
+                    if (await purchase.ExecuteScalarAsync(cancellationToken) is null) throw new InvalidOperationException("已达到商会购买限制。");
+                }
+                return;
+            default:
+                throw new ArgumentException($"未知拍卖变更类型：{mutation.Kind}。", nameof(mutation));
+        }
     }
 
     /// <summary>锁定待消费结算，阻止不同经济幂等键重复确认同一成员份额。</summary>
@@ -528,6 +673,7 @@ public sealed class PostgresEconomyRepository(
             || (request.Deltas.Count == 0 && (request.Sections is null || request.Sections.Count == 0)
                 && (request.Receipts is null || request.Receipts.Count == 0)
                 && request.ParticipationReceipt is null
+                && request.ShopWeeklyPurchase is null
                 && request.MonthlyCardActivation is null
                 && request.MonthlyCardFreeAvatar is null))
             throw new ArgumentException("资产事务必须至少包含一笔资产变更、分段写回或结算回执。", nameof(request));
@@ -544,6 +690,15 @@ public sealed class PostgresEconomyRepository(
                 || shopPurchase.DailyLimit < shopPurchase.Quantity
                 || request.Deltas.Any(delta => delta.PlayerId != shopPurchase.PlayerId)))
             throw new ArgumentException("商店限购认领只能由本人发起，且必须与本人资产变更同事务。", nameof(request));
+        if (request.ShopWeeklyPurchase is { } weeklyPurchase
+            && (weeklyPurchase.PlayerId != request.ActorId
+                || string.IsNullOrWhiteSpace(weeklyPurchase.OfferId) || weeklyPurchase.OfferId.Length > 64
+                || weeklyPurchase.WeekIndex < 0 || weeklyPurchase.Quantity < 1
+                || weeklyPurchase.WeeklyLimit < weeklyPurchase.Quantity
+                || request.Deltas.Any(delta => delta.PlayerId != weeklyPurchase.PlayerId)))
+            throw new ArgumentException("商店每周限购认领只能由本人发起，且必须与本人资产变更同事务。", nameof(request));
+        if (request.ShopPurchase is not null && request.ShopWeeklyPurchase is not null)
+            throw new ArgumentException("同一商店事务不能同时认领每日和每周限购。", nameof(request));
         if (request.MonthlyCardActivation is { } cardActivation
             && (cardActivation.PlayerId != request.ActorId
                 || cardActivation.AddDays < 1 || cardActivation.AddDays > Domain.Economy.MonthlyCardRules.MaxGrantDaysPerOpsRequest))
@@ -551,6 +706,17 @@ public sealed class PostgresEconomyRepository(
         if (request.MonthlyCardFreeAvatar is { } freeAvatar
             && freeAvatar.PlayerId != request.ActorId)
             throw new ArgumentException("月卡免费解锁形象只能由本人发起。", nameof(request));
+        if (request.Auction is { } auction)
+        {
+            if ((auction.Kind != "shop" && auction.LotId == Guid.Empty) || auction.SellerPlayerId == Guid.Empty || string.IsNullOrWhiteSpace(auction.Kind)
+                || string.IsNullOrWhiteSpace(auction.AssetId) || auction.AssetId.Length > 128 || auction.Variant.Length > 128
+                || !double.IsFinite(auction.Quantity) || auction.Quantity <= 0)
+                throw new ArgumentException("拍卖变更参数无效。", nameof(request));
+            if (auction.Kind == "create" && (auction.SellerPlayerId != request.ActorId || auction.EndsAt is null))
+                throw new ArgumentException("拍卖上架只能由卖家发起且必须带结束时间。", nameof(request));
+            if (auction.Kind is "bid" or "shop" && auction.BidderPlayerId != request.ActorId)
+                throw new ArgumentException("竞价或商会购买只能由本人发起。", nameof(request));
+        }
         if (request.ResultPayload.Length > 64 * 1024)
             throw new ArgumentException("资产事务结果载荷超过大小上限。", nameof(request));
         foreach (var delta in request.Deltas)
@@ -581,11 +747,21 @@ public sealed class PostgresEconomyRepository(
             canonical.Append("shop|").Append(shopPurchase.PlayerId.ToString("D")).Append('|')
                 .Append(shopPurchase.OfferId).Append('|').Append(shopPurchase.DayIndex).Append('|')
                 .Append(shopPurchase.Quantity).Append('|').Append(shopPurchase.DailyLimit).Append('\n');
+        if (request.ShopWeeklyPurchase is { } weeklyPurchase)
+            canonical.Append("shop_weekly|").Append(weeklyPurchase.PlayerId.ToString("D")).Append('|')
+                .Append(weeklyPurchase.OfferId).Append('|').Append(weeklyPurchase.WeekIndex).Append('|')
+                .Append(weeklyPurchase.Quantity).Append('|').Append(weeklyPurchase.WeeklyLimit).Append('\n');
         if (request.MonthlyCardActivation is { } cardActivation)
             canonical.Append("mc_activate|").Append(cardActivation.PlayerId.ToString("D")).Append('|')
                 .Append(cardActivation.AddDays).Append('\n');
         if (request.MonthlyCardFreeAvatar is { } freeAvatar)
             canonical.Append("mc_free_avatar|").Append(freeAvatar.PlayerId.ToString("D")).Append('\n');
+        if (request.Auction is { } auction)
+            canonical.Append("auction|").Append(auction.Kind).Append('|').Append(auction.LotId).Append('|')
+                .Append(auction.SellerPlayerId).Append('|').Append(auction.BidderPlayerId).Append('|')
+                .Append(auction.AssetId).Append('|').Append(auction.Variant).Append('|').Append(auction.Quantity)
+                .Append('|').Append(auction.Price).Append('|').Append(auction.ExpectedPrice).Append('|')
+                .Append(auction.OfferId).Append('|').Append(auction.WindowKey).Append('\n');
         foreach (var delta in deltas
                      .OrderBy(value => value.PlayerId)
                      .ThenBy(value => value.AssetId, StringComparer.Ordinal)
@@ -636,6 +812,15 @@ public sealed class ShopDailyLimitExceededException(string offerId, long dayInde
     public long DayIndex { get; } = dayIndex;
     /// <summary>该商品的当日累计上限。</summary>
     public int DailyLimit { get; } = dailyLimit;
+}
+
+/// <summary>商店每周限购认领超限。</summary>
+public sealed class ShopWeeklyLimitExceededException(string offerId, long weekIndex, int weeklyLimit)
+    : InvalidOperationException($"商店商品 {offerId} 于自然周 {weekIndex} 已达每周限购上限 {weeklyLimit} 件")
+{
+    public string OfferId { get; } = offerId;
+    public long WeekIndex { get; } = weekIndex;
+    public int WeeklyLimit { get; } = weeklyLimit;
 }
 
 /// <summary>

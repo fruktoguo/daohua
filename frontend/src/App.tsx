@@ -110,6 +110,7 @@ import { useT, getT } from './i18n'
 // 非首屏页面按首次进入时拆包；页面组件仍只挂载于 activeTab，保持原有隐藏/卸载生命周期语义。
 const InsightPage = lazy(() => import('./components/InsightPage').then(module => ({ default: module.InsightPage })))
 const MarketPage = lazy(() => import('./components/MarketPage').then(module => ({ default: module.MarketPage })))
+const AuctionPage = lazy(() => import('./components/AuctionPage').then(module => ({ default: module.AuctionPage })))
 const ShopPage = lazy(() => import('./components/ShopPage').then(module => ({ default: module.ShopPage })))
 const SocialPage = lazy(() => import('./components/SocialPage').then(module => ({ default: module.SocialPage })))
 const SettingsPage = lazy(() => import('./components/SettingsPage').then(module => ({ default: module.SettingsPage })))
@@ -1243,7 +1244,7 @@ const CRAFTING_FLOATING_TONE_MAP: Record<string, FloatingTone> = {
 }
 
 /** 桌面端侧边栏「坊市」分组子页签（与竖屏 `mobileNav.ts` 保持同一顺序与边界） */
-const SIDEBAR_MARKET_TABS: readonly TabId[] = ['market', 'shop']
+const SIDEBAR_MARKET_TABS: readonly TabId[] = ['market', 'shop', 'auction']
 
 /** 桌面端侧边栏「其他」分组子页签 */
 const SIDEBAR_OTHER_TABS: readonly TabId[] = ['codex', 'numbers', 'checkin', 'leaderboard', 'changelog', 'help']
@@ -4690,6 +4691,7 @@ export default function App(): React.JSX.Element {
               </Suspense>
               <Suspense fallback={null}>
                 {activeTab === 'shop' && <ShopPage />}
+                {activeTab === 'auction' && <AuctionPage />}
               </Suspense>
               <Suspense fallback={null}>
                 {activeTab === 'settings' && <SettingsPage />}

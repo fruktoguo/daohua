@@ -190,6 +190,9 @@ public sealed record AssetBalanceRecord(
 /// <param name="DailyLimit">当日累计上限。</param>
 public sealed record ShopPurchaseClaim(Guid PlayerId, string OfferId, long DayIndex, int Quantity, int DailyLimit);
 
+/// <summary>随资产事务原子认领商店每周限购配额。</summary>
+public sealed record ShopWeeklyPurchaseClaim(Guid PlayerId, string OfferId, long WeekIndex, int Quantity, int WeeklyLimit);
+
 /// <summary>随资产事务原子激活/续期月卡的声明。</summary>
 /// <param name="PlayerId">激活者。</param>
 /// <param name="AddDays">延长的有效天数。</param>
@@ -198,6 +201,26 @@ public sealed record MonthlyCardActivationClaim(Guid PlayerId, int AddDays);
 /// <summary>随资产事务原子消耗「首次月卡免费解锁形象」机会的声明。</summary>
 /// <param name="PlayerId">解锁者。</param>
 public sealed record MonthlyCardFreeAvatarClaim(Guid PlayerId);
+
+/// <summary>经济事务内的拍卖状态变更声明。</summary>
+public sealed record AuctionMutation(
+    string Kind,
+    Guid LotId,
+    Guid SellerPlayerId,
+    string AssetId,
+    string Variant,
+    double Quantity,
+    double Price,
+    Guid? BidderPlayerId = null,
+    Guid? BidId = null,
+    double? ExpectedPrice = null,
+    Guid? PreviousBidderId = null,
+    double? PreviousBidAmount = null,
+    string? OfferId = null,
+    string? WindowKey = null,
+    int? Stock = null,
+    int? PurchaseLimit = null,
+    DateTimeOffset? EndsAt = null);
 
 /// <summary>首次月卡免费解锁形象机会已消耗或不可用。</summary>
 public sealed class MonthlyCardFreeAvatarUnavailableException(Guid playerId)
@@ -234,9 +257,11 @@ public sealed record EconomyTransactionRequest(
     IReadOnlyList<CommandReceipt>? Receipts = null,
     Social.ParticipationInboxReceipt? ParticipationReceipt = null,
     ShopPurchaseClaim? ShopPurchase = null,
+    ShopWeeklyPurchaseClaim? ShopWeeklyPurchase = null,
     bool PersistLedger = true,
     MonthlyCardActivationClaim? MonthlyCardActivation = null,
-    MonthlyCardFreeAvatarClaim? MonthlyCardFreeAvatar = null)
+    MonthlyCardFreeAvatarClaim? MonthlyCardFreeAvatar = null,
+    AuctionMutation? Auction = null)
 {
     /// <summary>玩家运行时要求调用方仍持有 ActorId 租约；仅用于写入守卫，不参与业务幂等指纹。</summary>
     public Guid? RequiredRuntimeOwner { get; init; }

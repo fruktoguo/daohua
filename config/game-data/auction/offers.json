@@ -1,0 +1,20 @@
+[
+  {
+    "id": "auction.offer.awakening-stone.once",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 800,
+    "stock": 20,
+    "period": "once",
+    "purchaseLimit": 5,
+    "sortOrder": 10
+  },
+  {
+    "id": "auction.offer.awakening-stone.daily",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 1000,
+    "stock": 10,
+    "period": "daily",
+    "purchaseLimit": 2,
+    "sortOrder": 20
+  }
+]

@@ -1413,3 +1413,22 @@
 1. `identity.accounts` 增加 `active_device_hashes`、`active_device_at` 和 GIN 索引。互踢只认当前归属，避免曾经代登导致跨设备下线。
 2. 历史风控信号原样保留，当前归属初始为空，由下次成功登录或握手建立。不改玩家载荷 v74 和读者地板 v73。
 3. 停写备份后执行 `migrations/0106_v105_to_v106.sql`，核对库版本 v106、旧账号归属为空后恢复写入。回退使用配套备份及镜像。
+
+## v106 -> v107
+
+### 1. 变了什么
+
+新增 `economy.shop_weekly_purchases`，记录系统商店每周限购商品按玩家、商品和 UTC+8 自然周的累计购买量，并建立 `updated_at` 留存清理索引。系统商店货架与购买事务新增 `weeklyLimit`、`purchasedThisWeek` 和周配额原子认领，玩家八分段与存档标签保持 v74 不变。
+
+### 2. 是否需要处理存量数据
+
+无需回填。旧商品均未配置 `weeklyLimit`，已有每日限购行继续由 `economy.shop_daily_purchases` 承载，新表从空集开始。
+
+### 3. 如果要处理，怎么处理
+
+停写并执行 `migrations/0107_v106_to_v107.sql`，确认 `economy.shop_weekly_purchases` 表、索引和最小权限已存在，平台库版本推进到 v107 后恢复写入。失败时保持停写并按备份回滚。
+## v107 -> v108
+
+1. **变了什么**：新增 `market.auction_lots`、`market.auction_bids` 和 `market.auction_shop_windows`，分别保存玩家拍品、竞价记录和商会周期库存。
+2. **是否需要处理存量数据**：不需要。新增表为空，原有玩家存档、坊市订单和系统商店数据不变。
+3. **如何处理**：执行 `migrations/0108_v107_to_v108.sql`，新库由 `PostgresSchema.Sql` 直接创建。

@@ -147,8 +147,10 @@ public static class PostgresSchema
     /// v104：奇物消耗品增效、免耗与冷却快照，玩家载荷和阵盘增效通道读者地板升至 v73。
     /// v105：队员携带元神标志，双境与第二队列载荷 v74。
     /// v106：账号当前设备归属与历史风控关联分离。
+    /// v107：系统商店新增每周限购认领表，玩家载荷保持 v74 不变。
+    /// v108：新增拍卖行拍品、竞价记录与商会周期库存表，玩家载荷保持 v74 不变。
     /// </summary>
-    public const int Version = 106;
+    public const int Version = 108;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -539,6 +541,18 @@ public static class PostgresSchema
     CREATE INDEX IF NOT EXISTS ix_shop_daily_purchases_updated
         ON economy.shop_daily_purchases(updated_at);
 
+    -- 系统商店每周限购认领行：与经济事务同事务累加，周一 UTC+8 归零。
+    CREATE TABLE IF NOT EXISTS economy.shop_weekly_purchases (
+        player_id uuid NOT NULL REFERENCES identity.players(player_id),
+        offer_id varchar(64) NOT NULL,
+        week_index bigint NOT NULL,
+        quantity integer NOT NULL CHECK (quantity >= 0),
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (player_id, offer_id, week_index)
+    );
+    CREATE INDEX IF NOT EXISTS ix_shop_weekly_purchases_updated
+        ON economy.shop_weekly_purchases(updated_at);
+
     -- 瞬时经济事务短期幂等防重表：仅承载 PersistLedger=false 的幂等键去重，由留存任务按 2 小时滚动清理。
     CREATE TABLE IF NOT EXISTS economy.transient_idempotency (
         player_id uuid NOT NULL REFERENCES identity.players(player_id),
@@ -720,6 +734,53 @@ public static class PostgresSchema
         quantity double precision NOT NULL DEFAULT 0 CHECK (quantity >= 0 AND quantity = quantity AND quantity < 'Infinity'::double precision),
         updated_at timestamptz NOT NULL,
         PRIMARY KEY (asset_id, variant)
+    );
+
+    CREATE TABLE IF NOT EXISTS market.auction_lots (
+        lot_id uuid PRIMARY KEY,
+        seller_player_id uuid NOT NULL REFERENCES identity.players(player_id),
+        asset_id varchar(128) NOT NULL,
+        variant varchar(128) NOT NULL DEFAULT '',
+        quantity double precision NOT NULL CHECK (quantity > 0 AND quantity = quantity AND quantity < 'Infinity'::double precision),
+        starting_price double precision NOT NULL CHECK (starting_price > 0 AND starting_price = starting_price AND starting_price < 'Infinity'::double precision),
+        current_price double precision NOT NULL CHECK (current_price > 0 AND current_price = current_price AND current_price < 'Infinity'::double precision),
+        highest_bidder_id uuid NULL REFERENCES identity.players(player_id),
+        status varchar(16) NOT NULL CHECK (status IN ('active', 'sold', 'failed', 'cancelled')),
+        starts_at timestamptz NOT NULL,
+        ends_at timestamptz NOT NULL CHECK (ends_at > starts_at),
+        listing_fee double precision NOT NULL DEFAULT 1000 CHECK (listing_fee >= 0),
+        created_at timestamptz NOT NULL,
+        updated_at timestamptz NOT NULL,
+        settled_at timestamptz NULL
+    );
+    CREATE INDEX IF NOT EXISTS ix_auction_lots_active_end ON market.auction_lots(ends_at, lot_id) WHERE status = 'active';
+    CREATE INDEX IF NOT EXISTS ix_auction_lots_seller ON market.auction_lots(seller_player_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS ix_auction_lots_asset ON market.auction_lots(asset_id, variant, status, ends_at);
+
+    CREATE TABLE IF NOT EXISTS market.auction_bids (
+        bid_id uuid PRIMARY KEY,
+        lot_id uuid NOT NULL REFERENCES market.auction_lots(lot_id) ON DELETE CASCADE,
+        bidder_player_id uuid NOT NULL REFERENCES identity.players(player_id),
+        amount double precision NOT NULL CHECK (amount > 0 AND amount = amount AND amount < 'Infinity'::double precision),
+        created_at timestamptz NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ix_auction_bids_lot ON market.auction_bids(lot_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS ix_auction_bids_bidder ON market.auction_bids(bidder_player_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS market.auction_shop_windows (
+        offer_id varchar(128) NOT NULL,
+        window_key varchar(32) NOT NULL,
+        sold_quantity integer NOT NULL DEFAULT 0 CHECK (sold_quantity >= 0),
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (offer_id, window_key)
+    );
+    CREATE TABLE IF NOT EXISTS market.auction_shop_purchases (
+        player_id uuid NOT NULL REFERENCES identity.players(player_id),
+        offer_id varchar(128) NOT NULL,
+        window_key varchar(32) NOT NULL,
+        quantity integer NOT NULL CHECK (quantity > 0),
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (player_id, offer_id, window_key)
     );
 
     CREATE TABLE IF NOT EXISTS platform.section_flush_queue (
@@ -1374,7 +1435,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now()), (94, now()), (95, now()), (96, now()), (97, now()), (98, now()), (99, now()), (100, now()), (101, now()), (102, now()), (103, now()), (104, now()), (105, now()), (106, now())
+        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now()), (94, now()), (95, now()), (96, now()), (97, now()), (98, now()), (99, now()), (100, now()), (101, now()), (102, now()), (103, now()), (104, now()), (105, now()), (106, now()), (107, now()), (108, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

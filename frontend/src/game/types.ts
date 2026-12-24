@@ -2901,6 +2901,35 @@ export interface MarketOrder {
   npcOffer?: MarketNpcOffer | null
 }
 
+/** 拍卖行玩家拍品。 */
+export interface AuctionLot {
+  lotId: string
+  sellerPlayerId: string
+  assetId: string
+  variant: string
+  quantity: number
+  startingPrice: number
+  currentPrice: number
+  highestBidderId: string | null
+  status: 'active' | 'sold' | 'failed' | 'cancelled' | string
+  startsAt: string
+  endsAt: string
+  createdAt: string
+}
+
+/** 拍卖行商会固定价格商品。 */
+export interface AuctionShopOffer {
+  id: string
+  itemId: string
+  unitPrice: number
+  stock: number
+  period: 'once' | 'daily' | 'weekly' | string
+  purchaseLimit: number | null
+  sold: number
+  remaining: number
+  windowKey: string
+}
+
 /**
  * 坊市单品种行情统计（物品悬浮「市场价格」副卡数据源）
  *
@@ -2942,12 +2971,20 @@ export interface ShopOffer {
   purchasedToday: number
   /** 基础每日限购件数（未含月卡加成） */
   baseDailyLimit?: number | null
+  /** 每周限购件数；null 表示不按周限购 */
+  weeklyLimit?: number | null
+  /** 本周已购件数（不限购商品为参考值） */
+  purchasedThisWeek?: number
+  /** 基础每周限购件数 */
+  baseWeeklyLimit?: number | null
 }
 
 /** 系统商店货架状态：当日 UTC+8 自然日序号与全部商品的限购进度 */
 export interface ShopState {
   /** UTC+8 自然日序号 */
   dayIndex: number
+  /** UTC+8 自然周序号 */
+  weekIndex?: number
   /** 商品列表（服务端已按排序权重升序） */
   offers: ShopOffer[]
   /** 当前玩家是否处于月卡生效期 */

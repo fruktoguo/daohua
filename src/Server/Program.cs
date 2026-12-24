@@ -222,6 +222,8 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<MarketStatsCache>();
     builder.Services.AddSingleton<MarketBailoutRepository>();
     builder.Services.AddSingleton<MarketBailoutService>();
+    builder.Services.AddSingleton<AuctionRepository>();
+    builder.Services.AddSingleton<AuctionService>();
     builder.Services.AddSingleton<IPlayerSimulationClock>(_ => PlayerSimulationClock.FromEnvironment());
     builder.Services.AddSingleton<EcsGameRuntime>(sp =>
     {
@@ -354,6 +356,7 @@ if (processRole == ServerProcessRole.Api)
         builder.Services.AddHostedService<Server.Clean.Social.PartySessionWatchdog>();
         builder.Services.AddHostedService<Server.Clean.Social.DouDiZhuTurnWatchdog>();
         builder.Services.AddHostedService<Server.Clean.Social.ScheduledMailWorker>();
+        builder.Services.AddHostedService<AuctionSettlementWorker>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ArenaRuntime>());
         builder.Services.AddHostedService<Server.Clean.Leaderboards.LeaderboardSnapshotWorker>();
     }
@@ -1170,7 +1173,7 @@ if (processRole == ServerProcessRole.Api)
             ? Results.Ok(dto)
             : Results.Json(dto, statusCode: result.Code == "STATE_VERSION_CONFLICT" ? 409 : 400);
     }).RequireRateLimiting("command");
-    // 系统商店货架：官价直售与当日限购进度；价格与限购由服务端配表裁决，客户端只读展示。
+    // 系统商店货架：官价直售与每日/每周限购进度；价格与限购由服务端配表裁决，客户端只读展示。
     players.MapGet("/{playerId:guid}/shop", async (Guid playerId, ClaimsPrincipal user, GameDataCatalog gameData,
         ShopPurchaseRepository shopPurchases, Server.Clean.MonthlyCard.PostgresMonthlyCardRepository monthlyCards,
         IPlayerSimulationClock clock, CancellationToken ct) =>
@@ -1178,7 +1181,9 @@ if (processRole == ServerProcessRole.Api)
         if (!IsPlayer(user, playerId)) return Results.Forbid();
         var now = clock.UtcNow;
         var dayIndex = ShopDailyWindow.DayIndexOf(now);
+        var weekIndex = ShopWeeklyWindow.WeekIndexOf(now);
         var purchased = await shopPurchases.LoadDailyAsync(playerId, dayIndex, ct);
+        var purchasedWeekly = await shopPurchases.LoadWeeklyAsync(playerId, weekIndex, ct);
         var hasMonthlyCard = await monthlyCards.IsActiveAsync(playerId, now, ct);
         var offers = gameData.ShopOffers.All
             .Select(offer => new ShopOfferDto(
@@ -1187,9 +1192,12 @@ if (processRole == ServerProcessRole.Api)
                 offer.UnitPrice,
                 offer.EffectiveDailyLimit(hasMonthlyCard),
                 purchased.GetValueOrDefault(offer.Id),
-                offer.DailyLimit))
+                offer.DailyLimit,
+                offer.EffectiveWeeklyLimit(),
+                purchasedWeekly.GetValueOrDefault(offer.Id),
+                offer.WeeklyLimit))
             .ToArray();
-        return Results.Ok(new ShopStateDto(dayIndex, offers, hasMonthlyCard));
+        return Results.Ok(new ShopStateDto(dayIndex, weekIndex, offers, hasMonthlyCard));
     }).RequireRateLimiting("command");
     players.MapGet("/{playerId:guid}/market/orders", async (Guid playerId, ClaimsPrincipal user, MarketRuntime marketRuntime, MarketBailoutService bailoutService, CancellationToken ct) =>
     {
@@ -1213,7 +1221,51 @@ if (processRole == ServerProcessRole.Api)
         return Results.Ok(await bailoutService.GetOfferSummaryAsync(playerId, ct));
     }).RequireRateLimiting("command");
 
+    players.MapGet("/{playerId:guid}/auction/mine", async (Guid playerId, ClaimsPrincipal user, AuctionService auction, CancellationToken ct) =>
+    {
+        if (!IsPlayer(user, playerId)) return Results.Forbid();
+        return Results.Ok(await auction.GetMineAsync(playerId, ct));
+    }).RequireRateLimiting("command");
+
     var market = app.MapGroup("/api/v1/market");
+    var auction = app.MapGroup("/api/v1/auction").RequireAuthorization().RequireRateLimiting("command");
+    auction.MapGet("/lots", async (AuctionService service, CancellationToken ct) => Results.Ok(await service.GetActiveLotsAsync(ct)));
+    auction.MapGet("/shop", async (AuctionRepository repository, GameDataCatalog gameData, IPlayerSimulationClock clock, CancellationToken ct) =>
+    {
+        var now = clock.UtcNow;
+        var offers = gameData.AuctionOffers.All.Where(offer => offer.IsActive(now)).ToArray();
+        var soldByWindow = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal);
+        foreach (var window in offers.Select(offer => offer.WindowKey(now)).Distinct(StringComparer.Ordinal))
+            soldByWindow[window] = await repository.LoadShopSoldAsync(window, ct);
+        return Results.Ok(offers.Select(offer => new
+        {
+            offer.Id, offer.ItemId, offer.UnitPrice, offer.Stock, offer.Period, offer.PurchaseLimit,
+            sold = soldByWindow.GetValueOrDefault(offer.WindowKey(now))?.GetValueOrDefault(offer.Id) ?? 0,
+            remaining = Math.Max(0, offer.Stock - (soldByWindow.GetValueOrDefault(offer.WindowKey(now))?.GetValueOrDefault(offer.Id) ?? 0)),
+            windowKey = offer.WindowKey(now)
+        }));
+    });
+    auction.MapPost("/lots", async (AuctionCreateRequest request, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        try { return Results.Ok(await service.CreateAsync(playerId, request.AssetId, request.Variant ?? string.Empty, request.Quantity, request.StartingPrice, request.DurationHours ?? AuctionRules.DefaultDurationHours, ct)); }
+        catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
+        catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "资产余额不足。")); }
+    });
+    auction.MapPost("/lots/{lotId:guid}/bids", async (Guid lotId, AuctionBidRequest request, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        try { return Results.Ok(await service.BidAsync(playerId, lotId, request.Amount, ct)); }
+        catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
+        catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "灵石余额不足。")); }
+    });
+    auction.MapPost("/shop/{offerId}/buy", async (string offerId, AuctionShopBuyRequest request, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        try { await service.BuyShopAsync(playerId, offerId, request.Quantity, ct); return Results.Ok(new { purchased = true }); }
+        catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
+        catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "灵石余额不足。")); }
+    });
     market.MapGet("/book", (string assetId, string? variant, int? depth, MarketRuntime marketRuntime, Domain.GameData.GameDataCatalog gameData) =>
     {
         // 品种与变体口径与挂单一致：幻影品种/异形变体会催生永不回收的幽灵盘口簿（读端点同防线）。
@@ -1565,5 +1617,8 @@ public sealed record NativeTapTapLoginRequest(
     string? Kid = null,
     string? MacKey = null,
     AccountRiskClientSignals? RiskSignals = null);
+public sealed record AuctionCreateRequest(string AssetId, int Quantity, double StartingPrice, int? DurationHours = null, string? Variant = null);
+public sealed record AuctionBidRequest(double Amount);
+public sealed record AuctionShopBuyRequest(int Quantity);
 /// <summary>顶级语句入口的 Program 类型占位，供测试项目引用入口程序集。</summary>
 public partial class Program;

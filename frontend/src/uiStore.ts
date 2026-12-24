@@ -28,7 +28,7 @@ import { MOBILE_NAV_GROUP_DEFS, MOBILE_NAV_GROUP_ORDER, mobileNavGroupIdOf, type
  * - 'records': 记录（离线挂机 / 今日统计 / 近期战报历史）
  * - 'settings': 个人与系统设置
  */
-export type TabId = 'insight' | 'market' | 'shop' | 'exploration' | 'crafting' | 'alchemy' | 'map' | 'combat' | 'social' | 'codex' | 'numbers' | 'leaderboard' | 'changelog' | 'checkin' | 'help' | 'inventory' | 'log' | 'records' | 'settings'
+export type TabId = 'insight' | 'market' | 'shop' | 'auction' | 'exploration' | 'crafting' | 'alchemy' | 'map' | 'combat' | 'social' | 'codex' | 'numbers' | 'leaderboard' | 'changelog' | 'checkin' | 'help' | 'inventory' | 'log' | 'records' | 'settings'
 
 /** 帮助中心快捷跳转目标（支持直达一级页签与嵌套子选项卡） */
 export type HelpJumpTarget =

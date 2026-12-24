@@ -2,7 +2,7 @@ import { memo } from 'react'
 import type { ActionType } from '../game/types'
 
 /** 全站矢量图标名称：页签、行动类型与若干功能入口共用一套描边风格 */
-export type IconName = 'insight' | ActionType | 'crafting' | 'forging' | 'talisman' | 'formation' | 'map' | 'market' | 'shop' | 'social' | 'inventory' | 'log' | 'settings' | 'spirit' | 'loop' | 'travel' | 'codex' | 'leaderboard' | 'changelog' | 'checkin' | 'help' | 'search' | 'more' | 'records'
+export type IconName = 'insight' | ActionType | 'crafting' | 'forging' | 'talisman' | 'formation' | 'map' | 'market' | 'shop' | 'auction' | 'social' | 'inventory' | 'log' | 'settings' | 'spirit' | 'loop' | 'travel' | 'codex' | 'leaderboard' | 'changelog' | 'checkin' | 'help' | 'search' | 'more' | 'records'
   | 'lock' | 'building' | 'chat' | 'mail' | 'pin' | 'smile' | 'image' | 'alert' | 'bolt' | 'dice' | 'gate' | 'compass' | 'hourglass' | 'walk' | 'target' | 'close'
 
 /**
@@ -47,6 +47,8 @@ export const Icon = memo(function Icon({ name, size }: { name: IconName; size?: 
       return <svg {...common}><path d="M4 8.5h16M6 8.5V20h12V8.5" /><path d="m5 4h14l1 4.5H4L5 4Z" /><path d="M9 12h6M9 15.5h6" /></svg>
     case 'shop':
       return <svg {...common}><path d="M4 9.5h16M5.5 9.5V20h13V9.5" /><path d="M3.8 9.5 5.6 4h12.8l1.8 5.5" /><path d="M3.8 9.5c0 1.4 1 2.4 2.2 2.4s2.2-1 2.2-2.4c0 1.4 1 2.4 2.2 2.4s2.2-1 2.2-2.4c0 1.4 1 2.4 2.2 2.4s2.2-1 2.2-2.4c0 1.4 1 2.4 2.2 2.4s2.2-1 2.2-2.4" /><path d="M9.8 20v-4.5h4.4V20" /></svg>
+    case 'auction':
+      return <svg {...common}><path d="m7 5 12 12M5 7l4-4 3 3-4 4M14 14l-4 4 3 3 4-4" /><path d="M3 21h18" /></svg>
     case 'social':
       return <svg {...common}><circle cx="8.5" cy="8" r="3.2" /><circle cx="16.5" cy="9.5" r="2.6" /><path d="M3.5 19.5c.6-3.4 2.6-5.4 5-5.4s4.4 2 5 5.4M13.5 19.5c.4-2.6 1.6-4.2 3.2-4.2 1.5 0 2.7 1.4 3.3 3.6" /></svg>
     case 'inventory':

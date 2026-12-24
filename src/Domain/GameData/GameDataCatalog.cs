@@ -554,7 +554,8 @@ public sealed class GameDataCatalog
         MarketReferencePriceSettings? marketReferencePrice = null,
         MarketBailoutSettings? marketBailout = null,
         IReadOnlyDictionary<string, JsonElement>? rawDungeons = null,
-        IReadOnlyDictionary<string, DungeonDefinition>? dungeons = null)
+        IReadOnlyDictionary<string, DungeonDefinition>? dungeons = null,
+        AuctionOfferCatalog? auctionOffers = null)
     {
         if (string.IsNullOrWhiteSpace(contentVersion)) throw new DomainException(DomainErrorCode.InvalidArgument, "内容版本不能为空。");
         if (string.IsNullOrWhiteSpace(fingerprint)) throw new DomainException(DomainErrorCode.InvalidArgument, "内容指纹不能为空。");
@@ -593,6 +594,7 @@ public sealed class GameDataCatalog
         RealmProgression = realmProgression;
         Buildings = NormalizeBuildings(buildings);
         ShopOffers = NormalizeShopOffers(shopOffers);
+        AuctionOffers = NormalizeAuctionOffers(auctionOffers);
         RawDungeons = rawDungeons?.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal)
             ?? new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         Dungeons = dungeons ?? ParseDungeonDefinitions(RawDungeons, CombatMonsters, WorldGraph, Items, RawEquipments);
@@ -703,6 +705,8 @@ public sealed class GameDataCatalog
     public IReadOnlyDictionary<string, BuildingDefinition> Buildings { get; }
     /// <summary>系统商店商品目录（官价直售；未配置 shop 配表时为空目录）。</summary>
     public ShopCatalog ShopOffers { get; }
+    /// <summary>拍卖行商会固定价格商品目录。</summary>
+    public AuctionOfferCatalog AuctionOffers { get; }
     /// <summary>坊市市场参考价量次复合平滑模型调参（market.json）。</summary>
     public MarketReferencePriceSettings MarketReferencePrice { get; }
     /// <summary>坊市云游散修新手托底与传音议价调参（market.json -> bailout）。</summary>
@@ -840,6 +844,7 @@ public sealed class GameDataCatalog
         var buildings = new Dictionary<string, BuildingDefinition>(StringComparer.Ordinal);
         var rawDungeons = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         var shopOffers = new List<ShopOfferDefinition>();
+        var auctionOffers = new List<AuctionOfferDefinition>();
         DuelSettings? duel = null;
         MarketReferencePriceSettings? marketReferencePrice = null;
         MarketBailoutSettings? marketBailout = null;
@@ -930,6 +935,12 @@ public sealed class GameDataCatalog
                         throw new DomainException(DomainErrorCode.Duplicate, $"商店商品 ID 重复：{id}。");
                     shopOffers.Add(ParseShopOffer(entry, id));
                 }
+                else if (id.StartsWith(AuctionOfferDefinition.IdPrefix, StringComparison.Ordinal))
+                {
+                    if (auctionOffers.Any(existing => string.Equals(existing.Id, id, StringComparison.Ordinal)))
+                        throw new DomainException(DomainErrorCode.Duplicate, $"商会商品 ID 重复：{id}。");
+                    auctionOffers.Add(ParseAuctionOffer(entry, id));
+                }
                 else if (entry.TryGetProperty("durationSeconds", out _))
                 {
                     actions.Add(ParseAction(entry, id));
@@ -937,7 +948,7 @@ public sealed class GameDataCatalog
             }
         }
         var fingerprint = Convert.ToHexString(digest.GetHashAndReset()).ToLowerInvariant()[..16];
-        return new GameDataCatalog(contentVersion, fingerprint, actions.Count == 0 ? ActionCatalog.Default : new ActionCatalog(actions), items, maps, encounters, monsters, rawItems, rawEquipments, baseAttributes: baseAttributes, expectedAttributes: expectedAttributes, abilities: abilities, duel: duel, realmProgression: realmProgression, buildings: buildings, shopOffers: new ShopCatalog(shopOffers), marketReferencePrice: marketReferencePrice, marketBailout: marketBailout, rawDungeons: rawDungeons);
+        return new GameDataCatalog(contentVersion, fingerprint, actions.Count == 0 ? ActionCatalog.Default : new ActionCatalog(actions), items, maps, encounters, monsters, rawItems, rawEquipments, baseAttributes: baseAttributes, expectedAttributes: expectedAttributes, abilities: abilities, duel: duel, realmProgression: realmProgression, buildings: buildings, shopOffers: new ShopCatalog(shopOffers), auctionOffers: new AuctionOfferCatalog(auctionOffers), marketReferencePrice: marketReferencePrice, marketBailout: marketBailout, rawDungeons: rawDungeons);
     }
     private static readonly ConcurrentDictionary<Assembly, GameDataCatalog> EmbeddedCache = new();
 
@@ -976,6 +987,13 @@ public sealed class GameDataCatalog
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {id} 的每日限购必须为正整数。");
             dailyLimit = parsedLimit;
         }
+        int? weeklyLimit = null;
+        if (entry.TryGetProperty("weeklyLimit", out var weeklyLimitProperty) && weeklyLimitProperty.ValueKind != JsonValueKind.Null)
+        {
+            if (weeklyLimitProperty.ValueKind != JsonValueKind.Number || !weeklyLimitProperty.TryGetInt32(out var parsedWeeklyLimit))
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {id} 的每周限购必须为正整数。");
+            weeklyLimit = parsedWeeklyLimit;
+        }
         var sortOrder = entry.TryGetProperty("sortOrder", out var sortProperty) && sortProperty.TryGetInt32(out var parsedSort)
             ? parsedSort : 0;
         int? monthlyCardBonus = null;
@@ -985,7 +1003,33 @@ public sealed class GameDataCatalog
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {id} 的月卡限购加成必须为非负整数。");
             monthlyCardBonus = parsedBonus;
         }
-        return new ShopOfferDefinition(id, itemId, unitPrice, dailyLimit, sortOrder, monthlyCardBonus);
+        return new ShopOfferDefinition(id, itemId, unitPrice, dailyLimit, sortOrder, monthlyCardBonus, weeklyLimit);
+    }
+
+    private static AuctionOfferDefinition ParseAuctionOffer(JsonElement entry, string id)
+    {
+        var itemId = JsonRead.Text(entry, "itemId", string.Empty);
+        var unitPrice = JsonRead.Number(entry, "unitPrice");
+        var stock = entry.TryGetProperty("stock", out var stockProperty) && stockProperty.TryGetInt32(out var parsedStock) ? parsedStock : 0;
+        var periodText = JsonRead.Text(entry, "period", "once").Trim().ToLowerInvariant();
+        var period = periodText switch
+        {
+            "once" => AuctionOfferPeriod.Once,
+            "daily" => AuctionOfferPeriod.Daily,
+            "weekly" => AuctionOfferPeriod.Weekly,
+            _ => throw new DomainException(DomainErrorCode.InvalidArgument, $"商会商品 {id} 的周期无效：{periodText}。")
+        };
+        DateTimeOffset? startsAt = null;
+        DateTimeOffset? endsAt = null;
+        if (entry.TryGetProperty("startsAt", out var starts) && starts.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(starts.GetString(), out var start)) startsAt = start.ToUniversalTime();
+        if (entry.TryGetProperty("endsAt", out var ends) && ends.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(ends.GetString(), out var end)) endsAt = end.ToUniversalTime();
+        int? purchaseLimit = null;
+        if (entry.TryGetProperty("purchaseLimit", out var limit) && limit.ValueKind != JsonValueKind.Null)
+            purchaseLimit = limit.TryGetInt32(out var parsedLimit) ? parsedLimit : throw new DomainException(DomainErrorCode.InvalidArgument, $"商会商品 {id} 的购买限制无效。");
+        var sortOrder = entry.TryGetProperty("sortOrder", out var sort) && sort.TryGetInt32(out var parsedSort) ? parsedSort : 0;
+        return new AuctionOfferDefinition(id, itemId, unitPrice, stock, period, startsAt, endsAt, purchaseLimit, sortOrder);
     }
 
     /// <summary>商店目录归一：未配置时返回空目录；已配置时校验引用的物品是否存在。</summary>
@@ -998,6 +1042,19 @@ public sealed class GameDataCatalog
                 throw new DomainException(DomainErrorCode.NotFound, $"商店商品 {offer.Id} 引用的物品不存在：{offer.ItemId}。");
         }
         return shopOffers;
+    }
+
+    private AuctionOfferCatalog NormalizeAuctionOffers(AuctionOfferCatalog? offers)
+    {
+        if (offers is null || offers.Count == 0) return AuctionOfferCatalog.Empty;
+        foreach (var offer in offers.All)
+        {
+            if (!Items.ContainsKey(new ItemId(offer.ItemId)))
+                throw new DomainException(DomainErrorCode.NotFound, $"商会商品 {offer.Id} 引用的物品不存在：{offer.ItemId}。");
+            if (!Items[new ItemId(offer.ItemId)].IsTradable)
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"商会商品 {offer.Id} 引用的物品不可交易：{offer.ItemId}。");
+        }
+        return offers;
     }
 
     /// <summary>从 JSON 对象提取并解析玩家可建造建筑定义（BuildingDefinition）</summary>

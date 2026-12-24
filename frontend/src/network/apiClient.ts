@@ -1,5 +1,5 @@
 import { registerBaseAttributeAnchors, type BaseAttributeAnchor } from '../game/combatConstants'
-import type { ActionDefinition, BuildingDefinition, CombatAbilityDefinition, CombatAttributes, CombatBuffEntry, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ExpeditionPhase, ItemDefinition, MapNodeBuilding, MarketBook, MarketItemStats, MarketNpcOffer, MarketNpcOfferSettleResult, MarketNpcOfferSummary, MarketOrder, MarketVariantSummary, PlayerDuelRecordsResponseDto, ShopState, TriggerBuffOption, TriggerSpec, WorldMapDefinition } from '../game/types'
+import type { ActionDefinition, AuctionLot, AuctionShopOffer, BuildingDefinition, CombatAbilityDefinition, CombatAttributes, CombatBuffEntry, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ExpeditionPhase, ItemDefinition, MapNodeBuilding, MarketBook, MarketItemStats, MarketNpcOffer, MarketNpcOfferSettleResult, MarketNpcOfferSummary, MarketOrder, MarketVariantSummary, PlayerDuelRecordsResponseDto, ShopState, TriggerBuffOption, TriggerSpec, WorldMapDefinition } from '../game/types'
 import { mapCombatAttributes, mapCombatBuffs } from './snapshot'
 import type { SimulatorEnvironmentDto, SimulatorProfileDto } from '../game/simulator/simulatorTypes'
 import {
@@ -538,12 +538,17 @@ export async function fetchShopState(playerId: string, signal?: AbortSignal): Pr
   const state = await requestJson<ShopState>(`/api/v1/players/${encodeURIComponent(playerId)}/shop`, { signal })
   return {
     dayIndex: state.dayIndex,
+    weekIndex: state.weekIndex,
     offers: (state.offers ?? []).map(offer => ({
       offerId: offer.offerId,
       itemId: offer.itemId,
       unitPrice: offer.unitPrice,
       dailyLimit: offer.dailyLimit ?? null,
       purchasedToday: offer.purchasedToday ?? 0,
+      weeklyLimit: offer.weeklyLimit ?? null,
+      purchasedThisWeek: offer.purchasedThisWeek ?? 0,
+      baseDailyLimit: offer.baseDailyLimit ?? null,
+      baseWeeklyLimit: offer.baseWeeklyLimit ?? null,
     })),
   }
 }
@@ -567,6 +572,30 @@ export async function fetchMarketOrders(playerId: string, signal?: AbortSignal):
     expiresAt: row.expiresAt,
     npcOffer: mapMarketNpcOffer(row.npcOffer, receivedAtMs),
   }))
+}
+
+export async function fetchAuctionLots(signal?: AbortSignal): Promise<AuctionLot[]> {
+  return requestJson<AuctionLot[]>('/api/v1/auction/lots', { signal })
+}
+
+export async function fetchAuctionMine(playerId: string, signal?: AbortSignal): Promise<AuctionLot[]> {
+  return requestJson<AuctionLot[]>(`/api/v1/players/${encodeURIComponent(playerId)}/auction/mine`, { signal })
+}
+
+export async function fetchAuctionShop(signal?: AbortSignal): Promise<AuctionShopOffer[]> {
+  return requestJson<AuctionShopOffer[]>('/api/v1/auction/shop', { signal })
+}
+
+export async function createAuctionLot(input: { assetId: string; variant?: string; quantity: number; startingPrice: number; durationHours: number }): Promise<AuctionLot> {
+  return requestJson<AuctionLot>('/api/v1/auction/lots', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export async function bidAuctionLot(lotId: string, amount: number): Promise<AuctionLot> {
+  return requestJson<AuctionLot>(`/api/v1/auction/lots/${encodeURIComponent(lotId)}/bids`, { method: 'POST', body: JSON.stringify({ amount }) })
+}
+
+export async function buyAuctionShopOffer(offerId: string, quantity: number): Promise<void> {
+  await requestJson(`/api/v1/auction/shop/${encodeURIComponent(offerId)}/buy`, { method: 'POST', body: JSON.stringify({ quantity }) })
 }
 
 /** 拉取玩家坊市云游散修传音议价红点摘要 */
