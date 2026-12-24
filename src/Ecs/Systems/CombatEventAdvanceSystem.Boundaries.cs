@@ -47,7 +47,7 @@ public sealed partial class CombatEventAdvanceSystem
     public static void StartPve(CombatEncounterComponent host)
     {
         var state = host.State;
-        if (state.IsSymmetric || state.BattleStartReactionsApplied || state.ElapsedSeconds > 1e-12
+        if (state.IsSymmetric && state.PoJing is null || state.BattleStartReactionsApplied || state.ElapsedSeconds > 1e-12
             || state.TriggerSink is not EcsCombatTriggerSink)
             throw new InvalidOperationException("PvE 入场要求已挂接且尚未开打的新遭遇。");
         var context = new CombatPhaseContext { Encounter = state };
@@ -447,7 +447,7 @@ public sealed partial class CombatEventAdvanceSystem
     /// <summary>计算最近的战内效果边界：全体单位 Buff 最早到期时刻，以及按需叠加的 5 秒回复网格与 1 秒周期网格。</summary>
     private static double NextBuffBoundary(CombatEncounterState encounter)
     {
-        var next = double.PositiveInfinity;
+        var next = encounter.PoJing is { } gate ? PoJingCombat.NextBoundary(gate) : double.PositiveInfinity;
         var regenPending = false;
         var threatTickPending = false;
         // 按友方成员序、敌方下标顺序扫描全部单位；最小值求值无平局歧义。
@@ -487,13 +487,19 @@ public sealed partial class CombatEventAdvanceSystem
             }
             unit.ShiftTimersForTimeFreeze(prev, dt);
             if (unit.IsSummon) continue;
+            if (i == 0 && encounter.PoJing is { SelfMedicine: { } medicine } trial)
+                encounter.PoJing = trial with { SelfMedicine = PoJingMedicineRules.Shift(medicine, dt) };
             wake?.ShiftFrozenPlayerConsumableCooldowns(dt, allyIndex: i, isSelf: i == encounter.SelfIndex);
         }
         for (var i = 0; i < encounter.Enemies.Count; i++)
         {
             var unit = encounter.Enemies[i];
             if (unit.IsTimeFrozen)
+            {
                 unit.ShiftTimersForTimeFreeze(prev, dt);
+                if (i == 0 && encounter.PoJing is { Medicine: { } medicine } trial)
+                    encounter.PoJing = trial with { Medicine = PoJingMedicineRules.Shift(medicine, dt) };
+            }
             else if (FabaoCombat.ActionPaused(unit)) unit.NextAttackAtSeconds += dt;
         }
     }

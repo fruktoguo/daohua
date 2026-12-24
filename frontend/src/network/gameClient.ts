@@ -577,6 +577,7 @@ export class GameClient {
       presetId?: string | null
       bossPresetId?: string | null
       duelPresetId?: string | null
+      bringYuanshen?: boolean
       preparationGeneration?: string | null
     },
     onResult?: (ok: boolean) => void,
@@ -602,6 +603,7 @@ export class GameClient {
       ...(extras?.presetId ? { presetId: extras.presetId } : {}),
       ...(extras?.bossPresetId ? { bossPresetId: extras.bossPresetId } : {}),
       ...(extras?.duelPresetId ? { duelPresetId: extras.duelPresetId } : {}),
+      ...(extras?.bringYuanshen && { bringYuanshen: true }),
       ...(extras?.preparationGeneration ? { preparationGeneration: extras.preparationGeneration } : {}),
     }
     if (!this.trySend(socket, WireMessageType.SocialAction, requestId, payload)) return false

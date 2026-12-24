@@ -440,8 +440,9 @@ test('配装保存只认配对回执；就绪等待回执期间不能发送另�
   const enqueue = JSON.parse(new TextDecoder().decode(socket.sent.at(-1).payload))
   for (const [key, id] of Object.entries(presets)) assert.equal(enqueue.payload[key], id)
   await socket.deliver(Wire.CommandResult, { requestId: enqueue.requestId, succeeded: true }, enqueue.requestId)
-  assert.equal(social().readyParty(presets), true)
+  assert.equal(social().readyParty({ ...presets, bringYuanshen: true }), true)
   const readyPayload = JSON.parse(new TextDecoder().decode(socket.sent.at(-1).payload))
+  assert.equal(readyPayload.bringYuanshen, true)
   for (const [key, id] of Object.entries(presets)) assert.equal(readyPayload[key], id)
   const ready = socket.sent.at(-1).requestId
   assert.equal(social().readyPendingGeneration, self.preparationGeneration)
@@ -814,4 +815,35 @@ test('第 26 轮回归：开源桩 4005~4008 停止重连映射、HTTP/WS 挤线
 
   await useAccountStore.getState().logout()
   assert.deepEqual(useUiStore.getState().evictedDeviceAccounts, [], '登出/切号必须清空上一账号的挤线提示')
+})
+
+test('破境与第二队列增量各自推进，元神独立位置、行动、暂停及功法不覆盖本体', async t => {
+  const socket = setup(t).login()
+  await socket.hello(getCatalogFingerprint() || 'test')
+  const full = snapshot(account().playerId)
+  await socket.deliver(Wire.Snapshot, full)
+  const data = Object.fromEntries(full.sections.map(row => [row.section, row.data]))
+  const poJing = { stage: 'jieying', enemyName: '丹成九品·天诛', progress: 44, danMaxHp: 4000, stageSeconds: 55, windowSeconds: 3, threshold: 30 }
+  const action = { id: 'trial', actionName: '破境', actionType: 'combat', executionKind: 'tribulation', status: 'running',
+    intent: { actionId: 'action.combat.pojing' }, expedition: { poJing, phase: 'combat', encounterId: 'encounter.pojing',
+      phaseElapsedSeconds: 0, phaseDurationSeconds: 0, playerHitpoints: 92, playerManapoints: 48, seed: 42,
+      battleElapsedSeconds: 60, playerNextAttackAtSeconds: 2, playerAttackCount: 1, playerThreat: 10, waveNumber: 1, outcome: 0, enemies: [], playerBuffs: [] } }
+  await socket.deliver(Wire.SnapshotDelta, delta(6, { changedSections: [section('action_queue', [action])] }))
+  assert.deepEqual(useGameStore.getState().queue.entries[0].expedition.poJing, poJing)
+  const yuanshen = {
+    world: { ...data.world, nodeId: 'node.test' }, combat: data.combat, buffs: [],
+    actionQueue: [{ id: 'meditate', status: 'running', intent: { actionId: 'cultivation.draw-qi', repeatCount: -1 } }],
+    settings: { settings: { ...data.settings.settings, queuePaused: true } },
+    loadout: { ...data.loadout, abilitySlots: [{ abilityId: 'ability.test', level: 1 }] },
+  }
+  await socket.deliver(Wire.SnapshotDelta, delta(7, { changedSections: [section('world', { ...data.world, yuanshen }), section('action_queue', [])] }))
+  const { queue, world, combat } = useGameStore.getState()
+  assert.equal(world.yuanshen.world.nodeId, 'node.test')
+  assert.equal(world.yuanshen.queue.entries[0].remainingRepeats, -1)
+  assert.equal(world.yuanshen.queue.paused, true)
+  assert.equal(world.yuanshen.combat.abilitySlots[0].abilityId, 'ability.test')
+  assert.equal(queue.entries.length, 0)
+  assert.equal(queue.paused, false)
+  assert.equal(world.yuanshen.combat.abilitySlots.length, 5)
+  assert.equal(combat.abilitySlots[0].abilityId, null)
 })

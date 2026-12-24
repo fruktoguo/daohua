@@ -8,7 +8,7 @@ import { DOUDIZHU_TIERS, getDouDiZhuTierMeta } from './doudizhu/doudizhuRules'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
-import { PARTY_OPEN_SLOTS_DEFAULT, PARTY_OPEN_SLOTS_MAX, PARTY_OPEN_SLOTS_MIN, useSocialStore } from '../game/socialStore'
+import { occupiedPartySeats, PARTY_OPEN_SLOTS_DEFAULT, PARTY_OPEN_SLOTS_MAX, PARTY_OPEN_SLOTS_MIN, useSocialStore } from '../game/socialStore'
 import { formatValuation } from '../game/format'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { getDifficultyBracket } from '../game/combatDifficulty'
@@ -502,8 +502,8 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
                 <span className="party-lobby-node">{nodeLabel(entry.nodeId, nodeNames, t('social.field.anyNode'), t)}</span>
                 <span className="party-lobby-count">
                   {entry.openSlots != null
-                    ? t('social.memberCountOf', { count: entry.members.length, slots: entry.openSlots })
-                    : t('social.memberCount', { count: entry.members.length })}
+                    ? t('social.memberCountOf', { count: occupiedPartySeats(entry.members), slots: entry.openSlots })
+                    : t('social.memberCount', { count: occupiedPartySeats(entry.members) })}
                 </span>
               </div>
               <div className="party-lobby-entry-meta">
@@ -525,7 +525,7 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
                       activityKind: entry.activityKind,
                       nodeId: entry.nodeId,
                       minValuation: entry.minValuation,
-                      memberCount: entry.members.length,
+                      memberCount: occupiedPartySeats(entry.members),
                       maxSlots: entry.openSlots ?? 3,
                     })
                     shareToChat(markup)
@@ -536,7 +536,7 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
                   <Icon name="chat" size={13} /> {t('combat.chat.shareToChat')}
                 </button>
                 {!isMine && myPartyId === null && (
-                  <button disabled={!meets} onClick={() => gameClient.sendSocialAction('party.join', undefined, undefined, { partyId: entry.partyId })} type="button">
+                  <button disabled={!meets || occupiedPartySeats(entry.members) >= (entry.openSlots ?? PARTY_OPEN_SLOTS_DEFAULT)} onClick={() => gameClient.sendSocialAction('party.join', undefined, undefined, { partyId: entry.partyId })} type="button">
                     {meets ? t('social.action.join') : t('social.action.joinLocked')}
                   </button>
                 )}
@@ -695,10 +695,10 @@ const LeaderProfileModal = memo(function LeaderProfileModal({ onClose }: {
   // 会话进行中调整槽位需二次确认（§21.13：阵容锁定，变动即散场）
   const [pendingSlots, setPendingSlots] = useState<number | null>(null)
   useEffect(() => {
-    if (pendingSlots !== null && (!party?.activeSession || pendingSlots < (party?.members.length ?? 0))) {
+    if (pendingSlots !== null && (!party?.activeSession || pendingSlots < occupiedPartySeats(party.members))) {
       setPendingSlots(null)
     }
-  }, [party?.activeSession, party?.members.length, pendingSlots])
+  }, [party?.activeSession, party?.members, pendingSlots])
   if (!party) return null
 
   const submit = (): void => {
@@ -739,7 +739,7 @@ const LeaderProfileModal = memo(function LeaderProfileModal({ onClose }: {
           <DropdownSelect
             label={t('social.field.openSlots')}
             onSelect={selectSlots}
-            options={SLOT_OPTIONS.map(n => ({ id: String(n), label: `${n}`, disabled: n < party.members.length }))}
+            options={SLOT_OPTIONS.map(n => ({ id: String(n), label: `${n}`, disabled: n < occupiedPartySeats(party.members) }))}
             value={String(openSlots)}
           />
         </div>
@@ -846,6 +846,10 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
     gameClient.sendSocialAction('party.update', undefined, undefined, { party: { dungeonRepeatCount } })
   }
   const friends = useSocialStore(state => state.friends)
+  const shen = useGameStore(s => (s.stats.realmLevel ?? 1) >= 67)
+  const unitBusy = useGameStore(s => !!s.world.yuanshen?.queue.entries.length)
+  const together = useGameStore(s => !!s.world.nodeId && s.world.nodeId === s.world.yuanshen?.world.nodeId)
+  const [bringYuanshen, setBringYuanshen] = useState(false)
   const readyParty = useSocialStore(state => state.readyParty)
   const unreadyParty = useSocialStore(state => state.unreadyParty)
   const setPartyPvp = useSocialStore(state => state.setPartyPvp)
@@ -866,6 +870,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
     const currentPartyId = party?.partyId ?? null
     if (prevPartyIdRef.current !== currentPartyId) {
       prevPartyIdRef.current = currentPartyId
+      setBringYuanshen(false)
       setEditing(false)
       setConfirmLeave(false)
       setConfirmDisband(false)
@@ -901,14 +906,16 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
   const dungeonDiffMeta = isDungeonParty ? getDungeonDifficultyMeta(dungeonDifficulty) : null
   const dungeonEnergyCost = isDungeonParty ? getDungeonEnergyCost(dungeonDifficulty) : 0
   const hasPayingMember = isDungeonParty
-    ? party.members.some(m => !m.assistMode && (m.tiliCurrent ?? TILI_MAX) >= dungeonEnergyCost)
+    ? party.members.some(m => !m.assistMode && (m.tiliCurrent ?? TILI_MAX) >= dungeonEnergyCost * (m.bringYuanshen ? 2 : 1))
     : true
   const memberIds = new Set(party.members.map(member => member.playerId))
   const invitableFriends = friends.filter(friend => !memberIds.has(friend.playerId))
   // 同图共战（§21.13）：开启槽位即队伍容量；会话进行中阵容冻结，本人参战开关转为「退出斗法」散场确认。
   const openSlots = party.openSlots ?? PARTY_OPEN_SLOTS_DEFAULT
   const sessionActive = party.activeSession !== null && party.activeSession !== undefined
-  const readyCount = party.members.filter(member => member.ready).length
+  const occupied = occupiedPartySeats(party.members)
+  const canBring = shen && together && !unitBusy && occupied < openSlots
+  const readyCount = occupiedPartySeats(party.members.filter(member => member.ready))
   // 会话期间成员变动（离队/移出/收窄槽位）即散场：确认弹窗统一追加散场提示。
   const sessionSuffix = sessionActive ? t('social.confirm.sessionSuffix') : ''
   const selfMember = party.members.find(member => member.playerId === myPlayerId)
@@ -918,13 +925,13 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
     if (party.activeSession && preparationGeneration)
       setConfirmQuitSession({ sessionId: party.activeSession.sessionId, preparationGeneration })
     else if (selfMember?.ready) unreadyParty()
-    else readyParty(loadout.payload)
+    else readyParty({ ...loadout.payload, bringYuanshen: canBring && bringYuanshen })
   }
   const sortedMembers = [...party.members].sort(
     (a, b) => Number(b.playerId === party.leaderId) - Number(a.playerId === party.leaderId),
   )
   const slotMembers: (PartyMemberDto | null)[] = [...sortedMembers]
-  while (slotMembers.length < openSlots) slotMembers.push(null)
+  for (let i = occupied; i < openSlots; i++) slotMembers.push(null)
 
   return (
     <>
@@ -1048,7 +1055,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
                   activityKind: party.activityKind,
                   nodeId: party.nodeId,
                   minValuation: party.minValuation,
-                  memberCount: party.members.length,
+                  memberCount: occupied,
                   maxSlots: openSlots,
                 })
                 shareToChat(markup)
@@ -1074,7 +1081,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
           {' · '}{nodeLabel(party.nodeId, nodeNames, t('social.field.anyNode'), t)}
           {' · '}{party.isPublic ? t('social.visibility.public') : t('social.visibility.private')}
           {party.minValuation > 0 && ` · ${t('social.minValuationValue', { value: formatValuation(party.minValuation) })}`}
-          {' · '}{t('social.memberCountOf', { count: party.members.length, slots: openSlots })}
+          {' · '}{t('social.memberCountOf', { count: occupied, slots: openSlots })}
         </p>
         {isDungeonParty && <p className="party-card-desc">{t('social.dungeon.noPvpNote')}</p>}
         {/* 复活时机策略属本人设置：队内人人可改自己那条，不受队长权限限制。 */}
@@ -1083,8 +1090,13 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
 
       <section className="party-card">
         <div className="party-ready-row">
-          <span className="badge">{t('social.ready.count', { ready: readyCount, count: party.members.length })}</span>
+          <span className="badge">{t('social.ready.count', { ready: readyCount, count: occupied })}</span>
           <span className="party-card-desc">{t('social.ready.hint')}</span>
+          {shen && !sessionActive && !selfMember?.ready && <label>
+            <input type="checkbox" disabled={!canBring || readyPending} checked={canBring && bringYuanshen}
+              onChange={e => setBringYuanshen(e.target.checked)} />
+            {t('insight.unit.party')}{!canBring && ` · ${t(unitBusy ? 'insight.unit.busy' : together ? 'insight.unit.full' : 'insight.unit.away')}`}
+          </label>}
           {!sessionActive && !selfMember?.ready && <ActionLoadoutGroup loadout={loadout}
             disabled={readyPending || !preparationGeneration} />}
         </div>
@@ -1115,6 +1127,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
                 <div className="party-slot-head">
                   <strong className="chat-entry-name">
                     {member.displayName}
+                    {member.bringYuanshen && <em className="chat-leader-mark">+{t('insight.unit.shen')}</em>}
                     {member.playerId === party.leaderId && <em className="chat-leader-mark">{t('social.members.leader')}</em>}
                   </strong>
                   <PresenceBadge

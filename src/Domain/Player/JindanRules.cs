@@ -312,7 +312,7 @@ public static class JindanRules
     /// <summary>开启金丹渡劫与突破前置的境界等级：Lv.42 半步金丹（T4 起点）。</summary>
     public const int JindanRealmLevel = 42;
 
-    /// <summary>内测内容闸门顺延目标：Lv.54 半步元婴（元婴篇章开放前暂止于此）。</summary>
+    /// <summary>Lv.54 半步元婴，满修后从突破入口挑战碎丹结婴。</summary>
     public const int HalfStepYuanyingRealmLevel = 54;
 
     /// <summary>金丹最高品阶（九品封顶，对应九重劫云）。</summary>

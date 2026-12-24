@@ -110,7 +110,15 @@ public static class ActionReportBook
         if (!itemId.IsValid || !double.IsFinite(quantity) || quantity <= 0 || bucketSeconds <= 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "暂存物品无效。");
         var bucketedAt = Math.Ceiling(acquiredAtUnixSeconds / bucketSeconds) * bucketSeconds;
-        var staged = player.Duel.StagedItems;
+        MergeStagedItem(player.Duel.StagedItems, itemId, quantity, bucketedAt);
+        player.RecordStats(player.Actions.Count > 0 ? player.Actions[0].Id : (Guid?)null, acquiredAtUnixSeconds,
+            new PlayerStatsDelta { GainedItem = itemId, GainedQuantity = quantity });
+        player.MarkDirty(PlayerSectionKind.Duel);
+    }
+
+    /// <summary>元神已独立登记获得量，归入主人押存池时只合并同桶余额。</summary>
+    internal static void MergeStagedItem(VersionedList<DuelStagedItem> staged, ItemId itemId, double quantity, double bucketedAt)
+    {
         var merged = false;
         for (var i = staged.Count - 1; i >= 0 && staged[i].AcquiredAtUnixSeconds >= bucketedAt; i--)
         {
@@ -155,9 +163,6 @@ public static class ActionReportBook
                 staged.Add(new(itemId.Value, quantity, bucketedAt));
             }
         }
-        player.RecordStats(player.Actions.Count > 0 ? player.Actions[0].Id : (Guid?)null, acquiredAtUnixSeconds,
-            new PlayerStatsDelta { GainedItem = itemId, GainedQuantity = quantity });
-        player.MarkDirty(PlayerSectionKind.Duel);
     }
 
     /// <summary>

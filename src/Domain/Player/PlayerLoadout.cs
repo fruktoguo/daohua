@@ -184,6 +184,27 @@ public sealed record PlayerLoadoutDocument(
 /// <summary>装配分段运行时状态（六维根骨、功法槽位、装备与技能经验）。</summary>
 public sealed partial class PlayerLoadoutState
 {
+    // 同一分片内两条行动同时结算到同一成长源，不在窗口结束后猜测差量。
+    private PlayerLoadoutState? _growthOwner;
+    internal PlayerLoadoutState? YuanshenGrowthPeer { get; set; }
+    internal void ShareGrowth(PlayerLoadoutState owner)
+    {
+        _growthOwner = owner;
+        YuanshenGrowthPeer = owner;
+        owner.YuanshenGrowthPeer = this;
+        AbilityExperiences = owner.AbilityExperiences;
+        TechniqueExperiences = owner.TechniqueExperiences;
+        _exportedDocument = null;
+        _cachedAbilityExperiencesVersion = _cachedTechniqueExperiencesVersion = -1;
+    }
+
+    internal void RefreshAbilityLevel(string id, double level)
+    {
+        for (var i = 0; i < AbilitySlots.Count; i++)
+            if (AbilitySlots[i] is { AbilityId: var current, Level: var before } && current == id && before < level)
+                AbilitySlots[i] = new PlayerAbilitySlot(id, level);
+    }
+
     private PlayerCoreAttributes _coreAttributes = new();
     private PlayerLoadoutDocument? _exportedDocument;
     private long _exportedRevision = -1;
@@ -205,26 +226,28 @@ public sealed partial class PlayerLoadoutState
     /// <summary>六维根骨经验；等级由境界修为表派生点成本表导出；写入递增版本号（属性解析与装配导出共用输入）。</summary>
     public PlayerCoreAttributes CoreAttributes
     {
-        get => _coreAttributes;
+        get => _growthOwner?.CoreAttributes ?? _coreAttributes;
         internal set
         {
+            if (_growthOwner != null) { _growthOwner.CoreAttributes = value; return; }
             if (_coreAttributes == value) return;
             _coreAttributes = value;
             CoreAttributesVersion = checked(CoreAttributesVersion + 1);
         }
     }
 
+    private long _coreVersion;
     /// <summary>六维经验修订号：属性解析与装配导出的共同输入，写入即单调递增。</summary>
-    internal long CoreAttributesVersion { get; private set; }
+    internal long CoreAttributesVersion { get => _growthOwner?.CoreAttributesVersion ?? _coreVersion; private set => _coreVersion = value; }
 
     /// <summary>功法装配槽位（至多 4 槽，槽位可空）；写入递增版本号供导出缓存失效检测。</summary>
     public VersionedList<PlayerAbilitySlot> AbilitySlots { get; } = new();
     /// <summary>已穿戴装备槽位列表；写入递增版本号（属性解析与装配导出共用输入）。</summary>
     public VersionedList<PlayerEquipmentSlot> Equipment { get; } = new();
     /// <summary>已习得技能的累计经验，键为 ability ID；等级由 AbilityExpCurve 导出；写入递增版本号。</summary>
-    public VersionedDictionary<AbilityId, double> AbilityExperiences { get; } = new();
+    public VersionedDictionary<AbilityId, double> AbilityExperiences { get; private set; } = new();
     /// <summary>七技艺的累计经验，键为 TechniqueId；等级经技艺曲线（修为曲线前 30 级线性削减）逐段推进导出；写入递增版本号。</summary>
-    public VersionedDictionary<string, double> TechniqueExperiences { get; } = new();
+    public VersionedDictionary<string, double> TechniqueExperiences { get; private set; } = new();
     /// <summary>功法自定义触发条件，键为 ability ID 字符串；跟随功法而非装配槽位，写入递增版本号。</summary>
     public VersionedDictionary<string, JsonElement[]> AbilityTriggers { get; } = new();
     /// <summary>消耗品自定义触发条件，键为物品 ID 字符串；覆盖配表 consumable.triggers 出厂默认，

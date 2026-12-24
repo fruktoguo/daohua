@@ -3047,7 +3047,7 @@ common.net.cmdError.upgradeFailed,建筑升级未能发起，请检查条件后�
 common.net.cmdError.wrongLocation,当前所在位置无法执行此操作。,Cannot perform this action at your current location.
 common.net.cmdError.zongmenUnavailable,宗门服务暂不可用或操作条件不满足。,Sect service is unavailable or requirements are not met.
 common.net.cmdSuccess.abilityLearn,功法参悟完毕。,Technique comprehension complete.
-common.net.cmdSuccess.breakthrough,突破成功，境界晋升。,Breakthrough succeeded! Realm advanced.
+common.net.cmdSuccess.breakthrough,已开始突破。,Breakthrough initiated.
 common.net.cmdSuccess.buildingBuild,建造已发起。,Construction started.
 common.net.cmdSuccess.buildingContribute,材料已提交。,Materials contributed.
 common.net.cmdSuccess.buildingUpgrade,升级已发起。,Upgrade started.
@@ -3456,6 +3456,8 @@ game.abilityTarget.randomAllUnits,全场随机单位,Random unit on the field
 game.abilityTarget.self,自身,Self
 game.abilityTarget.targetEnemy,单个目标,Single Target
 game.abilityTarget.upToEnemies,至多 {n} 名敌人,Up to {n} Enemies
+game.action.action.combat.pojing.description,碎丹结婴，斩心魔化神。,Shatter the Golden Core to form a Nascent Soul. Defeat your Inner Demon to reach Soul Formation.
+game.action.action.combat.pojing.name,破境,Breakthrough
 game.action.alchemy.refine-cuiling-powder.description,乌铁细研入破碎灵核精微粉末，涂敷器胎抚平微瑕，助益强化。,Dark iron finely ground with shattered spirit core dust; coated onto gear to smooth flaws and aid enhancement.
 game.action.alchemy.refine-cuiling-powder.name,淬灵粉,Spirit-Quench Powder
 game.action.alchemy.refine-dahuan-pill.description,伴灵精华调和伴灵花与水灵原核凝丹，服之刹那海量生机涌动、立挽危局。,"Spirit-companion essence harmonized with Companion Flower and a water spirit core; upon swallowing, surging vitality turns the tide."
@@ -6197,7 +6199,7 @@ insight.bio.totalDefeatsTooltip,历练或斗法中仙躯重伤败退的累计次
 insight.bio.totalMonsters,斩妖总计,Monsters Slain
 insight.bio.totalMonstersTooltip,修仙历练途中诛灭妖邪魔物总尊数,Total fiends and monsters vanquished along your cultivation path.
 insight.breakthroughBtn,破境突破,Breakthrough
-insight.breakthroughCappedTooltip,境界暂止于半步元婴，无法突破至元婴一层。,Progress is capped at Half-Step Nascent Soul. You cannot enter Nascent Soul yet.
+insight.breakthroughCappedTooltip,已达半步炼虚。,You have reached Half-Step Void Refining.
 insight.breakthroughModal.confirmBtn,确认破境,Confirm Breakthrough
 insight.breakthroughModal.noChange,本次突破无基础属性提升。,No base stat increases from this breakthrough.
 insight.breakthroughModal.title,破境突破,Realm Breakthrough
@@ -6382,6 +6384,7 @@ insight.fabao.swords,满灵耗尽，按仇恨逐剑选敌。每剑物理威力�
 insight.fabao.title,装配法宝,Equip artifact
 insight.fabao.undo,撤销,Undo
 insight.fabao.upkeep,每秒耗灵 {cost}（6%），不足即停。,Spends {cost}/s (6%); stops if short.
+insight.fabao.yuanying,元婴,Nascent Soul
 insight.foundation.combatExp,战斗经验,Combat EXP
 insight.foundation.combatExpTooltip,击杀与讨伐战斗中按基础量同步积累实战经验，打坐修炼等日常修行不增加。战斗中双方战斗经验对抗：倍数最高按 10 倍计，命中/闪避等效最高提升或降低 2 倍（如 5 倍经验→命中 150%、对方闪避 75%）。,"Accumulated from slaying monsters and Crusades (not from daily meditation). In combat, Combat EXP difference scales up to 10x, adjusting effective Accuracy and Evasion up or down by up to 2x (e.g., 5x EXP → 150% Accuracy, 75% enemy Evasion)."
 insight.foundation.reserve,底蕴,Foundation
@@ -6845,6 +6848,22 @@ insight.jindan.unformedTitle,尚未结丹,Golden Core Unformed
 insight.jindan.unprovenShort,未证,Unproven
 insight.jindan.valuationLabel,道行加成,Valuation Bonus
 insight.nextExp,突破所需,Next Breakthrough
+insight.poJing.cost,开战扣当级修为 50%：,Entry: 50% of required cultivation:
+insight.poJing.drain,每秒供灵,MP/s
+insight.poJing.jieying,结婴,Form Nascent Soul
+insight.poJing.locked,破境期间配装锁定,Loadout locked during trial
+insight.poJing.noRefund,失败、超时或放弃不退。,"No refund on defeat, timeout or withdrawal."
+insight.poJing.suidan,碎丹,Shatter Core
+insight.poJing.suidanRules,碎丹、结婴各限 300 秒，连续挑战，锁定配装。攻击转嫁自身，实损气血等额伤丹。丹碎后每秒供灵 1%，不足倒退。30% 双倍供灵，50% 同耗气血，80% 暂停自然回灵。,"Two consecutive stages, 300s each. Loadout locked. Attacks against the core hit you instead. HP lost also damages the core. After it shatters, supply 1% MP per second or lose progress. At 30% supply doubles, at 50% pay equal HP, at 80% natural MP recovery stops briefly."
+insight.poJing.suidanTitle,碎丹结婴,Form Nascent Soul
+insight.poJing.switchDan,请切换至最高品金丹,Switch to a highest-grade Golden Core
+insight.poJing.transition,金丹已碎 · 开始结婴,Core shattered · Forming Nascent Soul
+insight.poJing.window30,灵胎初动 · 双倍供灵,First Stirring · Double MP
+insight.poJing.window50,精血塑身 · 同耗气血,Shape Flesh · Equal HP cost
+insight.poJing.window80,胎息内敛 · 停自然回灵,Still Breath · No natural MP recovery
+insight.poJing.xinmo,心魔,Inner Demon
+insight.poJing.xinmoRules,心魔复制开战时的状态、功法与药量。300 秒内击败心魔且自身存活方可化神，同归于尽判负。,"Your Inner Demon copies your starting state, arts and supplies. Defeat it within 300s and survive. Mutual defeat is a loss."
+insight.poJing.xinmoTitle,心魔化神,Soul Formation Trial
 insight.progressComplete,修为圆满 (待破境),Cap Reached (Ready)
 insight.progressLabel,修为,Cultivation
 insight.root.agility.benefit1,闪避,Evasion
@@ -6963,6 +6982,19 @@ insight.traits.techniqueSpeed,{name}速度,{name} Speed
 insight.traits.unequipBtn,卸下,Unequip
 insight.traits.unequipped,未装配,Unequipped
 insight.traits.unlockedListTitle,已觉醒特质,Awakened Traits
+insight.unit.arena,元神共同出战,Primal Spirit fights alongside you
+insight.unit.away,需与元神同地,Your Primal Spirit must be here
+insight.unit.busy,请先结束元神行动,End Primal Spirit actions first
+insight.unit.filter,搜索行动,Search actions
+insight.unit.full,席位不足,No free slots
+insight.unit.meditate,元婴只能打坐修炼。,Your Nascent Soul can only meditate.
+insight.unit.party,元神随队（占一席）,Bring Primal Spirit (1 slot)
+insight.unit.queue,行动,Actions
+insight.unit.rules,沿用本体装备与特质，独立配置功法。气血与灵力上限、双攻、双防各取一半，不能使用普通药品或符箓。,"Your Primal Spirit shares your gear and traits but uses its own arts. Maximum HP and MP, both attacks and both defenses are halved. Ordinary medicines and talismans are unavailable."
+insight.unit.shen,元神,Primal Spirit
+insight.unit.skills,功法,Arts
+insight.unit.travel,前往,Travel
+insight.unit.ying,元婴,Nascent Soul
 market.actionsGroupAria,发起买卖,Place buy or sell order
 market.activeOrdersCount,活动挂单 {count} 笔,{count} active orders
 market.activeOrdersTotal,共 {count} 笔活动挂单,{count} active orders total

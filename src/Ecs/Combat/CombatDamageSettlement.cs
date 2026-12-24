@@ -6,7 +6,7 @@ namespace DaoHua.Ecs;
 internal static class PvpSettlement
 {
     internal static double FinalAmount(CombatEncounterState? encounter, double amount)
-        => encounter?.IsSymmetric == true ? amount * 0.25 : amount;
+        => encounter is { IsSymmetric: true, PoJing: null } ? amount * 0.25 : amount;
 }
 
 /// <summary>各类战斗伤害共用的最终扣血裁决，统一留一、实际损失、蓄意与存活人数变化。</summary>
@@ -40,6 +40,13 @@ internal static class CombatDamageSettlement
             var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
                 rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost, arena, elemental);
             return (deferred.Damage, deferred.Actual);
+        }
+        CombatantState? dan = null;
+        if (!isHealthCost && encounter?.PoJing is { Stage: not PoJingTrial.XinMo } trial && target == encounter.Enemies[0])
+        {
+            if (trial.Stage == PoJingTrial.JieYing || !target.IsAlive) return (0, 0);
+            dan = target;
+            target = encounter.Player;
         }
         if (!target.IsAlive) return (0, 0);
         var remainingDamage = Math.Max(0, damage);
@@ -79,6 +86,8 @@ internal static class CombatDamageSettlement
         var before = target.Hitpoints;
         target.Hitpoints = Math.Max(0, before - hpDamage);
         var actual = before - target.Hitpoints;
+        // 转嫁段只派发一次命中。丹体扣血不进护盾、吸血、反伤或新的命中链。
+        if (dan is not null) dan.Hitpoints = Math.Max(0, dan.Hitpoints - actual);
         ArenaBattle.Record(encounter, attacker, target, actual, shieldAbsorbed, arena);
         if (!target.IsAlive) target.Shield = 0;
         target.SyncDerivedStacks();
@@ -90,7 +99,7 @@ internal static class CombatDamageSettlement
             var gain = CombatBuffState.NormalizeStacks(actual * CombatTraitRules.LevelScale(target, CombatTraitRules.XuyiTraitId));
             if (gain > 0) CombatTraitReactions.AddXuyiStacks(encounter, target, gain);
         }
-        var totalDealt = shieldAbsorbed + hpDamage;
+        var totalDealt = dan is null ? shieldAbsorbed + hpDamage : actual;
         if (!rageFollowup && !ReferenceEquals(attacker, target) && totalDealt > 0 && target.IsAlive)
             CombatEquipmentReactions.AddJianjueStacks(encounter, target, 1);
         if (countQingtian && CombatQingtianRules.CountsHit(attacker, target, shieldAbsorbed + actual))

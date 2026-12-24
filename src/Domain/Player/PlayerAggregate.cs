@@ -365,6 +365,9 @@ public sealed class PlayerProgression
 /// </summary>
 public sealed class PlayerWorldState
 {
+    public YuanshenDocument? Yuanshen { get; internal set; }
+    public bool IsYuanshen { get; internal set; }
+    internal double YuanshenCarrySeconds { get; set; }
     private string _nodeId = "node.yunxi-village";
     private Domain.World.BuildingEffectSet _nodeBuildingEffects = Domain.World.BuildingEffectSet.Empty;
     private string? _nodeBuildingNodeId;
@@ -499,6 +502,8 @@ public sealed class PlayerWorldState
         MingshiTeleportCooldownUntilUnixSeconds = state.MingshiTeleportCooldownUntilUnixSeconds;
         AnchorNodeId = state.AnchorNodeId;
         LingtianPools = state.LingtianPools?.ToList() ?? [];
+        Yuanshen = state.Yuanshen;
+        IsYuanshen = state.IsYuanshen;
         LingtianPoolAnchorNodeId = state.LingtianPoolAnchorNodeId;
         AttributeInputVersion = attributeInputVersion;
     }
@@ -919,8 +924,7 @@ public sealed partial class PlayerAggregate
     public const int HalfStepJindanRealmLevel = JindanRules.JindanRealmLevel;
 
     /// <summary>
-    /// 内测内容闸门：元婴及以上大境界内容未就绪，境界进度暂止于半步元婴（Lv.54）；
-    /// 元婴篇章内容就绪后移除 <see cref="Breakthrough"/> 中的闸门校验即可恢复正常突破。
+    /// 半步元婴需通过碎丹结婴关。
     /// </summary>
     public const int HalfStepYuanyingRealmLevel = JindanRules.HalfStepYuanyingRealmLevel;
     private readonly List<QueuedAction> _actions;
@@ -1594,8 +1598,10 @@ public sealed partial class PlayerAggregate
     {
         if (Progression.RealmLevel < 1)
             throw new DomainException(DomainErrorCode.InvariantViolation, "当前境界状态无效。");
-        if (Progression.RealmLevel >= HalfStepYuanyingRealmLevel)
-            throw new DomainException(DomainErrorCode.Conflict, "境界暂止于半步元婴，无法突破至元婴一层。");
+        if (Progression.RealmLevel >= 78)
+            throw new DomainException(DomainErrorCode.Conflict, "境界暂止于半步炼虚。");
+        if (Progression.RealmLevel is HalfStepYuanyingRealmLevel or 66)
+            throw new DomainException(DomainErrorCode.Conflict, "半步元婴与半步化神须挑战破境关卡。");
         if (realm is not null)
         {
             // 灵根破镜乘区（总纲 §7.7.5.1）：入天门后每多一条有效灵根，本层修为瓶颈 +50%，

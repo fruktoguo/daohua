@@ -31,7 +31,7 @@ public static class FabaoRules
             JindanRules.ResolveActiveGrade(progression.JindanActivePathId, progression.JindanPathGrades), maxMana);
 
     private static double MaxJindanMana(int level, int grade, double maxMana)
-        => level >= UnlockLevel && grade > 0 ? maxMana * (1 + (grade - 1) * 0.25) : 0;
+        => level >= UnlockLevel && grade > 0 ? maxMana * (1 + (grade - 1) * 0.25) * (level >= YuanshenRules.YuanyingLevel ? 2 : 1) : 0;
 
     public static bool IsValidThreshold(double threshold) => threshold is -1 or >= 0 and <= 100;
 

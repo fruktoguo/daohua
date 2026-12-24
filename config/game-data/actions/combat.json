@@ -89,6 +89,16 @@
     ]
   },
   {
+    "id": "action.combat.pojing",
+    "name": "破境",
+    "description": "碎丹结婴，斩心魔化神。",
+    "type": "combat",
+    "level": 54,
+    "durationSeconds": 0,
+    "executionKind": "tribulation",
+    "hiddenFromCatalog": true
+  },
+  {
     "id": "combat.jindan-tribulation",
     "name": "金丹天劫",
     "description": "引动九重天劫淬炼道果，破劫方成无上金丹。",

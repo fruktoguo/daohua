@@ -6,7 +6,61 @@ namespace Domain.Tests;
 /// <summary>会话单次推演、个人幂等落账及检查点恢复的独立边界。</summary>
 public sealed class ActionParticipationSessionTests
 {
+    [Fact]
+    public void 元神两席按双人分配并只向主人投递一次()
+    {
+        var (catalog, _, original) = CreateParty();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "主人", Baseline, catalog.Fingerprint);
+        player.Progression.RealmLevel = YuanshenRules.HuashenLevel;
+        var body = original.Members[0] with { PlayerId = player.PlayerId.Value.ToString("D"), RealmLevel = 67 };
+        var spirit = body with { IsYuanshen = true, DisplayName = "元神", InitialManapoints = 100 };
+        var spec = original with { Members = [body, spirit] };
+        Assert.False((spec with { Members = [spirit, body] }).IsValid);
+        Assert.False((spec with { Members = [body, spirit, spirit] }).IsValid);
+        Assert.True(player.StartActionParticipation(spec, Baseline, catalog.Actions)!.Participation!.BringYuanshen);
+        var engine = ActionParticipationSessionEngine.Create(spec, catalog);
+        var first = Assert.Single(engine.AdvanceTo(Baseline.AddSeconds(1)));
+        player.ApplyActionParticipationSettlement(first, catalog);
+        Assert.Equal(first.Yuanshen!.Manapoints, player.World.Yuanshen!.Combat.Manapoints);
+        Assert.NotEqual(first.Manapoints, first.Yuanshen.Manapoints);
+        var restored = ActionParticipationSessionEngine.Restore(engine.Export(), catalog);
+        var reward = Assert.Single(restored.AdvanceTo(Baseline.AddMinutes(1)));
+        var control = ActionParticipationSessionEngine.Create(spec with
+        {
+            Members = [body, spirit with { IsYuanshen = false, PlayerId = Guid.NewGuid().ToString("D") }]
+        }, catalog);
+        control.AdvanceTo(Baseline.AddSeconds(1));
+        var split = control.AdvanceTo(Baseline.AddMinutes(1));
+        var exp = split.Sum(s => s.Stats.Sum(r => r.Delta.CombatExperience));
+        Assert.True(exp > 0);
+        Assert.Equal(exp, reward.Stats.Sum(r => r.Delta.CombatExperience), 7);
+        Assert.Equal(split.SelectMany(s => s.AssetDeltas).Select(d => (d.Asset, d.QuantityDelta)),
+            reward.AssetDeltas.Select(d => (d.Asset, d.QuantityDelta)));
+        var roundTrip = JsonSerializer.Deserialize<ActionParticipationMemberSettlement>(
+            JsonSerializer.Serialize(reward, PersistenceJson.Options), PersistenceJson.Options)!;
+        Assert.True(player.ApplyActionParticipationSettlement(roundTrip, catalog).Changed);
+        Assert.False(player.ApplyActionParticipationSettlement(roundTrip, catalog).Changed);
+        Assert.Equal(exp, player.Progression.CombatExperience, 7);
+    }
+
     private static readonly DateTimeOffset Baseline = new(2026, 10, 9, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void 元神秘境两席从同一份体力实扣()
+    {
+        var (catalog, _, original) = CreateParty();
+        var dungeon = catalog.Dungeons["dungeon.qingyun-secret-gorge"];
+        var body = original.Members[0] with { RealmLevel = 67, InitialTiliValue = 240,
+            InitialTiliUpdatedAtUnixSeconds = Baseline.ToUnixTimeSeconds() };
+        var spec = original with
+        {
+            ActionId = new(dungeon.Id), DungeonId = dungeon.Id, EncounterId = dungeon.Id, NodeId = dungeon.NodeId,
+            Members = [body, body with { IsYuanshen = true, DisplayName = "元神" }]
+        };
+        var engine = ActionParticipationSessionEngine.Create(spec, catalog);
+        var first = Assert.Single(engine.AdvanceTo(Baseline.AddSeconds(engine.Export().Expedition!.PhaseDurationSeconds + 0.1)));
+        Assert.Equal(240 - 2 * DungeonDifficultyRules.EnergyCost(spec.Difficulty), first.TiliValue);
+    }
 
     [Fact]
     public void MembersWaitWithoutBattleRegenerationAndApplyProjectionOnce()
@@ -674,6 +728,32 @@ public sealed class ActionParticipationSessionTests
         Assert.False(missed.DuelSeekReady);
         Assert.Equal(ready.DuelCharges, missed.DuelCharges);
         Assert.True(missed.Expedition!.BattleElapsedSeconds > ready.Expedition.BattleElapsedSeconds);
+    }
+
+    [Fact]
+    public void 同主两席押存合并且斗法按两席分赃不重复记胜场()
+    {
+        var (catalog, _, original) = CreateParty();
+        var body = original.Members[0] with { RealmLevel = 67 };
+        var spec = original with { PvpEnabled = true, Members = [body, body with { IsYuanshen = true, DisplayName = "元神" }] };
+        var engine = ActionParticipationSessionEngine.Create(spec, catalog);
+        var start = Baseline.AddMinutes(2);
+        var first = Assert.Single(engine.AdvanceTo(start));
+        Assert.NotEmpty(first.StagedItems!);
+        var saved = engine.Export();
+        Assert.Empty(saved.DuelStaged![1]);
+        Assert.Equal(first.StagedItems, saved.DuelStaged[0]);
+        var party = spec.Members.Select((m, i) => new DuelCombatant(first.PlayerId, m.DisplayName, 10,
+            m.Stats, [], saved.DuelStaged[i], [])).ToArray();
+        DuelCombatant[] enemy = [party[0] with { PlayerId = PlayerId.New(), DisplayName = "对手" }];
+        var script = new DuelScript(CombatOutcome.PlayerWon, 4, [], first.StagedItems!, [new("item.beast-hide", 7, 1)]);
+        engine = ActionParticipationSessionEngine.Restore(saved with
+        {
+            DuelPlaybacks = party.Select((_, i) => DuelPlaybackState.ForTeamViewer(script, "party-duel", party, enemy, true, i)).ToArray()
+        }, catalog);
+        var final = Assert.Single(engine.AdvanceTo(start.AddSeconds(4)));
+        Assert.Equal(7, final.AssetDeltas.Sum(d => d.QuantityDelta));
+        Assert.Equal(1, final.Stats.Sum(s => s.Delta.DuelWins));
     }
 
     [Fact]

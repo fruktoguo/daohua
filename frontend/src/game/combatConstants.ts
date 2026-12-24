@@ -275,11 +275,10 @@ export const MAX_REALM_LEVEL = 127
 /** 半步金丹（Lv.42，突破至金丹一层需先证得任一道途金丹）。 */
 export const HALF_STEP_JINDAN_REALM_LEVEL = 42
 
-/**
- * 内测内容闸门：元婴及以上大境界内容未就绪，境界进度暂止于半步元婴（Lv.54），
- * 与服务端 `JindanRules.HalfStepYuanyingRealmLevel` 同源；元婴篇章内容就绪后同步移除。
- */
+/** 已开放境界止于半步炼虚，不裁剪完整数值曲线和模拟器。 */
+export const OPEN_REALM_CAP = 78
 export const HALF_STEP_YUANYING_REALM_LEVEL = 54
+export const HALF_STEP_HUASHEN_REALM_LEVEL = 66
 
 /** 每级境界突破所需修为查表（索引 = 等级 - 1；末位 0 表示飞升后无下一级） */
 export const REALM_LEVEL_EXP_TO_NEXT: readonly number[] = [

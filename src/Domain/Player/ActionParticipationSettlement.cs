@@ -37,7 +37,8 @@ public sealed record ActionParticipationMemberSettlement(
     double DuelCooldownUntil = 0,
     DuelBattleRecordDocument? DuelRecord = null,
     double JindanMana = 0,
-    double FabaoMana = 0);
+    double FabaoMana = 0,
+    PlayerCombatStateDocument? Yuanshen = null);
 
 /// <summary>每个成员仅有一笔余额，波间、斗法回放和切换预设时不依赖开场定格值。</summary>
 public readonly record struct SessionMemberMana(double JindanMana, double FabaoMana);

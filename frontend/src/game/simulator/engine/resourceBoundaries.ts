@@ -64,6 +64,7 @@ import {
   parseConsumableEffects,
   percentMultiplier,
   resolveJindanActiveGrade,
+  jindanCapacity,
   traitLevelScale,
   trueFightBonusPoints,
   type CombatantStats,
@@ -340,7 +341,7 @@ export function applyResourceAttributesRuntime(
     const storage = sessionMember?.fabao ?? r.fabao
     if (storage.fabaoItemId) r.fabao.fabaoMana = Math.min(r.fabao.fabaoMana, storage.maxFabaoMana)
     const grade = resolveJindanActiveGrade(r.jindanActivePathId, r.jindanPathGrades)
-    r.fabao.maxJindanMana = sessionMember?.fabao?.maxJindanMana ?? (grade ? capMp * (1 + (grade - 1) * 0.25) : 0)
+    r.fabao.maxJindanMana = sessionMember?.fabao?.maxJindanMana ?? jindanCapacity(capMp, grade, r.realmLevel)
     r.fabao.jindanMana = Math.min(r.fabao.jindanMana, r.fabao.maxJindanMana)
   }
   return attrs

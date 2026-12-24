@@ -70,11 +70,18 @@ public sealed partial record ActionParticipantSnapshot(
     bool FabaoEnabled = true,
     int FabaoEnhancementLevel = 0)
 {
+    /// <summary>单位身份为（主人、是否元神）；元神固定紧跟本体，所有战斗决策按成员下标独立执行。</summary>
+    public bool IsYuanshen { get; init; }
+    /// <summary>体力不足时两席自动助战，不等于玩家已切换助战配置。</summary>
+    public bool AutoAssist { get; init; }
+
     private bool ValidVariant(ActionParticipantSnapshot? variant) => variant is null
-        || variant is { BossLoadout: null, DuelLoadout: null } && variant.PlayerId == PlayerId && variant.IsValid;
+        || variant is { BossLoadout: null, DuelLoadout: null } && variant.PlayerId == PlayerId && variant.IsYuanshen == IsYuanshen && variant.IsValid;
 
     /// <summary>成员快照持久化不变量校验。</summary>
     public bool IsValid => Guid.TryParse(PlayerId, out var id) && id != Guid.Empty
+        && (!IsYuanshen || RealmLevel >= YuanshenRules.HuashenLevel && ConsumableSlots is not { Count: > 0 }
+            && SustainedBuffs is not { Count: > 0 } && InitialDuelStaged is not { Count: > 0 })
         && ValidVariant(BossLoadout) && ValidVariant(DuelLoadout)
         && double.IsFinite(DuelPower) && DuelPower >= 0
         && double.IsFinite(InitialDuelCooldownUntil) && InitialDuelCooldownUntil >= 0
@@ -247,7 +254,27 @@ public sealed record ActionParticipationSpec(
                 && DungeonDifficultyRules.IsValid(Difficulty) && !PvpEnabled
                 && (DungeonRepeatCount == -1 || DungeonRepeatCount is >= 1 and <= 99))
         && Members is { Count: >= 1 and <= 5 } && Members.All(member => member is not null && member.IsValid)
-        && Members.Select(member => Guid.Parse(member.PlayerId)).Distinct().Count() == Members.Count;
+        && ValidRoster();
+
+    private bool ValidRoster()
+    {
+        var owners = new HashSet<Guid>();
+        for (var i = 0; i < Members.Count; i++)
+        {
+            var member = Members[i];
+            if (!member.IsYuanshen)
+            {
+                if (!owners.Add(Guid.Parse(member.PlayerId))) return false;
+            }
+            else if (i == 0 || Members[i - 1] is not { IsYuanshen: false } owner
+                || member.PlayerId != owner.PlayerId || member.RealmLevel != owner.RealmLevel
+                || member.AssistMode != owner.AssistMode || member.AutoAssist != owner.AutoAssist) return false;
+        }
+        return true;
+    }
+
+    public bool HasYuanshen(int ownerIndex) => ownerIndex >= 0 && ownerIndex + 1 < Members.Count
+        && Members[ownerIndex + 1].IsYuanshen;
 
     /// <summary>本机成员在盟友阵列中的下标；未找到返回 -1（规格不合法时不应进入会话）。</summary>
     public int SelfIndexOf(PlayerId playerId)
@@ -336,6 +363,8 @@ public sealed record ActionParticipationBinding
     public double EndsAtUnixSeconds { get; init; }
     /// <summary>已应用的个人结算序号，与个人变更原子持久化。</summary>
     public long AppliedSequence { get; init; }
+    /// <summary>元神随队时独立行动暂停；成员存档不依赖展示规格恢复此互斥。</summary>
+    public bool BringYuanshen { get; init; }
 
     /// <summary>持久化只恢复会话引用；冻结输入始终由唯一会话检查点供给。</summary>
     [JsonConstructor]

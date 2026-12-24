@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef } from 'react'
+import { UnitNumber } from './UnitNumber'
 import { Modal } from './Modal'
 import { type PillTone } from './PillLabel'
 import { useT } from '../i18n'
@@ -42,6 +43,9 @@ const COMPARISON_ROWS: readonly BreakthroughRow[] = [
 interface BreakthroughConfirmModalProps {
   /** 弹窗是否开启 */
   open: boolean
+  challenge: 'suidan' | 'xinmo' | null
+  cost: number
+  danTitle: string
   /** 当前境界等级（服务端权威 stats.realmLevel，缺省按 1 起步） */
   currentRealmLevel?: number
   /** 确认破境回调（发送 progression.breakthrough 命令） */
@@ -61,7 +65,7 @@ interface BreakthroughConfirmModalProps {
  * 不用当前修为参与插值——修为圆满时连续插值 totalLevel 已达 N+1，会误显示零增益。
  */
 export function BreakthroughConfirmModal({
-  open,
+  open, challenge, cost, danTitle,
   currentRealmLevel,
   onConfirm,
   onClose,
@@ -100,12 +104,17 @@ export function BreakthroughConfirmModal({
   return (
     <Modal initialFocusRef={confirmRef} labelledBy={titleId} onClose={onClose} open={open} size="small">
       <div className="breakthrough-modal">
-        <h2 id={titleId} className="breakthrough-modal-title">{t('insight.breakthroughModal.title')}</h2>
+        <h2 id={titleId} className="breakthrough-modal-title">{challenge ? t(`insight.poJing.${challenge}Title`) : t('insight.breakthroughModal.title')}</h2>
         <div className="breakthrough-modal-realm">
           <span>{realmBefore}</span>
           <span aria-hidden="true" className="breakthrough-modal-realm-arrow">→</span>
           <strong>{realmAfter}</strong>
         </div>
+        {challenge && <section className="pojing-rules">
+          {challenge === 'suidan' && <strong>{danTitle}</strong>}
+          <p>{t(`insight.poJing.${challenge}Rules`)}</p>
+          <strong className="tone-gold">{t('insight.poJing.cost')} <UnitNumber value={cost} /> · {t('insight.poJing.noRefund')}</strong>
+        </section>}
         {changedRows.length > 0 ? (
           <ul className="breakthrough-modal-attrs">
             {changedRows.map(row => (

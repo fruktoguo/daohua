@@ -95,6 +95,9 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                     AdvanceTribulationTrialTicks(encounter, trial, at, regenTick, secondTick, ref context.Events);
                 context.BuffTick = default;
             }
+            // 转场可能在非整秒；独立供婴网格与自然回复网格重合时，先在单位回复后、法宝前处理。
+            if (encounter.PoJing is { Stage: PoJingTrial.JieYing } gate && at >= PoJingCombat.NextBoundary(gate))
+                PoJingCombat.Supply(encounter, gate);
             if (at >= CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9)
                 dispatcher.Dispatch<ICombatXingyunTickPhase>(host, context);
             // 到期同刻的最后一跳仍然有效，包括该时刻的星陨反应。
@@ -136,6 +139,9 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                 if (unit.IsAlive && unit.BuffStacks("formation.xuesha") > 0)
                     dispatcher.Dispatch<ICombatXueshaUpkeepPhase>(host, context);
             }
+            if (unit == context.Encounter.Player && context.Encounter.PoJing is { Stage: PoJingTrial.JieYing } trial
+                && context.EffectAt >= PoJingCombat.NextBoundary(trial))
+                PoJingCombat.Supply(context.Encounter, trial);
             if (secondTick && unit.IsAlive && unit.FabaoItemId.Length > 0)
             {
                 // 开罩时若尚有本秒燃烧，改结算同拍甘露；原有甘露已跳，只补 maxKeep 多出的部分。
@@ -492,6 +498,8 @@ internal sealed class CombatBuffRecoverySystem : CombatBuffEffectSystem, ICombat
         }
         hp *= 1 + hpPost;
         mp *= 1 + mpPost;
+        if (context.Encounter.PoJing is { Threshold: 80, WindowSeconds: > 0 } && unit == context.Encounter.Player && mp > 0)
+            mp = 0;
         if (hp > 0)
             hp *= DeterministicCombatEngine.HealingReceivedMultiplier(unit);
         CombatBuffTickResources.RestoreHitpoints(context, hp);
@@ -499,7 +507,9 @@ internal sealed class CombatBuffRecoverySystem : CombatBuffEffectSystem, ICombat
         if (mp != 0)
         {
             var mpBefore = unit.Manapoints;
-            if (mp > 0) FabaoResources.Recover(unit, mp);
+            if (mp > 0 && context.Encounter.PoJing?.Stage == PoJingTrial.JieYing)
+                unit.Manapoints = Math.Min(unit.Stats.MaxManapoints, unit.Manapoints + mp);
+            else if (mp > 0) FabaoResources.Recover(unit, mp);
             else unit.Manapoints = Math.Max(0, unit.Manapoints + mp);
             if (unit.Manapoints > mpBefore)
                 context.BuffTick.ManaRestored += unit.Manapoints - mpBefore;

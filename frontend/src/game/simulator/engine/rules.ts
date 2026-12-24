@@ -1252,6 +1252,11 @@ export function isKnownJindanPath(pathId: string | null | undefined): boolean {
   return typeof pathId === 'string' && JINDAN_PATH_MAP.has(pathId)
 }
 
+/** 常驻储灵从元婴起翻倍；结婴关的婴体容量另计。 */
+export function jindanCapacity(maxMp: number, grade: number, realmLevel: number): number {
+  return grade > 0 ? maxMp * (1 + (grade - 1) * 0.25) * (realmLevel >= 55 ? 2 : 1) : 0
+}
+
 export function resolveJindanActiveGrade(
   activePathId: string | null | undefined,
   pathGrades: Record<string, number> | null | undefined,

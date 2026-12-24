@@ -70,7 +70,7 @@ public sealed partial class ActionParticipationRuntime(
         CancellationToken cancellationToken)
     {
         await EnsureRelationsRestoredAsync(cancellationToken);
-        using var relations = await AcquireRelationGatesAsync(spec.Members.Select(member => Guid.Parse(member.PlayerId)), cancellationToken);
+        using var relations = await AcquireRelationGatesAsync(OwnerIds(spec), cancellationToken);
         using var gate = await AcquireGateAsync(spec.SessionId, cancellationToken);
         ThrowIfFenced(spec.SessionId);
         if (await store.LoadAsync(spec.SessionId, cancellationToken) is { } existing)
@@ -78,7 +78,7 @@ public sealed partial class ActionParticipationRuntime(
             if (existing.PartyId != partyId || !JsonEquals(JsonSerializer.Serialize(ReadSpec(existing), PersistenceJson.Options), JsonSerializer.Serialize(spec, PersistenceJson.Options)))
                 throw new InvalidOperationException($"会话开场输入冲突 session={spec.SessionId}。");
             RegisterMembers(spec);
-            BumpInboxGeneration(spec.Members.Select(member => Guid.Parse(member.PlayerId)));
+            BumpInboxGeneration(OwnerIds(spec));
             return;
         }
         for (var attempt = 0; ; attempt++)
@@ -129,7 +129,7 @@ public sealed partial class ActionParticipationRuntime(
                 catch (Exception failure)
                 {
                     _fencedSessions[spec.SessionId] = new(exception.Version, IsInitialization: true);
-                    var unknownMembers = spec.Members.Select(member => Guid.Parse(member.PlayerId)).ToArray();
+                    var unknownMembers = OwnerIds(spec).ToArray();
                     RegisterMembers(spec);
                     BumpInboxGeneration(unknownMembers);
                     _logger.LogError(failure, "组队开场提交证据读取失败，已隔离 session={SessionId}", spec.SessionId);
@@ -139,7 +139,7 @@ public sealed partial class ActionParticipationRuntime(
             }
             if (stored.PartyId != partyId || !JsonEquals(JsonSerializer.Serialize(ReadSpec(stored), PersistenceJson.Options), candidate.SpecJson))
                 throw new InvalidOperationException($"会话初始化输入冲突 session={spec.SessionId} version={stored.Version}。");
-            var memberIds = spec.Members.Select(member => Guid.Parse(member.PlayerId)).ToArray();
+            var memberIds = OwnerIds(spec).ToArray();
             RegisterMembers(spec);
             _committedRecords[stored.SessionId] = stored;
             BumpInboxGeneration(memberIds);
@@ -270,7 +270,7 @@ public sealed partial class ActionParticipationRuntime(
             try
             {
                 var spec = ReadSpec(session);
-                var memberIds = spec.Members.Select(member => Guid.Parse(member.PlayerId)).ToArray();
+                var memberIds = OwnerIds(spec).ToArray();
                 RegisterMembers(spec);
                 if (memberIds.Any(online.Contains)) continue;
                 var document = ReadDocument(session);
@@ -908,13 +908,14 @@ public sealed partial class ActionParticipationRuntime(
         finally { _restoreGate.Release(); }
     }
 
+    private static IEnumerable<Guid> OwnerIds(ActionParticipationSpec spec) =>
+        spec.Members.Where(member => !member.IsYuanshen).Select(member => Guid.Parse(member.PlayerId));
+
     private Guid[] RegisterMembers(ActionParticipationSpec spec)
     {
-        var memberIds = new Guid[spec.Members.Count];
-        for (var i = 0; i < spec.Members.Count; i++)
+        var memberIds = OwnerIds(spec).ToArray();
+        foreach (var memberId in memberIds)
         {
-            var memberId = Guid.Parse(spec.Members[i].PlayerId);
-            memberIds[i] = memberId;
             if (_participants.TryAdd(memberId, spec.SessionId))
             {
                 _inboxGen.AddOrUpdate(memberId, 1, static (_, g) => g + 1);

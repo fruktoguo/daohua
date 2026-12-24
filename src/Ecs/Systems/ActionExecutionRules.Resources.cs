@@ -627,6 +627,7 @@ internal static partial class ActionExecutionRules
 
     private static bool ResolveAbilityTalismanWave(IPlayerResourceContext player, out CombatWaveAbility[]? abilities)
     {
+        if (player.World.IsYuanshen) { abilities = null; return false; }
         if (player.Actions.Count > 0 && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, PlayerState: { } combat } wave)
         {
             abilities = wave.PlayerWaveAbilities;
@@ -681,6 +682,8 @@ internal static partial class ActionExecutionRules
         // （含检查点恢复与计算节点重放验算）；成员钱包/槽位不在定格公共输入内，
         // 实时扣件会使同一剧本的推演输入不可复现 → 状态分歧。
         if (player.Actions[0].Participation is not null) return [];
+        if (player.Actions[0].Expedition?.PoJing is { Stage: PoJingTrial.XinMo })
+            return liveState is null ? [] : PoJingMedicineRules.Apply(liveState, player, catalog, wallet, pendingSpends, at, out activated);
         // 无任何启用槽位时整段跳过：免每步 catalog.Actions.Get 与栏域匹配的固定税。
         var slots = player.Settings.AutoUseSlots;
         var anyEnabled = false;
@@ -835,6 +838,7 @@ internal static partial class ActionExecutionRules
                         hasCombatClockBuff = true;
                 }
             }
+            if (definition.Strike is not null && (liveBattle?.PoJing ?? player.Actions[0].Expedition?.PoJing)?.Stage == PoJingTrial.JieYing) continue;
             if (!hasBuffArray && hp == 0 && hpRegenRatio == 0 && mp == 0 && shieldMaxHpRatio == 0 && !hasCleanse && definition.Strike is null) continue;
             // 纯战斗效果消耗品（无瞬回、无打击、无战外回复类 WallClock Buff）仅在交战运行中允许激活。
             if ((shieldMaxHpRatio > 0 || hasCleanse || hasCombatClockBuff) && !hasWallClockBuff && hp == 0 && hpRegenRatio == 0 && mp == 0 && definition.Strike is null)
@@ -968,6 +972,7 @@ internal static partial class ActionExecutionRules
                     if (hasDirectDamage)
                     {
                         var liveTargetForFormula = liveBattle is { } lb && eIdx < lb.Enemies.Count ? lb.Enemies[eIdx] : evalFoe;
+                        liveTargetForFormula = PoJingCombat.Defender(liveBattle, liveTargetForFormula);
                         var strikeAttacker = liveBattle?.Player ?? evalCaster;
                         strikeHit = DeterministicCombatEngine.RollTalismanHit(seed, 0UL, rollBase + eIdx,
                             strikeAttacker, liveTargetForFormula);
@@ -1307,7 +1312,14 @@ internal static partial class ActionExecutionRules
                 CombatantStats resolvedEnemyStats;
                 IReadOnlyList<SkillSlot>? resolvedSkills;
                 CombatMonsterRank resolvedRank;
-                if (isTribulation)
+                if (expedition?.PoJing is { } trial)
+                {
+                    resolvedEnemyStats = trial.EnemyStats();
+                    resolvedSkills = trial.Stage == PoJingTrial.XinMo
+                        ? CombatActionRules.ResolveSoloWaveSkills(player, catalog, expedition.PlayerWaveAbilities, enemy.State.Traits.Ids) : [];
+                    resolvedRank = CombatMonsterRank.Boss;
+                }
+                else if (isTribulation)
                 {
                     var (cloudTemplate, _) = JindanTribulationRules.BuildCloudTemplate(
                         tribPathId, expedition!.WaveNumber, expedition.TribulationRealmLevel ?? player.Progression.RealmLevel, catalog);
@@ -1391,6 +1403,7 @@ internal static partial class ActionExecutionRules
         Dictionary<AssetKey, double>? pendingSpends = null,
         IReadOnlyDictionary<AssetKey, double>? assetBalances = null)
     {
+        if (battle.PoJing?.Medicine is not null) return PoJingMedicineRules.NextWake(battle, catalog);
         if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive || battle.Player.IsTimeFrozen) return double.PositiveInfinity;
         if (player.Actions.Count == 0 || player.Actions[0].Participation is not null) return double.PositiveInfinity;
         var slots = player.Settings.AutoUseSlots;

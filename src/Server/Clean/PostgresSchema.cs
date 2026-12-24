@@ -145,8 +145,10 @@ public static class PostgresSchema
     /// v102：金丹与法宝储灵、配装与冻结配置，玩家载荷标签升至 v71。
     /// v103：法宝强化变体与实付威能，玩家载荷标签升至 v72。
     /// v104：奇物消耗品增效、免耗与冷却快照，玩家载荷和阵盘增效通道读者地板升至 v73。
+    /// v105：队员携带元神标志，双境与第二队列载荷 v74。
+    /// v106：账号当前设备归属与历史风控关联分离。
     /// </summary>
-    public const int Version = 104;
+    public const int Version = 106;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -167,8 +169,11 @@ public static class PostgresSchema
         created_at timestamptz NOT NULL,
         updated_at timestamptz NOT NULL,
         taptap_openid varchar(128) NULL,
-        is_bot boolean NOT NULL DEFAULT false
+        is_bot boolean NOT NULL DEFAULT false,
+        active_device_hashes text[] NOT NULL DEFAULT '{}',
+        active_device_at timestamptz NULL
     );
+    CREATE INDEX IF NOT EXISTS ix_accounts_active_device ON identity.accounts USING gin(active_device_hashes);
     CREATE UNIQUE INDEX IF NOT EXISTS ux_accounts_taptap_openid ON identity.accounts(taptap_openid) WHERE taptap_openid IS NOT NULL;
 
     CREATE TABLE IF NOT EXISTS identity.players (
@@ -898,6 +903,7 @@ public static class PostgresSchema
         ready boolean NOT NULL DEFAULT false,
         -- 秘境副本助战标记（总纲 §30.5.3）：助战成员不扣体力不拿收益，照常参战。
         assist_mode boolean NOT NULL DEFAULT false,
+        bring_yuanshen boolean NOT NULL DEFAULT false,
         preparation_generation uuid NOT NULL DEFAULT gen_random_uuid(),
         ready_preset jsonb NULL
     );
@@ -1368,7 +1374,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now()), (94, now()), (95, now()), (96, now()), (97, now()), (98, now()), (99, now()), (100, now()), (101, now()), (102, now()), (103, now()), (104, now())
+        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now()), (88, now()), (89, now()), (90, now()), (91, now()), (92, now()), (93, now()), (94, now()), (95, now()), (96, now()), (97, now()), (98, now()), (99, now()), (100, now()), (101, now()), (102, now()), (103, now()), (104, now()), (105, now()), (106, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

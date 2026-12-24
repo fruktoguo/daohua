@@ -534,6 +534,7 @@ public sealed record PlayerSnapshotDeltaDto(
 /// <param name="BossPresetId">讨伐妖王轮次预设 ID；缺省沿用普通装配</param>
 /// <param name="DuelPresetId">开启斗法的讨伐匹配成功时使用的预设 ID；缺省沿用普通装配</param>
 /// <param name="AnchorNodeId">入队锚点（行动开始地点），可选；缺省按入队时所在地推导，异地历练预约入队时显式指定目标大世界节点</param>
+/// <param name="Yuanshen">投递至元婴或元神的独立队列。</param>
 public sealed record ActionIntentRequest(
     string RequestId,
     string ActionId,
@@ -548,7 +549,8 @@ public sealed record ActionIntentRequest(
     Guid? PresetId = null,
     Guid? BossPresetId = null,
     Guid? DuelPresetId = null,
-    string? AnchorNodeId = null);
+    string? AnchorNodeId = null,
+    bool Yuanshen = false);
 
 /// <summary>行动排队意图应答 DTO</summary>
 /// <param name="RequestId">请求唯一标识</param>
@@ -1169,7 +1171,8 @@ public sealed record SocialActionDto(
     string? PresetId = null,
     string? BossPresetId = null,
     string? DuelPresetId = null,
-    string? PreparationGeneration = null);
+    string? PreparationGeneration = null,
+    bool BringYuanshen = false);
 
 /// <summary>好友条目。</summary>
 /// <param name="PlayerId">好友玩家 ID</param>
@@ -1230,7 +1233,8 @@ public sealed record PartyMemberDto(
     string PresenceStatus = PlayerPresenceStates.Offline,
     long? OfflineSinceUnixMilliseconds = null,
     long? OfflineIdleDeadlineUnixMilliseconds = null,
-    string? PreparationGeneration = null);
+    string? PreparationGeneration = null,
+    bool BringYuanshen = false);
 
 /// <summary>斗地主牌桌座位玩家信息投影。</summary>
 /// <param name="PlayerId">玩家唯一标识</param>
@@ -1401,7 +1405,8 @@ public sealed record PartyLobbyMemberDto(
     ValuationBreakdownDto? ValuationBreakdown = null,
     string PresenceStatus = PlayerPresenceStates.Offline,
     long? OfflineSinceUnixMilliseconds = null,
-    long? OfflineIdleDeadlineUnixMilliseconds = null);
+    long? OfflineIdleDeadlineUnixMilliseconds = null,
+    bool BringYuanshen = false);
 
 /// <summary>大厅公开队伍条目。</summary>
 /// <param name="PartyId">队伍唯一标识（加入凭据）</param>

@@ -86,8 +86,9 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
         => _shards[ShardIndex(initiatorId)].ResolveSelectedDuelAsync(initiatorId, initiatorSide, defenderSide, seed);
 
     /// <summary>在隔离 Fiber 推演竞技场小局，不要求玩家在线。时间均为战斗秒，发起方为 a。</summary>
-    public DuelScript ResolveArena(DuelCombatant a, DuelCombatant b, long seed)
-        => DuelScriptEngine.Resolve([ArenaBattle.Prepare(a)], [ArenaBattle.Prepare(b)], seed,
+    public DuelScript ResolveArena(DuelCombatant a, DuelCombatant b, long seed,
+        DuelCombatant? yuanshenA = null, DuelCombatant? yuanshenB = null)
+        => DuelScriptEngine.Resolve(ArenaBattle.Side(a, yuanshenA), ArenaBattle.Side(b, yuanshenB), seed,
             GameData.Duel with { MaxDuelSeconds = ArenaBattle.Duration }, GameData, arena: true);
 
     /// <summary>按玩家路由取其所在分片的 World；未加载玩家抛异常。</summary>
@@ -321,6 +322,9 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     public IReadOnlySet<PlayerSectionKind> MutatePlayer(Guid playerId, Action<PlayerAggregate> mutate,
         bool destroyEncounters = false)
         => GetShard(playerId).MutatePlayer(playerId, mutate, destroyEncounters);
+
+    public IReadOnlySet<PlayerSectionKind> MutateYuanshen(Guid playerId, Action<PlayerAggregate> mutate)
+        => GetShard(playerId).MutateYuanshen(playerId, mutate);
 
     /// <summary>在同一玩家 Fiber 内同步消费弃战，并沿用命令脏段回写；不在此访问对手。</summary>
     internal ValueTask<IReadOnlySet<PlayerSectionKind>> MutatePlayerWithDuelForfeitAsync(Guid playerId,

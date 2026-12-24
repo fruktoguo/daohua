@@ -107,6 +107,8 @@ public static class LoadoutCommand
             {
                 if (slotIndex > 0 && id.StartsWith("item.", StringComparison.Ordinal))
                 {
+                    if (player.World.IsYuanshen)
+                        throw new DomainException(DomainErrorCode.InvalidArgument, "元神不可使用普通符箓。");
                     if (!Domain.Combat.CombatTraitRules.CanEquipTalismanInAbilitySlot(player.Progression.TraitIds))
                         throw new DomainException(DomainErrorCode.InvalidArgument, "需装配特质「符法·天命」方可在术法位装配符箓。");
                     if (!catalog.Items.TryGetValue(new ItemId(id), out var talismanItem)

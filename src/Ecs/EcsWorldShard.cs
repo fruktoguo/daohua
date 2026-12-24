@@ -14,7 +14,7 @@ using YuoCore.Runtime;
 namespace DaoHua.Ecs;
 
 /// <summary>不依赖 HTTP/数据库的 ECS 游戏运行时；服务宿主只负责把命令投递到此单写者。</summary>
-internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
+internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
 {
     private readonly YuoFiberManager _fiberManager = new();
     private readonly SemaphoreSlim _ownerGate = new(1, 1);
@@ -76,7 +76,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             _clock.Catalog = GameData;
             _clock.AttachCombatBattle = (entity, battle, startedAt) =>
             {
-                var id = CreateEncounterFromStateCore(entity.GetComponent<PlayerIdentityComponent>()!.PlayerId, battle, startedAt);
+                var id = CreateEncounterFromStateCore(entity, battle, startedAt);
                 return World.GetEntity(id)!.GetComponent<CombatEncounterComponent>()!;
             };
             _clock.ReleaseCombatBattle = entity => DestroyPlayerEncounters(entity.ID);
@@ -488,11 +488,14 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     private DateTimeOffset? NextAdvanceBoundaryCore(Guid playerId)
     {
         var entity = GetPlayer(playerId);
-        return SimulationSchedule.NextVisibleBoundaryUtc(
-            new EcsPlayerActionContext(entity),
-            GameData,
-            entity.GetComponent<DaoHua.Ecs.Components.PlayerCombatComponent>()?.Encounter,
-            entity.GetComponent<DaoHua.Ecs.Components.PlayerInventoryComponent>()?.Items);
+        var balances = entity.GetComponent<PlayerInventoryComponent>()!.Items;
+        var actor = new EcsPlayerActionContext(entity);
+        var next = SimulationSchedule.NextVisibleBoundaryUtc(actor, GameData,
+            entity.GetComponent<PlayerCombatComponent>()?.Encounter, balances);
+        if (actor.World.Yuanshen is not { Actions.Count: > 0 }) return next;
+        var unit = PlayerAggregate.Restore(YuanshenRules.Project(ExportSnapshotCore(playerId).State));
+        var other = SimulationSchedule.NextVisibleBoundaryUtc(unit, GameData, assetBalances: balances);
+        return next is null || other < next ? other : next;
     }
 
     /// <summary>卸载玩家及其运行中战斗实体；必须在 Fiber 所有权门内完成。</summary>
@@ -760,7 +763,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         var ownerHoldMeasurement = RuntimeInstrumentation.Measure("ecs.owner_hold");
         DateTimeOffset clockBefore = default;
         var backups = new Dictionary<Guid, (PlayerAggregateState State, AssetBalance[] Assets, PlayerSectionKind[] Dirty, KeyValuePair<PlayerSectionKind, long>[] DirtyMarks, SimulationResult? PendingResult, SimulationEvent[]? PendingEvents)>();
-        var executions = new Dictionary<Guid, EcsActionExecutionComponent>();
+        var executions = new Dictionary<(Guid Id, bool Secondary), EcsActionExecutionComponent>();
         var aborted = false;
         try
         {
@@ -786,7 +789,12 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 var pendingEvents = _simulationEvents.TryGetValue(id, out var prevEvents) && prevEvents.Count > 0
                     ? prevEvents.ToArray() : null;
                 backups[id] = (state, assets, identity.DirtySections.ToArray(), identity.DirtyMarks.ToArray(), pendingResult, pendingEvents);
-                executions[id] = EcsActionExecutionComponent.Attach(entity, GameData, target, _duelAdvance, allowOfflineDuelMatching);
+                executions[(id, false)] = EcsActionExecutionComponent.Attach(entity, GameData, target, _duelAdvance, allowOfflineDuelMatching);
+                if (state.World.Yuanshen is { Actions.Count: > 0 } && target > state.LastSimulatedAt)
+                {
+                    var unit = AttachYuanshen(state, assets, executions[(id, false)], target);
+                    executions.Add((id, true), unit);
+                }
             }
             var cursor = executions.Count > 0 ? executions.Values.Min(EcsActionSession.Current) : target;
             var steps = 0;
@@ -816,7 +824,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                         })
                         .OrderBy(item => item.SortKey)
                         .Take(8)
-                        .Select(item => $"{item.Key:N}:cursor={EcsActionSession.Current(item.Execution):o},next={item.Boundary},[{EcsActionSession.DiagnosticState(item.Execution)}]"));
+                        .Select(item => $"{item.Key}:cursor={EcsActionSession.Current(item.Execution):o},next={item.Boundary},[{EcsActionSession.DiagnosticState(item.Execution)}]"));
                     throw new DomainException(DomainErrorCode.InvariantViolation,
                         $"ECS 自然边界推进超过最大转换数。incomplete=[{diag}] " +
                         $"clock=[skip={_clock.SkipWorldUpdate},skipN={_clock.SkipWorldUpdateEntities},active={_clock.ActivePlayerId},prep={_clock.PreparationOnly}]");
@@ -835,7 +843,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                     {
                         var execution = pair.Value;
                         TryFormatNextBoundary(execution, out _, out var boundary);
-                        return $"{pair.Key:N}:cursor={EcsActionSession.Current(execution):o},next={boundary}," +
+                        return $"{pair.Key}:cursor={EcsActionSession.Current(execution):o},next={boundary}," +
                             $"window=[{execution.WindowStart:o}..{execution.WindowEnd:o}]," +
                             $"elapsed={execution.WindowElapsedSeconds:0.########},remaining={execution.RemainingSeconds:0.########}," +
                             $"open={execution.WindowOpen},waiting={execution.Waiting},prepared={execution.PreparedAction is not null}," +
@@ -860,10 +868,13 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 _clock.Current = _clock.Target = target;
                 _clock.SkipWorldUpdate = executions.Count > 0;
                 _clock.SkipWorldUpdateEntities = executions.Count;
-                foreach (var (id, execution) in executions)
+                foreach (var ((id, secondary), execution) in executions)
                 {
+                    if (secondary) continue;
                     var result = EcsActionSession.Commit(execution);
                     if (result is null) continue;
+                    if (_yuanshen.TryGetValue(id, out var unit))
+                        result = CommitYuanshen(GetPlayer(id), unit, result, backups[id].State.Progression.RealmLevel);
                     // 若调用方在单次命令内分段推进却尚未提取上一笔结果，则合并差量与事件，严禁覆盖丢失。
                     _simulationResults[id] = _simulationResults.TryGetValue(id, out var existing)
                         ? MergeSimulationResults(existing, result)
@@ -976,6 +987,13 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 if (!_fiber.IsDisposed)
                     await CallOwnedMailboxAsync(() =>
                     {
+                        foreach (var (id, unit) in _yuanshen)
+                        {
+                            GetPlayer(id).GetComponent<PlayerLoadoutComponent>()!.Loadout.YuanshenGrowthPeer = null;
+                            DestroyPlayerEncounters(unit.ID);
+                            YuoWorld.DestroyEntityForce(unit);
+                        }
+                        _yuanshen.Clear();
                         _clock.ActivePlayerId = null;
                         _clock.PreparationOnly = false;
                         _clock.SkipWorldUpdate = false;
@@ -1135,6 +1153,12 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         var encounterId = player.GetComponent<PlayerCombatComponent>()!.EncounterEntityId;
         if (encounterId != 0 && World.GetEntity(encounterId) is { } encounter)
             _activeEntities.Add(encounter);
+        if (_yuanshen.TryGetValue(id, out var unit))
+        {
+            _activeEntities.Add(unit);
+            var battle = unit.GetComponent<PlayerCombatComponent>()!.EncounterEntityId;
+            if (battle != 0 && World.GetEntity(battle) is { } active) _activeEntities.Add(active);
+        }
         World.SetActiveEntities(_activeEntities);
     }
 
@@ -1360,10 +1384,9 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     }
 
     /// <summary>只挂接战斗实体与命中信箱；新遭遇由调用方开打，快照恢复不得重放。</summary>
-    private long CreateEncounterFromStateCore(Guid playerId, CombatEncounterState state, DateTimeOffset startedAt)
+    private long CreateEncounterFromStateCore(YuoEntity player, CombatEncounterState state, DateTimeOffset startedAt)
     {
         using var lifecycleMeasurement = RuntimeInstrumentation.Measure("lifecycle.entity_create.encounter");
-        var player = GetPlayer(playerId);
         // 挂载新遭遇前防御性销毁遗留遭遇实体，防止队列置换等边界残留幽灵怪物实体。
         if (player.GetComponent<PlayerCombatComponent>() is { EncounterEntityId: not 0 })
             DestroyPlayerEncounters(player.ID);
@@ -1538,7 +1561,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 world.World.MingshiTeleportCooldownUntilUnixSeconds,
                 world.World.AnchorNodeId,
                 world.World.LingtianPools.Count > 0 ? world.World.LingtianPools.ToArray() : null,
-                world.World.LingtianPoolAnchorNodeId),
+                world.World.LingtianPoolAnchorNodeId, world.World.Yuanshen, world.World.IsYuanshen),
             new PlayerCombatStateDocument(resources.Hitpoints, resources.MaxHitpoints, resources.Manapoints, resources.MaxManapoints, combat.AttackPower, combat.Defense, resources.Resources.RegenCarrySeconds, JindanMana: resources.Resources.JindanMana, FabaoMana: resources.Resources.FabaoMana) { Skills = CloneCombatSkills(combat.Combat.Skills), Buffs = CloneCombatBuffs(combat.Combat.Buffs), TalismanCooldowns = combat.Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(combat.Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
             CloneActiveBuffs(buffs.Active), loadout.Loadout.EquippedInstances.ToArray(), loadout.Loadout.LearnedAbilities.ToArray(), new PlayerSettingsStateDocument(settings.Settings.Locale, settings.Settings.NotificationsEnabled, settings.Settings.LoopEnabled, settings.Settings.AutoTravelEnabled, settings.Settings.AutoUseSlots.ToArray(), settings.Settings.RenameCooldownUntilUnixSeconds, settings.Settings.QueuePaused, settings.Settings.TutorialStep, settings.Settings.TutorialRewardsStep, settings.Settings.Avatar, settings.Settings.UnlockedAvatars.ToArray(), settings.Settings.RespawnPolicy, settings.Settings.RespawnTargetPlayerId, settings.Settings.PublicLoadoutVisible, settings.Settings.LoadoutInspectPrice, settings.Settings.AppliedPresetActionId, settings.Settings.MonthlyCardExpiresAtUnixSeconds), actions, loadout.Loadout.Export(), duel.Document,
             loadout.Loadout.EquippedItemIds.ToArray());

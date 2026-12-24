@@ -19,6 +19,33 @@ namespace Server.Tests;
 public sealed class EnhancementContractTests
 {
     [Fact]
+    public async Task YuanyingCommands_UseSecondQueueAndRejectProduction()
+    {
+        var id = Guid.NewGuid();
+        var data = GameDataCatalog.LoadEmbedded();
+        await using var runtime = EcsRuntimeFactory.Create(new FakeRepository(id, player => player.Progression.RealmLevel = 55),
+            new EmptyAssets(), new NoopEconomy(), data);
+        await runtime.LoadAsync(id);
+        async Task<PlayerCommandResult> Enqueue(string action)
+        {
+            var request = Guid.NewGuid();
+            return await runtime.ExecuteAsync(id, "action.enqueue", JsonSerializer.SerializeToElement(
+                new ActionIntentRequest(request.ToString(), action, -1, Yuanshen: true), ProtocolJson.Options), 0, request);
+        }
+        Assert.False((await Enqueue("craft.refine-iron")).Success);
+        var added = await Enqueue("cultivation.draw-qi");
+        Assert.True(added.Success, added.Message);
+        Assert.Empty(added.Snapshot.State.Actions);
+        var entry = Assert.Single(added.Snapshot.State.World.Yuanshen!.Actions);
+        var snapshot = ProtocolSnapshotMapper.ToSnapshot(added.Snapshot, data.Fingerprint, data);
+        var world = JsonSerializer.SerializeToElement(snapshot.Sections.Single(s => s.Section == "world").Data, ProtocolJson.Options);
+        Assert.Equal(1, world.GetProperty("yuanshen").GetProperty("actionQueue").GetArrayLength());
+        var removed = await runtime.ExecuteAsync(id, "action.remove", JsonSerializer.SerializeToElement(new {actionInstanceId = entry.Id}), 0, Guid.NewGuid());
+        Assert.True(removed.Success, removed.Message);
+        Assert.Empty(removed.Snapshot.State.World.Yuanshen!.Actions);
+    }
+
+    [Fact]
     public async Task Fabao_MarketFloorAndVendorUseExactVariant_AndOnlyWornLevelIsReserved()
     {
         const string item = "item.fabao-zijinhulu";

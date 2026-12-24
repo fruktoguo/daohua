@@ -403,12 +403,13 @@ public sealed partial class ActionParticipationSessionEngine
         var collector = _collectors[memberIndex];
         var playerId = _members[memberIndex].PlayerId;
         collector.Add(mutation, playerId, includeAssets: false);
+        var ownerIndex = _spec.Members[memberIndex].IsYuanshen ? memberIndex - 1 : memberIndex;
         foreach (var delta in mutation.ToAssetDeltas(playerId, sortByItem: false))
         {
-            if (IsRelevantConsumable(memberIndex, delta.Asset.ItemId))
+            if (IsRelevantConsumable(ownerIndex, delta.Asset.ItemId))
             {
                 // 已归属的相关奖励直接入普通钱包；离线判定只读储备，不能把新掉落回补到历史。
-                var key = (memberIndex, delta.Asset);
+                var key = (ownerIndex, delta.Asset);
                 _workingWallet[key] = _workingWallet.GetValueOrDefault(key) + delta.QuantityDelta;
                 AddAssetDelta(key, delta.QuantityDelta);
                 _walletDirty = true;
@@ -528,7 +529,7 @@ public sealed partial class ActionParticipationSessionEngine
                 ConsumableSlots: document.ConsumableLedger?.Where(row => row.MemberIndex == i).ToArray(),
                 JindanMana: document.MemberMana[i].JindanMana, FabaoMana: document.MemberMana[i].FabaoMana);
         }
-        return new(ended, settlements, RefundOfflineReserves(document));
+        return new(ended, ByOwner(document.Spec, settlements), RefundOfflineReserves(document));
     }
 
     /// <summary>不兼容收尾只退真实离线储备，在线普通钱包从未托管，不能凭槽时钟退款。</summary>
@@ -758,7 +759,45 @@ public sealed partial class ActionParticipationSessionEngine
                 JindanMana: member.Resources.JindanMana, FabaoMana: member.Resources.FabaoMana);
             collector.Reset();
         }
-        return results;
+        return ByOwner(_spec, results);
+    }
+
+    /// <summary>按单位分配后才合并。每位主人每序号仅有一个收件箱，场次和胜负不重复计数。</summary>
+    private static ActionParticipationMemberSettlement[] ByOwner(ActionParticipationSpec spec,
+        ActionParticipationMemberSettlement[] units)
+    {
+        if (!spec.Members.Any(m => m.IsYuanshen)) return units;
+        var owners = new List<ActionParticipationMemberSettlement>(units.Length);
+        for (var i = 0; i < units.Length; i++)
+        {
+            var owner = units[i];
+            if (spec.HasYuanshen(i))
+            {
+                var spirit = units[++i];
+                var frozen = spec.Members[i];
+                var panel = spirit.Expedition?.Duel is null ? frozen.Stats : (frozen.DuelLoadout ?? frozen).Stats;
+                var gains = spirit.Stats.Select(row => row with { Delta = row.Delta with
+                {
+                    Cycles = 0, Encounters = 0, NormalKills = 0, EliteKills = 0, BossKills = 0,
+                    DuelWins = 0, DuelLosses = 0
+                } });
+                var events = owner.Events.Concat(spirit.Events.Where(e => e.ItemDeltas is { Count: > 0 })
+                    .Select(e => e with { Message = "元神：" + e.Message })).OrderBy(e => e.At).ToArray();
+                owner = owner with
+                {
+                    Stats = owner.Stats.Concat(gains).OrderBy(row => row.AtUnixSeconds).ToArray(),
+                    Events = events.TakeLast(512).ToArray(),
+                    DroppedEventCount = owner.DroppedEventCount + Math.Max(0, events.Length - 512),
+                    AssetDeltas = [.. owner.AssetDeltas, .. spirit.AssetDeltas],
+                    Yuanshen = new PlayerCombatStateDocument(spirit.Hitpoints, Math.Max(spirit.Hitpoints, panel.MaxHitpoints),
+                        spirit.Manapoints, Math.Max(spirit.Manapoints, panel.MaxManapoints), panel.AttackPower, panel.Defense,
+                        spirit.RegenCarrySeconds, spirit.JindanMana, spirit.FabaoMana)
+                    { Skills = spirit.Skills, Buffs = AttackConversionRules.WithoutConversion(spirit.Buffs) }
+                };
+            }
+            owners.Add(owner);
+        }
+        return owners.ToArray();
     }
 
     /// <summary>结束时仅退款和恢复倒地成员，不重做战斗或额外推进时间。</summary>
@@ -1961,6 +2000,17 @@ public sealed partial class ActionParticipationSessionEngine
         var next = CombatActionRules.CompleteCombatAdvance(Canonical, Action, definition, encounter, _catalog,
             battle, result, from, target, remaining, canonicalMutation);
         CollectMutation(canonicalMutation, 0);
+        if (_spec.PvpEnabled)
+        {
+            for (var i = 1; i < _members.Length; i++)
+            {
+                if (!_spec.Members[i].IsYuanshen || _members[i].Duel.StagedItems.Count == 0) continue;
+                foreach (var item in _members[i].Duel.StagedItems)
+                    ActionReportBook.MergeStagedItem(_members[i - 1].Duel.StagedItems,
+                        new ItemId(item.ItemId), item.Quantity, item.AcquiredAtUnixSeconds);
+                _members[i].Duel.StagedItems.Clear();
+            }
+        }
         foreach (var member in _members)
         {
             member.Resources.RegenCarrySeconds += remaining - next;
@@ -2025,19 +2075,21 @@ public sealed partial class ActionParticipationSessionEngine
         var diffName = DungeonDifficultyRules.DisplayName(_spec.Difficulty);
         for (var i = 0; i < _members.Length; i++)
         {
+            if (_spec.Members[i].IsYuanshen) continue;
             if (_spec.Members[i].AssistMode)
             {
                 _collectors[i].Events.Add(new SimulationEvent(at, "dungeon.started",
                     $"以助战身份踏入 {dungeon.Name}（{diffName}），不消耗体力且不获得收益。", _spec.ActionId));
                 continue;
             }
-            if (!DungeonEnergyRules.TryConsume(_memberTiliValues[i], _memberTiliUpdatedAt[i], cost, nowUnix,
+            var charge = _spec.HasYuanshen(i) ? cost * 2 : cost;
+            if (!DungeonEnergyRules.TryConsume(_memberTiliValues[i], _memberTiliUpdatedAt[i], charge, nowUnix,
                     out var nextVal, out var nextAt))
                 throw new DomainException(DomainErrorCode.InvariantViolation, "秘境开局校验通过但体力扣费失败。");
             _memberTiliValues[i] = nextVal;
             _memberTiliUpdatedAt[i] = nextAt;
             _collectors[i].Events.Add(new SimulationEvent(at, "dungeon.started",
-                $"消耗 {cost} 点体力，踏入 {dungeon.Name}（{diffName}）！", _spec.ActionId));
+                $"消耗 {charge} 点体力，踏入 {dungeon.Name}（{diffName}）！", _spec.ActionId));
         }
         return true;
     }
@@ -2051,10 +2103,10 @@ public sealed partial class ActionParticipationSessionEngine
         var paidCount = 0;
         for (var i = 0; i < _members.Length; i++)
         {
-            if (_spec.Members[i].AssistMode) continue;
+            if (_spec.Members[i].IsYuanshen || _spec.Members[i].AssistMode) continue;
             paidCount++;
             var current = DungeonEnergyRules.Compute(_memberTiliValues[i], _memberTiliUpdatedAt[i], nowUnix).Current;
-            if (current < cost) insufficientMembers.Add(_spec.Members[i].DisplayName);
+            if (current < (_spec.HasYuanshen(i) ? cost * 2 : cost)) insufficientMembers.Add(_spec.Members[i].DisplayName);
         }
         return paidCount > 0 && insufficientMembers.Count == 0;
     }

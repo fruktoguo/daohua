@@ -30,6 +30,76 @@ namespace Server.Tests;
 [Trait("Category", "PostgresIntegration")]
 public sealed class ParticipationAdapterIntegrationTests
 {
+    [Fact]
+    public async Task 元神已有秘境行动时本体不能再就绪组队秘境()
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var social = await fixture.CreateSocialRuntimeAsync();
+        var owner = fixture.Players[0];
+        var dungeon = fixture.Catalog.Dungeons["dungeon.qingyun-secret-gorge"];
+        Assert.True(await fixture.Social.TryUpdatePartyProfileAsync(fixture.PartyId, PartyProfileRecord.Default with
+        {
+            ActivityKind = PartyActivityKinds.Dungeon, DungeonId = dungeon.Id, NodeId = dungeon.NodeId
+        }, fixture.StartedAt));
+        Assert.True(await fixture.Social.TrySetPartyMemberReadyAsync(owner, false));
+        await fixture.Adapter.MutateOwnedAsync(owner, player =>
+        {
+            player.Progression.RealmLevel = 67;
+            player.Touch(PlayerSectionKind.Progression);
+            var unit = YuanshenRules.Project(player.ExportState());
+            YuanshenRules.Save(player, unit with { Actions = [new(Guid.NewGuid(), new(new(dungeon.Id), 1),
+                fixture.StartedAt, ActionQueueStatus.Running, 0, 1, 0)] });
+        });
+        var ready = await fixture.ReadinessAsync(owner, SocialActions.PartyReady);
+        Assert.False((await social.ApplyAsync(owner, ready)).Success);
+        Assert.False((await fixture.Social.GetPartyAsync(fixture.PartyId))!.Members.Single(m => m.PlayerId == owner).Ready);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task 元神随队占一席但不新增玩家身份与收件箱(int players)
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var social = await fixture.CreateSocialRuntimeAsync();
+        var owner = fixture.Players[0];
+        Assert.True(await fixture.Social.TrySetPartyMemberReadyAsync(owner, false));
+        foreach (var member in fixture.Players.Skip(players))
+            Assert.True(await fixture.Social.TryRemovePartyMemberAsync(member));
+        Assert.True(await fixture.Social.TryUpdatePartyOpenSlotsAsync(fixture.PartyId, players + 1, fixture.StartedAt));
+        var ready = (await fixture.ReadinessAsync(owner, SocialActions.PartyReady)) with { BringYuanshen = true };
+        Assert.False((await social.ApplyAsync(owner, ready)).Success);
+        await fixture.Adapter.MutateOwnedAsync(owner, player =>
+        {
+            player.Progression.RealmLevel = 67;
+            player.Touch(PlayerSectionKind.Progression);
+            PlayerAttributeResolver.Apply(player, fixture.Catalog);
+        });
+        Assert.True((await social.ApplyAsync(owner, ready)).Success);
+        var session = Assert.IsType<PartySessionRecord>(await fixture.Social.GetActivePartySessionAsync(fixture.PartyId));
+        try
+        {
+            Assert.Equal(players, session.MemberIds.Count);
+            Assert.Equal(players + 1, (await fixture.Social.GetPartyAsync(fixture.PartyId))!.OccupiedSlots);
+            Assert.False(await fixture.Social.TryUpdatePartyOpenSlotsAsync(fixture.PartyId, players, fixture.StartedAt));
+            if (players == 1)
+                Assert.Equal(PartyJoinResult.Full, await fixture.Social.TryJoinPartyAsync(fixture.PartyId, fixture.Players[1], fixture.StartedAt));
+            Assert.Null(await fixture.Store.GetInvalidationReasonAsync(session.SessionId));
+            var spec = JsonSerializer.Deserialize<ActionParticipationSpec>(session.SpecJson, PersistenceJson.Options)!;
+            Assert.Equal(owner, Guid.Parse(Assert.Single(spec.Members, m => m.IsYuanshen).PlayerId));
+            fixture.Clock.AdvanceTo(fixture.StartedAt.AddMinutes(1));
+            await fixture.Adapter.AdvanceAllAsync(fixture.Clock.UtcNow);
+            var state = fixture.Adapter.TryGetLoaded(owner)!.State;
+            Assert.True(state.Actions[0].Participation!.BringYuanshen);
+            Assert.NotNull(state.World.Yuanshen);
+        }
+        finally
+        {
+            await fixture.SqlAsync("DELETE FROM social.party_session_inbox WHERE session_id=$1", session.SessionId);
+            await fixture.SqlAsync("DELETE FROM social.party_sessions WHERE session_id=$1", session.SessionId);
+        }
+    }
+
     /// <summary>三人只推进一个会话；离线回线消费既有结算，散场恢复各自原行动且不重奖。</summary>
     [Fact]
     public async Task ThreeMembersAcrossShardsConsumeOneAuthorityAndResumePersonalQueues()
@@ -1194,6 +1264,40 @@ public sealed class ParticipationAdapterIntegrationTests
         Assert.Equal(80d, paidCard.LoadoutInspectPrice);
         Assert.Null(paidCard.Equipment);
         Assert.Null(paidCard.AbilitySlots);
+    }
+
+    /// <summary>换机后旧设备登录不影响本人；新设备握手被拒也不能停挂机，只有准入成功才执行下线。</summary>
+    [Fact]
+    public async Task DeviceSwitchEvictsOnlyAfterAdmissionOnCurrentDevice()
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Storage:ConnectionString"] = "Host=unused;Database=unused"
+        }).Build());
+        var risk = new PostgresAccountRiskRepository(fixture.Source, new AccountRiskPolicyRegistry(), new AccountRiskHasher("device-tests"));
+        var grace = new DisconnectGraceRegistry(fixture.Presence, fixture.Adapter, fixture.Clock, options, NullLogger<DisconnectGraceRegistry>.Instance);
+        var coordinator = new DeviceSingleActiveCoordinator(risk, new SessionRegistry(), grace, fixture.Presence,
+            fixture.Adapter, await fixture.CreateSocialRuntimeAsync(), fixture.Clock, NullLogger<DeviceSingleActiveCoordinator>.Instance);
+        var owner = fixture.Players[0];
+        var friend = fixture.Players[1];
+        var old = new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("D"));
+        var current = new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("D"));
+        async Task Login(Guid player, AccountRiskSignals device) =>
+            Assert.Empty(await coordinator.EnforceAsync(player, player, device, risk.CurrentPolicy, default, null));
+
+        await Login(owner, old);
+        await Login(owner, current);
+        await Login(friend, old);
+        using (await coordinator.BeginAdmissionAsync(friend, friend, current, risk.CurrentPolicy, default, null))
+        {
+            // 模拟握手拒绝，释放门锁但不提交。
+        }
+        Assert.NotNull(fixture.Adapter.TryGetLoaded(owner));
+        Assert.True(await risk.MatchesActiveDeviceAsync(friend, risk.GetDeviceHashes(old), default));
+        using var accepted = await coordinator.BeginAdmissionAsync(friend, friend, current, risk.CurrentPolicy, default, null);
+        Assert.Equal(owner, Assert.Single(await accepted.CommitAsync(default)).PlayerId);
+        Assert.Null(fixture.Adapter.TryGetLoaded(owner));
     }
 
     /// <summary>真实社交库阻塞时也能回心跳、收玩法命令；解锁后仍补齐首份社交视图。</summary>

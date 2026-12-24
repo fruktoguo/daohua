@@ -292,3 +292,10 @@ test('满槽足额供灵的持续法宝在各强化等级均维持 95 拍，末�
     assert.equal(b.player.fabaoBellCarry, 0)
   }
 })
+
+test('常驻元婴容量按同品金丹翻倍，不计丹体气血', async () => {
+  const { jindanCapacity } = await import('./rules.ts')
+  assert.equal(jindanCapacity(100, 9, 54), 300)
+  assert.equal(jindanCapacity(100, 9, 55), 600)
+  assert.equal(jindanCapacity(100, 1, 67), 200)
+})

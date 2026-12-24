@@ -664,6 +664,7 @@ export interface PartyProfileDto {
 
 /** SocialAction 社交指令请求载荷 */
 export interface SocialActionDto {
+  bringYuanshen?: boolean
   requestId: string
   action: SocialAction
   /** 目标玩家 ID；接受/拒绝队伍邀请时忽略；party.kick/party.share(friend) 必填 */
@@ -730,6 +731,7 @@ export interface ValuationBreakdownDto {
 
 /** 队伍成员条目 */
 export interface PartyMemberDto {
+  bringYuanshen?: boolean
   playerId: string
   displayName: string
   online: boolean
@@ -920,6 +922,7 @@ export interface PartyLobbyRequestDto {
 
 /** 大厅公开队伍的成员预览条目 */
 export interface PartyLobbyMemberDto {
+  bringYuanshen?: boolean
   playerId: string
   displayName: string
   online: boolean

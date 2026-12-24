@@ -25,6 +25,19 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal EcsPlayerActionContext Player = null!;
     internal AssetWallet ExternalWallet = null!;
     internal AssetWallet WorkingWallet = null!;
+    internal bool SharesWallet;
+
+    // 同一时刻第二条队列必须看见前一轮的实耗，而不是等到五秒回复窗口关闭。
+    internal void PublishSharedAssets()
+    {
+        if (!SharesWallet || Core.Deltas is not { Count: > 0 }) return;
+        foreach (var delta in Core.ToAssetDeltas(Player.PlayerId))
+        {
+            WorkingWallet.Apply(delta);
+            Request.AddAsset(delta);
+        }
+        Core.Deltas = null;
+    }
     internal ActionMutationBatch Request = null!;
     internal SimulationEngine.StateVersionCommitSession Versions = null!;
     internal ActionMutationBatch Core = null!;
@@ -130,6 +143,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.Player = player;
         component.ExternalWallet = external;
         component.WorkingWallet = working;
+        component.SharesWallet = false;
         component.Request = new();
         component.Versions = new();
         component.Core = new();
@@ -373,6 +387,7 @@ public static class EcsActionSession
                 e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
             }
         }
+        e.PublishSharedAssets();
         var combat = e.Entity.GetComponent<PlayerCombatComponent>()!;
         combat.LastOutcome = state.Outcome;
         combat.LastEventCount = e.BattleEvents.Count;
@@ -399,10 +414,11 @@ public static class EcsActionSession
             throw new InvalidOperationException("行动请求尚未完整到达提交边界。");
         FlushCombatState(e);
         var deltas = e.Request.ToAssetDeltas(e.Player.PlayerId, sortByItem: false);
-        foreach (var delta in deltas) e.ExternalWallet.Apply(delta);
+        if (!e.SharesWallet)
+            foreach (var delta in deltas) e.ExternalWallet.Apply(delta);
         var inventory = e.Entity.GetComponent<PlayerInventoryComponent>()!.Items;
         inventory.Clear();
-        foreach (var balance in e.ExternalWallet.Balances) inventory[balance.Asset] = balance.Quantity;
+        foreach (var balance in (e.SharesWallet ? e.WorkingWallet : e.ExternalWallet).Balances) inventory[balance.Asset] = balance.Quantity;
         var currentDirtyMarkSum = SumDirtyMarks(e.Entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
         if (currentDirtyMarkSum != e.InitialDirtyMarkSum || deltas.Count > 0)
         {

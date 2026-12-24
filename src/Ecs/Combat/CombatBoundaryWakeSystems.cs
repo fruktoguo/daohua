@@ -282,7 +282,7 @@ internal sealed class ReferenceCombatConsumableWindow(PlayerAggregate player, Ga
     {
         Evaluate(at, battle, delta);
         // 与正式管线可见步对齐：纯周期回复或 Buff 跳动不提前引入新的属性输入修订。
-        if (!acted || panelFrozen || live?.Current is not { } entry
+        if (!acted || panelFrozen || battle.PoJing is not null || live?.Current is not { } entry
             || (catalog.BaseAttributes is not null && entry.AttributeRevision == player.AttributeInputRevision)) return;
         battle.Player.RefreshStats(PlayerAttributeResolver.ResolveForCombat(player, catalog, battle.Player.TraitState)
             .ToCombatant(player.Progression.CombatExperience));

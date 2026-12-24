@@ -200,7 +200,7 @@ internal static partial class ActionExecutionRules
                     else
                     {
                         var revision = PlayerAttributeResolver.InputRevision(e.Player.Progression, e.Player.World, e.Player.Buffs, e.Player.Loadout);
-                        if (e.Catalog.BaseAttributes is null || revision != e.Battle.AttributeRevision)
+                        if (e.Battle.State.PoJing is null && (e.Catalog.BaseAttributes is null || revision != e.Battle.AttributeRevision))
                         {
                             e.Battle.State.Player.RefreshStats(PlayerAttributeResolver.ResolveForCombat(e.Player, e.Catalog,
                                 e.Battle.State.Player.TraitState).ToCombatant(e.Player.Progression.CombatExperience));
@@ -268,6 +268,7 @@ internal static partial class ActionExecutionRules
     {
         if (!e.RoundDue || e.PreparedAction is not { } action || e.Definition is not { } definition) return;
         e.TimedCompletionWork.Dispatch(e, new(action, definition));
+        e.PublishSharedAssets();
         e.RoundDue = false;
         e.PreparedAction = null;
         e.Definition = null;
@@ -298,7 +299,7 @@ internal static partial class ActionExecutionRules
         }
         if (e.RemainingSeconds > 1e-9) return;
         e.Cursor = e.WindowEnd;
-        e.Player.Progression.AgeSeconds += e.WindowElapsedSeconds;
+        if (!e.Player.World.IsYuanshen) e.Player.Progression.AgeSeconds += e.WindowElapsedSeconds;
         e.Player.LastSimulatedAt = e.WindowEnd;
         var headActivated = false;
         if (e.Player.Actions.Count > 0 && e.Player.Actions[0].Status == ActionQueueStatus.Pending)

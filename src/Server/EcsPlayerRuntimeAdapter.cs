@@ -600,18 +600,45 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 object? customData = null;
                 string? customNotice = null;
                 var wallet = WalletOf(playerId);
-                switch (command)
+                if (before.State.Actions.Any(a => a.Intent.ActionId.Value == PoJingTrial.ActionId)
+                    && (isAwakening || command.StartsWith("progression.", StringComparison.Ordinal)
+                        || command.StartsWith("loadout.", StringComparison.Ordinal)
+                        || command is "queue.auto_use.configure" or "queue.configure" or "fabao.configure" or "trait.set"
+                            or "ability.learn" or "item.use" or "world.travel" or "tutorial.restart" or "tutorial.skip"))
+                    return new PlayerCommandResult(false, "CONFLICT", "破境期间不能更换配置，请先放弃挑战。", before);
+                var hasUnitFlag = payload.TryGetProperty("yuanshen", out var secondFlag);
+                if (hasUnitFlag && secondFlag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new DomainException(DomainErrorCode.InvalidArgument, "行动单位参数无效。");
+                var secondary = hasUnitFlag && secondFlag.GetBoolean()
+                    || command == "action.remove" && TryReadGuid(payload, "actionInstanceId", out var removed)
+                        && before.State.World.Yuanshen?.Actions.Any(a => a.Id == removed) == true;
+                if (secondary && before.State.Actions.Any(a => a.Participation?.BringYuanshen == true))
+                    throw new DomainException(DomainErrorCode.Conflict, "元神已随队出战。");
+                if (secondary && command is not ("action.enqueue" or "world.travel"))
                 {
+                    var now = _simulationClock.UtcNow;
+                    if (now > before.LastSimulatedAt)
+                        await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
+                    var currentWallet = LiveEcsWalletOf(playerId);
+                    touched = ecs.MutateYuanshen(playerId, unit => ApplyYuanshenCommand(unit, command, payload, currentWallet));
+                }
+                else switch (command)
+                {
+                    case "world.travel" when secondary:
                     case "action.enqueue":
                     {
-                        var request = JsonSerializer.Deserialize<ActionIntentRequest>(payload, ProtocolJson.Options)
+                        var request = command == "world.travel"
+                            ? new ActionIntentRequest(requestId.ToString(), "world.travel", TargetNodeId:
+                                payload.TryGetProperty("targetNodeId", out var destination) && destination.ValueKind == JsonValueKind.String
+                                    ? destination.GetString() : null, Priority: true, Yuanshen: true)
+                            : JsonSerializer.Deserialize<ActionIntentRequest>(payload, ProtocolJson.Options)
                             ?? throw new JsonException("行动载荷为空。");
                         if (!Guid.TryParse(request.RequestId, out var actionRequestId) || actionRequestId != requestId)
                             throw new DomainException(DomainErrorCode.InvalidArgument, "请求标识不一致。");
                         var actionId = new ActionId(request.ActionId);
                         var hasActionDefinition = gameData.Actions.TryGet(actionId, out var actionDefinition);
                         if (hasActionDefinition && actionDefinition!.ExecutionKind == ActionExecutionKind.Tribulation)
-                            return new PlayerCommandResult(false, "TRIBULATION_DEDICATED_ENTRY_ONLY", "金丹天劫须通过突破引劫指令发起。", before);
+                            return new PlayerCommandResult(false, "TRIBULATION_DEDICATED_ENTRY_ONLY", "渡劫与破境须通过专属入口发起。", before);
                         var isDungeonAction = hasActionDefinition && actionDefinition!.ExecutionKind == ActionExecutionKind.Dungeon;
                         var clampedDifficulty = isDungeonAction
                             ? DungeonDifficultyRules.Clamp(request.Difficulty)
@@ -623,7 +650,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var now = _simulationClock.UtcNow;
                         var currentState = before.State;
                         var advancedBeforeEnqueue = false;
-                        if (before.State.Actions.Count > 0 && now > before.State.LastSimulatedAt)
+                        if ((secondary || before.State.Actions.Count > 0 || before.State.World.Yuanshen?.Actions.Count > 0) && now > before.State.LastSimulatedAt)
                         {
                             await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
                             currentState = ecs.ExportSnapshot(playerId).State;
@@ -653,6 +680,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 _loaded[playerId] = settled;
                             }
                             return new PlayerCommandResult(false, errorCode, errorMessage, settled);
+                        }
+                        if (secondary)
+                        {
+                            if (isDungeonAction && currentState.Actions.Any(a => a.Participation != null
+                                && gameData.Actions.TryGet(a.Intent.ActionId, out var active) && active.ExecutionKind == ActionExecutionKind.Dungeon))
+                                return await RejectEnqueueAsync("IN_PARTY_EXPEDITION", "组队秘境期间元神不能另开秘境。").ConfigureAwait(false);
+                            currentState = YuanshenRules.Project(currentState);
+                            if (actionDefinition is null || !YuanshenRules.CanPerform(currentState.Progression.RealmLevel, actionDefinition)
+                                || request.PvpEnabled || request.PresetId != null || request.BossPresetId != null || request.DuelPresetId != null)
+                                return await RejectEnqueueAsync("INVALID_ACTION_TYPE", "当前元婴或元神无法执行该行动或使用该配置。").ConfigureAwait(false);
                         }
                         // 行动参与会话由组织适配器投递，客户端只能入队普通行动。
                         // 参与期间仍禁止手动进入斗法撮合。
@@ -864,7 +901,26 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return intent with { LoadoutPreset = preset with { BossPreset = boss, DuelPreset = duel } };
                         }
 
-                        if (request.Priority)
+                        if (secondary)
+                        {
+                            touched = ecs.MutateYuanshen(playerId, unit =>
+                            {
+                                if (!request.Priority) unit.Enqueue(intent, now, gameData.Actions);
+                                else
+                                {
+                                    TravelActionState? travel = null;
+                                    if (actionDefinition!.ExecutionKind == ActionExecutionKind.Travel)
+                                    {
+                                        var destinationId = request.TargetNodeId!.Trim();
+                                        var plan = gameData.WorldGraph.PlanFromPosition(unit.World.EdgeId, unit.World.EdgeProgress,
+                                            unit.World.NodeId, destinationId, WorldTravelRules.SpeedMultiplier(unit, gameData));
+                                        travel = new(destinationId, plan.TotalTravelSeconds, plan.EdgeIds, plan.Segments);
+                                    }
+                                    unit.EnqueuePriority(intent, now, gameData.Actions, travel);
+                                }
+                            });
+                        }
+                        else if (request.Priority)
                         {
                             touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                             {
@@ -1879,8 +1935,21 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                     case "progression.breakthrough":
                     {
-                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
                         var breakthroughAt = _simulationClock.UtcNow;
+                        if (before.State.Progression.RealmLevel is 54 or 66)
+                        {
+                            if (IsActionParticipationActive(before.State))
+                                return new PlayerCommandResult(false, "CONFLICT", "参与行动期间不能破境。", before);
+                            // 空队列也要先结清空闲时钟，不能把开关前的时间计入挑战。
+                            if (breakthroughAt > before.State.LastSimulatedAt)
+                                await ecs.RunPlayerOnceAsync(playerId, breakthroughAt, cancellationToken).ConfigureAwait(false);
+                            wallet = LiveEcsWalletOf(playerId);
+                            touched = ecs.MutatePlayer(playerId, aggregate =>
+                                aggregate.StartPoJing(gameData, wallet, breakthroughAt), destroyEncounters: true);
+                            customNotice = "已消耗当级一半修为，开始破境。";
+                            break;
+                        }
+                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
                             aggregate.Breakthrough(gameData.RealmProgression, gameData.Actions, breakthroughAt);
@@ -5133,9 +5202,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         PlayerAggregateState beforeState,
         CancellationToken cancellationToken)
     {
-        if (IsActionParticipationActive(beforeState)
-            || beforeState.Settings.QueuePaused
-            || beforeState.Actions is not [{ Status: ActionQueueStatus.Pending or ActionQueueStatus.Running }, ..]
+        var primaryRunning = !beforeState.Settings.QueuePaused
+            && beforeState.Actions is [{ Status: ActionQueueStatus.Pending or ActionQueueStatus.Running }, ..];
+        var secondaryRunning = beforeState.World.Yuanshen is { QueuePaused: false,
+            Actions: [{ Status: ActionQueueStatus.Pending or ActionQueueStatus.Running }, ..] };
+        if (IsActionParticipationActive(beforeState) || !(primaryRunning || secondaryRunning)
             || _simulationClock.UtcNow <= beforeState.LastSimulatedAt)
         {
             return false;

@@ -15,8 +15,9 @@ import '../styles/fabao.css'
 
 export function FabaoMeters({ state }: { state: FabaoResources }) {
   const t = useT()
+  const yuanying = useGameStore(s => (s.stats.realmLevel ?? 1) >= 55)
   return <div className="fabao-line">
-    <strong>{t('insight.fabao.jindan')} <UnitNumber value={state.jindanMana} /> / <UnitNumber value={state.maxJindanMana} /></strong>
+    <strong>{t(yuanying ? 'insight.fabao.yuanying' : 'insight.fabao.jindan')} <UnitNumber value={state.jindanMana} /> / <UnitNumber value={state.maxJindanMana} /></strong>
     <span>{state.fabaoItemId ? <ItemReference itemId={state.fabaoItemId} enhancementLevel={state.fabaoEnhancementLevel} /> : t('insight.fabao.stored')} <UnitNumber value={state.fabaoMana} />
       {state.maxFabaoMana > 0 && <> / <UnitNumber value={state.maxFabaoMana} /></>}</span>
   </div>

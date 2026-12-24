@@ -1304,7 +1304,8 @@ public sealed class CombatEncounterState
     /// 为 true 时 SideA 与 SideB 地位完全平等，同刻动作/消耗品/Tick 采用两阶段同时生效裁决并共享统一随机通道；
     /// 为 false 时沿用 PVE 既有边界序与随机通道。
     /// </summary>
-    public bool IsSymmetric { get; }
+    public bool IsSymmetric { get; internal set; }
+    public PoJingTrial? PoJing { get; internal set; }
     /// <summary>仅竞技场小局持有；按规范阵营记录实际扣除的敌方气血和护盾，不进入存档。</summary>
     internal double[]? ArenaEffectiveDamage { get; set; }
     /// <summary>
@@ -1833,22 +1834,26 @@ public sealed class CombatEncounterState
                 && (encounter.PlayerAllies[i].IsAlive || respawnAt < elapsedSeconds || playerRespawnSeconds <= 0))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "持久化复活截止点与生命状态不一致。");
         }
-        if (allySnapshots.Any(static snapshot => snapshot.Summons is not null))
+        RestoreSummons(allySnapshots, CombatSide.SideA);
+        if (encounterId == PoJingTrial.EncounterId) RestoreSummons(enemySnapshots, CombatSide.SideB);
+
+        void RestoreSummons(IReadOnlyList<CombatantSnapshot> snapshots, CombatSide side)
         {
-            var summons = allySnapshots.SelectMany((snapshot, owner) =>
+            if (!snapshots.Any(static snapshot => snapshot.Summons is not null)) return;
+            var summons = snapshots.SelectMany((snapshot, owner) =>
                 (snapshot.Summons ?? []).Select(summon => (owner, summon)));
             foreach (var (owner, saved) in summons.OrderBy(static pair => pair.summon.SideIndex))
             {
-                if (saved.SideIndex != encounter.PlayerAllies.Count || saved.ExpiresAtSeconds <= elapsedSeconds
-                    || !saved.BelongsTo(CombatSide.SideA, owner) || encounter.FindUnit(saved.Id) is not null)
+                if (saved.SideIndex != encounter.UnitsOf(side).Count || saved.ExpiresAtSeconds <= elapsedSeconds
+                    || !saved.BelongsTo(side, owner) || encounter.FindUnit(saved.Id) is not null)
                     throw new DomainException(DomainErrorCode.InvalidArgument, "持久化召唤物位置、标识或时限无效。");
-                var summon = new CombatantState(saved.Id, saved.Stats, side: CombatSide.SideA, kind: CombatantKind.Summon)
+                var summon = new CombatantState(saved.Id, saved.Stats, side: side, kind: CombatantKind.Summon)
                 {
                     Name = saved.Name, SummonerIndex = owner, SummonSourceId = saved.SourceId,
                     SummonExpiresAtSeconds = saved.ExpiresAtSeconds
                 };
                 ApplySnapshot(summon, saved.State, saved.Stats.MaxHitpoints, saved.Stats.MaxManapoints);
-                encounter.AddSummon(encounter.PlayerAllies[owner], summon);
+                encounter.AddSummon(encounter.UnitsOf(side)[owner], summon);
             }
         }
         if (!deferTraitReconciliation) encounter.InitializeTraitListeners();
@@ -1914,7 +1919,7 @@ public sealed class CombatEncounterState
             PhaseActionSpeedBonusPoints = state.PhaseActionSpeedBonusPoints
         };
 
-    private static void ApplySnapshot(CombatantState state, CombatantSnapshot snapshot, double maxHitpoints, double maxManapoints)
+    internal static void ApplySnapshot(CombatantState state, CombatantSnapshot snapshot, double maxHitpoints, double maxManapoints)
     {
         if (!snapshot.IsValid || (state.SummonSourceId == "item.fabao-sanshengjing") != (snapshot.MirrorMana > 0))
             throw new DomainException(DomainErrorCode.InvalidArgument, "持久化战斗单位状态无效。");
@@ -2162,6 +2167,7 @@ public sealed record CombatExpeditionState(
     public bool DungeonEnergyCharged { get; init; }
     /// <summary>金丹九重天劫所选道途 ID（仅渡劫行动携带，如 <c>jindan.tianzhu</c>；其余行动恒为 null）。</summary>
     public string? TribulationPathId { get; init; }
+    public PoJingTrial? PoJing { get; init; }
     /// <summary>金丹九重天劫本次起始重数（1..9；开辟新道途为 1，同道途补劫为当前最高品阶 + 1）。</summary>
     public int? TribulationStartWave { get; init; }
     /// <summary>金丹九重天劫开局定格的渡劫者境界等级（用于跨波与离线恢复一致的期望基准倍数）。</summary>
@@ -2211,6 +2217,7 @@ public sealed record CombatExpeditionState(
             && DungeonId == other.DungeonId
             && DungeonTotalWaves == other.DungeonTotalWaves
             && DungeonEnergyCharged == other.DungeonEnergyCharged
+            && PoJing == other.PoJing
             && TribulationPathId == other.TribulationPathId
             && TribulationStartWave == other.TribulationStartWave
             && TribulationRealmLevel == other.TribulationRealmLevel;
@@ -2248,6 +2255,7 @@ public sealed record CombatExpeditionState(
         hash.Add(DungeonId);
         hash.Add(DungeonTotalWaves);
         hash.Add(DungeonEnergyCharged);
+        hash.Add(PoJing);
         hash.Add(TribulationPathId);
         hash.Add(TribulationStartWave);
         hash.Add(TribulationRealmLevel);
@@ -2283,6 +2291,13 @@ public sealed record CombatExpeditionState(
         && (OriginNodeId is null || (OriginNodeId.Length is > 0 and <= 128))
         && (DungeonId is null || (DungeonId.Length is > 0 and <= 128))
         && (DungeonTotalWaves is null || DungeonTotalWaves >= 1)
+        && (EncounterId == PoJingTrial.EncounterId
+            ? PoJing is { Stage: PoJingTrial.SuiDan or PoJingTrial.JieYing or PoJingTrial.XinMo,
+                Progress: >= 0 and <= 100, Threshold: 0 or 30 or 50 or 80, WindowSeconds: >= 0 and <= 10 }
+                && PoJing.StageStart >= 0 && PoJing.StageStart <= BattleElapsedSeconds
+                && (Phase == CombatExpeditionPhase.InitialSearch || Phase == CombatExpeditionPhase.Combat
+                    && PoJing.OpeningStats is not null && Enemies is [{ EnemyId: PoJingTrial.EnemyId }])
+            : PoJing is null)
         && (TribulationPathId is null || Domain.Player.JindanRules.IsKnownPath(TribulationPathId))
         && (TribulationStartWave is null || TribulationStartWave is >= 1 and <= JindanTribulationRules.TotalWaves)
         && (TribulationRealmLevel is null || TribulationRealmLevel >= 1)

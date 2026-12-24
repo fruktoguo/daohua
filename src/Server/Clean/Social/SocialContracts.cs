@@ -28,7 +28,7 @@ public sealed record FriendRecord(Guid FriendId, string DisplayName);
 /// <param name="Ready">组队讨伐就绪标记（总纲 §21.13）。</param>
 /// <param name="AssistMode">秘境助战模式开关（true 表示零耗体且无收益）。</param>
 public sealed record PartyMemberRecord(Guid PlayerId, string DisplayName, bool Ready = false, bool AssistMode = false,
-    Guid PreparationGeneration = default, PlayerLoadoutPresetConfig? ReadyPreset = null);
+    Guid PreparationGeneration = default, PlayerLoadoutPresetConfig? ReadyPreset = null, bool BringYuanshen = false);
 
 /// <summary>队伍档案（招募标签与活动配置）。</summary>
 /// <param name="Name">队伍名称；空串表示尚未命名（展示层回落「{队长道号}的小队」）。</param>
@@ -64,7 +64,10 @@ public sealed record PartyProfileRecord(
 /// <param name="Members">成员列表（含队长，按加入时间排序）。</param>
 /// <param name="OpenSlots">开启槽位（2~5，总纲 §21.13）；满员判定与讨伐开战条件均以此为上限。</param>
 public sealed record PartyRecord(Guid PartyId, Guid LeaderId, PartyProfileRecord Profile, DateTimeOffset CreatedAt,
-    IReadOnlyList<PartyMemberRecord> Members, int OpenSlots = 3);
+    IReadOnlyList<PartyMemberRecord> Members, int OpenSlots = 3)
+{
+    public int OccupiedSlots => Members.Count + Members.Count(member => member.BringYuanshen);
+}
 
 /// <summary>斗地主座位玩家的持久化身份与余额视图。</summary>
 public sealed record DouDiZhuSeatRecord(Guid PlayerId, string DisplayName, string Avatar, double SpiritStones);
@@ -418,7 +421,7 @@ public interface ISocialRepository
 
     /// <summary>按本人、队伍与准备代次提交就绪配置；同代重试不覆盖已冻结的配置。</summary>
     ValueTask<bool> TrySetPartyMemberReadyAsync(Guid playerId, Guid partyId, Guid preparationGeneration,
-        bool ready, PlayerLoadoutPresetConfig? preset, CancellationToken cancellationToken = default)
+        bool ready, PlayerLoadoutPresetConfig? preset, bool bringYuanshen = false, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("社交仓储未支持组队准备代次。");
 
     /// <summary>切换本人秘境助战模式开关（party.assist）；玩家不在队伍中返回 false。</summary>

@@ -103,7 +103,8 @@ public sealed record PlayerWorldStateDocument(
     /// <summary>当前有效锚点下的灵田合并采集池投影（可缺省解码为 null）。</summary>
     IReadOnlyList<Domain.World.PlayerLingtianPoolState>? LingtianPools = null,
     /// <summary>灵田合并采集池投影所属大地图锚点 ID（防跨锚点泄漏；可缺省解码为 null）。</summary>
-    string? LingtianPoolAnchorNodeId = null)
+    string? LingtianPoolAnchorNodeId = null,
+    YuanshenDocument? Yuanshen = null, bool IsYuanshen = false)
 {
     /// <summary>当前生效的大地图锚点节点 ID：身处宗门/洞府时返回挂靠大地图节点，其余返回物理 NodeId。</summary>
     [JsonIgnore]
@@ -301,7 +302,7 @@ public sealed partial class PlayerAggregate
                 World.MingshiTeleportCooldownUntilUnixSeconds,
                 World.AnchorNodeId,
                 World.LingtianPools.Count > 0 ? World.LingtianPools.ToArray() : null,
-                World.LingtianPoolAnchorNodeId),
+                World.LingtianPoolAnchorNodeId, World.Yuanshen, World.IsYuanshen),
             new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints, Combat.AttackPower, Combat.Defense, Resources.RegenCarrySeconds, Resources.JindanMana, Resources.FabaoMana) { Skills = Combat.Skills, Buffs = Combat.Buffs, TalismanCooldowns = Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
             GetCachedBuffs(),
             GetCachedEquippedInstances(),
@@ -677,6 +678,8 @@ public sealed partial class PlayerAggregate
                 throw new DomainException(DomainErrorCode.InvalidArgument, "灵田采集池投影记录无效。");
             aggregate.World.LingtianPools.Add(pool);
         }
+        aggregate.World.Yuanshen = state.World.Yuanshen;
+        aggregate.World.IsYuanshen = state.World.IsYuanshen;
         aggregate.World.LingtianPoolAnchorNodeId = !string.IsNullOrWhiteSpace(state.World.LingtianPoolAnchorNodeId) && state.World.LingtianPoolAnchorNodeId.Length <= 128
             ? state.World.LingtianPoolAnchorNodeId.Trim()
             : null;
@@ -789,7 +792,12 @@ public sealed partial class PlayerAggregate
                     || (expedition.Phase is CombatExpeditionPhase.InitialSearch or CombatExpeditionPhase.Search
                         && Math.Abs(actionState.ProgressSeconds - expedition.PhaseElapsedSeconds) > 1e-9)))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "战斗行动进度与远征阶段不一致。");
-            if (intent.ActionId.Value == JindanTribulationRules.TribulationActionId)
+            if ((intent.ActionId.Value == PoJingTrial.ActionId) != (actionState.Expedition?.PoJing is not null))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "破境行动与关卡状态不符。");
+            if (intent.ActionId.Value == PoJingTrial.ActionId && (actionIndex != 0 || intent.RepeatCount != 1
+                || state.Progression.RealmLevel != (actionState.Expedition!.PoJing!.Stage == PoJingTrial.XinMo ? 66 : 54)))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "破境行动必须是当前境界的单次队首行动。");
+            if (intent.ActionId.Value is JindanTribulationRules.TribulationActionId or PoJingTrial.ActionId)
             {
                 if (hasTribulation || !JindanRules.IsKnownPath(intent.TargetItemId))
                     throw new DomainException(DomainErrorCode.InvalidArgument, "金丹渡劫行动重复或道途无效。");
@@ -881,6 +889,8 @@ public sealed partial class PlayerAggregate
             foreach (var (k, v) in restored.Progression.StagedEnhancements)
                 Progression.StagedEnhancements[k] = v.Clone();
         }
+        World.Yuanshen = restored.World.Yuanshen;
+        World.IsYuanshen = restored.World.IsYuanshen;
         World.NodeId = restored.World.NodeId;
         World.EdgeId = restored.World.EdgeId;
         World.EdgeProgress = restored.World.EdgeProgress;
@@ -1137,7 +1147,7 @@ public sealed partial class PlayerAggregate
                 World.MingshiTeleportCooldownUntilUnixSeconds,
                 World.AnchorNodeId,
                 World.LingtianPools.Count > 0 ? World.LingtianPools.ToArray() : null,
-                World.LingtianPoolAnchorNodeId),
+                World.LingtianPoolAnchorNodeId, World.Yuanshen, World.IsYuanshen),
             World.AttributeInputVersion),
         PlayerSectionKind.Combat => new CombatCheckpoint(
             new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints,

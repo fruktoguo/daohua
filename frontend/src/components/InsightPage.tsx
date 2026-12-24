@@ -7,7 +7,9 @@ import { FloatingTooltip } from './FloatingPopover'
 import { UnitNumber } from './UnitNumber'
 import {
   DEFAULT_ROOT_ATTRIBUTE_POINTS,
+  OPEN_REALM_CAP,
   HALF_STEP_YUANYING_REALM_LEVEL,
+  HALF_STEP_HUASHEN_REALM_LEVEL,
   MAX_REALM_LEVEL,
   REALM_LEVEL_UPGRADE_EXP_TO_NEXT,
   TECHNIQUE_IDS,
@@ -39,6 +41,7 @@ import {
   shouldShowCondenseGenjiForBreakthrough,
 } from '../game/genjiCalculations'
 import { useGameStore } from '../game/gameStore'
+import { useUiStore } from '../uiStore'
 import { gameClient } from '../network/gameClient'
 import { useT } from '../i18n'
 import { CombatAttributePanel } from './CombatAttributePanel'
@@ -59,6 +62,7 @@ import {
   getJindanPathName,
   getTribulationCloudName,
   resolveJindanDisplayTitle,
+  resolveJindanMaxGrade,
   resolveJindanExtraTraitCapacity,
   JINDAN_EXP_COST_RATIO,
 } from '../game/jindanCalculations'
@@ -255,7 +259,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const authoritativeExpToNext = realmProgress.expToNext ?? 0
   // 叩天门满修但尚未入天门：突破按钮语义改为「开天门」，且服务端会阻断直接突破。
   const realmLevel = rawRealmLevel ?? 1
-  const breakthroughCapped = realmLevel >= HALF_STEP_YUANYING_REALM_LEVEL
+  const breakthroughCapped = realmLevel >= OPEN_REALM_CAP
+  const challenge = realmLevel === HALF_STEP_YUANYING_REALM_LEVEL ? 'suidan'
+    : realmLevel === HALF_STEP_HUASHEN_REALM_LEVEL ? 'xinmo' : null
   const expFull = isPendingBreakthrough || realmProgress.progressPercentage >= 99.99
   const hasAnyJindan = Boolean(jindanPathGrades && Object.keys(jindanPathGrades).length > 0)
   // 开劫已扣修为，不能再用当前修为决定能否择道和凝丹。
@@ -274,6 +280,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const effectiveActiveGrade = jindanActivePathId
     ? (jindanPathGrades?.[jindanActivePathId] ?? jindanActiveGrade)
     : jindanActiveGrade
+  const needSwitchDan = challenge === 'suidan' && (!jindanActivePathId || !effectiveActiveGrade || effectiveActiveGrade < resolveJindanMaxGrade(jindanPathGrades))
+  const canConfirm = !breakthroughCapped && !needSwitchDan && (!challenge || isPendingBreakthrough)
   const displayJindanTitle = resolveJindanDisplayTitle(jindanActivePathId, effectiveActiveGrade, jindanTitle)
   const jindanExtraTraitCapacity = jindanExtraTraitCapacityRaw !== undefined
     ? jindanExtraTraitCapacityRaw
@@ -758,19 +766,19 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
               {!showOpenGateBtn && !showCondenseGenjiBtn && !showCondenseJindanBtn && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && currentExp > 0)) && (
                 <FloatingTooltip
                   placement="top"
-                  title={breakthroughCapped ? t('insight.breakthroughCappedTooltip') : undefined}
+                  title={breakthroughCapped ? t('insight.breakthroughCappedTooltip') : needSwitchDan ? t('insight.poJing.switchDan') : undefined}
                   tone="gold"
-                  triggerClassName={`insight-breakthrough-tooltip-trigger${breakthroughCapped ? ' is-disabled' : ''}`}
+                  triggerClassName={`insight-breakthrough-tooltip-trigger${!canConfirm ? ' is-disabled' : ''}`}
                 >
                   <button
                     className="insight-breakthrough-btn"
-                    disabled={breakthroughCapped}
+                    disabled={!canConfirm}
                     onClick={() => {
-                      if (!breakthroughCapped) setIsBreakthroughModalOpen(true)
+                      if (canConfirm) setIsBreakthroughModalOpen(true)
                     }}
                     type="button"
                   >
-                    {t('insight.breakthroughBtn')}
+                    {needSwitchDan ? t('insight.poJing.switchDan') : challenge ? t(`insight.poJing.${challenge}Title`) : t('insight.breakthroughBtn')}
                   </button>
                 </FloatingTooltip>
               )}
@@ -1448,10 +1456,13 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       )}
       {/* 破境突破二次确认弹窗：确认后才发送突破命令，发送即关闭（突破后预览已失效） */}
       <BreakthroughConfirmModal
-        open={isBreakthroughModalOpen && !breakthroughCapped}
+        open={isBreakthroughModalOpen && canConfirm}
+        challenge={challenge}
+        cost={authoritativeExpToNext / 2}
+        danTitle={displayJindanTitle}
         currentRealmLevel={rawRealmLevel}
         onConfirm={() => {
-          gameClient.sendCommand('progression.breakthrough', {})
+          if (gameClient.sendCommand('progression.breakthrough', {}) && challenge) useUiStore.getState().setActiveTab('combat')
           setIsBreakthroughModalOpen(false)
         }}
         onClose={() => setIsBreakthroughModalOpen(false)}

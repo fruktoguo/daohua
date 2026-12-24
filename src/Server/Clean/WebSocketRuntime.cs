@@ -458,20 +458,6 @@ public sealed class SessionRegistry
         return matched;
     }
 
-    /// <summary>返回登记在指定设备键下、且不属于排除角色的全部在线会话。</summary>
-    public IReadOnlyList<WebSocketSession> FindByDeviceKey(string normalizedDeviceKey, Guid excludePlayerId)
-    {
-        if (string.IsNullOrWhiteSpace(normalizedDeviceKey)) return [];
-        var matched = new List<WebSocketSession>();
-        foreach (var session in EnumerateAllTrackedSessions())
-        {
-            if (session.PlayerId == excludePlayerId) continue;
-            if (string.Equals(session.AdmissionDeviceKey, normalizedDeviceKey, StringComparison.OrdinalIgnoreCase))
-                matched.Add(session);
-        }
-        return matched;
-    }
-
     /// <summary>
     /// 按玩家 ID 关闭该角色名下全部在线会话（含多标签共存副连接），防止运维踢线被副连接自动顶补绕过。
     /// 返回被请求关闭的会话数。
@@ -960,27 +946,18 @@ public static class WebSocketEndpoint
                         // Android 移动端硬件配置高度集中，严禁回退到 DeviceConfigHash，避免把全国同款手机塞入同一个在线配额桶。
                         var isAndroid = AccountAbuse.AccountRiskRequestContext.IsAndroid(context);
                         var quotaKey = riskSignals.DeviceId ?? (isAndroid ? null : riskSignals.DeviceConfigHash) ?? hello.DeviceFingerprint;
-                        // 同设备单活兜底：先将同设备下其他在线或离线挂机中的账号强制下线并转为彻底离线，
-                        // 再进入在线准入裁决，确保新号正常接管且旧号立即停止挂机。
+                        // 预选同设备候选，但只在准入与令牌复核通过后提交归属并执行切号。
                         var singleActive = context.RequestServices.GetService<AccountAbuse.DeviceSingleActiveCoordinator>();
                         IReadOnlyList<EvictedDeviceAccountDto> handshakeEvicted = [];
-                        var singleActiveGate = singleActive is not null
-                            ? await singleActive.AcquireDeviceGateAsync(riskSignals, quotaKey, riskPolicy, cancellationToken)
-                            : default;
                         WebSocketSession? kickedSession = null;
                         string? kickNoticeErrorCode = null;
                         string? kickNoticeMessage = null;
                         int? kickCloseCode = null;
                         try
                         {
-                            if (singleActive is not null)
-                            {
-                                handshakeEvicted = await singleActive.EnforceAsync(
-                                    accountId, session.PlayerId, riskSignals, quotaKey, riskPolicy,
-                                    queuePendingNotice: false, cancellationToken,
-                                    gateAlreadyHeld: singleActiveGate.IsAcquired,
-                                    currentAccountName: context.User.FindFirstValue(ClaimTypes.Name));
-                            }
+                            using var deviceAdmission = singleActive is null ? null : await singleActive.BeginAdmissionAsync(
+                                accountId, session.PlayerId, riskSignals, riskPolicy, cancellationToken,
+                                context.User.FindFirstValue(ClaimTypes.Name));
                             var admit = admission.Admit(session, quotaKey, hello.ModuleDeclaration, riskPolicy);
                             if (!admit.Accepted)
                             {
@@ -994,25 +971,27 @@ public static class WebSocketEndpoint
                             kickNoticeErrorCode = admit.KickNoticeErrorCode;
                             kickNoticeMessage = admit.KickNoticeMessage;
                             kickCloseCode = admit.KickCloseCode;
-                            singleActive?.TrackDevicePlayer(riskSignals, quotaKey, riskPolicy, session.PlayerId);
+                            // 入表后复核一次会话令牌：封堵 HTTP 升级后、Hello 准入登记前并发登出/改密吊销会话的时间窗。
+                            if (!string.IsNullOrWhiteSpace(wsSessionToken)
+                                && accounts is not null
+                                && await accounts.ValidateSessionAsync(wsSessionToken, cancellationToken) is null)
+                            {
+                                session.RequestClose(1008, "会话已吊销，请重新登录。");
+                                return;
+                            }
+                            if (deviceAdmission is not null)
+                            {
+                                handshakeEvicted = await deviceAdmission.CommitAsync(cancellationToken);
+                            }
                         }
                         finally
                         {
-                            singleActiveGate.Dispose();
                             // 一旦 Admit 已将旧会话从 SessionRegistry 摘除，无论后续二次鉴权失败、异常还是握手取消，
                             // 都必须保证向旧会话下发挤线通知并触发关闭，杜绝脱离注册表监管的幽灵连接常驻。
                             if (kickedSession is { } kickedToClose)
                             {
                                 NotifyAndCloseKickedSession(kickedToClose, kickNoticeErrorCode, kickNoticeMessage, kickCloseCode);
                             }
-                        }
-                        // 入表后复核一次会话令牌：封堵 HTTP 升级后、Hello 准入登记前并发登出/改密吊销会话的时间窗。
-                        if (!string.IsNullOrWhiteSpace(wsSessionToken)
-                            && accounts is not null
-                            && await accounts.ValidateSessionAsync(wsSessionToken, cancellationToken) is null)
-                        {
-                            session.RequestClose(1008, "会话已吊销，请重新登录。");
-                            return;
                         }
                         // 准入与会话复核全部通过后再消费一次性挤线通知，防止准入被拒或会话失效吞掉待展示列表。
                         var pendingEvicted = singleActive?.TakePendingNotices(session.PlayerId) ?? [];
@@ -1125,9 +1104,8 @@ public static class WebSocketEndpoint
                             continue;
                         }
                         // 优先插队落位队首、常规入队落位队尾：回执 Id 与剩余轮次必须取自同一目标实例。
-                        var enqueuedAction = action.Priority
-                            ? actionResult.Snapshot.State.Actions.FirstOrDefault()
-                            : actionResult.Snapshot.State.Actions.LastOrDefault();
+                        var queue = action.Yuanshen ? actionResult.Snapshot.State.World.Yuanshen?.Actions : actionResult.Snapshot.State.Actions;
+                        var enqueuedAction = action.Priority ? queue?.FirstOrDefault() : queue?.LastOrDefault();
                         var actionResponse = actionResult.Success
                             ? new ActionIntentResponse(
                                 action.RequestId,

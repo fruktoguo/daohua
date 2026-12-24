@@ -430,6 +430,14 @@ export function shallowEqualTriggerMap(left: TriggerMapValue | undefined, right:
   return true
 }
 
+function normalizeWorld(world: WorldState, prev?: WorldState): WorldState {
+  const unit = world.yuanshen
+  if (!unit) return world
+  return { ...world, yuanshen: { ...unit,
+    combat: normalizeCombat(unit.combat, prev?.yuanshen?.combat)!,
+  } }
+}
+
 /**
  * 归一化战斗装配对象（补齐至 5 个技能槽，并保证已学技能列表完整；
  * learnedAbilityIds 缺失时从已装配技能槽反推。消耗品槽位收敛于 queue.autoUseSlots，不在此归一化。）
@@ -842,7 +850,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextServerTimeMs = snapshot.serverTimeUnixMilliseconds ?? snapshot.serverTimeUnixSeconds * 1000
     const nextQueueServerTimeMs = snapshot.queueServerTimeUnixMilliseconds ?? nextServerTimeMs
     const queueLagMs = Math.max(0, nextServerTimeMs - nextQueueServerTimeMs)
-    const rawWorld = snapshot.world ?? initial.world!
+    const rawWorld = normalizeWorld(snapshot.world ?? initial.world!)
     rawCatalogCache.world = rawWorld
     set({
       playerId: snapshot.playerId,
@@ -931,8 +939,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       : state.lastQueueSyncPerformanceTime
     let nextWorld = state.world
     if (patch.world && patch.world !== state.world) {
-      rawCatalogCache.world = patch.world
-      nextWorld = localizeWorldState(patch.world, getT())
+      rawCatalogCache.world = normalizeWorld(patch.world, state.world)
+      nextWorld = localizeWorldState(rawCatalogCache.world, getT())
     }
     set({
       playerId: patch.playerId || state.playerId,

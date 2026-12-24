@@ -24,7 +24,7 @@ internal static class CombatActionRules
         var loadout = action.Expedition switch
         {
             { Phase: CombatExpeditionPhase.Duel } => normal.DuelPreset ?? normal,
-            { Phase: CombatExpeditionPhase.Combat } wave when normal.BossPreset is not null
+            { Phase: CombatExpeditionPhase.Combat, PoJing: null } wave when normal.BossPreset is not null
                 && EncounterWaveSelector.IsBossRound(ResolveEncounter(catalog, wave.EncounterId), wave.WaveNumber) => normal.BossPreset,
             _ => normal
         };
@@ -65,6 +65,8 @@ internal static class CombatActionRules
                 3,
                 PartyWipeRule.Defeat));
         }
+        if (encounterId == PoJingTrial.EncounterId)
+            return new CombatEncounterDefinition(encounterId, "破境", 1, 1, 1, 1, 1, 0, [], [], [], 1, 1, PartyWipeRule.Defeat);
         if (JindanTribulationRules.IsTribulationEncounterId(encounterId))
         {
             var pathId = encounterId["tribulation.".Length..];
@@ -514,6 +516,7 @@ internal static class CombatActionRules
         // 触发器读文档或会话顶替时统一导出，标量部分与 CaptureCombatState 逐位一致。
         var updatedBattle = expedition with
         {
+            PoJing = battleState.PoJing,
             BattleElapsedSeconds = battleState.ElapsedSeconds,
             PlayerHitpoints = battleState.Player.Hitpoints,
             PlayerManapoints = battleState.Player.Manapoints,
@@ -630,6 +633,9 @@ internal static class CombatActionRules
         FlushDownedEvents(player, action.Id, definition.Id, from, actionElapsedBeforeCombat, battleFrom,
             selfIndex, spec, waveEnemies, gameData, downedEvents, ref downedCursor, double.MaxValue,
             ref waveNames, ref events);
+        if (expedition.PoJing?.Stage == PoJingTrial.SuiDan && updatedBattle.PoJing?.Stage == PoJingTrial.JieYing)
+            AddCombatEventAt(ref events, from.AddSecondsExact(actionElapsedBeforeCombat + updatedBattle.PoJing.StageStart - battleFrom),
+                "pojing.jieying", "金丹已碎，开始结婴！", definition.Id);
         if (combatResult.Outcome == CombatOutcome.Running) return;
         var soloConversionCarry = spec is null ? AttackConversionRules.ConversionCarry(carriedBuffs) : null;
         var isDungeon = TryGetDungeon(updatedBattle, gameData, out var dungeon);
@@ -637,6 +643,40 @@ internal static class CombatActionRules
         var dungeonDifficulty = isDungeon ? DungeonDifficultyRules.Clamp(spec?.Difficulty ?? action.Intent.Difficulty) : 0;
         var finishAtUnix = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds).ToUnixTimeMilliseconds() / 1000d;
         // 战斗终局：会话随终局文档替换自然失效，提前释放避免下一波误命中守卫。
+        if (updatedBattle.PoJing is not null)
+        {
+            var won = combatResult.Outcome == CombatOutcome.PlayerWon;
+            if (won)
+            {
+                var level = player.Progression.RealmLevel++;
+                player.Progression.Experience = 0;
+                player.RecordStats(action.Id, finishAtUnix, new PlayerStatsDelta
+                    { LevelUp = new PlayerReportLevelUp("realm", "", level, level + 1) });
+                ActionExecutionRules.ApplyResourceAttributes(player, gameData);
+                if (player.Progression.RealmLevel == YuanshenRules.HuashenLevel)
+                {
+                    YuanshenRules.Ascend(player.World, player.Resources);
+                    player.MarkDirty(PlayerSectionKind.World);
+                }
+                completedActions++;
+                completedRepeats++;
+            }
+            else
+            {
+                player.Progression.TotalDefeats++;
+                if (player.Resources.Hitpoints <= 0)
+                {
+                    player.Resources.Hitpoints = 1;
+                    player.RecordStats(action.Id, finishAtUnix, new PlayerStatsDelta { Deaths = 1 });
+                }
+            }
+            player.MarkDirty(PlayerSectionKind.Progression);
+            AddCombatEvent(ref events, from, target, remainingSeconds, won ? "pojing.success" : "pojing.failed",
+                won ? "破境成功，境界晋升！" : "破境失败，已耗修为不退。", definition.Id);
+            action.RemainingRepeats = 0;
+            player.FinishActionRound(action.Id, loopable: false, finishAtUnix);
+            return;
+        }
         if (combatResult.Outcome != CombatOutcome.PlayerWon)
         {
             // 团灭即败（defeat 分支 / 秘境全员团灭 / 金丹渡劫失败）：计入生平败走。
@@ -1126,7 +1166,9 @@ internal static class CombatActionRules
             ? restoreSpec.Members.Max(m => m.RealmLevel)
             : player.Progression.RealmLevel;
         CombatantTemplate[] templates;
-        if (isTribulation)
+        if (expedition.PoJing is { } restored)
+            templates = [PoJingCombat.Template(restored, ResolveSoloWaveSkills(player, gameData, expedition.PlayerWaveAbilities, selfSnapshot.Traits.Ids))];
+        else if (isTribulation)
         {
             var (cloudTemplate, trial) = JindanTribulationRules.BuildCloudTemplate(
                 tribPathId, expedition.WaveNumber, expedition.TribulationRealmLevel ?? player.Progression.RealmLevel, gameData);
@@ -1146,8 +1188,8 @@ internal static class CombatActionRules
                 return new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(scaledStats, challenge), monster.Skills, monster.Id, monster.Rank);
             }).ToArray();
         }
-        var respawnSeconds = isTribulation ? 0 : isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
-        var wipeEndsBattle = isDungeon || isTribulation;
+        var respawnSeconds = isTribulation || expedition.PoJing is not null ? 0 : isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
+        var wipeEndsBattle = isDungeon || isTribulation || expedition.PoJing is not null;
         CombatEncounterState battleState;
         if (action.Participation?.Spec is { } spec)
         {
@@ -1197,7 +1239,7 @@ internal static class CombatActionRules
         {
             // 玩家方技能槽与怪物同构：装配功法折叠为通用技能槽进入同一条动作时间线。
             var playerTemplate = new CombatantTemplate(
-                PlayerAttributeResolver.ResolveForCombat(player, gameData, selfSnapshot.Traits).ToCombatant(player.Progression.CombatExperience),
+                expedition.PoJing?.OpeningStats ?? PlayerAttributeResolver.ResolveForCombat(player, gameData, selfSnapshot.Traits).ToCombatant(player.Progression.CombatExperience),
                 ResolveSoloWaveSkills(player, gameData, expedition.PlayerWaveAbilities, selfSnapshot.Traits.Ids));
             battleState = CombatEncounterState.Restore(
                 encounter.Id,
@@ -1228,6 +1270,8 @@ internal static class CombatActionRules
             if (unit.FabaoItemId.Length > 0 && unit.FabaoMana > unit.MaxFabaoMana)
                 throw new DomainException(DomainErrorCode.InvariantViolation, "战斗快照法宝灵力超过装配容量。");
         }
+        if (expedition.PoJing is { } saved)
+            PoJingCombat.Attach(battleState, saved, gameData, restoring: true);
         AttachCombatStats(player, action, battleState, action.Participation?.Spec, gameData);
         return battleState;
     }
@@ -1256,7 +1300,7 @@ internal static class CombatActionRules
                 spec?.Members[i].DisplayName ?? (i == selfIndex ? player.DisplayName : ""));
         foreach (var enemy in battle.Enemies)
             if (enemy.DefinitionId is { } definitionId)
-                book.Register($"monster:{definitionId}", ResolveMonsterDisplayName(definitionId, gameData));
+                book.Register($"monster:{definitionId}", enemy.Name ?? ResolveMonsterDisplayName(definitionId, gameData));
     }
 
     /// <summary>
@@ -1414,7 +1458,7 @@ internal static class CombatActionRules
         }
 
         using var waveLoadout = action.FrozenLoadout is { } normal
-            ? CombatLoadouts.Enter(player, !isDungeon && !isTribulation && EncounterWaveSelector.IsBossRound(encounter, completedSearch.WaveNumber)
+            ? CombatLoadouts.Enter(player, completedSearch.PoJing is null && !isDungeon && !isTribulation && EncounterWaveSelector.IsBossRound(encounter, completedSearch.WaveNumber)
                 ? normal.BossPreset ?? normal : normal, gameData)
             : null;
         IReadOnlyList<CombatMonsterDefinition> wave = [];
@@ -1422,7 +1466,20 @@ internal static class CombatActionRules
         CombatantTemplate[] enemyTemplates;
         string waveNames;
         var soloStats = spec is null ? player.ResolveAttributes(gameData).ToCombatant(player.Progression.CombatExperience) : null;
-        if (isTribulation)
+        if (completedSearch.PoJing is { } opening)
+        {
+            var trial = opening with
+            {
+                OpeningStats = soloStats!,
+                DanMaxHp = opening.Stage == PoJingTrial.XinMo ? 0
+                    : soloStats!.MaxHitpoints + FabaoRules.MaxJindanMana(player, soloStats.MaxManapoints)
+            };
+            completedSearch = completedSearch with { PoJing = trial };
+            enemyTemplates = [PoJingCombat.Template(trial,
+                ResolveSoloWaveSkills(player, gameData, null, soloStats!.Traits ?? []))];
+            waveNames = trial.EnemyName;
+        }
+        else if (isTribulation)
         {
             var (cloudTemplate, trial) = JindanTribulationRules.BuildCloudTemplate(
                 tribPathId, completedSearch.WaveNumber, completedSearch.TribulationRealmLevel ?? player.Progression.RealmLevel, gameData);
@@ -1458,8 +1515,8 @@ internal static class CombatActionRules
             }).ToArray();
             waveNames = string.Join("、", wave.Select(monster => monster.Name));
         }
-        var respawnSeconds = isTribulation ? 0 : isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
-        var wipeEndsBattle = isDungeon || isTribulation;
+        var respawnSeconds = isTribulation || completedSearch.PoJing is not null ? 0 : isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
+        var wipeEndsBattle = isDungeon || isTribulation || completedSearch.PoJing is not null;
         CombatEncounterState battle;
         double? preEntryHp = null;
         double? preEntryMp = null;
@@ -1669,6 +1726,8 @@ internal static class CombatActionRules
             CombatSustainedItemSystem.Apply(execution, player, gameData, assetBalances, battle,
                 action.Id, definition.Id, entryAt, ref deltas, ref events);
         }
+        if (completedSearch.PoJing is { } start)
+            PoJingCombat.Attach(battle, start, gameData, restoring: false);
         // 此时携带 Buff、实际资源和持续槽都已落地；正式遭遇在零秒反应前消费最后一次人数对账。
         session?.EnterBattleResources(battle);
         if (participation is not null) participation.BeginBattle(battle, entryAt);
@@ -1705,7 +1764,7 @@ internal static class CombatActionRules
         }
         player.RecordStats(action.Id, atUnix, new PlayerStatsDelta { Encounters = 1 });
         AddCombatEventAt(ref events, entryAt, "combat.started",
-            isTribulation
+            completedSearch.PoJing is not null ? $"破境开始：{waveNames}。" : isTribulation
                 ? $"第 {completedSearch.WaveNumber}/{JindanTribulationRules.TotalWaves} 重天劫降临：{waveNames}！"
                 : isDungeon
                     ? $"追忆第 {completedSearch.WaveNumber}/{dungeon.TotalWaves} 波：遭遇 {waveNames}。"
@@ -2273,12 +2332,8 @@ internal static class CombatActionRules
         var levelAfter = AbilityExpCurve.LevelFor(nextExp);
         if (levelAfter > levelBefore)
         {
-            for (var i = 0; i < player.Loadout.AbilitySlots.Count; i++)
-            {
-                var slot = player.Loadout.AbilitySlots[i];
-                if (slot.AbilityId == abilityIdValue && slot.Level < levelAfter)
-                    player.Loadout.AbilitySlots[i] = new PlayerAbilitySlot(slot.AbilityId, levelAfter);
-            }
+            player.Loadout.RefreshAbilityLevel(abilityIdValue, levelAfter);
+            player.Loadout.YuanshenGrowthPeer?.RefreshAbilityLevel(abilityIdValue, levelAfter);
         }
         player.RecordStats(actionId, atUnixSeconds, new PlayerStatsDelta
         {
@@ -2320,6 +2375,7 @@ internal static class CombatActionRules
     /// <summary>把内存中的战斗遭遇状态导出为可持久化的远征文档快照（含玩家、盟友与敌人完整快照）。</summary>
     internal static CombatExpeditionState CaptureCombatState(CombatEncounterState battle, CombatExpeditionState template) => template with
     {
+        PoJing = battle.PoJing,
         BattleElapsedSeconds = battle.ElapsedSeconds,
         PlayerHitpoints = battle.Player.Hitpoints,
         PlayerManapoints = battle.Player.Manapoints,
@@ -2335,7 +2391,8 @@ internal static class CombatActionRules
         // 行动参与会话：全部非本机盟友的完整战斗快照随相位持久化（崩溃恢复后序列不漂移）。
         SelfIndex = battle.SelfIndex,
         Allies = battle.MemberCount > 1 ? CarryAllies(battle) : null,
-        Enemies = battle.Enemies.Select(enemy => new ExpeditionEnemyState(
+        // 心魔召唤物已随所属单位快照保存，不得再作为独立敌人入列。
+        Enemies = (battle.PoJing is null ? battle.Enemies : battle.Enemies.Take(1)).Select(enemy => new ExpeditionEnemyState(
             enemy.DefinitionId ?? enemy.Id,
             CombatEncounterState.Snapshot(enemy),
             PendingActionText(enemy),

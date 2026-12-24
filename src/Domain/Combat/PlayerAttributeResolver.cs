@@ -192,7 +192,7 @@ public static class PlayerAttributeResolver
             state.Progression.HeavenGateEntered ? state.Progression.HeavenGateConfirmed ?? LinggenValues.Empty : LinggenValues.Empty,
             state.Progression.GenjiPoints,
             state.Progression.JindanActivePathId,
-            JindanRules.ResolveActiveGrade(state.Progression.JindanActivePathId, state.Progression.JindanPathGrades));
+            JindanRules.ResolveActiveGrade(state.Progression.JindanActivePathId, state.Progression.JindanPathGrades), state.World.IsYuanshen);
 
     /// <summary>从在线玩家聚合解析属性面板（含装备强化、Buff 与六维加成）。
     /// 带「属性输入修订号」缓存：同配表实例且全部输入源版本号未变时直接复用上轮结果；
@@ -213,7 +213,7 @@ public static class PlayerAttributeResolver
             player.Progression.HeavenGate.EffectiveValues,
             player.Progression.Genji.Points,
             player.Progression.Jindan.ActivePathId,
-            player.Progression.Jindan.ActiveGrade);
+            player.Progression.Jindan.ActiveGrade, player.World.IsYuanshen);
         if (catalog.BaseAttributes is not null)
             player.StoreCachedAttributes(catalog, resolved);
         return resolved;
@@ -229,7 +229,7 @@ public static class PlayerAttributeResolver
             progression.HeavenGate.EffectiveValues,
             progression.Genji.Points,
             progression.Jindan.ActivePathId,
-            progression.Jindan.ActiveGrade);
+            progression.Jindan.ActiveGrade, world.IsYuanshen);
 
     /// <summary>仅提取当前已装配特质（最多 4 个）的等级映射，避免每次缓存失效都复制整张已解锁特质字典。</summary>
     private static Dictionary<string, int>? ExtractEquippedTraitLevels(
@@ -256,7 +256,7 @@ public static class PlayerAttributeResolver
             player.World.EffectiveNodeBuildingEffects, traits.Ids, traits.Levels, player.Progression.HeavenGate.EffectiveValues,
             player.Progression.Genji.Points,
             player.Progression.Jindan.ActivePathId,
-            player.Progression.Jindan.ActiveGrade);
+            player.Progression.Jindan.ActiveGrade, player.World.IsYuanshen);
 
     /// <summary>只读快照没有执行作用域，需按本轮定格的装备、内功和道途计算；成长与增益仍取实时值。</summary>
     public static PlayerAttributes ResolveForCombat(PlayerAggregateState state,
@@ -285,7 +285,7 @@ public static class PlayerAttributeResolver
             state.Progression.HeavenGateEntered ? state.Progression.HeavenGateConfirmed ?? LinggenValues.Empty : LinggenValues.Empty,
             state.Progression.GenjiPoints,
             state.Progression.JindanActivePathId,
-            JindanRules.ResolveActiveGrade(state.Progression.JindanActivePathId, state.Progression.JindanPathGrades));
+            JindanRules.ResolveActiveGrade(state.Progression.JindanActivePathId, state.Progression.JindanPathGrades), state.World.IsYuanshen);
     }
 
     /// <summary>同一组直接分段的属性输入修订号，允许状态所有者复用已解析面板。</summary>
@@ -302,7 +302,7 @@ public static class PlayerAttributeResolver
         PlayerCombatStateDocument combat, GameDataCatalog catalog, Domain.World.BuildingEffectSet? nodeBuildingEffects = null,
         IReadOnlyList<string>? traitIds = null, IReadOnlyDictionary<string, int>? traitLevels = null,
         LinggenValues linggen = default, int genjiPoints = 0,
-        string? jindanActivePathId = null, int jindanActiveGrade = 0)
+        string? jindanActivePathId = null, int jindanActiveGrade = 0, bool isYuanshen = false)
     {
         var traits = traitIds is { Count: > 0 } ? traitIds.ToArray() : null;
         var equipmentPassives = CombatEquipmentRules.ResolveFlags(equipment);
@@ -583,9 +583,10 @@ public static class PlayerAttributeResolver
         // 普攻基准读条恒为 1.0s：速度点数由引擎在出手边界按 NonLinear 双除数结算，不在此预折。
         const double interval = 1;
         // 玩家境界基础双抗在锚点缩放、插值后翻倍；不修改原始锚点或怪物期望属性。
-        var capScale = CombatTraitRules.ResourceCapScale(traits);
-        return new(Stat("maxHitpoints", a.Hp) * capScale, Stat("maxManapoints", a.Mp) * capScale, physical,
-            spell, Stat("physicalArmor", a.Armor * 2), Stat("spellResistance", a.Mr * 2),
+        var scale = isYuanshen ? 0.5 : 1;
+        var capScale = CombatTraitRules.ResourceCapScale(traits) * scale;
+        return new(Stat("maxHitpoints", a.Hp) * capScale, Stat("maxManapoints", a.Mp) * capScale, physical * scale,
+            spell * scale, Stat("physicalArmor", a.Armor * 2) * scale, Stat("spellResistance", a.Mr * 2) * scale,
             Stat("accuracy", a.Acc), Stat("evasion", a.Eva), Stat("criticalChance", a.Crit),
             Stat("criticalAvoidance", a.Cavoid), Stat("break", a.BreakPt), Stat("parry", a.Parry),
             hpRegen, mpRegen, interval, Math.Max(0, P("damageAbsorptionPoints")),

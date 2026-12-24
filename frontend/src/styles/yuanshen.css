@@ -1,0 +1,9 @@
+.qc-controls .yuanshen-open { padding: 4px; white-space: nowrap; font-size: var(--text-xs); }
+.yuanshen-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; margin-block: 6px; }
+.yuanshen-row h2 { margin: 0; font-size: var(--font-size-header); }
+.yuanshen-row .party-select, .yuanshen-row input[type=search] { min-width: 0; max-width: 100%; flex: 1 1 130px; }
+.yuanshen-row .queue-actions { margin-left: auto; }
+.yuanshen-row progress { min-width: 60px; flex: 1 1 80px; accent-color: var(--gold-bright); }
+.yuanshen-queue { border-block: 1px solid var(--gold-faint); margin-block: 8px; }
+.yuanshen-panel .action-group-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 6px; }
+.yuanshen-panel .abilities-view-panel { height: auto; }

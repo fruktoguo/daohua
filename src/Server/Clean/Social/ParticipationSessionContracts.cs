@@ -56,7 +56,7 @@ public sealed record ParticipationSessionEconomyCommit(
 public sealed record ParticipationOpeningMember(
     Guid PlayerId, Guid PreparationGeneration, bool AssistMode, long StateVersion,
     IReadOnlyList<ParticipationInboxReceipt> Pending, IReadOnlyList<AssetBalanceRecord> EquipmentBalances,
-    PlayerLoadoutPresetApplication? Loadout);
+    PlayerLoadoutPresetApplication? Loadout, bool BringYuanshen = false);
 
 /// <summary>候选开场证据，不属于公开的冻结战斗规格。</summary>
 public sealed record ParticipationSessionOpening(PartyRecord Party, Guid OwnerInstanceId,

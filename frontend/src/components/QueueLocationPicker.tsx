@@ -185,6 +185,7 @@ const DualColumnLocationMenu = memo(function DualColumnLocationMenu({
 })
 
 export interface QueueLocationPickerProps {
+  yuanshen?: boolean
   /** 队列条目 */
   entry: QueueEntry
   /** 行动定义（用于按白/黑名单过滤可执行地点） */
@@ -209,13 +210,14 @@ export interface QueueLocationPickerProps {
 export const QueueLocationPicker = memo(function QueueLocationPicker({
   entry,
   action,
+  yuanshen = false,
   fallbackDungeonNodeId = null,
   disabled = false,
   onSelectNode,
 }: QueueLocationPickerProps): React.JSX.Element {
   const t = useT()
-  const worldNodeId = useGameStore(state => state.world.nodeId)
-  const worldLocationName = useGameStore(state => state.world.locationName)
+  const worldNodeId = useGameStore(state => (yuanshen ? state.world.yuanshen!.world : state.world).nodeId)
+  const worldLocationName = useGameStore(state => (yuanshen ? state.world.yuanshen!.world : state.world).locationName)
   const maps = useGameStore(state => state.maps)
   // 隐藏节点神识门槛按含根基加成的有效神识判定（与服务端 WithGenjiBonus 同口径）
   const consciousnessLevel = useGameStore(state => resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0))

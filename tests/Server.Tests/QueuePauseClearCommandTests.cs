@@ -16,6 +16,82 @@ namespace Server.Tests;
 /// </summary>
 public sealed class QueuePauseClearCommandTests
 {
+    [Fact]
+    public async Task Yuanshen_TravelsWithoutMovingBody_AndCannotReplaceBodyGear()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var start = DateTimeOffset.UnixEpoch.AddDays(20000);
+        var clock = new TestSimulationClock(start);
+        var id = Guid.NewGuid();
+        await using var runtime = EcsRuntimeFactory.Create(new TrackingFlushRepository(id, start), new EmptyAssets(),
+            new NoopEconomy(), data, simulationClock: clock, startAt: start);
+        await runtime.LoadAsync(id);
+        await runtime.MutateOwnedAsync(id, p =>
+        {
+            p.Progression.RealmLevel = 67;
+            p.TravelTo("node.yunxi-village");
+            p.Touch(PlayerSectionKind.Progression);
+        });
+        var move = await runtime.ExecuteAsync(id, "world.travel", JsonSerializer.SerializeToElement(
+            new { yuanshen = true, targetNodeId = "node.shuyu-brook" }), 0, Guid.NewGuid());
+        Assert.True(move.Success, move.Message);
+        Assert.Empty(move.Snapshot.State.Actions);
+        Assert.NotNull(Assert.Single(move.Snapshot.State.World.Yuanshen!.Actions).Travel);
+        clock.Advance(TimeSpan.FromHours(1));
+        var result = await runtime.ExecuteAsync(id, "queue.configure", JsonSerializer.SerializeToElement(
+            new { yuanshen = true, paused = true }), 0, Guid.NewGuid());
+        Assert.True(result.Success, result.Message);
+        Assert.Equal("node.yunxi-village", result.Snapshot.State.World.NodeId);
+        Assert.Equal("node.shuyu-brook", result.Snapshot.State.World.Yuanshen!.World.NodeId);
+        Assert.False(result.Snapshot.State.Settings.QueuePaused);
+        Assert.True(result.Snapshot.State.World.Yuanshen.QueuePaused);
+        Assert.False(YuanshenRules.CanJoin(result.Snapshot.State));
+        var invalid = await runtime.ExecuteAsync(id, "loadout.replace", JsonSerializer.SerializeToElement(
+            new { yuanshen = true, equipment = new[] { new { itemId = "equipment.qingfeng-sword", enhancementLevel = 0 } },
+                abilitySlots = Array.Empty<object>() }), 0, Guid.NewGuid());
+        Assert.False(invalid.Success);
+        Assert.Empty(runtime.TryGetLoaded(id)!.State.Loadout.Equipment);
+    }
+
+    [Fact]
+    public async Task Breakthrough_StartsOnePaidGate_LocksLoadout_AndKeepsFeeOnClear()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var start = DateTimeOffset.UnixEpoch.AddDays(20000);
+        var clock = new TestSimulationClock(start);
+        var id = Guid.NewGuid();
+        await using var runtime = EcsRuntimeFactory.Create(new TrackingFlushRepository(id, start), new EmptyAssets(),
+            new NoopEconomy(), catalog, simulationClock: clock, startAt: start);
+        await runtime.LoadAsync(id);
+        var roots = new LinggenValues(100, 100, 100, 100, 100);
+        var cap = HeavenGateRules.ResolveExpCapWithLinggen(54, roots, true, catalog.RealmProgression!);
+        await runtime.MutateOwnedAsync(id, p =>
+        {
+            p.Progression.RealmLevel = 54;
+            p.Progression.HeavenGate.Apply(roots, roots, true, 0);
+            p.Progression.Experience = cap;
+            p.RecordJindanTribulationClear(JindanRules.PathTianzhu, 5);
+            p.SelectJindanPath(JindanRules.PathTianzhu);
+            p.Touch(PlayerSectionKind.Progression);
+        });
+        clock.Advance(TimeSpan.FromSeconds(3));
+        var payload = JsonSerializer.SerializeToElement(new { });
+        var request = Guid.NewGuid();
+        var opened = await runtime.ExecuteAsync(id, "progression.breakthrough", payload, 0, request);
+        Assert.True(opened.Success, opened.Message);
+        Assert.Equal(cap / 2, opened.Snapshot.State.Progression.Experience);
+        Assert.Equal(clock.UtcNow, opened.Snapshot.State.LastSimulatedAt);
+        Assert.Equal("suidan", Assert.Single(opened.Snapshot.State.Actions).Expedition!.PoJing!.Stage);
+        var replay = await runtime.ExecuteAsync(id, "progression.breakthrough", payload, 0, request);
+        Assert.True(replay.Success, replay.Message);
+        var blocked = await runtime.ExecuteAsync(id, "loadout.replace", payload, 0, Guid.NewGuid());
+        Assert.Equal("CONFLICT", blocked.Code);
+        var clear = await runtime.ExecuteAsync(id, "queue.clear", payload, 0, Guid.NewGuid());
+        Assert.True(clear.Success, clear.Message);
+        Assert.Empty(clear.Snapshot.State.Actions);
+        Assert.Equal(cap / 2, clear.Snapshot.State.Progression.Experience);
+    }
+
     /// <summary>
     /// queue.configure 携带 paused 布尔键即合法：同值翻转落进快照 settings，
     /// 非布尔或三键全缺一律 INVALID_PAYLOAD。

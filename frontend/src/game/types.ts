@@ -678,6 +678,15 @@ export interface CombatRecentEvent {
  * 远征探索与战斗实时进度结构
  */
 export interface ExpeditionProgress {
+  poJing?: {
+    stage: 'suidan' | 'jieying' | 'xinmo'
+    progress: number
+    danMaxHp: number
+    stageSeconds: number
+    windowSeconds: number
+    threshold: number
+    enemyName: string
+  }
   playerFabao?: FabaoState
   playerSummons?: ExpeditionSummon[]
   /** 阶段：行进(travel)、初次搜寻(initial-search)、搜寻(search)、战斗中(combat)等 */
@@ -2589,6 +2598,14 @@ export interface LingtianPoolView {
  * 玩家当前所在的世界位置与周边环境状态
  */
 export interface WorldState {
+  yuanshen?: {
+    world: WorldState
+    combatResources: CombatResourceState
+    combatAttributes: CombatAttributes
+    combat: CombatLoadout
+    queue: QueueState
+    buffs: Buff[]
+  }
   /** 当前所在地图 ID */
   mapId: string
   /** 当前所在节点 ID（行进在边上时为 null，与 edgeId 互斥） */

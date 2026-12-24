@@ -174,7 +174,7 @@ export const commonZh = {
       },
       cmdSuccess: {
         abilityLearn: '功法参悟完毕。',
-        breakthrough: '突破成功，境界晋升。',
+        breakthrough: '已开始突破。',
         buildingBuild: '建造已发起。',
         buildingContribute: '材料已提交。',
         buildingUpgrade: '升级已发起。',

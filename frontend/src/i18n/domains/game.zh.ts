@@ -325,6 +325,7 @@ export const gameZh = {
       'dungeon.cangwu-tianshu-ruin': { name: '追忆·苍梧天枢', description: '封存于苍梧玄墟天枢灵台的太古宗门星阵旧忆，石傀灵隼与雷傀镇山兽列阵十重，镇墟玄傀静立星枢尽头静候问道之人。' },
       // 三阶筑基采集/精炼/锻造与五图讨伐（TASK-20261202-03）
       'combat.sweep-cangwu-ruins': { name: '讨伐 苍梧玄墟', description: '北越剑冢沉潭踏入苍梧玄墟——古阶石傀、玄矿镇兽、断霄雷傀与天枢玄傀，直面筑基后期试炼。' },
+      'action.combat.pojing': { name: '破境', description: '碎丹结婴，斩心魔化神。' },
       'combat.jindan-tribulation': { name: '金丹天劫', description: '引动九重天劫淬炼道果，破劫方成无上金丹。' },
       'craft.refine-hanxuan-iron': { name: '寒玄铁精', description: '' },
       'craft.refine-qingming-wood-crystal': { name: '青冥木晶', description: '' },

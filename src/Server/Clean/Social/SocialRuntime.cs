@@ -358,7 +358,7 @@ public sealed class SocialRuntime
                             DungeonEnergyRules.MaxEnergy,
                             presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds,
                             member.PlayerId == playerId && member.PreparationGeneration != Guid.Empty
-                                ? member.PreparationGeneration.ToString("D") : null);
+                                ? member.PreparationGeneration.ToString("D") : null, member.BringYuanshen);
                     })],
                     party.OpenSlots,
                     snapshot.PartySession is { } session
@@ -554,7 +554,7 @@ public sealed class SocialRuntime
                 memberDtos.Add(new PartyLobbyMemberDto(
                     member.PlayerId.ToString("D"), member.DisplayName,
                     online, value.Total, value.ToDto(),
-                    presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds));
+                    presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds, member.BringYuanshen));
             }
             if (minMemberValuation < minValuation) continue;
             entries.Add(new PartyLobbyEntryDto(
@@ -866,7 +866,7 @@ public sealed class SocialRuntime
                 var party = await _repository.GetPartyAsync(partyId, cancellationToken);
                 if (party is null) return new SocialOutcome(SocialFailure.NotInParty);
                 if (party.LeaderId != playerId) return new SocialOutcome(SocialFailure.NotLeader);
-                if (party.Members.Count >= party.OpenSlots) return new SocialOutcome(SocialFailure.PartyFull);
+                if (party.OccupiedSlots >= party.OpenSlots) return new SocialOutcome(SocialFailure.PartyFull);
                 if (await _repository.GetPartyIdAsync(targetId.Value, cancellationToken) is not null)
                     return new SocialOutcome(SocialFailure.TargetAlreadyInParty);
                 await _repository.UpsertPartyInvitationAsync(partyId, targetId.Value, playerId, now, cancellationToken);
@@ -1023,7 +1023,7 @@ public sealed class SocialRuntime
                 PartyRecord? best = null;
                 foreach (var candidate in candidates)
                 {
-                    if (candidate.Members.Count >= candidate.OpenSlots) continue;
+                    if (candidate.OccupiedSlots >= candidate.OpenSlots) continue;
                     if (candidate.Profile.MinValuation > myValuation) continue;
                     if (minValuation > 0)
                     {
@@ -1041,8 +1041,8 @@ public sealed class SocialRuntime
                         if (!meetsAll) continue;
                     }
                     if (best is null
-                        || candidate.Members.Count > best.Members.Count
-                        || (candidate.Members.Count == best.Members.Count && candidate.CreatedAt < best.CreatedAt))
+                        || candidate.OccupiedSlots > best.OccupiedSlots
+                        || (candidate.OccupiedSlots == best.OccupiedSlots && candidate.CreatedAt < best.CreatedAt))
                     {
                         best = candidate;
                     }
@@ -1116,18 +1116,27 @@ public sealed class SocialRuntime
                 if (member.PreparationGeneration != generation)
                     return new SocialOutcome(SocialFailure.InvalidPartyProfile, "队伍准备状态已变化，请重试。");
 
+                if (ready && !member.Ready && party!.Profile.ActivityKind == PartyActivityKinds.Dungeon
+                    && HasYuanshenDungeon(_players?.TryGetLoaded(playerId)?.State.World.Yuanshen))
+                    return new SocialOutcome(SocialFailure.InvalidPartyProfile, "请先取消元神的秘境行动。");
+
                 // 同代已经就绪时不再次查找配装；并发选中同代也只有第一次写入保留配置。
                 bool committed;
-                if (ready && !member.Ready && (action.PresetId is not null || action.BossPresetId is not null || action.DuelPresetId is not null))
+                if (ready && !member.Ready && (action.BringYuanshen || action.PresetId is not null || action.BossPresetId is not null || action.DuelPresetId is not null))
                 {
                     var profile = party!.Profile;
+                    if (action.BringYuanshen && party.OccupiedSlots >= party.OpenSlots)
+                        return new SocialOutcome(SocialFailure.PartyFull);
                     if (action.BossPresetId is not null && profile.ActivityKind is not (PartyActivityKinds.Any or PartyActivityKinds.Combat)
                         || action.DuelPresetId is not null && !profile.PvpEnabled)
                         return new SocialOutcome(SocialFailure.InvalidPartyProfile, "队伍目标已变化，请重新选择配装。");
                     using (await PartyOpeningPlayers.AcquirePartyOpeningPlayersAsync([playerId], cancellationToken))
                     {
                         var bundle = await _sections!.LoadAsync(playerId, cancellationToken);
-                        var presets = bundle is null ? null : DecodePartyMember(bundle).Loadout.Presets;
+                        var state = bundle is null ? null : DecodePartyMember(bundle);
+                        if (action.BringYuanshen && (state is null || !YuanshenRules.CanJoin(state)))
+                            return new SocialOutcome(SocialFailure.InvalidPartyProfile, "元神须空闲且与本体同地。");
+                        var presets = state?.Loadout.Presets;
                         bool TryFind(string? rawId, out PlayerLoadoutPresetConfig? config)
                         {
                             config = null;
@@ -1143,11 +1152,12 @@ public sealed class SocialRuntime
                         {
                             UseCurrent = normal is null, BossPreset = boss, DuelPreset = duel
                         };
-                        committed = await _repository.TrySetPartyMemberReadyAsync(playerId, partyId, generation, true, preset, cancellationToken);
+                        committed = await _repository.TrySetPartyMemberReadyAsync(playerId, partyId, generation, true,
+                            normal is null && boss is null && duel is null ? null : preset, action.BringYuanshen, cancellationToken);
                     }
                 }
                 else
-                    committed = await _repository.TrySetPartyMemberReadyAsync(playerId, partyId, generation, ready, null, cancellationToken);
+                    committed = await _repository.TrySetPartyMemberReadyAsync(playerId, partyId, generation, ready, null, false, cancellationToken);
                 if (!committed)
                     return new SocialOutcome(SocialFailure.InvalidPartyProfile, "队伍准备状态已变化，请重试。");
                 await ArbitratePartySessionAsync(partyId, ready ? "member-ready" : "member-unready", cancellationToken);
@@ -1165,7 +1175,7 @@ public sealed class SocialRuntime
                 // 开启槽位 2~5 且不得低于当前队员数（收窄不逐人，只收紧后续加入与开战判定）。
                 if (action.Party?.OpenSlots is not { } openSlots
                     || openSlots < MinOpenSlots || openSlots > MaxPartyMembers
-                    || openSlots < party.Members.Count)
+                    || openSlots < party.OccupiedSlots)
                     return new SocialOutcome(SocialFailure.InvalidPartyProfile);
                 if (!await _repository.TryUpdatePartyOpenSlotsAsync(partyId.Value, openSlots, now, cancellationToken))
                     return new SocialOutcome(SocialFailure.PartyNotFound);
@@ -2098,7 +2108,7 @@ public sealed class SocialRuntime
     /// </summary>
     private async ValueTask<string?> ResolveReadyTargetNodeAsync(PartyRecord party, CancellationToken cancellationToken)
     {
-        if (party.Members.Count < MinOpenSlots || party.Members.Count != party.OpenSlots) return null;
+        if (party.OccupiedSlots < MinOpenSlots || party.OccupiedSlots != party.OpenSlots) return null;
         if (party.Members.Any(member => !member.Ready)) return null;
         var nodeMap = await _repository.GetPlayerNodeMapAsync(
             [.. party.Members.Select(member => member.PlayerId)], cancellationToken);
@@ -2179,7 +2189,7 @@ public sealed class SocialRuntime
         await ReconcileResidentMembersAsync(cancellationToken);
         await NotifyAsync([.. party.Members.Select(member => member.PlayerId)]);
         _logger.LogInformation("组队讨伐会话 {SessionId} 开打：队伍 {PartyId}，遭遇 {EncounterId}，成员 {Count} 人。",
-            opened.SessionId, party.PartyId, opened.EncounterId, party.Members.Count);
+            opened.SessionId, party.PartyId, opened.EncounterId, party.OccupiedSlots);
     }
 
     /// <summary>按统一的玩家门顺序固定已加载成员；从有效耐久数据构造候选，不改变真实配装。</summary>
@@ -2261,7 +2271,9 @@ public sealed class SocialRuntime
             var member = party.Members[i];
             var captured = await CapturePartyOpeningMemberAsync(member, targetNode, party.Profile, cancellationToken);
             if (captured is not { } candidate) return null;
-            if (HasTribulationAction(candidate.Aggregate.Actions)) return null;
+            // 就绪后仍可能投递新行动，玩家门内按待结算投影再次复核，禁止两条队列冻结同一份体力。
+            if (HasTribulationAction(candidate.Aggregate.Actions)
+                || isDungeon && HasYuanshenDungeon(candidate.Aggregate.World.Yuanshen)) return null;
             candidates[i] = candidate;
             evidence[i] = candidate.Evidence;
         }
@@ -2292,15 +2304,41 @@ public sealed class SocialRuntime
             {
                 var snap = snapshots[i]!;
                 var tili = DungeonEnergyRules.Compute(snap.InitialTiliValue, snap.InitialTiliUpdatedAtUnixSeconds, startedAtUnix).Current;
-                var effectiveAssist = party.Members[i].AssistMode || tili < energyCost;
+                var effectiveAssist = party.Members[i].AssistMode || tili < energyCost * (party.Members[i].BringYuanshen ? 2 : 1);
                 if (!effectiveAssist) payingCount++;
-                snapshots[i] = snap with { AssistMode = effectiveAssist };
+                snapshots[i] = snap with { AssistMode = effectiveAssist, AutoAssist = effectiveAssist && !party.Members[i].AssistMode };
             }
             if (payingCount == 0)
             {
                 _logger.LogInformation("组队秘境开战跳过：队伍 {PartyId} 无体力充足的非助战成员（需 {Cost} 点体力）。", party.PartyId, energyCost);
                 return null;
             }
+        }
+
+        if (party.OccupiedSlots > party.Members.Count)
+        {
+            var roster = new List<ActionParticipantSnapshot>(party.OccupiedSlots);
+            for (var i = 0; i < candidates.Length; i++)
+            {
+                var snap = snapshots[i];
+                roster.Add(snap);
+                if (!party.Members[i].BringYuanshen) continue;
+                var candidate = candidates[i];
+                var owner = candidate.Aggregate.ExportState();
+                if (!YuanshenRules.CanJoin(owner)) return null;
+                ActionParticipantSnapshot FreezeYuanshen(PlayerAggregateState body) =>
+                    ActionParticipantSnapshot.FromState(YuanshenRules.Project(body), _gameData, startedAtUnix) with
+                    {
+                        IsYuanshen = true, DisplayName = snap.DisplayName + "·元神", AssistMode = snap.AssistMode,
+                        AutoAssist = snap.AutoAssist, ConsumableSlots = [], ConsumableTriggers = null, DuelPower = snap.DuelPower
+                    };
+                roster.Add(FreezeYuanshen(owner) with
+                {
+                    BossLoadout = candidate.Boss is null ? null : FreezeYuanshen(candidate.Boss.ExportState()),
+                    DuelLoadout = candidate.Duel is null ? null : FreezeYuanshen(candidate.Duel.ExportState())
+                });
+            }
+            snapshots = roster.ToArray();
         }
 
         // 封魔阵类节点削弱随开打定格冻结进会话规格（总纲 §9.4）：秘境独立于野外建筑，恒为 0。
@@ -2458,7 +2496,7 @@ public sealed class SocialRuntime
         return new PartyOpeningCandidate(aggregate, boss, duel,
             new ParticipationOpeningMember(member.PlayerId, member.PreparationGeneration, member.AssistMode, bundle.Head.StateVersion,
                 [.. pending.Select(item => new ParticipationInboxReceipt(item.SessionId, item.PlayerId, item.Sequence))],
-                [.. balancesRead.Values], loadout));
+                [.. balancesRead.Values], loadout, member.BringYuanshen));
     }
 
     /// <summary>
@@ -2491,6 +2529,9 @@ public sealed class SocialRuntime
             .WithGenjiBonus(state.Progression.GenjiPoints);
         return levels.Consciousness > worldNode.RequiredConsciousness;
     }
+
+    private bool HasYuanshenDungeon(YuanshenDocument? unit) => unit is not null && unit.Actions.Any(action =>
+        _gameData.Actions.TryGet(action.Intent.ActionId, out var definition) && definition.ExecutionKind == ActionExecutionKind.Dungeon);
 
     private bool HasTribulationAction(PlayerAggregateState state)
     {

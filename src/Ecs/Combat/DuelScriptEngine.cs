@@ -171,9 +171,8 @@ public static partial class DuelScriptEngine
         var sideBRuntimes = BuildSideConsumables(sideBCombatants, gameData, out var hasSideBConsumables);
         // 双槽逐边界录制，避免弃战时兑现尚未发生的供灵或回补。
         var stepByBoundary = arena || trackManaA || trackManaB || hasSideAConsumables || hasSideBConsumables;
-        DuelVisibleBuff[] buffsA = [], buffsB = [];
-        double lastScoreA = -1, lastScoreB = -1;
-        (int Index, double End) castA = default, castB = default;
+        var frames = arena ? Enumerable.Range(0, sideACombatants.Count + sideBCombatants.Count)
+            .Select(_ => (Buffs: Array.Empty<DuelVisibleBuff>(), Score: -1d, Cast: (0, 0d))).ToArray() : [];
 
         var events = new List<DuelScriptEvent>();
         var trackedSideAHp = InitHp(sideACombatants);
@@ -288,8 +287,12 @@ public static partial class DuelScriptEngine
         {
             EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
                 trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-            RecordUnit(encounter.SideA[0], ref buffsA, ref lastScoreA, ref castA, final);
-            RecordUnit(encounter.SideB[0], ref buffsB, ref lastScoreB, ref castB, final);
+            for (var i = 0; i < frames.Length; i++)
+            {
+                var unit = i < sideACombatants.Count ? encounter.SideA[i] : encounter.SideB[i - sideACombatants.Count];
+                ref var frame = ref frames[i];
+                RecordUnit(unit, ref frame.Buffs, ref frame.Score, ref frame.Cast, final);
+            }
         }
 
         void RecordUnit(CombatantState unit, ref DuelVisibleBuff[] previous, ref double lastScore, ref (int Index, double End) cast, bool final)
@@ -312,7 +315,8 @@ public static partial class DuelScriptEngine
             var side = unit.Side == initiatorCombatSide;
             events.Add(new DuelScriptEvent(encounter.ElapsedSeconds, side, side, 0, true, false, unit.Hitpoints,
                 AttackerManapointsAfter: unit.Manapoints, TargetManapointsAfter: unit.Manapoints,
-                AttackerShieldAfter: unit.Shield, TargetShieldAfter: unit.Shield)
+                AttackerShieldAfter: unit.Shield, TargetShieldAfter: unit.Shield,
+                AttackerUnitIndex: unit.SideIndex, TargetUnitIndex: unit.SideIndex)
                 {
                     JindanManaAfter = unit.JindanMana, FabaoManaAfter = unit.FabaoMana,
                     ArenaKind = "sync", IsResourceSync = true, EffectiveDamageAfter = score, TargetBuffsAfter = changed ? previous : null,
@@ -422,10 +426,17 @@ public static partial class DuelScriptEngine
 
     private static DuelConsumableRuntime? BuildConsumableRuntime(DuelCombatant combatant, GameDataCatalog? gameData)
     {
-        if (gameData is null || combatant.ConsumableSlots is not { Count: > 0 } slots) return null;
-        var runtime = new DuelConsumableRuntime { Triggers = combatant.ConsumableTriggers };
-        if (combatant.ItemBalances is not null)
-            foreach (var pair in combatant.ItemBalances)
+        return gameData is null || combatant.ConsumableSlots is not { Count: > 0 } slots ? null
+            : BuildConsumableRuntime(gameData, slots, combatant.ConsumableTriggers, combatant.ItemBalances);
+    }
+
+    internal static DuelConsumableRuntime? BuildConsumableRuntime(GameDataCatalog gameData,
+        IReadOnlyList<DuelConsumableSlotSnapshot> slots, IReadOnlyDictionary<string, JsonElement[]>? triggers,
+        IReadOnlyDictionary<string, double>? balances)
+    {
+        var runtime = new DuelConsumableRuntime { Triggers = triggers };
+        if (balances is not null)
+            foreach (var pair in balances)
                 runtime.Balances[pair.Key] = pair.Value;
 
         foreach (var slot in slots)
@@ -579,7 +590,7 @@ public static partial class DuelScriptEngine
     }
 
     /// <summary>扫描双方消耗品冷却、持续到期、战外 Buff 到期及剩余读条时间跨越时刻，返回下一个消耗品重检边界（秒）。</summary>
-    private static double NextConsumableWake(CombatEncounterState encounter,
+    internal static double NextConsumableWake(CombatEncounterState encounter,
         DuelConsumableRuntime?[] sideARuntimes, DuelConsumableRuntime?[] sideBRuntimes,
         IReadOnlyList<DuelCombatant> sideACombatants, IReadOnlyList<DuelCombatant> sideBCombatants)
     {
@@ -719,7 +730,8 @@ public static partial class DuelScriptEngine
                     var side = unit.Side == initiatorCombatSide;
                     events.Add(new DuelScriptEvent(encounter.ElapsedSeconds, side, side, 0, true, false, unit.Hitpoints,
                         AttackerManapointsAfter: unit.Manapoints, TargetManapointsAfter: unit.Manapoints,
-                        AttackerShieldAfter: unit.Shield, TargetShieldAfter: unit.Shield)
+                        AttackerShieldAfter: unit.Shield, TargetShieldAfter: unit.Shield,
+                        AttackerUnitIndex: unit.SideIndex, TargetUnitIndex: unit.SideIndex)
                         { ArenaKind = "hpCost", HpCost = unit.ArenaHpCost });
                     unit.ArenaHpCost = 0;
                 }

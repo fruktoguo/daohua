@@ -50,13 +50,13 @@ function parseAbilityLevelsKey(levelsKey: string): Map<string, number> {
   return map
 }
 
-export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked: boolean }): React.JSX.Element {
+export const AbilitiesPanel = memo(function AbilitiesPanel({ locked, yuanshen = false }: { locked: boolean; yuanshen?: boolean }): React.JSX.Element {
   const t = useT()
   const hasCombat = useGameStore(state => Boolean(state.combat))
-  const abilitySlots = useGameStore(state => state.combat?.abilitySlots)
+  const abilitySlots = useGameStore(state => (yuanshen ? state.world.yuanshen?.combat : state.combat)?.abilitySlots)
   const rawLearnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds)
   const abilityLevelsKey = useGameStore(state => buildAbilityLevelsKey(state.combat?.abilityExperiences))
-  const abilityTriggers = useGameStore(state => state.combat?.abilityTriggers)
+  const abilityTriggers = useGameStore(state => (yuanshen ? state.world.yuanshen?.combat : state.combat)?.abilityTriggers)
   const consumableTriggers = useGameStore(state => state.combat?.consumableTriggers)
   const abilities = useGameStore(state => state.abilities)
   const items = useGameStore(state => state.items)
@@ -64,7 +64,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
 
   const [activePicker, setActivePicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
   const [hoveredAbilityId, setHoveredAbilityId] = useState<string | null>(null)
-  const hasFufaTianming = useMemo(() => Boolean(traitIds?.includes('trait.fufatianming')), [traitIds])
+  const hasFufaTianming = !yuanshen && Boolean(traitIds?.includes('trait.fufatianming'))
   const pickerOpen = !locked && activePicker !== null
   const needPickerTalismanState = pickerOpen && hasFufaTianming
   const combatAutoUseSlots = useGameStore(state =>
@@ -151,7 +151,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
   if (!hasCombat || !abilitySlots) return <div className="abilities-panel-empty">{t('common.emptyData')}</div>
 
   // 装配变更统一经 sendLoadoutReplace 发送：内部完成槽位类别互斥与等级归一化。
-  const update = (patch: Parameters<typeof sendLoadoutReplace>[0]) => sendLoadoutReplace(patch)
+  const update = (patch: Parameters<typeof sendLoadoutReplace>[0]) => sendLoadoutReplace(patch, yuanshen)
 
   // 重复装配按「移动」处理：assignAbilityToSlot 会把功法或符箓从原槽位移到新槽位。
   const withAbility = (index: number, abilityId: string | null) => assignAbilityToSlot(abilitySlots, index, abilityId)

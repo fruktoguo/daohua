@@ -47,6 +47,8 @@ public sealed partial class PlayerAggregate
         if (_actions.Count == 0 || _actions[0].Participation is not { } binding
             || !string.Equals(binding.SessionId, settlement.SessionId, StringComparison.Ordinal))
             throw new DomainException(DomainErrorCode.InvariantViolation, "会话结算与成员绑定不一致。");
+        if (binding.BringYuanshen != (settlement.Yuanshen is not null))
+            throw new DomainException(DomainErrorCode.InvariantViolation, "元神结算与随队标记不一致。");
         if (settlement.Sequence <= binding.AppliedSequence)
             return new(PlayerId, LastSimulatedAt, LastSimulatedAt, 0, 0, 0, [], [], StateVersion, false);
         if (settlement.Sequence != binding.AppliedSequence + 1)
@@ -123,6 +125,11 @@ public sealed partial class PlayerAggregate
             Progression.DuelWins += delta.DuelWins;
             Progression.DuelLosses += delta.DuelLosses;
             RecordStats(action.Id, entry.AtUnixSeconds, delta);
+        }
+        if (settlement.Yuanshen is { } combat)
+        {
+            var unit = YuanshenRules.Project(ExportState());
+            YuanshenRules.Save(this, unit with { Combat = combat });
         }
         Resources.Hitpoints = settlement.Hitpoints;
         Resources.Manapoints = settlement.Manapoints;
@@ -264,7 +271,8 @@ public sealed partial class PlayerAggregate
         ArgumentNullException.ThrowIfNull(catalog);
         if (!spec.IsValid)
             throw new DomainException(DomainErrorCode.InvalidArgument, "行动参与规格无效。");
-        if (spec.SelfIndexOf(PlayerId) < 0) return null;
+        var ownerIndex = spec.SelfIndexOf(PlayerId);
+        if (ownerIndex < 0) return null;
         if (_actions.Count > 0 && _actions[0].Participation is { } existing)
         {
             if (_actions[0].Intent.ActionId == spec.ActionId
@@ -274,7 +282,8 @@ public sealed partial class PlayerAggregate
         }
         var intent = new ActionIntent(spec.ActionId, -1, spec.NodeId, PvpEnabled: spec.PvpEnabled, Difficulty: spec.Difficulty);
         var started = EnqueuePriority(intent, at, catalog,
-            participation: new ActionParticipationBinding(spec, endsAtUnixSeconds, appliedSequence)) as QueuedAction;
+            participation: new ActionParticipationBinding(spec, endsAtUnixSeconds, appliedSequence)
+            { BringYuanshen = spec.HasYuanshen(ownerIndex) }) as QueuedAction;
         if (started is not null) PlayerLoadoutPresets.ObserveHandoff(this, null);
         return started;
     }

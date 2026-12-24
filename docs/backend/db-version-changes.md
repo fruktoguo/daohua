@@ -1401,3 +1401,15 @@
 1. 奇物使用时冻结消耗品效果。`AutoUseSlotState`、`ActionConsumableSlot`、`SessionConsumableSlot`、`DuelConsumableSlotSnapshot` 新增 `ConsumableEffectPoints`；`CombatantStats` 新增 `ConsumableCooldownReductionPoints`、`ConsumableEffectPoints`、`ConsumableSavePoints`；`DuelScriptEvent` 新增 `ConsumableSaved`、`ConsumableEffectPoints`、`ConsumableCooldownSeconds`。玩家分段 v72 → v73。旧客户端会拒绝未知的 `formationEffectPoints` 效果通道，读者地板同步升至 v73，无 DDL 或权限变化。
 2. 新字段均可缺省。旧记录无奇物加成、不免耗，不追溯修改既有冷却或回放结果。无需改写玩家载荷、校验和、组队检查点及斗法剧本。
 3. 停写备份后执行 `migrations/0104_v103_to_v104.sql`，核对库版本 v104，玩家状态头、分段与刷写队列标签均为 v73 后恢复写入。回滚恢复对应备份与镜像。
+
+## v104 -> v105
+
+1. `social.party_members.bring_yuanshen` 记录携带元神的就绪选择。玩家分段 v73 → v74：`world.yuanshen` 保存第二队列、位置、战斗与独立功法配置；`action_queue` 增加破境阶段及队首携带标志。组队规格、结算、竞技场镜像与回放增加元神信息，`AutoAssist` 区分体力不足自动助战与手动助战。
+2. 新字段可缺省，存量成员默认不携带，旧存档没有进行中的双境挑战或第二队列。最低读者保持 v73，不改写历史 JSON、资产或校验和。
+3. 停写并备份后执行 `migrations/0105_v104_to_v105.sql`，检查库版本 v105、玩家状态头、分段及刷写队列标签 v74 后恢复写入；恢复须使用匹配备份及镜像。
+
+## v105 -> v106
+
+1. `identity.accounts` 增加 `active_device_hashes`、`active_device_at` 和 GIN 索引。互踢只认当前归属，避免曾经代登导致跨设备下线。
+2. 历史风控信号原样保留，当前归属初始为空，由下次成功登录或握手建立。不改玩家载荷 v74 和读者地板 v73。
+3. 停写备份后执行 `migrations/0106_v105_to_v106.sql`，核对库版本 v106、旧账号归属为空后恢复写入。回退使用配套备份及镜像。

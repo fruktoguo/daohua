@@ -144,7 +144,7 @@ interface SocialStore {
    * 本人切换为已准备（party.ready 社交指令）。
    * 无队伍、本人已准备或会话进行中（阵容锁定）时不派发，返回 false。
    */
-  readyParty: (presets: Pick<SocialActionDto, 'presetId' | 'bossPresetId' | 'duelPresetId'>) => boolean
+  readyParty: (presets: Pick<SocialActionDto, 'presetId' | 'bossPresetId' | 'duelPresetId' | 'bringYuanshen'>) => boolean
   /**
    * 本人取消准备（party.unready 社交指令）。
    * 无队伍或本人未准备时不派发；会话进行中取消即触发全队散场（服务端裁决），仍允许派发。
@@ -371,7 +371,7 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     for (const requestId of pendingCards.keys()) takeCardRequest(requestId)
     set({ ...EMPTY })
   },
-  readyParty: ({ presetId, bossPresetId, duelPresetId }) => {
+  readyParty: ({ presetId, bossPresetId, duelPresetId, bringYuanshen }) => {
     const party = get().party
     if (!party || party.activeSession) return false
     const self = party.members.find(member => member.playerId === gameClient.playerId)
@@ -382,7 +382,7 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     }
     set({ readyPendingGeneration: generation })
     const sent = gameClient.sendSocialAction('party.ready', undefined, undefined, {
-      partyId: party.partyId, preparationGeneration: generation, presetId,
+      partyId: party.partyId, preparationGeneration: generation, presetId, bringYuanshen,
       bossPresetId: party.activityKind === 'combat' || party.activityKind === 'any' ? bossPresetId : undefined,
       duelPresetId: party.activityKind === 'combat' && party.pvpEnabled ? duelPresetId : undefined,
     }, done)
@@ -409,7 +409,7 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     const party = get().party
     if (!party || party.leaderId !== gameClient.playerId) return false
     if (!Number.isInteger(openSlots) || openSlots < PARTY_OPEN_SLOTS_MIN || openSlots > PARTY_OPEN_SLOTS_MAX) return false
-    if (openSlots < party.members.length) return false
+    if (openSlots < occupiedPartySeats(party.members)) return false
     if (openSlots === party.openSlots) return false
     return gameClient.sendSocialAction('party.slots', undefined, undefined, { party: { openSlots } })
   },
@@ -471,3 +471,8 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     return gameClient.sendCommand('respawn.policy', payload)
   },
 }))
+
+/** 元神随队占战斗席位，但不能作为独立账号接受邀请或被踢出。 */
+export function occupiedPartySeats(members: readonly { bringYuanshen?: boolean }[]): number {
+  return members.reduce((count, member) => count + (member.bringYuanshen ? 2 : 1), 0)
+}

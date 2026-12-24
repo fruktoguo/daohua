@@ -236,7 +236,7 @@ public static class DeterministicCombatEngine
     internal static CombatDamageKind ResolveHit(CombatHitContext context)
     {
         var encounter = context.Encounter;
-        var target = context.Target;
+        var target = PoJingCombat.Defender(encounter, context.Target);
         var side = context.Side;
         var abilityId = context.AbilityId;
         var attack = context.AttackStats;
@@ -550,6 +550,7 @@ public static class DeterministicCombatEngine
         bool critical = false, bool isTalismanOrFormation = false,
         CombatEncounterState? encounter = null, CombatantState? attacker = null)
     {
+        target = PoJingCombat.Defender(encounter, target);
         var defense = target.EffectiveStats;
         incomingKind = CombatTraitRules.IncomingDamageKind(target, attack.DamageKind);
         var resistance = incomingKind == CombatDamageKind.Physical ? defense.Defense : defense.MagicResistance;

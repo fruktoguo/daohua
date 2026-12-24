@@ -171,7 +171,7 @@ public sealed class PostgresSocialRepository(
             """, playerId));
         batch.BatchCommands.Add(Command("""
             SELECT m.player_id, p.display_name, m.ready, m.assist_mode,
-                   CASE WHEN m.player_id = $1 THEN m.preparation_generation END
+                   CASE WHEN m.player_id = $1 THEN m.preparation_generation END, m.bring_yuanshen
             FROM social.party_members m
             JOIN identity.players p ON p.player_id = m.player_id
             WHERE m.party_id = (SELECT party_id FROM social.party_members WHERE player_id = $1)
@@ -254,7 +254,7 @@ public sealed class PostgresSocialRepository(
             await reader.NextResultAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
                 members.Add(new PartyMemberRecord(reader.GetGuid(0), reader.GetString(1), reader.GetBoolean(2),
-                    reader.GetBoolean(3), reader.IsDBNull(4) ? Guid.Empty : reader.GetGuid(4)));
+                    reader.GetBoolean(3), reader.IsDBNull(4) ? Guid.Empty : reader.GetGuid(4), BringYuanshen: reader.GetBoolean(5)));
 
             await reader.NextResultAsync(cancellationToken);
             invitation = await reader.ReadAsync(cancellationToken)
@@ -493,7 +493,7 @@ public sealed class PostgresSocialRepository(
             openSlots = partyReader.GetInt16(8);
         }
         await using var membersCommand = new NpgsqlCommand("""
-            SELECT m.player_id, p.display_name, m.ready, m.assist_mode, m.preparation_generation, m.ready_preset::text
+            SELECT m.player_id, p.display_name, m.ready, m.assist_mode, m.preparation_generation, m.ready_preset::text, m.bring_yuanshen
             FROM social.party_members m
             JOIN identity.players p ON p.player_id = m.player_id
             WHERE m.party_id = $1
@@ -506,7 +506,7 @@ public sealed class PostgresSocialRepository(
             members.Add(new PartyMemberRecord(reader.GetGuid(0), reader.GetString(1), reader.GetBoolean(2),
                 reader.GetBoolean(3), reader.GetGuid(4), reader.IsDBNull(5) ? null
                     : JsonSerializer.Deserialize<PlayerLoadoutPresetConfig>(reader.GetString(5), PersistenceJson.Options)
-                        ?? throw new InvalidDataException("已就绪成员的私有配装为空。")));
+                        ?? throw new InvalidDataException("已就绪成员的私有配装为空。"), reader.GetBoolean(6)));
         return new PartyRecord(partyId, leaderId, profile, createdAt, members, openSlots);
     }
 
@@ -1055,7 +1055,7 @@ public sealed class PostgresSocialRepository(
         }
         int memberCount;
         await using (var count = new NpgsqlCommand(
-            "SELECT count(*) FROM social.party_members WHERE party_id = $1", connection, transaction))
+            "SELECT count(*) + count(*) FILTER (WHERE bring_yuanshen) FROM social.party_members WHERE party_id = $1", connection, transaction))
         {
             count.Parameters.Add(new NpgsqlParameter { Value = partyId });
             memberCount = Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken));
@@ -1311,7 +1311,7 @@ public sealed class PostgresSocialRepository(
         var ids = parties.Select(p => p.Seed.PartyId).ToArray();
         var membersByParty = parties.ToDictionary(p => p.Seed.PartyId, p => p.Members);
         await using (var command = new NpgsqlCommand("""
-            SELECT m.party_id, m.player_id, p.display_name, m.ready, m.assist_mode
+            SELECT m.party_id, m.player_id, p.display_name, m.ready, m.assist_mode, m.bring_yuanshen
             FROM social.party_members m
             JOIN identity.players p ON p.player_id = m.player_id
             WHERE m.party_id = ANY($1)
@@ -1321,7 +1321,7 @@ public sealed class PostgresSocialRepository(
             command.Parameters.Add(new NpgsqlParameter { Value = ids });
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
-                membersByParty[reader.GetGuid(0)].Add(new PartyMemberRecord(reader.GetGuid(1), reader.GetString(2), reader.GetBoolean(3), reader.GetBoolean(4)));
+                membersByParty[reader.GetGuid(0)].Add(new PartyMemberRecord(reader.GetGuid(1), reader.GetString(2), reader.GetBoolean(3), reader.GetBoolean(4), BringYuanshen: reader.GetBoolean(5)));
         }
         return parties
             .Select(p => p.Seed with { Members = p.Members })
@@ -1473,22 +1473,35 @@ public sealed class PostgresSocialRepository(
 
     /// <inheritdoc />
     public async ValueTask<bool> TrySetPartyMemberReadyAsync(Guid playerId, Guid partyId, Guid preparationGeneration,
-        bool ready, PlayerLoadoutPresetConfig? preset, CancellationToken cancellationToken = default)
+        bool ready, PlayerLoadoutPresetConfig? preset, bool bringYuanshen = false, CancellationToken cancellationToken = default)
     {
-        await using var command = dataSource.CreateCommand("""
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        // 与加队、缩槽共用同一队伍行锁；拿锁后再读取占用，避免同一空位被重复认领。
+        await using var gate = new NpgsqlCommand("SELECT open_slots FROM social.parties WHERE party_id = $1 FOR UPDATE", connection, transaction);
+        gate.Parameters.AddWithValue(partyId);
+        if (await gate.ExecuteScalarAsync(cancellationToken) is not short slots) return false;
+        await using var command = new NpgsqlCommand("""
             UPDATE social.party_members
             SET ready = $4,
+                bring_yuanshen = CASE WHEN NOT $4 THEN false WHEN ready THEN bring_yuanshen ELSE $6 END,
                 preparation_generation = CASE WHEN $4 THEN preparation_generation ELSE gen_random_uuid() END,
                 ready_preset = CASE WHEN NOT $4 THEN NULL WHEN ready THEN ready_preset ELSE $5 END
             WHERE player_id = $1 AND party_id = $2 AND preparation_generation = $3
-            """);
+              AND (ready OR NOT $6 OR (SELECT count(*) + count(*) FILTER (WHERE bring_yuanshen)
+                   FROM social.party_members WHERE party_id = $2) < $7)
+            """, connection, transaction);
         command.Parameters.AddWithValue(playerId);
         command.Parameters.AddWithValue(partyId);
         command.Parameters.AddWithValue(preparationGeneration);
         command.Parameters.AddWithValue(ready);
         command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb,
             Value = preset is null ? DBNull.Value : JsonSerializer.Serialize(preset, PersistenceJson.Options) });
-        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+        command.Parameters.AddWithValue(bringYuanshen);
+        command.Parameters.AddWithValue(slots);
+        var updated = await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+        await transaction.CommitAsync(cancellationToken);
+        return updated;
     }
 
     /// <summary>宿主测试装配可按当前名册提交无配装就绪；网络请求必须携带客户端观察到的代次。</summary>
@@ -1504,7 +1517,7 @@ public sealed class PostgresSocialRepository(
             partyId = reader.GetGuid(0);
             generation = reader.GetGuid(1);
         }
-        return await TrySetPartyMemberReadyAsync(playerId, partyId, generation, ready, null, cancellationToken);
+        return await TrySetPartyMemberReadyAsync(playerId, partyId, generation, ready, null, false, cancellationToken);
     }
 
     /// <summary>切换本人秘境助战模式开关（party.assist）。</summary>
@@ -1539,7 +1552,7 @@ public sealed class PostgresSocialRepository(
         }
         int memberCount;
         await using (var count = new NpgsqlCommand(
-            "SELECT count(*) FROM social.party_members WHERE party_id = $1", connection, transaction))
+            "SELECT count(*) + count(*) FILTER (WHERE bring_yuanshen) FROM social.party_members WHERE party_id = $1", connection, transaction))
         {
             count.Parameters.Add(new NpgsqlParameter { Value = partyId });
             memberCount = Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken));
@@ -1731,7 +1744,7 @@ public sealed class PostgresSocialRepository(
         {
             if (!member.TryGetProperty("playerId", out var id) || !Guid.TryParse(id.GetString(), out var memberId))
                 throw new InvalidDataException("组队会话规格 members[].playerId 缺失或非法。");
-            members.Add(memberId);
+            if (!members.Contains(memberId)) members.Add(memberId);
         }
         var encounterId = root.GetProperty("encounterId").GetString();
         var nodeId = root.GetProperty("nodeId").GetString();

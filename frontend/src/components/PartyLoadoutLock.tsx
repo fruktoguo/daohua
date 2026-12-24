@@ -18,10 +18,12 @@ export function PartyLoadoutLock(): React.JSX.Element | null {
   const soloId = useGameStore(selectSoloCombatId)
   const sessionId = partyId ?? soloId
   const locked = useCombatLoadoutLocked()
+  const poJing = useGameStore(s => !!s.queue.entries[0]?.expedition?.poJing)
   const unlockParty = useSocialStore(state => state.unlockPartyLoadout)
   const unlockSolo = useGameStore(state => state.unlockSoloLoadout)
   const [pendingSessionId, setPendingSessionId] = useState<string | null>(null)
 
+  if (poJing) return <span role="status">{t('insight.poJing.locked')}</span>
   if (sessionId === null) return null
 
   return (

@@ -156,11 +156,12 @@ internal static partial class ActionExecutionRules
     internal static long QuantizeElapsedSeconds(IPlayerActionContext player, double seconds)
     {
         if (seconds <= 0) return 0;
-        var carry = player.Progression.SimulationCarrySeconds + seconds;
+        var carry = (player.World.IsYuanshen ? player.World.YuanshenCarrySeconds : player.Progression.SimulationCarrySeconds) + seconds;
         var nearest = Math.Round(carry);
         if (Math.Abs(carry - nearest) <= SecondQuantizationEpsilon) carry = nearest;
         var floorSeconds = Math.Floor(carry);
-        player.Progression.SimulationCarrySeconds = Math.Max(0, carry - floorSeconds);
+        if (player.World.IsYuanshen) player.World.YuanshenCarrySeconds = Math.Max(0, carry - floorSeconds);
+        else player.Progression.SimulationCarrySeconds = Math.Max(0, carry - floorSeconds);
         if (floorSeconds > MaxWholeSecondsPerApply)
             throw new DomainException(DomainErrorCode.InvariantViolation, "单次模拟整秒数超出可推进范围。");
         return (long)floorSeconds;

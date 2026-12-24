@@ -37,6 +37,7 @@ internal static partial class FabaoCombat
                 return;
             case Mirror:
             case Swords:
+                if (encounter.PoJing?.Stage == PoJingTrial.JieYing) return;
                 if (unit.FabaoMana < unit.MaxFabaoMana || !DeterministicCombatEngine.AnyAlive(encounter.OpponentsOf(unit))) return;
                 var spent = unit.FabaoMana;
                 unit.FabaoMana = 0;

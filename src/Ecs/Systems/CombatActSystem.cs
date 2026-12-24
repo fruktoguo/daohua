@@ -275,6 +275,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         int? preclearedPendingSkillIndex = null)
     {
         var pending = preclearedPendingSkillIndex ?? unit.PendingSkillIndex;
+        if (IsNursing(encounter) && (pending < 0 || !IsSupport(unit.Skills[pending].Ability)))
+        {
+            unit.PendingSkillIndex = -1;
+            return;
+        }
         unit.PendingSkillIndex = -1;
         var firstEvent = events?.Count ?? 0;
         if (pending >= 0 && pending < unit.Skills.Count)
@@ -379,12 +384,21 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     }
 
     /// <summary>只读求值单位的下一次动作方案（不修改灵力/冷却/待施放槽，供单单位与对称两阶段决策共用）。</summary>
+    private static bool IsNursing(CombatEncounterState encounter) => encounter.PoJing is { Stage: not PoJingTrial.XinMo }
+        && (encounter.PoJing.Stage == PoJingTrial.JieYing || !encounter.Enemies[0].IsAlive);
+
+    private static bool IsSupport(JsonElement ability)
+        => AbilityText(ability, "targetType") is "self" or "lowestHitpointsAlly" or "allAllies" || CombatBuffSpec.IsDirectHeal(ability);
+
     private static ActionDecisionPlan PlanNextAction(CombatEncounterState encounter, CombatantState unit,
         IReadOnlyList<CombatantState> allies, IReadOnlyList<CombatantState> opponents, CombatantState? target)
     {
         var skills = unit.Skills;
         // 引导中（引导状态仍有剩余跳数）不再评估任何技能或普攻，直接续排下一跳（总纲 §7.8.4）。
-        if (skills.Count > 0 && unit.Buffs.Count > 0 && TryPlanChannelContinuation(encounter, unit, out var channelPlan))
+        if (unit.Side == CombatSide.SideB && encounter.PoJing is { Stage: not PoJingTrial.XinMo })
+            return new ActionDecisionPlan(unit, -1, 0, 0, 1000, 1000, 0);
+        if (skills.Count > 0 && unit.Buffs.Count > 0 && TryPlanChannelContinuation(encounter, unit, out var channelPlan)
+            && (!IsNursing(encounter) || IsSupport(skills[channelPlan.SkillIndex].Ability)))
             return channelPlan;
         // 通用怪物血线转阶段与 0 冷却序列轮转（总纲 §7.9.5.4，如金丹九重劫云；普通单位 SkillPhases 恒为 null 零开销）。
         if (skills.Count > 0 && unit.SkillPhases is { Count: > 0 } phases)
@@ -433,6 +447,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             {
                 var slot = skills[i];
                 if (cooldowns[i] > encounter.ElapsedSeconds + 1e-12) continue;
+                if (IsNursing(encounter) && !IsSupport(slot.Ability)) continue;
                 if (conversionActive && AttackConversionRules.Read(slot.Ability).HasValue) continue;
                 // 施放条件仍保留三态；双极状态锁不会被手动条件绕过。
                 if (slot.Triggers is { Count: > 0 } triggers)
@@ -480,7 +495,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             }
         }
         // 携带「藏锋」的单位不再进行普通攻击，推进至下一整秒或最近技能冷却就绪时刻重评。
-        if (CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.CangfengTraitId))
+        if (IsNursing(encounter) || CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.CangfengTraitId))
         {
             var idleNextAt = Math.Floor(encounter.ElapsedSeconds + 1e-9) + 1.0;
             if (unit.SkillCooldownUntil is { } cds)

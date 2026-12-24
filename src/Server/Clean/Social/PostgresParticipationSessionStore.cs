@@ -46,13 +46,14 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
         await using (var command = new NpgsqlCommand("""
             SELECT CASE
                 WHEN p.party_id IS NULL THEN 'party-disbanded'
-                WHEN (SELECT count(*) FROM social.party_members WHERE party_id = s.party_id)
+                WHEN (SELECT count(*) + count(*) FILTER (WHERE bring_yuanshen) FROM social.party_members WHERE party_id = s.party_id)
                         <> jsonb_array_length(s.spec -> 'members')
                     OR EXISTS (
                         SELECT 1 FROM jsonb_array_elements(s.spec -> 'members') member
                         WHERE NOT EXISTS (
                             SELECT 1 FROM social.party_members m
                             WHERE m.party_id = s.party_id AND m.player_id = (member ->> 'playerId')::uuid
+                              AND (m.bring_yuanshen OR NOT COALESCE((member ->> 'isYuanshen')::boolean, false))
                         )
                     ) THEN 'member-roster-changed'
                 WHEN p.open_slots <> jsonb_array_length(s.spec -> 'members') THEN 'party-slots-changed'
@@ -73,7 +74,8 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
                     AND EXISTS (
                         SELECT 1 FROM jsonb_array_elements(s.spec -> 'members') member
                         JOIN social.party_members m ON m.party_id = s.party_id AND m.player_id = (member ->> 'playerId')::uuid
-                        WHERE m.assist_mode <> COALESCE((member ->> 'assistMode')::boolean, false)
+                        WHERE m.assist_mode <> (COALESCE((member ->> 'assistMode')::boolean, false)
+                            AND NOT COALESCE((member ->> 'autoAssist')::boolean, false))
                     ) THEN 'member-assist-changed'
                 WHEN s.preparation_generations <> '{}'::jsonb
                     AND EXISTS (
@@ -408,7 +410,7 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
             {
                 await using var reset = new NpgsqlCommand("""
                     UPDATE social.party_members m
-                    SET ready = false, preparation_generation = gen_random_uuid(), ready_preset = NULL
+                    SET ready = false, bring_yuanshen = false, preparation_generation = gen_random_uuid(), ready_preset = NULL
                     FROM social.party_sessions s, LATERAL jsonb_each_text(s.preparation_generations) used(player_id, generation)
                     WHERE s.session_id = $1 AND s.ended_at IS NOT NULL AND m.party_id = s.party_id
                       AND m.player_id = used.player_id::uuid AND m.preparation_generation = used.generation::uuid
@@ -470,7 +472,7 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
         }
         var members = opening.Members.ToDictionary(member => member.PlayerId);
         await using (var roster = new NpgsqlCommand("""
-            SELECT player_id, preparation_generation, ready, assist_mode
+            SELECT player_id, preparation_generation, ready, assist_mode, bring_yuanshen
             FROM social.party_members WHERE party_id = $1 ORDER BY player_id FOR UPDATE
             """, connection, transaction))
         {
@@ -480,10 +482,11 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
             while (await reader.ReadAsync(cancellationToken))
             {
                 if (!members.TryGetValue(reader.GetGuid(0), out var member) || member.PreparationGeneration != reader.GetGuid(1)
-                    || !reader.GetBoolean(2) || member.AssistMode != reader.GetBoolean(3)) return false;
+                    || !reader.GetBoolean(2) || member.AssistMode != reader.GetBoolean(3)
+                    || member.BringYuanshen != reader.GetBoolean(4)) return false;
                 count++;
             }
-            if (count != members.Count || count != party.OpenSlots) return false;
+            if (count != members.Count || count + members.Values.Count(m => m.BringYuanshen) != party.OpenSlots) return false;
         }
 
         // 身份行锁与玩家写、冷算、会话收件箱共用。同实例未落盘状态由宿主持有玩家门隔离；
@@ -698,7 +701,7 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
         string specJson, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand("""
-            SELECT p.player_id
+            SELECT DISTINCT p.player_id
             FROM jsonb_array_elements($1::jsonb -> 'members') member
             JOIN identity.players p ON p.player_id = (member ->> 'playerId')::uuid
             ORDER BY p.player_id
@@ -715,7 +718,7 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
         string sessionId, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand("""
-            SELECT p.player_id
+            SELECT DISTINCT p.player_id
             FROM social.party_sessions s
             CROSS JOIN LATERAL jsonb_array_elements(s.spec -> 'members') member
             JOIN identity.players p ON p.player_id = (member ->> 'playerId')::uuid

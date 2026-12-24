@@ -23,6 +23,7 @@ import {
   resolveFireCriticalChanceRatio,
   resolveFireCriticalDamageBonusPoints,
   resolveJindanActiveGrade,
+  jindanCapacity,
   resolveLinggenDamagePoints,
   resolveMetalAccuracyRatio,
   resolveMetalAttackRatio,
@@ -1045,7 +1046,7 @@ export function restoreToState(
   }
   if (state.realmLevel >= 43) {
     const grade = resolveJindanActiveGrade(state.jindanActivePathId, state.jindanPathGrades);
-    const capacity = grade > 0 ? state.maxManapoints * (1 + (grade - 1) * 0.25) : 0;
+    const capacity = jindanCapacity(state.maxManapoints, grade, state.realmLevel);
     const config = profile.fabao;
     const maxFabaoMana = config.fabaoItemId
       ? catalog.expectedAttributes.at(Number(catalog.rawItems.get(config.fabaoItemId)!.level)).mp * Math.pow(1.05, config.fabaoEnhancementLevel)

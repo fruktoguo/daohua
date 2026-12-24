@@ -674,9 +674,8 @@ if (processRole == ServerProcessRole.Api)
             if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(registeredPlayerId, wasLoaded);
         }
-        var registerQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
         var registerEvicted = await singleActive.EnforceAsync(
-            result.AccountId!.Value, registeredPlayerId, signals, registerQuotaKey, policy, queuePendingNotice: true, ct, currentAccountName: result.Account);
+            result.AccountId!.Value, registeredPlayerId, signals, policy, ct, result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Created($"/api/v1/players/{result.PlayerId:D}", new
         {
@@ -704,9 +703,8 @@ if (processRole == ServerProcessRole.Api)
             var status = result.ErrorCode == "INVALID_CREDENTIALS" ? 401 : 403;
             return Results.Json(Problem(status, result.ErrorCode!, result.Message!), statusCode: status);
         }
-        var loginQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
         var loginEvicted = await singleActive.EnforceAsync(
-            result.AccountId!.Value, result.PlayerId!.Value, signals, loginQuotaKey, policy, queuePendingNotice: true, ct, currentAccountName: result.Account);
+            result.AccountId!.Value, result.PlayerId!.Value, signals, policy, ct, result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Ok(new { result.AccountId, result.PlayerId, result.Account, result.DisplayName, result.SequenceId, evictedAccounts = loginEvicted });
     }).RequireRateLimiting("auth");
@@ -855,9 +853,8 @@ if (processRole == ServerProcessRole.Api)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(callbackPlayerId, callbackWasLoaded);
         }
 
-        var callbackQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash);
         await singleActive.EnforceAsync(
-            result.AccountId!.Value, callbackPlayerId, signals, callbackQuotaKey, policy, queuePendingNotice: true, ct, currentAccountName: result.Account);
+            result.AccountId!.Value, callbackPlayerId, signals, policy, ct, result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Redirect("/?login_success=taptap");
     }).RequireRateLimiting("auth");
@@ -922,9 +919,8 @@ if (processRole == ServerProcessRole.Api)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(nativePlayerId, nativeWasLoaded);
         }
 
-        var nativeQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
         var nativeEvicted = await singleActive.EnforceAsync(
-            result.AccountId!.Value, nativePlayerId, signals, nativeQuotaKey, policy, queuePendingNotice: true, ct, currentAccountName: result.Account);
+            result.AccountId!.Value, nativePlayerId, signals, policy, ct, result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Ok(new
         {

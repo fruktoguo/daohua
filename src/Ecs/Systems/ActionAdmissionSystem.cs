@@ -115,6 +115,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveRequiredRealmLevel(definition, gameData);
         var tribulationReady = true;
         string? tribulationBlockedReason = null;
+        if (definition.Id.Value == Domain.Combat.PoJingTrial.ActionId && action.Expedition?.PoJing is null)
+            throw new DomainException(DomainErrorCode.Conflict, "破境须从突破入口发起。");
         if (definition.ExecutionKind == ActionExecutionKind.Tribulation && action.Expedition is null)
         {
             var pathId = action.Intent.TargetItemId?.Trim();

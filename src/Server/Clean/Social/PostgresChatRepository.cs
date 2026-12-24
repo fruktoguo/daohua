@@ -122,7 +122,7 @@ public sealed class PostgresChatRepository(NpgsqlDataSource dataSource) : IChatR
         await using var command = new NpgsqlCommand("""
             SELECT message_id, channel, scope_key, sender_id, sender_name, body, sent_at, sender_realm,
                    pt.party_id, pt.name, pt.activity_kind, pt.node_id, pt.min_valuation,
-                   (SELECT count(*) FROM social.party_members pm WHERE pm.party_id = pt.party_id) AS member_count,
+                   (SELECT count(*) + count(*) FILTER (WHERE pm.bring_yuanshen) FROM social.party_members pm WHERE pm.party_id = pt.party_id) AS member_count,
                    quote_message_id, quote_sender_name, quote_body, like_version,
                    (SELECT count(*)::double precision FROM social.chat_message_likes l WHERE l.message_id = recent.message_id),
                    EXISTS(SELECT 1 FROM social.chat_message_likes l WHERE l.message_id = recent.message_id AND l.player_id = $4)

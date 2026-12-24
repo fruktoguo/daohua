@@ -526,6 +526,20 @@ function mapSummons(value: unknown) {
   })
 }
 
+function mapPoJing(value: unknown): ExpeditionProgress['poJing'] {
+  if (value == null) return undefined
+  const row = requiredObject(value, 'poJing')
+  return {
+    stage: enumValue(row.stage, ['suidan', 'jieying', 'xinmo'] as const, 'poJing.stage'),
+    progress: finiteNumber(row.progress, 'poJing.progress'),
+    danMaxHp: finiteNumber(row.danMaxHp, 'poJing.danMaxHp'),
+    stageSeconds: finiteNumber(row.stageSeconds, 'poJing.stageSeconds'),
+    windowSeconds: finiteNumber(row.windowSeconds, 'poJing.windowSeconds'),
+    threshold: finiteInteger(row.threshold, 'poJing.threshold'),
+    enemyName: stringValue(row.enemyName),
+  }
+}
+
 function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
   const row = object(value)
   if (Object.keys(row).length === 0) throw new Error(`行动 ${actionId} 的战斗远征载荷无效。`)
@@ -660,6 +674,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
 
   return {
     phase,
+    poJing: mapPoJing(row.poJing),
     progress: durationSeconds > 0 ? Math.max(0, Math.min(1, elapsedSeconds / durationSeconds)) : 0,
     elapsedSeconds,
     durationSeconds,
@@ -799,7 +814,7 @@ function mapQueue(value: unknown, settingsValue?: JsonObject, base?: QueueState)
       : finiteNumber(row.travelTotalDistance, `行动 ${actionId} 的 travelTotalDistance`)
     const travelSegments = mapTravelSegments(row.travelSegments)
     const actionName = serverActionName || definition?.name || actionId
-    const type = definition?.type || (ACTION_TYPES.includes(serverActionType as ActionType) ? (serverActionType as ActionType) : undefined) || 'cultivation'
+    const type = expedition?.poJing ? 'combat' : definition?.type || (ACTION_TYPES.includes(serverActionType as ActionType) ? (serverActionType as ActionType) : undefined) || 'cultivation'
     // 强化等行动的目标/辅助物品：优先队列行顶层字段，回落 intent 内嵌字段（队列快照两种形态均可下发）。
     const targetItemId = optionalString(row.targetItemId, `行动 ${actionId} 的 targetItemId`)
       || optionalString(intent.targetItemId, `行动 ${actionId} 的 intent.targetItemId`)
@@ -1417,6 +1432,23 @@ function mapResidenceKind(value: unknown): ResidenceKind | null {
 }
 
 function mapWorld(value: unknown): WorldState {
+  const world = mapLocation(value)
+  const raw = object(value).yuanshen
+  if (raw == null) return world
+  const unit = requiredObject(raw, 'yuanshen')
+  const combat = mapCombat(unit.combat)
+  world.yuanshen = {
+    world: mapLocation(unit.world),
+    combatResources: combat.resources,
+    combatAttributes: combat.attributes,
+    combat: mapLoadout(unit.loadout),
+    queue: mapQueue(unit.actionQueue, requiredObject(object(unit.settings).settings, 'yuanshen.settings.settings')),
+    buffs: mapBuffs(unit.buffs),
+  }
+  return world
+}
+
+function mapLocation(value: unknown): WorldState {
   const row = object(value)
   const edgeId = typeof row.edgeId === 'string' && row.edgeId.length > 0 ? row.edgeId : null
   const nodeId = edgeId ? null : (typeof row.nodeId === 'string' && row.nodeId.length > 0 ? row.nodeId : 'node.yunxi-village')

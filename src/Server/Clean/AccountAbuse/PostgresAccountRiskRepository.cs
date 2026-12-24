@@ -488,85 +488,86 @@ public sealed class PostgresAccountRiskRepository(
         Protocol.EvictedDeviceAccountDto Account,
         DateTimeOffset LastSeenAt);
 
-    /// <summary>同设备活跃/挂机查询快照：含设备级哈希与该设备已关联账号名集合（供白名单匹配）。</summary>
+    /// <summary>同设备活跃/挂机查询快照：含当前归属账号名集合（供白名单匹配）。</summary>
     public sealed record ActiveDeviceAccountsSnapshot(
         IReadOnlyList<ActiveDeviceAccountCandidate> ActiveOthers,
-        IReadOnlyList<string> DeviceHashes,
         IReadOnlyList<string> AssociatedAccountNames);
 
-    /// <summary>
-    /// 查询与当前设备信号关联、除指定账号外仍处于在线或离线挂机状态的账号与角色信息（按最近活跃降序）。
-    /// 仅匹配设备级精确信号（受保护设备 Cookie 的 device_id 与非 Android 桌面端 fp: 稳定主体），
-    /// 绝不匹配 IP/网段/粗粒度硬件配置哈希，避免误伤同网络或同型号设备的其他玩家。
-    /// </summary>
+    /// <summary>仅使用受保护的设备标识和桌面端稳定主体，不把同网段或同型号视为同设备。</summary>
+    public string[] GetDeviceHashes(AccountRiskSignals? signals)
+    {
+        var hashes = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(signals?.DeviceId))
+            hashes.Add(hasher.HashValue(AccountRiskSignalKind.DeviceId, signals.DeviceId.Trim().ToUpperInvariant()));
+        if (signals?.PersonKey is { } key && key.StartsWith("fp:", StringComparison.OrdinalIgnoreCase))
+            hashes.Add(hasher.HashValue(AccountRiskSignalKind.Person, key.Trim().ToUpperInvariant()));
+        return hashes.ToArray();
+    }
+
+    /// <summary>按账号整体替换归属；不能合并历史摘要，否则换设备后旧设备仍能踢人。</summary>
+    public async ValueTask SetActiveDeviceAsync(Guid accountId, string[] hashes, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            UPDATE identity.accounts SET active_device_hashes = $2, active_device_at = clock_timestamp()
+            WHERE account_id = $1
+            """);
+        command.Parameters.AddWithValue(accountId);
+        command.Parameters.AddWithValue(hashes);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+            throw new InvalidOperationException("更新设备归属时账号不存在。");
+    }
+
+    /// <summary>在角色门内复核：候选查询后角色可能已成功切换设备。</summary>
+    public async ValueTask<bool> MatchesActiveDeviceAsync(Guid playerId, string[] hashes, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            SELECT EXISTS (SELECT 1 FROM identity.players JOIN identity.accounts USING(account_id)
+                           WHERE player_id = $1 AND active_device_hashes && $2)
+            """);
+        command.Parameters.AddWithValue(playerId);
+        command.Parameters.AddWithValue(hashes);
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    /// <summary>只在当前归属匹配的账号中合并持久化挂机状态与内存活跃状态。</summary>
     public async ValueTask<ActiveDeviceAccountsSnapshot> FindActiveDeviceAccountsAsync(
         Guid excludeAccountId,
-        AccountRiskSignals? signals,
+        string[] deviceHashes,
         DateTimeOffset now,
         CancellationToken cancellationToken = default,
         IReadOnlyCollection<Guid>? inMemoryActivePlayerIds = null)
     {
-        var pairs = new List<(string Kind, string Hash)>(2);
-        var deviceHashes = new List<string>(2);
-        if (!string.IsNullOrWhiteSpace(signals?.DeviceId))
-        {
-            var normalized = signals.DeviceId.Trim().ToUpperInvariant();
-            if (normalized.Length <= 256)
-            {
-                var hash = hasher.HashValue(AccountRiskSignalKind.DeviceId, normalized);
-                pairs.Add((AccountRiskSignalKind.DeviceId, hash));
-                deviceHashes.Add(hash);
-            }
-        }
-        if (!string.IsNullOrWhiteSpace(signals?.PersonKey)
-            && signals.PersonKey.StartsWith("fp:", StringComparison.OrdinalIgnoreCase))
-        {
-            var normalized = signals.PersonKey.Trim().ToUpperInvariant();
-            if (normalized.Length <= 256)
-            {
-                var hash = hasher.HashValue(AccountRiskSignalKind.Person, normalized);
-                pairs.Add((AccountRiskSignalKind.Person, hash));
-                deviceHashes.Add(hash);
-            }
-        }
-        if (pairs.Count == 0) return new([], [], []);
-
+        if (deviceHashes.Length == 0) return new([], []);
         var inMemoryIds = inMemoryActivePlayerIds is { Count: > 0 } ? inMemoryActivePlayerIds.ToArray() : Array.Empty<Guid>();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
             SELECT pl.player_id,
                    a.login_normalized,
                    pl.display_name,
-                   max(s.last_seen_at) AS latest_seen_at,
+                   a.active_device_at AS latest_seen_at,
                    (
-                     pl.player_id = ANY($5)
+                     pl.player_id = ANY($4)
                      OR p.presence = 'online'
                      OR (
                        p.presence = 'offline'
                        AND p.offline_since IS NOT NULL
-                       AND p.offline_since >= $4 - CASE
+                       AND p.offline_since >= $3 - CASE
                          WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
                          THEN interval '72 hours'
                          ELSE interval '48 hours'
                        END
                      )
                    ) AS is_active,
-                   (a.account_id <> $3) AS is_other
-            FROM unnest($1::text[], $2::text[]) AS target(kind, hash)
-            JOIN identity.account_risk_signals s
-              ON s.signal_kind = target.kind AND s.signal_hash = target.hash
-            JOIN identity.accounts a
-              ON a.account_id = s.account_id
+                   (a.account_id <> $2) AS is_other
+            FROM identity.accounts a
             JOIN identity.players pl
               ON pl.account_id = a.account_id
             LEFT JOIN game.player_projection p
               ON p.player_id = pl.player_id
-            WHERE a.is_bot = false
-            GROUP BY pl.player_id, a.account_id, a.login_normalized, pl.display_name, p.presence, p.offline_since, p.monthly_card_expires_at
+            WHERE a.is_bot = false AND a.active_device_hashes && $1
             ORDER BY latest_seen_at DESC
             """, connection);
-        command.Parameters.AddWithValue(pairs.Select(item => item.Kind).ToArray());
-        command.Parameters.AddWithValue(pairs.Select(item => item.Hash).ToArray());
+        command.Parameters.AddWithValue(deviceHashes);
         command.Parameters.AddWithValue(excludeAccountId);
         command.Parameters.AddWithValue(now);
         command.Parameters.AddWithValue(inMemoryIds);
@@ -588,25 +589,6 @@ public sealed class PostgresAccountRiskRepository(
                     new Protocol.EvictedDeviceAccountDto(playerId, accountName, displayName),
                     lastSeenAt));
         }
-        return new ActiveDeviceAccountsSnapshot(activeOthers, deviceHashes, [.. associatedNames]);
-    }
-
-    /// <summary>按角色 ID 查询账号名与道号（用于补齐仅在内存会话表命中时的提示信息）。</summary>
-    public async ValueTask<Protocol.EvictedDeviceAccountDto?> FindPlayerAccountInfoAsync(
-        Guid playerId,
-        CancellationToken cancellationToken = default)
-    {
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("""
-            SELECT pl.player_id, a.login_normalized, pl.display_name
-            FROM identity.players pl
-            JOIN identity.accounts a ON a.account_id = pl.account_id
-            WHERE pl.player_id = $1 AND a.is_bot = false
-            """, connection);
-        command.Parameters.AddWithValue(playerId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
-            ? new Protocol.EvictedDeviceAccountDto(reader.GetGuid(0), reader.GetString(1), reader.GetString(2))
-            : null;
+        return new ActiveDeviceAccountsSnapshot(activeOthers, [.. associatedNames]);
     }
 }

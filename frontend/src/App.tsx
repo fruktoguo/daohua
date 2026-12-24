@@ -1,3 +1,4 @@
+import { YuanshenButton } from './components/YuanshenPanel'
 import { consumableCooldown, resolveQiwu } from './game/qiwu'
 import { fabaoKey } from './game/fabaoAssets'
 import { FabaoPanel } from './components/FabaoPanel'
@@ -147,6 +148,7 @@ function resolveQueueEntryName(
   world?: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
   maps?: readonly WorldMapDefinition[],
 ): string {
+  if (entry.expedition?.poJing) return getT()(`insight.poJing.${entry.expedition.poJing.stage}`)
   const localized = resolveQueueActionName(entry, actions, world, maps)
   const tribulationPathId = resolveTribulationQueuePathId(entry)
   if (entry.executionKind === 'tribulation' || tribulationPathId) {
@@ -759,6 +761,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
       </div>
 
       <div className="qc-controls">
+        <YuanshenButton Card={ActionCard} Detail={ActionModal} />
         <div className="qc-toggles">
           <FloatingTooltip displayContents placement="bottom" title={t('app.queue.loopTip')} tone="gold">
             <label className="loop-toggle">
@@ -904,7 +907,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
       <ConfirmDialog
         confirmLabel={t('app.queue.removeConfirmBtn')}
         danger
-        description={pendingRemoval ? t('app.queue.removeConfirmDesc', { name: resolveQueueEntryName(pendingRemoval, undefined, world, maps) }) : ''}
+        description={pendingRemoval?.expedition?.poJing ? t('insight.poJing.noRefund') : pendingRemoval ? t('app.queue.removeConfirmDesc', { name: resolveQueueEntryName(pendingRemoval, undefined, world, maps) }) : ''}
         onClose={() => setPendingRemoval(null)}
         onConfirm={() => {
           if (pendingRemoval) gameClient.sendCommand('action.remove', { actionInstanceId: pendingRemoval.entryId })
@@ -2430,9 +2433,30 @@ const EMPTY_ACTION_YIELD_PREVIEW: ActionYieldPreview = Object.freeze({
 const EMPTY_WATCHED_ACTION_ITEMS: readonly string[] = Object.freeze([])
 
 /**
- * 行动执行配置模态弹窗（设置循环轮次、查看消耗产出并加入行动队列）
+ * 行动配置按执行者订阅位置和队列，不让另一条队列的进度更新重绘弹窗。
  */
-const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { action: ActionDefinition; nodeId?: string | null; onClose: () => void }): React.JSX.Element {
+function useActionContext(action: ActionDefinition, startsImmediately: boolean, yuanshen: boolean) {
+  type State = ReturnType<typeof useGameStore.getState>
+  const location = (s: State) => yuanshen ? s.world.yuanshen!.world : s.world
+  const queue = (s: State) => yuanshen ? s.world.yuanshen!.queue : s.queue
+  const worldMapId = useGameStore(state => location(state).mapId)
+  const worldNodeId = useGameStore(state => location(state).nodeId)
+  const worldAnchorNodeId = useGameStore(state => location(state).anchorNodeId ?? null)
+  const worldLocationName = useGameStore(state => location(state).locationName)
+  const worldCultivationMultiplier = useGameStore(state =>
+    !startsImmediately && action.type === 'cultivation' ? location(state).cultivationMultiplier : undefined,
+  )
+  const worldBuildingEffects = useGameStore(state =>
+    startsImmediately ? undefined : location(state).buildingEffects,
+  )
+
+  const queueLength = useGameStore(state => queue(state).entries.length)
+  const autoTravelEnabled = useGameStore(state => queue(state).autoTravelEnabled)
+
+  return { worldMapId, worldNodeId, worldAnchorNodeId, worldLocationName, worldCultivationMultiplier, worldBuildingEffects, queueLength, autoTravelEnabled }
+}
+
+const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshen = false }: { yuanshen?: boolean; action: ActionDefinition; nodeId?: string | null; onClose: () => void }): React.JSX.Element {
   const t = useT()
   const startsImmediately = action.executionKind === 'combat-encounter'
   // 制造类行动（炼丹/炼器/精炼/强化）默认单轮：材料逐轮消耗结算，无限默认会烧穿背包；
@@ -2440,23 +2464,13 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
   const isManufacture = action.type === 'alchemy' || action.type === 'enhancement'
   const isDrawQi = action.id === 'cultivation.draw-qi' || action.type === 'cultivation'
   const actionTechnique = typeof action.technique === 'string' && action.technique.length > 0 ? action.technique : null
-  const actionAutoUseBar = startsImmediately ? null : autoUseBarFor(action)
+  const actionAutoUseBar = startsImmediately || yuanshen ? null : autoUseBarFor(action)
 
   const items = useGameStore(state => state.items)
   const equipmentCatalog = useGameStore(state => state.equipment)
   const encounters = useGameStore(state => state.encounters)
   const maps = useGameStore(state => state.maps)
-  const worldMapId = useGameStore(state => state.world.mapId)
-  const worldNodeId = useGameStore(state => state.world.nodeId)
-  const worldAnchorNodeId = useGameStore(state => state.world.anchorNodeId ?? null)
-  const worldLocationName = useGameStore(state => state.world.locationName)
-  const worldCultivationMultiplier = useGameStore(state =>
-    !startsImmediately && action.type === 'cultivation' ? state.world.cultivationMultiplier : undefined,
-  )
-  const worldBuildingEffects = useGameStore(state =>
-    startsImmediately ? undefined : state.world.buildingEffects,
-  )
-
+  const { worldMapId, worldNodeId, worldAnchorNodeId, worldLocationName, worldCultivationMultiplier, worldBuildingEffects, queueLength, autoTravelEnabled } = useActionContext(action, startsImmediately, yuanshen)
   const realmLevel = useGameStore(state => state.stats.realmLevel) ?? 1
   const needsExpCap = !startsImmediately && (action.type === 'cultivation' || (action.foundationCostRatio ?? 0) > 0)
   const expToNextLinggen = useGameStore(state => (needsExpCap ? state.stats.expToNextLinggen : undefined))
@@ -2489,9 +2503,6 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
   const barAutoUseSlots = useGameStore(state =>
     actionAutoUseBar ? state.queue.autoUseSlots?.[actionAutoUseBar] : undefined,
   )
-  const queueLength = useGameStore(state => state.queue.entries.length)
-  const autoTravelEnabled = useGameStore(state => state.queue.autoTravelEnabled)
-
   const actionInputIds = useMemo(() => Object.keys(action.inputs ?? {}), [action.inputs])
   const occupiedSignature = useGameStore(state => {
     if (startsImmediately || actionInputIds.length === 0) return ''
@@ -2643,7 +2654,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
     () => projectWorldAnchorToNode(worldAnchor, awayFromCurrentNode ? targetNodeId : worldAnchorNodeId, maps),
     [worldAnchor, awayFromCurrentNode, targetNodeId, worldAnchorNodeId, maps],
   )
-  const worldLingtianPools = useGameStore(state => (startsImmediately ? undefined : state.world.lingtianPools))
+  const worldLingtianPools = useGameStore(state => (startsImmediately ? undefined : (yuanshen ? state.world.yuanshen!.world : state.world).lingtianPools))
   // 若该行动由当前同锚点灵田解锁（非锚点大地图原生采集），展示灵田存量池与消耗顺序说明
   const activeLingtianPool = useMemo(() => {
     if (awayFromCurrentNode || !worldLingtianPools?.length) return null
@@ -2742,7 +2753,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
       <header className="action-modal-header">
         <span className={`action-glyph tone-${ACTION_TAB_META[action.type].accent}`} aria-hidden="true"><Icon name={action.type} /></span>
         <div>
-          <h2 id={titleId}>{displayName}</h2>
+          <h2 id={titleId}>{yuanshen && `${t(realmLevel >= 67 ? 'insight.unit.shen' : 'insight.unit.ying')} · `}{displayName}</h2>
           {!startsImmediately && !isCrafting && displayDescription ? <p>{displayDescription}</p> : null}
         </div>
       </header>
@@ -3006,13 +3017,13 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
         </dl>
       )}
 
-      <ActionLoadoutGroup loadout={loadout} />
+      {!yuanshen && <ActionLoadoutGroup loadout={loadout} />}
       {startsImmediately && <CombatEcologyPanel action={action} difficulty={difficulty} nodeId={targetNodeId} />}
 
       {startsImmediately && (
         <section className="duel-option" aria-label={t('app.action.duel.title')}>
           <div className="duel-option-controls">
-            <FloatingPopover
+            {!yuanshen && <FloatingPopover
               content={
                 <FloatingInfoCard
                   badge={t('app.queue.duelBadge')}
@@ -3041,7 +3052,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
                 <strong>{t('app.action.duel.title')}</strong>
                 <span className="badge badge-duel">{t('app.queue.duelBadge')}</span>
               </label>
-            </FloatingPopover>
+            </FloatingPopover>}
 
             <label className="difficulty-option-select">
               <strong>{t('app.action.difficulty')}</strong>
@@ -3060,7 +3071,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
               </select>
             </label>
           </div>
-          <div className="duel-option-status">
+          {!yuanshen && <div className="duel-option-status">
             <span>{t('app.action.duel.charges', { n: duelEncounterCharges })}</span>
             {duelCooldownRemaining > 0 && (
               <span className="duel-cooldown">{t('app.action.duel.cooldown', { time: formatRemainingSeconds(duelCooldownRemaining) })}</span>
@@ -3069,7 +3080,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
             {displayedDuelTeams !== null && !awayFromCurrentNode && (
               <span className="duel-node-teams">{t('app.action.duel.nodeTeams', { count: displayedDuelTeams })}</span>
             )}
-          </div>
+          </div>}
         </section>
       )}
 
@@ -3118,7 +3129,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
             onClick={() => {
               if (gameClient.sendCommand('action.enqueue', {
                 actionId: action.id,
-                ...loadout.payload,
+                ...(yuanshen ? { yuanshen: true } : loadout.payload),
                 repeatCount: repeats,
                 pvpEnabled,
                 difficulty,
@@ -3140,7 +3151,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
             onClick={() => {
               if (gameClient.sendCommand('action.enqueue', {
                 actionId: action.id,
-                ...loadout.payload,
+                ...(yuanshen ? { yuanshen: true } : loadout.payload),
                 repeatCount: repeats,
                 pvpEnabled,
                 difficulty,
@@ -3148,7 +3159,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
                 priority: true,
               })) {
                 onClose()
-                if (action.type === 'combat' || startsImmediately) {
+                if (!yuanshen && (action.type === 'combat' || startsImmediately)) {
                   useUiStore.getState().setActiveTab('combat')
                 }
               }
@@ -3163,14 +3174,14 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
             onClick={() => {
               if (gameClient.sendCommand('action.enqueue', {
                 actionId: action.id,
-                ...loadout.payload,
+                ...(yuanshen ? { yuanshen: true } : loadout.payload),
                 repeatCount: repeats,
                 pvpEnabled,
                 difficulty,
                 parameters: spiritStoneTier > 0 ? { spiritStone: spiritStoneTier } : undefined,
               })) {
                 onClose()
-                if (action.type === 'combat' || startsImmediately) {
+                if (!yuanshen && (action.type === 'combat' || startsImmediately)) {
                   useUiStore.getState().setActiveTab('combat')
                 }
               }
@@ -3187,14 +3198,14 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose }: { act
           onClick={() => {
             if (gameClient.sendCommand('action.enqueue', {
               actionId: action.id,
-              ...loadout.payload,
+              ...(yuanshen ? { yuanshen: true } : loadout.payload),
               repeatCount: repeats,
               pvpEnabled,
               difficulty,
               parameters: spiritStoneTier > 0 ? { spiritStone: spiritStoneTier } : undefined,
             })) {
               onClose()
-              if (action.type === 'combat' || startsImmediately) {
+              if (!yuanshen && (action.type === 'combat' || startsImmediately)) {
                 useUiStore.getState().setActiveTab('combat')
               }
             }

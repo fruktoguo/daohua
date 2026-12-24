@@ -166,7 +166,8 @@ public sealed class CombatOutcomeSystem : YuoSystem<CombatEncounterComponent>, I
     {
         var encounter = context.Encounter;
         // 同一自然边界内的即时消耗品复查若通过符箓清空敌方，按强制胜利口径覆盖判胜。
-        encounter.Outcome = context.OutcomeReason == CombatOutcomeReason.TalismanClear
+        encounter.Outcome = encounter.PoJing is { } trial ? PoJingCombat.Outcome(encounter, trial)
+            : context.OutcomeReason == CombatOutcomeReason.TalismanClear
             ? CombatOutcome.PlayerWon
             : (AnyAlive(encounter.PlayerAllies), AnyAlive(encounter.Enemies)) switch
             {

@@ -1,3 +1,4 @@
+import { PoJingBanner } from './PoJingBanner'
 import { SummonStrip } from './FabaoPanel'
 import type { BuffEffectChannel } from '../game/buffChannels'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
@@ -1214,6 +1215,7 @@ function ArenaPortrait({
   name?: string | null
   isDead?: boolean
 }): React.JSX.Element {
+  if (actorId === 'enemy.pojing') return <span className="pojing-core" aria-hidden="true" />
   return (
     <CharacterAvatar
       actorId={actorId}
@@ -2746,10 +2748,10 @@ export const CombatArena = memo(function CombatArena({
   const unreadyParty = useSocialStore(state => state.unreadyParty)
   const setSimulatorOpen = useUiStore(state => state.setSimulatorOpen)
   // 单位属性缓存：敌方/镜像属性为定义级静态值、盟友属性为开打冻结面板，服务端仅在 UnitInspect 登记后一次性交付；
-  // 按身份缓存使重复点开即显，送达的新值由下方 effect 静默覆盖，key 为 enemy:{enemyId} / duel:{对手名} / ally:{playerId}。
+  // 按身份缓存使重复点开即显，送达的新值由下方 effect 静默覆盖，key 为 enemy:{enemyId} / duel:{对手名} / ally:{playerId}:{memberIndex}。
   const inspectedAttributesCacheRef = useRef(new Map<string, CombatAttributes>())
   // 装配缓存：盟友/斗法镜像的功法与装备与属性面板同一按需交付窗口（一次性投影），
-  // 按身份键缓存复用，key 口径与属性缓存一致（ally:{playerId} / duel:{对手名}）。
+  // 按身份键缓存复用，key 口径与属性缓存一致（ally:{playerId}:{memberIndex} / duel:{对手名}）。
   const inspectedLoadoutCacheRef = useRef(new Map<string, UnitLoadoutView>())
   // 尸体留存：服务端切搜寻相位即清空 enemies[]，这里在战斗相位逐帧缓存当波展示态，
   // 胜利转入搜寻后整波以尸体形态继续渲染，倒数最后一秒统一播消散动画后随新波入场移除。
@@ -2821,9 +2823,9 @@ export const CombatArena = memo(function CombatArena({
       }
     }
     for (const ally of expedition?.allies ?? []) {
-      if (ally.attributes) cache.set(`ally:${ally.playerId}`, ally.attributes)
+      if (ally.attributes) cache.set(`ally:${ally.playerId}:${ally.memberIndex}`, ally.attributes)
       if (ally.skills || ally.equipment)
-        loadoutCache.set(`ally:${ally.playerId}`, { skills: ally.skills, equipment: ally.equipment, ...inspectedFabao(ally) })
+        loadoutCache.set(`ally:${ally.playerId}:${ally.memberIndex}`, { skills: ally.skills, equipment: ally.equipment, ...inspectedFabao(ally) })
       if (ally.attributes || ally.skills || ally.equipment) {
         setInspectedSnapshot(prev => {
           if (prev && prev.role === 'player' && prev.targetKey.startsWith(`ally:${ally.memberIndex}:`)) {
@@ -2881,7 +2883,7 @@ export const CombatArena = memo(function CombatArena({
       }
     }
     for (const [idx, unit] of (expedition?.duel?.selfUnits ?? []).entries()) {
-      const key = `ally:${unit.playerId}`
+      const key = `ally:${unit.playerId}:${idx}`
       if (unit.attributes) {
         cache.set(key, unit.attributes)
         setInspectedSnapshot(prev => {
@@ -3364,8 +3366,8 @@ export const CombatArena = memo(function CombatArena({
     inspectFetchAbortRef.current?.abort()
     inspectFetchAbortRef.current = null
     inspectRequestSeqRef.current += 1
-    const cachedAttr = inspectedAttributesCacheRef.current.get(`ally:${ally.playerId}`)
-    const cachedLoadout = inspectedLoadoutCacheRef.current.get(`ally:${ally.playerId}`)
+    const cachedAttr = inspectedAttributesCacheRef.current.get(`ally:${ally.playerId}:${ally.memberIndex}`)
+    const cachedLoadout = inspectedLoadoutCacheRef.current.get(`ally:${ally.playerId}:${ally.memberIndex}`)
     const liveCombat = ally.isSelf ? useGameStore.getState().combat : undefined
     setInspectedSnapshot({
       targetKey: ally.actorKey,
@@ -3598,8 +3600,9 @@ export const CombatArena = memo(function CombatArena({
           </div>
         )}
       </div>
+      {expedition?.poJing && <PoJingBanner key={current?.entryId} state={expedition.poJing} animate={vfxEnabled} />}
       {/* 金丹九重天劫专属进度横幅：展示道途、当前重数/劫云名、九重进度珠与波间凝聚提示 */}
-      {current?.executionKind === 'tribulation' && expedition && (() => {
+      {current?.executionKind === 'tribulation' && expedition && !expedition.poJing && (() => {
         const totalWaves = expedition.tribulationTotalWaves ?? JINDAN_MAX_GRADE
         const currentWave = Math.max(1, Math.min(totalWaves, expedition.waveNumber ?? 1))
         const pathMeta = getJindanPathMeta(expedition.tribulationPathId ?? current.targetItemId)
@@ -3821,7 +3824,7 @@ export const CombatArena = memo(function CombatArena({
                   >
                     <ArenaActor
                       action={entry.action}
-                      actorId={entry.enemyId ?? activeEncounterId}
+                      actorId={expedition?.poJing?.stage === 'xinmo' ? selfActorId : entry.enemyId ?? activeEncounterId}
                       actorKey={entry.actorKey}
                       buffs={entry.buffs}
                       compact
@@ -3836,7 +3839,7 @@ export const CombatArena = memo(function CombatArena({
                       role="enemy"
                       seal={entry.seal}
                       threat={entry.threat}
-                      visual={entry.visual}
+                      visual={expedition?.poJing?.stage === 'xinmo' ? playerVisual : entry.visual}
                       recentEvents={recentCombatEvents}
                       vfxEnabled={vfxEnabled}
                     />
@@ -3894,7 +3897,7 @@ export const CombatArena = memo(function CombatArena({
       <ConfirmDialog
         confirmLabel={t('combat.arena.stopConfirmBtn')}
         danger
-        description={stopTarget ? t('combat.arena.stopConfirmDesc', { name: resolveQueueEntryDisplayName(stopTarget, stopTarget.actionName, world, maps) }) : ''}
+        description={stopTarget?.expedition?.poJing ? t('insight.poJing.noRefund') : stopTarget ? t('combat.arena.stopConfirmDesc', { name: resolveQueueEntryDisplayName(stopTarget, stopTarget.actionName, world, maps) }) : ''}
         onClose={() => setPendingStopEntryId(null)}
         onConfirm={() => {
           if (stopTarget) gameClient.sendCommand('action.remove', { actionInstanceId: stopTarget.entryId })

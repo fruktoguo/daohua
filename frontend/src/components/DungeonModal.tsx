@@ -41,6 +41,7 @@ import { MonsterTooltipTarget } from './MonsterDisplay'
 import { QuantitySelector } from './QuantitySelector'
 
 interface DungeonModalProps {
+  yuanshen?: boolean
   dungeon: DungeonDefinition | null
   open: boolean
   onClose: () => void
@@ -69,17 +70,18 @@ function readDungeonServerNowSeconds(): number {
 
 export const DungeonModal = memo(function DungeonModal({
   dungeon,
+  yuanshen = false,
   open,
   onClose,
 }: DungeonModalProps): React.JSX.Element | null {
   const t = useT()
-  const currentNodeId = useGameStore(state => (open ? state.world.nodeId : null))
+  const currentNodeId = useGameStore(state => (open ? (yuanshen ? state.world.yuanshen!.world : state.world).nodeId : null))
   const maps = useGameStore(state => state.maps)
   const dungeons = useGameStore(state => state.dungeons)
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
-  const queueLength = useGameStore(state => (open ? state.queue.entries.length : 0))
-  const autoTravelEnabled = useGameStore(state => (open ? state.queue.autoTravelEnabled : true))
+  const queueLength = useGameStore(state => (open ? (yuanshen ? state.world.yuanshen!.queue : state.queue).entries.length : 0))
+  const autoTravelEnabled = useGameStore(state => (open ? (yuanshen ? state.world.yuanshen!.queue : state.queue).autoTravelEnabled : true))
   const playerId = useGameStore(state => state.playerId)
   const realmLevel = useGameStore(state => (open ? state.stats.realmLevel : 1)) ?? 1
   const tiliValue = useGameStore(state => (open ? state.stats.tiliValue : undefined))
@@ -179,7 +181,7 @@ export const DungeonModal = memo(function DungeonModal({
     if (!hasEnoughTili) return
     if (gameClient.sendCommand('action.enqueue', {
       actionId: dungeon.dungeonId,
-      ...loadout.payload,
+      ...(yuanshen ? { yuanshen: true } : loadout.payload),
       repeatCount: repeats,
       pvpEnabled: false,
       difficulty,
@@ -187,7 +189,7 @@ export const DungeonModal = memo(function DungeonModal({
       ...(atDungeonNode ? {} : { anchorNodeId: dungeon.nodeId }),
     })) {
       onClose()
-      if (atDungeonNode) setActiveTab('combat')
+      if (!yuanshen && atDungeonNode) setActiveTab('combat')
     }
   }
 
@@ -482,7 +484,7 @@ export const DungeonModal = memo(function DungeonModal({
               )}
             </p>
           )}
-          <ActionLoadoutSelect hidden={!open} id={loadout.id} onSelect={loadout.setId} />
+          {yuanshen ? <strong>{t('insight.unit.shen')}</strong> : <ActionLoadoutSelect hidden={!open} id={loadout.id} onSelect={loadout.setId} />}
           <div className="dungeon-repeat-row">
             <span className="dungeon-repeat-label">{t('combat.dungeon.repeatLabel')}</span>
             <QuantitySelector
@@ -501,14 +503,14 @@ export const DungeonModal = memo(function DungeonModal({
           </div>
 
           <div className="dungeon-footer-actions">
-            <button
+            {!yuanshen && <button
               className="ghost-button dungeon-party-btn"
               onClick={handleGoParty}
               type="button"
             >
               <Icon name="social" size={14} />
               <span>{isPartyLeader ? t('combat.dungeon.syncPartyBtn') : t('combat.dungeon.goPartyBtn')}</span>
-            </button>
+            </button>}
 
             {(!atDungeonNode || queueLength > 0) && (
               <button

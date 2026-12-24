@@ -843,6 +843,9 @@
 
 - 法宝装配、金丹回补与法宝供灵阈值：战斗详情、配装预设、离线预演共用 `FabaoEditor` 与 `ItemGridPicker` 按强化等级选择；物品详情与强化目标共用 [describeFabao](../../frontend/src/game/fabaoPreview.ts) 预览对应等级的容量与威能；内视和战斗详情共用 `FabaoMeters`，战斗召唤物用 `SummonStrip`，三生镜复用主人的 `CharacterAvatar`。源码：[FabaoPanel.tsx](../../frontend/src/components/FabaoPanel.tsx)、[fabao.css](../../frontend/src/styles/fabao.css)。
 
+- 碎丹、结婴与心魔：内视复用 [BreakthroughConfirmModal](../../frontend/src/components/BreakthroughConfirmModal.tsx) 确认收费，战场用 [PoJingBanner](../../frontend/src/components/PoJingBanner.tsx) 显示阶段、供灵与转场，样式见 [pojing.css](../../frontend/src/styles/pojing.css)。
+- 元婴、元神第二队列：[YuanshenPanel](../../frontend/src/components/YuanshenPanel.tsx) 复用 [ActionCard、ActionModal](../../frontend/src/App.tsx)、[DungeonModal](../../frontend/src/components/DungeonModal.tsx)、[QueueLocationPicker](../../frontend/src/components/QueueLocationPicker.tsx) 和 [AbilitiesPanel](../../frontend/src/components/AbilitiesPanel.tsx)，样式见 [yuanshen.css](../../frontend/src/styles/yuanshen.css)。
+
 ## 51. 青玉莲灯少女 Live2D 悬浮看板娘 (`MascotWidget` / `Live2DAtlasEngine`)
 
 - **适用场景**：

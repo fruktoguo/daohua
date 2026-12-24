@@ -204,7 +204,7 @@ public static class ProtocolSnapshotMapper
             // 道龄 AgeSeconds 随每次模拟推进无标脏递增，每次推送都必须重新评估。
             PlayerSectionKind.Progression => true,
             // nodeBuildings 工期/材料进度按墙钟实时推算，存在在建条目时世界段内容每拍可变。
-            PlayerSectionKind.World => state.World.NodeBuildings is { Count: > 0 },
+            PlayerSectionKind.World => state.World.NodeBuildings is { Count: > 0 } || state.Progression.RealmLevel >= YuanshenRules.YuanyingLevel,
             // combat 属性面板跨段派生：锁内解析实例引用变化即面板输入有变（null=未知按已变），
             // 战内定格特质、Buff 及退场随队列变动，不在常规属性缓存内；冷却也随模拟时钟倒计时。
             PlayerSectionKind.Combat => wireAttributesChanged != false || touchedSections.Contains(PlayerSectionKind.ActionQueue)
@@ -300,7 +300,8 @@ public static class ProtocolSnapshotMapper
     private static object SectionPayload(PlayerAggregateState state, PlayerSectionKind section, GameDataCatalog? gameData, UnitInspectDto? inspectedUnit, Action? onAttributesProjected = null) => section switch
     {
         PlayerSectionKind.Progression => ToProgressionSection(state, gameData),
-        PlayerSectionKind.World => ToWorldSection(state.World, gameData),
+        PlayerSectionKind.World => ToWorldSection(state.World, gameData, state.Progression.RealmLevel >= YuanshenRules.YuanyingLevel
+            ? ToYuanshenSection(YuanshenRules.Project(state), gameData) : null),
         PlayerSectionKind.Combat => ToCombatSection(state, gameData ?? throw new InvalidOperationException("协议映射必须提供激活配表。")),
         // Buff 通道唯一形状（总纲 §7.9.5.3）：效果通道载荷数组 + 通用属性比率字典（statRatios），
         // 前端只做展示渲染，所有收益结算均在服务端领域层完成。
@@ -845,6 +846,11 @@ public static class ProtocolSnapshotMapper
             dungeonId = expedition.DungeonId,
             dungeonTotalWaves = expedition.DungeonTotalWaves > 0 ? (int?)expedition.DungeonTotalWaves : null,
             dungeonEnergyCharged = isDungeon ? (bool?)expedition.DungeonEnergyCharged : null,
+            poJing = expedition.PoJing is { } gate ? new
+            {
+                gate.Stage, gate.EnemyName, gate.Progress, gate.DanMaxHp, gate.Threshold, gate.WindowSeconds,
+                stageSeconds = expedition.BattleElapsedSeconds - gate.StageStart
+            } : null,
             tribulationPathId = expedition.TribulationPathId,
             tribulationStartWave = expedition.TribulationStartWave,
             tribulationRealmLevel = expedition.TribulationRealmLevel,
@@ -892,7 +898,7 @@ public static class ProtocolSnapshotMapper
             // 前端按 battleElapsedSeconds 反推剩余；非战斗相位改投跨波携带态
             // （expiresAt = 冻结时钟基准 + 剩余秒数，前端换算后倒计时即剩余时长）。
             playerBuffs = ToExpeditionPlayerBuffsDto(expedition, carriedBuffs, autoUseSlots, gameData),
-            enemies = (expedition.Enemies ?? []).Select((enemy, i) => ToExpeditionEnemyDto(enemy, gameData, inspectedEnemyIndex == i, onAttributesProjected, effectiveMonsterWeaken, effectiveDifficulty, isDungeon, expedition.DungeonId, maxPartyRealmLevel, challenge, expedition.TribulationPathId, expedition.WaveNumber, expedition.TribulationRealmLevel)).ToArray(),
+            enemies = (expedition.Enemies ?? []).Select((enemy, i) => ToExpeditionEnemyDto(enemy, gameData, inspectedEnemyIndex == i, onAttributesProjected, effectiveMonsterWeaken, effectiveDifficulty, isDungeon, expedition.DungeonId, maxPartyRealmLevel, challenge, expedition.TribulationPathId, expedition.WaveNumber, expedition.TribulationRealmLevel, expedition.PoJing)).ToArray(),
             duel = expedition.Duel is null ? null : ToDuelPlaybackDto(expedition.Duel, inspectedEnemyIndex, inspectedAllyIndex, onAttributesProjected),
             recentEvents = expedition.RecentEvents is null || expedition.RecentEvents.Count == 0 ? null : expedition.RecentEvents.Select(e => new
             {
@@ -1064,8 +1070,14 @@ public static class ProtocolSnapshotMapper
         bool challenge,
         string? tribulationPathId = null,
         int tribulationWave = 1,
-        int? tribulationRealmLevel = null)
+        int? tribulationRealmLevel = null, PoJingTrial? poJing = null)
     {
+        if (poJing is not null)
+        {
+            var enemyStats = poJing.EnemyStats();
+            return (new CombatMonsterDefinition(enemyId, poJing.EnemyName, 1, poJing.Stage == PoJingTrial.XinMo ? 66 : 54,
+                CombatMonsterRank.Boss, enemyStats, [], []), enemyStats);
+        }
         if (gameData is not null
             && !string.IsNullOrEmpty(tribulationPathId)
             && Domain.Player.JindanRules.IsKnownPath(tribulationPathId)
@@ -1093,11 +1105,11 @@ public static class ProtocolSnapshotMapper
         return (definition, CombatTraitRules.ApplySoloChallenge(stats, challenge));
     }
 
-    private static object ToExpeditionEnemyDto(ExpeditionEnemyState enemy, GameDataCatalog? gameData, bool includeAttributes, Action? onAttributesProjected, double monsterWeakenRatio, int difficulty, bool isDungeon, string? dungeonId, int maxPartyRealmLevel, bool challenge, string? tribulationPathId = null, int tribulationWave = 1, int? tribulationRealmLevel = null)
+    private static object ToExpeditionEnemyDto(ExpeditionEnemyState enemy, GameDataCatalog? gameData, bool includeAttributes, Action? onAttributesProjected, double monsterWeakenRatio, int difficulty, bool isDungeon, string? dungeonId, int maxPartyRealmLevel, bool challenge, string? tribulationPathId = null, int tribulationWave = 1, int? tribulationRealmLevel = null, PoJingTrial? poJing = null)
     {
         var (definition, stats) = ResolveExpeditionEnemyStats(
             enemy.EnemyId, gameData, monsterWeakenRatio, difficulty, isDungeon, dungeonId, maxPartyRealmLevel, challenge,
-            tribulationPathId, tribulationWave, tribulationRealmLevel);
+            tribulationPathId, tribulationWave, tribulationRealmLevel, poJing);
         var found = definition is not null;
         JsonElement? visual = null;
         if (gameData is not null
@@ -1519,7 +1531,17 @@ public static class ProtocolSnapshotMapper
         }
     }
 
-    private static object ToWorldSection(PlayerWorldStateDocument world, GameDataCatalog? gameData)
+    private static object ToYuanshenSection(PlayerAggregateState unit, GameDataCatalog? data) => new
+    {
+        world = ToWorldSection(unit.World, data),
+        combat = SectionPayload(unit, PlayerSectionKind.Combat, data, null),
+        actionQueue = SectionPayload(unit, PlayerSectionKind.ActionQueue, data, null),
+        loadout = SectionPayload(unit, PlayerSectionKind.Loadout, data, null),
+        settings = SectionPayload(unit, PlayerSectionKind.Settings, data, null),
+        buffs = SectionPayload(unit, PlayerSectionKind.Buffs, data, null)
+    };
+
+    private static object ToWorldSection(PlayerWorldStateDocument world, GameDataCatalog? gameData, object? yuanshen = null)
     {
         // 静态投影按配表实例缓存：不再逐次扫描整张地图；动态字段（位置/边进度/在建建筑）仍按当前状态投影。
         var worldIndex = gameData is null
@@ -1562,6 +1584,7 @@ public static class ProtocolSnapshotMapper
                     .ToArray();
         return new
         {
+            yuanshen,
             mapId = projection?.MapId ?? residenceMapId ?? "map.qingyun-mountains",
             nodeId = onEdge ? null : world.NodeId,
             anchorNodeId = onEdge || !residence ? null : effectiveAnchorNodeId,

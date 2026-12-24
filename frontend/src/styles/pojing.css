@@ -1,0 +1,31 @@
+.pojing-rules { font-size: var(--text-sm); line-height: 1.55; }
+.pojing-rules p { margin: 4px 0; }
+.pojing-banner { font-size: var(--text-sm); }
+.pojing-banner progress { flex: 1 1 68px; min-width: 0; accent-color: var(--gold-bright); }
+.pojing-shatter {
+  position: absolute; top: calc(100% + 12px); left: 50%; transform: translateX(-50%);
+  pointer-events: none; white-space: nowrap; color: #ffe399; background: #211a0bea;
+  display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-radius: 4px;
+}
+.pojing-shatter i { position: relative; width: 30px; height: 30px; }
+.pojing-shatter i::before, .pojing-shatter i::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #fffcdc, #e8a939 42%, #964810 73%);
+  clip-path: polygon(0 0, 60% 0, 40% 46%, 60% 48%, 32% 100%, 0 100%);
+  animation: pojing-split 1.2s ease-out both;
+}
+.pojing-shatter i::after {
+  clip-path: polygon(100% 0, 60% 0, 40% 46%, 60% 48%, 32% 100%, 100% 100%);
+  --split: 16px; --spin: 50deg;
+}
+@keyframes pojing-split {
+  20% { filter: brightness(1.8); }
+  100% { transform: translate(var(--split, -16px), 9px) rotate(var(--spin, -50deg)); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .pojing-shatter i { display: none; } }
+
+.pojing-core {
+  display: block; width: 65%; aspect-ratio: 1; margin: auto; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff7c2, #efa945 35%, #91451e 69%, #ffe08b);
+  box-shadow: 0 0 16px #ffbe588c, inset 0 0 5px #fff5d6;
+}

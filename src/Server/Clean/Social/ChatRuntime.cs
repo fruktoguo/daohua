@@ -133,7 +133,7 @@ public sealed class ChatRuntime
         senderName = ZongmenRules.DisplayName(senderName, _zongmen is null ? null : await _zongmen.PrefixAsync(senderId, cancellationToken));
         var link = new PartyLinkRecord(
             party.PartyId, party.Profile.Name, party.Profile.ActivityKind,
-            party.Profile.NodeId, party.Profile.MinValuation, party.Members.Count);
+            party.Profile.NodeId, party.Profile.MinValuation, party.OccupiedSlots);
         var body = $"「{party.Profile.Name}」正在招募同道，点击卡片加入。";
         var record = new ChatMessageRecord(
             Guid.NewGuid(), channel, scopeKey, senderId, senderName, body, DateTimeOffset.UtcNow, link, senderRealmLevel);

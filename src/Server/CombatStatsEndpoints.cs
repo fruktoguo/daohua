@@ -358,7 +358,7 @@ public static class CombatStatsEndpoints
             spec is null && CombatTraitRules.ChallengeCultivationPoints(expedition.PlayerState?.Traits) > 0,
             expedition.TribulationPathId,
             expedition.WaveNumber,
-            expedition.TribulationRealmLevel);
+            expedition.TribulationRealmLevel, expedition.PoJing);
         if (baseStats is null)
             return null;
 

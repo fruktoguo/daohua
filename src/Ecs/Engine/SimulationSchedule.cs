@@ -376,6 +376,7 @@ public static class SimulationSchedule
         if (expedition.Enemies is { Count: > 0 } enemies)
         {
             var isTribulation = Systems.CombatActionRules.TryGetTribulation(expedition, out var tribPathId);
+            if (expedition.PoJing is not null) threatTickPending = true;
             if (isTribulation)
             {
                 // 天劫劫云自带每秒劫气消散与流光疾雷 1s 脉动；长生道途另含每 5s 固定真伤。
