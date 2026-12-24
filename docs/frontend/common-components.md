@@ -1,5 +1,7 @@
 # 前端公共组件与统一模板速查手册
 
+- 高清物品、装备与功法图集：继续用 `ItemIcon` / `ItemTile`；自定义图片用 `frontend/src/game/itemIcons.ts` 返回的完整地址作为 `<img src>`，保留片段。裁切见 `frontend/src/styles/item-atlas.css`，容灾见 `frontend/src/game/cdnAssets.ts`。
+
 > **开发规范要求**：
 > 1. 进行任何前端开发前，**必须先查阅本手册**，核对是否存在适用的公共组件或统一模板，避免重复造轮子或各写一套样式。
 > 2. 凡是将某类 UI/交互收拢为统一模板，**必须同步登记至本手册**。

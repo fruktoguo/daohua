@@ -1,0 +1,17 @@
+/* 片段仅选择可视区域，16 格共享同一 HTTP 地址；切回单图后选择器自动失效。 */
+img[src$="#dh-slot-0"] { object-view-box: inset(0% 75% 75% 0%); }
+img[src$="#dh-slot-1"] { object-view-box: inset(0% 50% 75% 25%); }
+img[src$="#dh-slot-2"] { object-view-box: inset(0% 25% 75% 50%); }
+img[src$="#dh-slot-3"] { object-view-box: inset(0% 0% 75% 75%); }
+img[src$="#dh-slot-4"] { object-view-box: inset(25% 75% 50% 0%); }
+img[src$="#dh-slot-5"] { object-view-box: inset(25% 50% 50% 25%); }
+img[src$="#dh-slot-6"] { object-view-box: inset(25% 25% 50% 50%); }
+img[src$="#dh-slot-7"] { object-view-box: inset(25% 0% 50% 75%); }
+img[src$="#dh-slot-8"] { object-view-box: inset(50% 75% 25% 0%); }
+img[src$="#dh-slot-9"] { object-view-box: inset(50% 50% 25% 25%); }
+img[src$="#dh-slot-10"] { object-view-box: inset(50% 25% 25% 50%); }
+img[src$="#dh-slot-11"] { object-view-box: inset(50% 0% 25% 75%); }
+img[src$="#dh-slot-12"] { object-view-box: inset(75% 75% 0% 0%); }
+img[src$="#dh-slot-13"] { object-view-box: inset(75% 50% 0% 25%); }
+img[src$="#dh-slot-14"] { object-view-box: inset(75% 25% 0% 50%); }
+img[src$="#dh-slot-15"] { object-view-box: inset(75% 0% 0% 75%); }

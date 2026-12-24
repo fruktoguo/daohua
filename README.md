@@ -1,5 +1,7 @@
 # 道化太初
 
+高清图标同步：生成变动图集需 Python 3（`python` 命令）和支持 WebP 的 Pillow；本地预检 `node scripts/sync-cdn-assets.mjs --dry-run`。详见[分页与缓存](docs/frontend/cdn-assets.md)。
+
 这是《道化太初》的内部开发基线。当前版本以 **YuoCore 单内核 ECS + System Tag** 为全局唯一运行时执行架构，配合纯领域库、固定二进制协议、PostgreSQL 共享分段持久化和同源前端构建；不存在历史兼容层，也不存在非-ECS 备用执行路径。
 
 ## 金丹与法宝

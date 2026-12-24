@@ -33,6 +33,13 @@ export function hasCdnAssetManifest(): boolean {
   return activeCdnUrlSet.size > 0
 }
 
+/** 同页共用网络与故障状态，但每个槽位保留自己的同源回退地址。 */
+function physicalUrl(url: string): string {
+  return url.replace(/#dh-slot-\d+$/, '')
+}
+
+const supportsAtlas = typeof CSS !== 'undefined' && CSS.supports('object-view-box', 'inset(0% 75% 75% 0%)')
+
 /** 判定给定 URL 是否属于当前生效的 CDN 清单。 */
 export function isCdnAssetUrl(url?: string | null): boolean {
   if (!url) return false
@@ -54,7 +61,8 @@ export function resolveCdnAssetUrl(key: string, localFallbackUrl?: string): stri
 
   const cdnUrl = activeManifest.entries[key]
   if (!cdnUrl) return undefined
-  if (failedCdnUrls.has(cdnUrl)) return undefined
+  if (!supportsAtlas && cdnUrl.includes('#dh-slot-')) return undefined
+  if (failedCdnUrls.has(physicalUrl(cdnUrl))) return undefined
 
   if (localFallbackUrl && localFallbackUrl !== cdnUrl) {
     cdnUrlToLocalFallback.set(cdnUrl, localFallbackUrl)
@@ -89,8 +97,9 @@ export function reportCdnAssetLoadSuccess(url?: string | null, now = Date.now())
 /** 上报某张 CDN 图片加载失败；记录单图失败并在短时间多图失败时触发全局熔断。 */
 export function reportCdnAssetLoadFailure(url?: string | null, now = Date.now()): void {
   if (!url || !isCdnAssetUrl(url)) return
-  const isNewFailure = !failedCdnUrls.has(url)
-  failedCdnUrls.add(url)
+  const page = physicalUrl(url)
+  const isNewFailure = !failedCdnUrls.has(page)
+  failedCdnUrls.add(page)
   if (!isNewFailure) return
 
   // 滑动窗口统计最近 15 秒内不同 CDN 资源失败次数

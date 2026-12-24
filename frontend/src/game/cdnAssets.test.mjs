@@ -115,3 +115,17 @@ test('cdnAssets: 注入私有 HD CDN 清单时优先采用 HD，单图失败记�
     _setCdnManifestForTest(null)
   }
 })
+
+test('图集：无裁切能力时不展示整页；同页多个槽位报错只记一次故障', () => {
+  const entries = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [
+    `item:item.${i}`, `https://cdn.example.invalid/page.webp#dh-slot-${i}`,
+  ]))
+  _setCdnManifestForTest({ version: 1, entries })
+  try {
+    assert.equal(resolveCdnAssetUrl('item:item.0', '/local.webp'), undefined)
+    for (const url of Object.values(entries)) reportCdnAssetLoadFailure(url)
+    assert.equal(isCdnCircuitOpen(), false)
+  } finally {
+    _setCdnManifestForTest(null)
+  }
+})

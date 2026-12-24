@@ -33,6 +33,7 @@ export function ItemIcon({
       aria-hidden="true"
       className={className}
       data-hd-cdn={isHdCdn ? 'true' : undefined}
+      loading="lazy"
       decoding="async"
       draggable={false}
       onError={isHdCdn ? (e => applyCdnImageFallback(e.currentTarget)) : undefined}

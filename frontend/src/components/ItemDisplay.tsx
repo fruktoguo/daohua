@@ -2949,6 +2949,7 @@ export function ItemTile({
               alt={displayName}
               className="item-tile-icon"
               data-hd-cdn={isHdCdn ? 'true' : undefined}
+              loading="lazy"
               decoding="async"
               draggable={false}
               onError={isHdCdn ? (e => applyCdnImageFallback(e.currentTarget)) : undefined}

@@ -16,6 +16,7 @@
  *     [--max-bytes 209715200] [--concurrency 2] [--delay-ms 150] [--allow-no-album]
  */
 
+import { manifestEntries, packItemPages } from './cdn-item-atlas.mjs'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -267,8 +268,8 @@ async function resolveAlbumId(args) {
 }
 
 async function uploadSingleAsset(args, storageId, albumId, item) {
-  const bytes = fs.readFileSync(item.abs)
-  const safeName = `${item.key.replace(/[^a-zA-Z0-9._-]/g, '_')}${item.ext}`
+  const bytes = item.bytes ?? fs.readFileSync(item.abs)
+  const safeName = `${item.key.replace(/[^a-zA-Z0-9._-]/g, '_')}${item.slots ? '-' + item.sha256.slice(0, 16) : ''}${item.ext}`
   const maxAttempts = 4
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -343,12 +344,11 @@ function readLockFile(lockPath) {
 
 function writeManifestOutputs(outDir, lockState) {
   fs.mkdirSync(outDir, { recursive: true })
-  const entries = {}
+  const entries = manifestEntries(lockState.assets)
   const sortedKeys = Object.keys(lockState.assets).sort()
   let totalBytes = 0
   for (const key of sortedKeys) {
     const entry = lockState.assets[key]
-    if (entry?.url) entries[key] = entry.url
     totalBytes += Number(entry?.sizeBytes || 0)
   }
 
@@ -370,7 +370,10 @@ function writeManifestOutputs(outDir, lockState) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
-  const localAssets = scanLocalCdnAssets()
+  const lockPath = path.join(args.outDir, 'manifest.lock.json')
+  const lockState = readLockFile(lockPath)
+  const names = listImages(path.join(rootDir, 'frontend/src/assets/items'), new Set(['.webp'])).map(stripExt)
+  const localAssets = packItemPages(scanLocalCdnAssets(), lockState.assets, new Set(names))
   const totalBytes = localAssets.reduce((sum, item) => sum + item.sizeBytes, 0)
 
   const byCategory = new Map()
@@ -392,15 +395,22 @@ async function main() {
     process.exit(1)
   }
 
-  const lockPath = path.join(args.outDir, 'manifest.lock.json')
-  const lockState = readLockFile(lockPath)
   const localMap = new Map(localAssets.map(a => [a.key, a]))
 
   const toUpload = []
   const replacedOldPhotoIds = []
+  let metadataChanged = false
   for (const item of localAssets) {
     const prev = lockState.assets[item.key]
-    if (prev && prev.sha256 === item.sha256 && prev.url) continue
+    if (prev && prev.sha256 === item.sha256 && prev.url) {
+      // 同像素改名或源文件元数据变化只刷新槽位清单，不重复上传相同页。
+      if (item.slots && item.sourceHash !== prev.sourceHash) {
+        prev.slots = item.slots
+        prev.sourceHash = item.sourceHash
+        metadataChanged = true
+      }
+      continue
+    }
     toUpload.push(item)
     if (prev?.photoId) replacedOldPhotoIds.push(Number(prev.photoId))
   }
@@ -411,7 +421,7 @@ async function main() {
   console.log(`[sync-cdn-assets] 增量计划：复用 ${localAssets.length - toUpload.length} 项，待上传 ${toUpload.length} 项，陈旧项 ${obsoleteKeys.length} 项`)
 
   if (args.checkOnly) {
-    if (toUpload.length > 0 || obsoleteKeys.length > 0) {
+    if (metadataChanged || toUpload.length > 0 || obsoleteKeys.length > 0) {
       console.error(`[sync-cdn-assets] 检测到未同步的 CDN 资源变更（待上传 ${toUpload.length} 项，陈旧 ${obsoleteKeys.length} 项）；请运行 node scripts/sync-cdn-assets.mjs --prune 同步后再发布。`)
       process.exit(1)
     }
@@ -424,7 +434,8 @@ async function main() {
     return
   }
 
-  if (toUpload.length === 0 && (!args.prune || (replacedOldPhotoIds.length === 0 && obsoletePhotoIds.length === 0)) && fs.existsSync(path.join(args.outDir, 'manifest.json'))) {
+  if (toUpload.length === 0 && obsoleteKeys.length === 0) {
+    if (metadataChanged || !fs.existsSync(path.join(args.outDir, 'manifest.json'))) writeManifestOutputs(args.outDir, lockState)
     console.log(`[sync-cdn-assets] 全部 ${localAssets.length} 项资源已是最新，跳过网络请求。`)
     return
   }
@@ -453,6 +464,8 @@ async function main() {
       url: firstUploaded.url,
       sizeBytes: firstItem.sizeBytes,
       sourceRel: firstItem.sourceRel,
+      slots: firstItem.slots,
+      sourceHash: firstItem.sourceHash,
     }
     completed++
     writeManifestOutputs(args.outDir, lockState)
@@ -469,6 +482,8 @@ async function main() {
         url: uploaded.url,
         sizeBytes: item.sizeBytes,
         sourceRel: item.sourceRel,
+        slots: item.slots,
+        sourceHash: item.sourceHash,
       }
       completed++
       if (completed % 25 === 0 || completed === toUpload.length) {
