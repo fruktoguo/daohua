@@ -1,4 +1,4 @@
-export interface Fighter { id:string; name:string; avatar:string; realm:string; score:number; hp:number; mp:number }
+export interface Fighter { id:string; name:string; avatar:string; realm:string; score:number; hp:number; mp:number; yuanshenHp?:number|null; yuanshenMp?:number|null }
 export type ArenaEventKind = 'basic' | 'skill' | 'item' | 'passive' | 'periodic' | 'reflect' | 'hpDrain' | 'mpDrain' | 'hpCost' | 'sync' | 'unknown'
 export interface ArenaEvent {
   attackerUnitIndex?: number; targetUnitIndex?: number; jindanManaAfter?: number | null; fabaoManaAfter?: number | null

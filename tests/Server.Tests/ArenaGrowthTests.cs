@@ -11,6 +11,26 @@ namespace Server.Tests;
 
 public sealed class ArenaGrowthTests
 {
+    [Fact]
+    public void 化神镜像锁报名境界且元神只用自身功法不用补给()
+    {
+        var original = Registered();
+        var owner = original with { Progression = original.Progression with { RealmLevel = 67 } };
+        var body = PlayerAggregate.Restore(owner);
+        var unit = YuanshenRules.Project(owner);
+        YuanshenRules.Save(body, unit with { Loadout = unit.Loadout with { AbilitySlots = [new(null, 1), new(Skill, 1)] } });
+        var state = body.ExportState();
+        var mirror = ArenaBattles.Freeze(state, "", [], Data);
+        Assert.Empty(mirror.Unit.Skills);
+        Assert.Equal(3, Assert.Single(mirror.Yuanshen!.Skills).Level);
+        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(state, "", [], Data,
+            ArenaGrowth.From(owner) with { LearnedAbilities = [] }));
+        Assert.Empty(mirror.Yuanshen.ConsumableSlots!);
+        Assert.Equal(mirror.Unit.Stats.MaxHitpoints / 2, mirror.Fighter.YuanshenHp);
+        Assert.Equal(mirror.Unit.Stats.MaxManapoints / 2, mirror.Fighter.YuanshenMp);
+        Assert.Null(ArenaBattles.Freeze(state, "", [], Data, ArenaGrowth.From(original)).Yuanshen);
+    }
+
     private static readonly GameDataCatalog Data = GameDataCatalog.LoadEmbedded();
     private const string Skill = "ability.heavy-slash";
     private const string Potion = "item.zhixue-powder";

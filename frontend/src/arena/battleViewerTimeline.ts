@@ -7,16 +7,36 @@ export function battlePace(seconds: number) {
   return { speed, bonus }
 }
 
-function initialSide({ hp, mp }: Fighter) {
+function initialSide({ hp, mp }: Pick<Fighter, 'hp' | 'mp'>) {
   return { hp, mp, jindanMana: undefined as number | undefined, fabaoMana: undefined as number | undefined, shield: 0, damage: 0, healing: 0, critical: 0, dodged: 0, buffs: [] as (VisibleBuff & { duration: number })[],
     castEnd: 0, castStart: 0, castingId: '', itemId: '', itemUntil: 0 }
 }
 
 export type BattleSide = ReturnType<typeof initialSide>
+export type BattleTeam = BattleSide & { yuanshen?: BattleSide }
+
+function team(fighter: Fighter): BattleTeam {
+  const side: BattleTeam = initialSide(fighter)
+  if (fighter.yuanshenHp != null && fighter.yuanshenMp != null) {
+    side.yuanshen = initialSide({ hp: fighter.yuanshenHp, mp: fighter.yuanshenMp })
+  }
+  return side
+}
+
+function copyTeam(side: BattleTeam): BattleTeam {
+  return side.yuanshen ? { ...side, yuanshen: { ...side.yuanshen } } : { ...side }
+}
+
+/** 仅携带元神的阵营将下标 1 解释为元神；其他非零下标是召唤物，不改写主角资源。 */
+function member(side: BattleTeam, index = 0): BattleSide {
+  if (!index) return side
+  return index === 1 && side.yuanshen ? side.yuanshen : { ...side }
+}
 
 export type VisibleBuff = NonNullable<ArenaEvent['buffs']>[number]
 type BuffChange = { buff: VisibleBuff; delta: number; total: number }
 export type BattleLine = ArenaEvent & {
+  sourceShen?: boolean; targetShen?: boolean
   kind: ArenaEventKind; changes?: BuffChange[]; burning?: VisibleBuff; morphed?: boolean
   hpDelta?: number; shieldDelta?: number; sourceShieldDelta?: number
 }
@@ -98,7 +118,7 @@ function shieldTracker() {
 }
 
 /** 日志、角色状态与表现共用一份按原下标解析的结果，不重排同刻事件，也不跨局借用状态。 */
-export function resolveBattleEvents(events: ArenaEvent[]): BattleLine[] {
+export function resolveBattleEvents(events: ArenaEvent[], a?: Fighter, b?: Fighter): BattleLine[] {
   const initial = () => ({ buffs: [] as VisibleBuff[], shield: shieldTracker(), hp: undefined as number | undefined,
     cost: undefined as BattleLine | undefined })
   const units = new Map<string, ReturnType<typeof initial>>()
@@ -111,6 +131,8 @@ export function resolveBattleEvents(events: ArenaEvent[]): BattleLine[] {
     const source = unit(e.fromA, e.attackerUnitIndex), target = unit(e.toA, e.targetUnitIndex)
     const kind = eventKind(events, index)
     const line: BattleLine = { ...e, kind }
+    if ((e.fromA ? a : b)?.yuanshenHp != null && e.attackerUnitIndex === 1) line.sourceShen = true
+    if ((e.toA ? a : b)?.yuanshenHp != null && e.targetUnitIndex === 1) line.targetShen = true
     if (e.abilityNameOverride || (!e.kind && e.abilityId === 'ability.zhanyu'
       && source.buffs.some(buff => buff.id === 'buff.yixing' && buff.stacks > 0 && buff.until > e.time))) line.morphed = true
     if (kind === 'periodic' && e.abilityId === 'trait.ranhun') {
@@ -152,13 +174,12 @@ export function battleLog(events: BattleLine[]) {
 
 /** 同刻事件沿用服务端顺序。每次轮询仅建一次索引，回拖时不逆推资源或重复累加伤害。 */
 export function battleTimeline(a: Fighter, b: Fighter, game: ArenaGame) {
-  const frames = [{ a: initialSide(a), b: initialSide(b) }]
+  const frames = [{ a: team(a), b: team(b) }]
   for (const event of game.events) {
     const last = frames[frames.length - 1]
-    const frame = { a: { ...last.a }, b: { ...last.b } }
-    // 召唤物与本体同阵营但不共享血蓝、护盾或状态。
-    const source = event.attackerUnitIndex ? { ...(event.fromA ? frame.a : frame.b) } : event.fromA ? frame.a : frame.b
-    const target = event.targetUnitIndex ? { ...(event.toA ? frame.a : frame.b) } : event.toA ? frame.a : frame.b
+    const frame = { a: copyTeam(last.a), b: copyTeam(last.b) }
+    const source = member(event.fromA ? frame.a : frame.b, event.attackerUnitIndex)
+    const target = member(event.toA ? frame.a : frame.b, event.targetUnitIndex)
     if (event.jindanManaAfter != null) target.jindanMana = event.jindanManaAfter
     if (event.fabaoManaAfter != null) target.fabaoMana = event.fabaoManaAfter
     source.mp = event.sourceMp
@@ -200,11 +221,15 @@ export function battleTimeline(a: Fighter, b: Fighter, game: ArenaGame) {
   }
 }
 
-export function toCombatEvent(event: ArenaEvent, index: number) {
+export function actorKey(left: boolean, shen = false) {
+  return left ? (shen ? 'ally:1' : 'player') : (shen ? 'enemy:1' : 'enemy:0')
+}
+
+export function toCombatEvent(event: ArenaEvent & Pick<BattleLine, 'sourceShen' | 'targetShen'>, index: number) {
   return {
     key: String(index), delay: 0, comboIndex: 0,
     event: {
-      at: event.time, attackerId: event.fromA ? 'player' : 'enemy:0', targetId: event.toA ? 'player' : 'enemy:0',
+      at: event.time, attackerId: actorKey(event.fromA, event.sourceShen), targetId: actorKey(event.toA, event.targetShen),
       abilityId: event.abilityId, hit: event.hit, critical: event.critical, damage: event.damage,
       targetHp: event.hp, targetShield: event.shield, attackerShield: event.sourceShield,
     },

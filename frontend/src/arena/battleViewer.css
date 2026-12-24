@@ -150,9 +150,9 @@
   background: linear-gradient(90deg,#12457a55,transparent 43%,transparent 57%,#71282055),linear-gradient(#081417c9,#0c1821b5 68%,#10151bf5),url('../assets/scenes/daohua-pure-bg-2.webp') center / cover;
 }
 .bv-name { padding: 3px 6px; border-left: 2px solid #92cdff; background: linear-gradient(90deg,#357ec96b,transparent); }
-.bv-side:last-child .bv-name { border-color: #ff9985; background: linear-gradient(90deg,#b143366b,transparent); }
+.bv-side--enemy .bv-name { border-color: #ff9985; background: linear-gradient(90deg,#b143366b,transparent); }
 .bv-name strong { color: #c0e6ff; }
-.bv-side:last-child strong { color: #ffbeac; }
+.bv-side--enemy strong { color: #ffbeac; }
 .battle-viewer .bv-log { border-block: 1px solid #c6aa6940; background: #080f137a; }
 .battle-viewer .bv-log time { color: #c8b790; }
 @media(max-height:540px) and (orientation:landscape) {
@@ -162,3 +162,13 @@
 }
 @media(max-width:720px) { .bv-cast-head strong { font-size: 13px; } }
 @media(prefers-reduced-motion:reduce) { .bv-live-tag::before { animation: none; } }
+
+.bv-side--shen { grid-row: 2; }
+.bv-side--shen.bv-side--enemy { grid-column: 2; }
+.bv-pair:has(.bv-side--shen) .bv-buffs:empty { height: 0; }
+.battle-viewer:has(.bv-side--shen) .bv-field { flex-shrink: 1; min-height: 74px; }
+.bv-pair:has(.bv-side--shen) { row-gap: 4px; }
+.bv-position .bv-portrait.bv-shen {
+  height: 39%; max-width: 33%; inset: auto auto 6% 3%; filter: drop-shadow(0 0 5px #5dd9d8) hue-rotate(45deg);
+}
+.bv-position .bv-portrait.bv-shen.arena-actor--enemy { left: auto; right: 3%; }

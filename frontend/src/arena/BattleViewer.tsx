@@ -18,8 +18,8 @@ import { findAbilityInCatalog } from '../game/ids'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { useCombatVfxStore, useDocumentVisible } from '../game/combatVfxStore'
 import { mountViewerFx } from './battleViewerFx'
-import { battleLog, battlePace, battleTimeline, resolveBattleEvents, toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
-import type { ArenaEvent, ArenaGame, ArenaReplay, Fighter } from './types'
+import { actorKey as unitKey, type BattleTeam, battleLog, battlePace, battleTimeline, resolveBattleEvents, toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
+import type { ArenaGame, ArenaReplay, Fighter } from './types'
 import './battleViewer.css'
 
 interface ViewerProps {
@@ -50,26 +50,26 @@ const ReplayBuff = memo(function ReplayBuff({ buff, remaining }: { buff: BattleS
       lines={card?.cardLines} footer={card?.subtitle} /> }} />
 })
 
-function Resources({ fighter, side, seconds, wins, won, role, events, count }: {
+function Resources({ fighter, side, seconds, wins, won, role, events, count, shen = false }: {
   fighter: Fighter; side: BattleSide; seconds: number; wins: number; won: boolean
-  role: 'player' | 'enemy'; events: ArenaEvent[]; count: number
+  role: 'player' | 'enemy'; events: BattleLine[]; count: number; shen?: boolean
 }) {
   const t = useT()
   const visible = useDocumentVisible()
   const enabled = useCombatVfxStore(state => state.vfxEnabled)
-  const actorKey = role === 'player' ? 'player' : 'enemy:0'
+  const actorKey = unitKey(role === 'player', shen)
   // 切局或拖动时从当前帧重新挂载，只让详情组件消费此后新到的受击事件。
   const [start] = useState(count)
   const recentEvents = useMemo(() => events.slice(Math.max(start, count - 48), count)
-    .filter(e => !e.sync && !e.targetUnitIndex && e.toA === (role === 'player') && (!e.hit || e.damage > 0))
-    .map((e, i) => toCombatEvent(e, i).event), [events, count, start, role])
+    .filter(e => !e.sync && (shen ? e.targetShen : !e.targetUnitIndex) && e.toA === (role === 'player') && (!e.hit || e.damage > 0))
+    .map((e, i) => toCombatEvent(e, i).event), [events, count, start, role, shen])
   const active = side.hp > 0 && seconds < side.castEnd
   const progress = active ? (seconds - side.castStart) / (side.castEnd - side.castStart) : 0
-  return <div className="bv-side">
-    <div className="bv-name"><strong>{fighter.name}</strong><span>{won ? '本局胜' : fighter.realm} · {wins}胜</span></div>
+  return <div className={`bv-side bv-side--${role}${shen ? ' bv-side--shen' : ''}`}>
+    <div className="bv-name"><strong>{shen ? t('insight.unit.shen') : fighter.name}</strong>{!shen && <span>{won ? '本局胜' : fighter.realm} · {wins}胜</span>}</div>
     <div className="arena-vitals">
-      <ArenaResource actorKey={actorKey} tone="hp" value={side.hp} max={fighter.hp} recentEvents={recentEvents} isVisible={visible} vfxEnabled={enabled} />
-      <ArenaResource actorKey={actorKey} tone="mp" value={side.mp} max={fighter.mp} frozen={side.hp <= 0} isVisible={visible} vfxEnabled={enabled} />
+      <ArenaResource actorKey={actorKey} tone="hp" value={side.hp} max={shen ? fighter.yuanshenHp! : fighter.hp} recentEvents={recentEvents} isVisible={visible} vfxEnabled={enabled} />
+      <ArenaResource actorKey={actorKey} tone="mp" value={side.mp} max={shen ? fighter.yuanshenMp! : fighter.mp} frozen={side.hp <= 0} isVisible={visible} vfxEnabled={enabled} />
       <ArenaActionTrack role={role} kind={!active ? 'wait' : side.castingId ? 'cast' : 'attack'}
         fill={<b style={{ transform: `scaleX(${progress})` }} />}
         badge={active && <span className="arena-action-badge">
@@ -93,11 +93,12 @@ const metrics = [
   ['critical', '暴击', 'crit'], ['dodged', '闪避', 'evasion'],
 ] as const
 
-function Stats({ side }: { side: BattleSide }) {
+function Stats({ side }: { side: BattleTeam }) {
+  const total = (key: typeof metrics[number][0]) => side[key] + (side.yuanshen?.[key] ?? 0)
   return <div className="bv-stats">
-    {metrics.map(([key, label, glyph]) => <FloatingTooltip key={key} title={`${label} · ${formatNumber(side[key])}`}>
+    {metrics.map(([key, label, glyph]) => <FloatingTooltip key={key} title={`${label} · ${formatNumber(total(key))}`}>
       <span className={`bv-stat bv-stat--${key}`} aria-label={`${label} ${side[key]}`}>
-        <StatGlyph glyph={glyph} size={15} /><UnitNumber value={side[key]} disableTooltip />
+        <StatGlyph glyph={glyph} size={15} /><UnitNumber value={total(key)} disableTooltip />
       </span>
     </FloatingTooltip>)}
   </div>
@@ -196,12 +197,12 @@ const LogLine = memo(function LogLine({ event: e, a, b }: { event: BattleLine; a
   return <div className="bv-log-line">
     <time>{clock(e.time)}</time>
     <span className={`log-message ${e.fromA ? 'bv-from-left' : 'bv-from-right'}`}>
-      {actor(e.fromA)}{e.attackerUnitIndex ? `·召${e.attackerUnitIndex}` : null}
+      {actor(e.fromA)}{e.sourceShen ? `·${t('insight.unit.shen')}` : e.attackerUnitIndex ? `·召${e.attackerUnitIndex}` : null}
       {!!e.sourceShieldDelta && <Amount label={t('combat.arena.shieldName')} value={e.sourceShieldDelta} signed tone="bv-shield" />}
       <EventKind event={e} />
       {e.manaRestored != null && <Amount label={t('combat.log.statMp')} value={e.manaRestored} signed tone="bv-gain" />}
       {e.kind !== 'sync' && e.abilityId && <BattleSource id={e.abilityId} event={e} />}
-      {e.fromA !== e.toA && <>→{actor(e.toA)}{e.targetUnitIndex ? `·召${e.targetUnitIndex}` : null}</>}
+      {(e.fromA !== e.toA || (e.attackerUnitIndex ?? 0) !== (e.targetUnitIndex ?? 0)) && <>→{actor(e.toA)}{e.targetShen ? `·${t('insight.unit.shen')}` : e.targetUnitIndex ? `·召${e.targetUnitIndex}` : null}</>}
       {e.burning && <><BuffReference buffId={e.burning.id} label={e.burning.name} />{t('combat.arena.buffStacks', { n: e.burning.stacks })}</>}
       <ResultDetails event={e} />
       {e.changes?.map(({ buff, delta, total }) => <span className="bv-change" key={buff.id}>
@@ -239,10 +240,11 @@ const BattleLog = memo(function BattleLog({ game, count, seek, a, b, winner }: {
 })
 
 function Stage({ replay, game, count, seek, a, b, seconds }: {
-  replay: ArenaReplay; game: ViewerGame; count: number; seek: number; a: BattleSide; b: BattleSide; seconds: number
+  replay: ArenaReplay; game: ViewerGame; count: number; seek: number; a: BattleTeam; b: BattleTeam; seconds: number
 }) {
   const shell = useRef<HTMLDivElement>(null), sky = useRef<HTMLDivElement>(null), ground = useRef<HTMLDivElement>(null)
   const left = useRef<HTMLDivElement>(null), right = useRef<HTMLDivElement>(null)
+  const leftShen = useRef<HTMLDivElement>(null), rightShen = useRef<HTMLDivElement>(null)
   const fx = useRef<ReturnType<typeof mountViewerFx> | null>(null)
   const visible = useDocumentVisible()
   const enabled = useCombatVfxStore(state => state.vfxEnabled)
@@ -250,7 +252,7 @@ function Stage({ replay, game, count, seek, a, b, seconds }: {
 
   useEffect(() => {
     if (!enabled || !visible) return
-    const runtime = mountViewerFx(shell.current!, ground.current!, sky.current!, left.current!, right.current!)
+    const runtime = mountViewerFx(shell.current!, ground.current!, sky.current!, left.current!, right.current!, leftShen.current, rightShen.current)
     fx.current = runtime
     return () => { runtime.dispose(); fx.current = null }
   }, [enabled, visible])
@@ -281,6 +283,11 @@ function Stage({ replay, game, count, seek, a, b, seconds }: {
           <CharacterAvatar actorId={resolvePlayerActorId(fighter.avatar)} name={fighter.name} isFlipped={!!i} isDead={(i ? b : a).hp <= 0} />
         </div></div>
       </div>
+      {(i ? b : a).yuanshen && <div className={`bv-portrait bv-shen arena-actor arena-actor--${i ? 'enemy' : 'player'}`} ref={i ? rightShen : leftShen}>
+        <div className="arena-avatar-stage"><div className="arena-avatar">
+          <CharacterAvatar actorId={resolvePlayerActorId(fighter.avatar)} name={fighter.name} isFlipped={!!i} isDead={(i ? b : a).yuanshen!.hp <= 0} />
+        </div></div>
+      </div>}
     </div>)}
     <div className="vfx-stage-overlay" ref={sky} />
   </div>
@@ -298,7 +305,7 @@ function Playback({ replay }: { replay: ArenaReplay }) {
   const visible = useDocumentVisible()
   const index = selected ?? games.length - 1
   const rawGame = games[index]
-  const game = useMemo(() => ({ ...rawGame, events: resolveBattleEvents(rawGame.events) }), [rawGame])
+  const game = useMemo(() => ({ ...rawGame, events: resolveBattleEvents(rawGame.events, a, b) }), [rawGame, a, b])
   const timeline = useMemo(() => battleTimeline(a, b, game), [a, b, game])
   const frame = timeline(selected === null ? game.seconds : time)
   const pace = battlePace(frame.seconds)
@@ -343,6 +350,8 @@ function Playback({ replay }: { replay: ArenaReplay }) {
     <div className="bv-pair" key={`resources:${index}:${seek}`}>
       <Resources role="player" events={game.events} count={frame.count} fighter={a} side={frame.a} seconds={frame.seconds} wins={score(a.id)} won={frame.winner === a.id} />
       <Resources role="enemy" events={game.events} count={frame.count} fighter={b} side={frame.b} seconds={frame.seconds} wins={score(b.id)} won={frame.winner === b.id} />
+      {frame.a.yuanshen && <Resources shen role="player" events={game.events} count={frame.count} fighter={a} side={frame.a.yuanshen} seconds={frame.seconds} wins={0} won={false} />}
+      {frame.b.yuanshen && <Resources shen role="enemy" events={game.events} count={frame.count} fighter={b} side={frame.b.yuanshen} seconds={frame.seconds} wins={0} won={false} />}
     </div>
     <Stage key={index} replay={replay} game={game} count={frame.count} seek={seek} a={frame.a} b={frame.b} seconds={frame.seconds} />
     <div className="bv-pair"><Stats side={frame.a} /><Stats side={frame.b} /></div>

@@ -7,7 +7,11 @@ internal static class ArenaBattle
 {
     internal const double Duration = 360;
 
-    internal static DuelCombatant Prepare(DuelCombatant source)
+    internal static DuelCombatant[] Side(DuelCombatant owner, DuelCombatant? yuanshen)
+        => yuanshen is null ? [Prepare(owner)]
+            : [Prepare(owner), Prepare(yuanshen with { ConsumableSlots = [], ConsumableTriggers = null })];
+
+    private static DuelCombatant Prepare(DuelCombatant source)
     {
         var slots = source.ConsumableSlots?.Select(slot => slot with
         {
@@ -56,9 +60,13 @@ internal static class ArenaBattle
     {
         var scores = encounter.ArenaEffectiveDamage!;
         var result = scores[(int)CombatSide.SideA].CompareTo(scores[(int)CombatSide.SideB]);
-        var a = encounter.SideA[0];
-        var b = encounter.SideB[0];
-        if (result == 0) result = (a.Hitpoints / a.Stats.MaxHitpoints).CompareTo(b.Hitpoints / b.Stats.MaxHitpoints);
+        // 参赛席位按总剩余气血 / 总上限比较，临时召唤物不属于参赛席位。
+        static double Ratio(IEnumerable<CombatantState> side)
+        {
+            var members = side.Where(unit => unit.Kind == CombatantKind.Player);
+            return members.Sum(unit => unit.Hitpoints) / members.Sum(unit => unit.Stats.MaxHitpoints);
+        }
+        if (result == 0) result = Ratio(encounter.SideA).CompareTo(Ratio(encounter.SideB));
         if (result == 0) result = DeterministicCombatEngine.Roll(encounter.Seed, 0, 0, 0x4152454E41) < 0.5 ? 1 : -1;
         return result > 0 ? CombatOutcome.PlayerWon : CombatOutcome.EnemyWon;
     }

@@ -161,8 +161,11 @@ function Registration({ entry, now, busy, submit }: {
 }
 
 function Preview({ fighter }: { fighter: Fighter }) {
+  const t = useT()
   return <div className="ar-fighter arena-line"><CharacterAvatar actorId={resolvePlayerActorId(fighter.avatar)} name={fighter.name} />
-    <strong>{fighter.name}</strong><small>{fighter.realm}</small><ValuationDisplay valuation={fighter.score} /></div>
+    <strong>{fighter.name}</strong><small>{fighter.realm}</small>
+    {fighter.yuanshenHp != null && <span className="badge">{t('insight.unit.arena')}</span>}
+    <ValuationDisplay valuation={fighter.score} /></div>
 }
 
 function PresetPreview({ preset, realm }: { preset: string; realm: boolean }) {

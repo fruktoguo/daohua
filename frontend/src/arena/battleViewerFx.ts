@@ -2,7 +2,7 @@ import '../vfx/engine'
 import { combatHitDelayMilliseconds } from '../game/combatFeedback'
 import { stripPerCasterBuffSuffix } from '../game/entityNames'
 import { FORMATION_BUFF_TO_VFX, FORMATION_PROC_MAP, PILL_BUFF_TO_ITEM, groupCombatEventBatches, resolveRegisteredVfxId } from '../vfx/vfxRouting'
-import { toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
+import { actorKey, type BattleTeam, toCombatEvent, type BattleLine, type BattleSide } from './battleViewerTimeline'
 
 const equipmentTriggers: Readonly<Record<string, string>> = {
   'equipment.changhu-pendant': 'equip.elei',
@@ -27,7 +27,7 @@ interface PixelStage {
 }
 
 /** 正式桥接器的 mount 会销毁上一个战场。观战与本体可同时存在，单独持有 PixelStage，共享引擎、特效包和出招路由。 */
-export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, skyHost: HTMLElement, left: HTMLElement, right: HTMLElement) {
+export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, skyHost: HTMLElement, left: HTMLElement, right: HTMLElement, leftShen?: HTMLElement | null, rightShen?: HTMLElement | null) {
   const { DaoHuaPixelFX: fx } = window as Window & typeof globalThis & { DaoHuaPixelFX: {
     PixelStage: new (options: object) => PixelStage
     resolve(id: string): { createPersistent?: unknown; element?: string } | undefined
@@ -43,7 +43,7 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
     timers.forEach(id => window.clearTimeout(id))
     timers.clear()
     active.clear()
-    for (const el of [left, right]) el.classList.remove(...motions)
+    for (const el of [left, right, leftShen, rightShen]) el?.classList.remove(...motions)
     stage.clear(false)
   }
 
@@ -59,9 +59,9 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
   return {
     clear: reset,
     dispose() { reset(); stage.dispose() },
-    sync(a: BattleSide, b: BattleSide, seconds: number) {
+    sync(a: BattleTeam, b: BattleTeam, seconds: number) {
       const next = new Set<string>()
-      function syncActor(el: HTMLElement, side: string, state: BattleSide) {
+      function syncActor(el: HTMLElement, side: string, state: BattleSide, slot = 0) {
         if (state.hp <= 0) return
         const resolveAnchor = () => {
           const pos = stage.measureEl(el)
@@ -70,7 +70,7 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
         function keep(id: string, key: string, extra?: object) {
           const def = fx.resolve(id)
           if (!def?.createPersistent) return
-          const k = `${side}:${key}`
+          const k = `${side}:${slot}:${key}`
           if (!active.has(k)) {
             const entry = stage.setPersistent(k, def, { side, resolveAnchor, extra })
             if (!entry) return
@@ -93,6 +93,8 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
       }
       syncActor(left, 'ally', a)
       syncActor(right, 'enemy', b)
+      if (leftShen && a.yuanshen) syncActor(leftShen, 'ally', a.yuanshen, 1)
+      if (rightShen && b.yuanshen) syncActor(rightShen, 'enemy', b.yuanshen, 1)
       for (const key of active) if (!next.has(key)) {
         stage.stopPersistent(key, 120)
         active.delete(key)
@@ -103,10 +105,21 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
       if (!a || !b) return
       const ally = { ...a, id: 'player' }, enemy = { ...b, id: 'enemy:0' }
       const isPortrait = shellEl.clientHeight > shellEl.clientWidth
-      function spawn(id: string, fromA: boolean, toA: boolean, extra: object) {
+      const anchors = new Map([[ally.id, ally], [enemy.id, enemy]])
+      const actors = new Map([[ally.id, left], [enemy.id, right]])
+      for (const [el, id] of [[leftShen, 'ally:1'], [rightShen, 'enemy:1']] as const) {
+        if (!el) continue
+        const position = stage.measureEl(el)
+        if (position) anchors.set(id, { ...position, id })
+        actors.set(id, el)
+      }
+      function spawn(id: string, line: BattleLine, extra: object) {
+        const { fromA, toA } = line
         const definition = fx.resolve(id)
         if (!definition) return
-        const caster = fromA ? ally : enemy, primaryTarget = toA ? ally : enemy
+        const caster = anchors.get(actorKey(fromA, line.sourceShen))
+        const primaryTarget = anchors.get(actorKey(toA, line.targetShen))
+        if (!caster || !primaryTarget) return
         stage.spawn(definition, {
           caster, primaryTarget, targets: [primaryTarget], secondaryTargets: [], allies: [ally], enemies: [enemy],
           allyCenter: ally, sideCenter: fromA ? enemy : ally, isPortrait,
@@ -119,9 +132,12 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
       const batches = new Map(groupCombatEventBatches(actions).map(batch => [batch.key, batch]))
       for (const [index, line] of events.entries()) {
         const batch = batches.get(String(index))
+        const source = actors.get(actorKey(line.fromA, line.sourceShen))
+        const target = actors.get(actorKey(line.toA, line.targetShen))
+        if (!source || !target) continue
         if (!batch) {
           if (line.kind !== 'passive' && line.kind !== 'periodic' && line.kind !== 'reflect' && line.kind !== 'unknown') continue
-          if (line.hit && line.damage > 0) animate(line.toA ? left : right, 'is-hit')
+          if (line.hit && line.damage > 0) animate(target, 'is-hit')
           // 被动只认专属触发特效，不按来源功法重播，也不走普攻兜底。
           const id = line.abilityId
           // 旧战报的血煞汲取也标作阵盘被动，只有对敌段才触发反击。
@@ -129,16 +145,16 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
           const disk = formationFx(id)
           const proc = disk ? line.fromA !== line.toA && FORMATION_PROC_MAP[disk]
             : equipmentTriggers[id] ?? (id.startsWith('trait.') ? id : undefined)
-          if (proc) spawn(proc, line.fromA, line.toA, { crit: line.critical, hit: line.hit, damage: line.damage })
+          if (proc) spawn(proc, line, { crit: line.critical, hit: line.hit, damage: line.damage })
           continue
         }
-        const fromA = batch.attackerId === ally.id, toA = batch.targetIds[0] === ally.id
+        const { fromA, toA } = line
         const basic = line.kind === 'basic'
-        animate(fromA ? left : right, basic ? 'is-action-attack' : 'is-action-cast')
+        animate(source, basic ? 'is-action-attack' : 'is-action-cast')
         if (toA !== fromA) {
           const timer = window.setTimeout(() => {
             timers.delete(timer)
-            animate(fromA ? right : left, batch.anyHit ? 'is-hit' : 'is-dodging')
+            animate(target, batch.anyHit ? 'is-hit' : 'is-dodging')
           }, combatHitDelayMilliseconds(batch))
           timers.add(timer)
         }
@@ -147,7 +163,7 @@ export function mountViewerFx(shellEl: HTMLElement, groundHost: HTMLElement, sky
         const id = basic ? 'feedback.attack' : formationFx(ability)
           ?? resolveRegisteredVfxId(ability, Boolean(line.morphed), key => Boolean(fx.resolve(key)))
         if (!basic && id === 'feedback.attack') continue
-        spawn(id, fromA, toA, {
+        spawn(id, line, {
           attackVariant: basic ? combos[fromA ? 'player' : 'enemy']++ % 6 : undefined,
           crit: batch.anyCrit, hit: batch.anyHit, damage: batch.totalDamage, morphed: line.morphed,
           broken: line.break, parried: line.parried,

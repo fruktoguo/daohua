@@ -9,6 +9,36 @@ namespace Ecs.Tests;
 public sealed class ArenaBattleTests
 {
     [Fact]
+    public void 本体先倒下仍由同主元神独立出手决胜()
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var body = DuelTagFixture.Make(1, CombatantStats.Create(1, 1, 0, 1));
+        var spirit = body with { DisplayName = "元神", Stats = CombatantStats.Create(100000, 3000, 0, 10, accuracy: 1000000) };
+        var enemy = DuelTagFixture.Make(2, CombatantStats.Create(500, 100, 0, 1, accuracy: 1000000));
+        var fight = runtime.ResolveArena(body, enemy, 22, spirit);
+        Assert.Equal(CombatOutcome.PlayerWon, fight.Outcome);
+        Assert.Contains(fight.Events, e => e.TargetIsInitiator && e.TargetUnitIndex == 0 && e.TargetHitpointsAfter == 0 && e.AtSeconds < fight.DurationSeconds);
+        Assert.Contains(fight.Events, e => e.AttackerIsInitiator && e.AttackerUnitIndex == 1 && e.Damage > 0);
+        Assert.Contains(fight.Events, e => e.TargetIsInitiator && e.TargetUnitIndex == 1 && e.IsResourceSync && e.AtSeconds == fight.DurationSeconds);
+        Assert.Equal(CombatOutcome.EnemyWon, runtime.ResolveArena(enemy, body, 22, null, spirit).Outcome);
+    }
+
+    [Fact]
+    public void 竞技场有效伤害相同时按两席总血比裁决()
+    {
+        var body = new CombatantTemplate(CombatantStats.Create(100, 1, 0, 1), []);
+        var spirit = new CombatantTemplate(CombatantStats.Create(50, 1, 0, 1), []);
+        var arena = CombatEncounterState.CreateSymmetricRoster("arena", 22, [body, spirit], [body, spirit]);
+        arena.ArenaEffectiveDamage = [10, 10];
+        arena.SideA[0].Hitpoints = 0;
+        arena.SideB[0].Hitpoints = 40;
+        arena.SideB[1].Hitpoints = 0;
+        Assert.Equal(CombatOutcome.PlayerWon, ArenaBattle.Decide(arena));
+        arena.SideB[0].Hitpoints = 60;
+        Assert.Equal(CombatOutcome.EnemyWon, ArenaBattle.Decide(arena));
+    }
+
+    [Fact]
     public void 满灵三生镜分身出手不占本体资源与队员统计槽()
     {
         var stats = CombatantStats.Create(100000, 100, 0, 1, accuracy: 1000000);

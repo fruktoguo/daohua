@@ -154,3 +154,21 @@ test('召唤物出手和承伤不覆盖本体资源；同步帧可以明确归�
   assert.equal(at(3).b.jindanMana, 300)
   assert.equal(at(3).b.fabaoMana, 0)
 })
+
+test('双方元神独立受击和施法，本体倒下后继续参战，回拖不污染前帧', () => {
+  const left = { ...a, yuanshenHp: 50, yuanshenMp: 25 }, right = { ...b, yuanshenHp: 40, yuanshenMp: 20 }
+  const events = resolveBattleEvents([
+    { ...attack, hp: 0 },
+    { ...attack, fromA: false, toA: true, time: 2, attackerUnitIndex: 1, targetUnitIndex: 1, hp: 30, mp: 10, sourceMp: 8 },
+    { ...attack, time: 3, targetUnitIndex: 2, hp: 0 },
+  ], left, right)
+  const at = battleTimeline(left, right, { ...game, events })
+  assert.equal(at(3).b.hp, 0)
+  assert.equal(at(3).b.yuanshen.hp, 40)
+  assert.equal(at(3).b.yuanshen.mp, 8)
+  assert.equal(at(2).a.hp, 100)
+  assert.equal(at(2).a.yuanshen.hp, 30)
+  assert.equal(at(1).a.yuanshen.hp, 50)
+  assert.equal(toCombatEvent(events[1], 1).event.attackerId, 'enemy:1')
+  assert.equal(toCombatEvent(events[1], 1).event.targetId, 'ally:1')
+})

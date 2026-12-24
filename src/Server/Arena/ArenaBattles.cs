@@ -12,7 +12,8 @@ using Server.Clean.Social;
 
 namespace Server;
 
-internal sealed record ArenaMirror(ArenaFighterDto Fighter, DuelCombatant Unit, ArenaProfileDto? Profile = null);
+internal sealed record ArenaMirror(ArenaFighterDto Fighter, DuelCombatant Unit, ArenaProfileDto? Profile = null,
+    DuelCombatant? Yuanshen = null);
 internal sealed class ArenaError(string message) : Exception(message);
 
 /// <summary>名片查阅授权不是模拟授权；不装载离线角色，不将镜像交给网络层。</summary>
@@ -87,9 +88,31 @@ internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepositor
         var score = ValuationMath.ComputeDaohang(frozen.Progression.RealmLevel, frozen.Progression, frozen.Loadout, data).Total;
         var group = MarketBailoutRules.MajorRealmNameOf(MarketBailoutRules.MajorRealmIndexOf((int)frozen.Progression.RealmLevel));
         var unit = player.BuildDuelMirror(data) with { StagedItems = [], ExternalBuffs = null, SnapshotAtUnixSeconds = 0 };
+        DuelCombatant? yuanshen = null;
+        if (frozen.Progression.RealmLevel >= YuanshenRules.HuashenLevel)
+        {
+            // 元神只带自己的战术，功法资格、参悟等级和场地仍按本届镜像，不读异地行动进度。
+            var projection = YuanshenRules.Project(frozen);
+            var abilities = projection.Loadout.AbilitySlots.Select(slot =>
+            {
+                if (slot.AbilityId is not { } id) return slot;
+                var ability = new AbilityId(id);
+                if (!player.Loadout.LearnedAbilities.Contains(ability)) throw new ArenaError("元神功法未在报名时习得");
+                return slot with { Level = AbilityExpCurve.LevelFor(player.Loadout.AbilityExperiences.GetValueOrDefault(ability)) };
+            }).ToArray();
+            yuanshen = PlayerAggregate.Restore(projection with
+            {
+                Actions = [], World = frozen.World with { IsYuanshen = true, Yuanshen = null },
+                Loadout = projection.Loadout with { AbilitySlots = abilities }
+            }).BuildDuelMirror(data) with
+            {
+                DisplayName = unit.DisplayName + "·元神", StagedItems = [], ExternalBuffs = null,
+                ConsumableSlots = [], ConsumableTriggers = null, SnapshotAtUnixSeconds = 0
+            };
+        }
         var fighter = new ArenaFighterDto(state.PlayerId.Value.ToString("D"), unit.DisplayName, unit.Avatar, group, score,
-            unit.Stats.MaxHitpoints, unit.Stats.MaxManapoints);
-        return new(fighter, unit, ArenaProfileMapper.Create(frozen, unit, fighter, data));
+            unit.Stats.MaxHitpoints, unit.Stats.MaxManapoints, yuanshen?.Stats.MaxHitpoints, yuanshen?.Stats.MaxManapoints);
+        return new(fighter, unit, ArenaProfileMapper.Create(frozen, unit, fighter, data), yuanshen);
     }
 
     public async Task<ArenaReplayDto> SimulateAsync(Guid self, ArenaSimulationDto input, CancellationToken ct)
@@ -108,7 +131,7 @@ internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepositor
         int left = 0, right = 0;
         while (Math.Max(left, right) <= bestOf / 2)
         {
-            var script = ecs.ResolveArena(a.Unit, b.Unit, seed + games.Count);
+            var script = ecs.ResolveArena(a.Unit, b.Unit, seed + games.Count, a.Yuanshen, b.Yuanshen);
             var won = script.Outcome == CombatOutcome.PlayerWon;
             if (won) left++; else right++;
             var seconds = RealSeconds(script.DurationSeconds);
