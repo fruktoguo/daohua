@@ -201,6 +201,7 @@
 - **适用场景**：
   - 市场交易、批量制造、行囊使用、派遣探索次数的选择（包含数字输入框、输入框左侧 `leadingPresets` 档位钮、右侧快捷预设数量按钮 `presets`、右侧「最大」钮 `maxShortcut`（点击填入 `max`；需要「输入硬上限」与「一键填满值」分离时用 `maxShortcutValue` 覆盖，如坊市求购「最大」= 当前价位可成交卖盘量而非余额可买量）、可选无限 `∞` 按钮） -> `QuantitySelector`
 - **组件源码**：[`frontend/src/components/QuantitySelector.tsx`](../../frontend/src/components/QuantitySelector.tsx)
+  - 坊市挂单使用 `preserveInput`：超出余额或库存仍按手输数量预览，失焦不自动改量，避免以未经确认的数量成交。无效输入或超额时禁止提交；仅主动点「最大」才按可用量填入。
 - **样式文件**：[`frontend/src/styles.css`](../../frontend/src/styles.css) (搜索 `.quantity-selector`)
 
 ---

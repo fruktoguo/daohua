@@ -1,5 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+test('坊市挂单：超额手输量必须直达预览，失焦不能改为最大可买量', () => {
+  const modal = readFileSync(new URL('../components/market/MarketOrderModal.tsx', import.meta.url), 'utf8')
+  const selector = readFileSync(new URL('../components/QuantitySelector.tsx', import.meta.url), 'utf8')
+  assert.match(modal, /<QuantitySelector\b[^>]*onChange=\{setQuantity\}[^>]*preserveInput\s+value=\{quantity\}/)
+  assert.match(modal, /const totalPrice = price \* quantity\b/)
+  assert.match(selector, /focused\.current = false\s+if \(preserveInput\) return/)
+  assert.match(selector, /if \(preserveInput\) \{[^}]*onChange\([^}]*\? amount : 0\)/)
+})
 
 test('marketPricing: normalizeMarketPrice 严格遵循系统回收底价与价格步长网格防套利', async () => {
   const { normalizeMarketPrice, getMarketPriceIncrement } = await import('./marketPricing.ts')

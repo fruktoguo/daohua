@@ -38,6 +38,8 @@ interface QuantitySelectorProps {
   className?: string
   /** 是否在输入框即时输入且有效时立即提交变更（默认 true） */
   commitOnInput?: boolean
+  /** 交易输入实时透传正整数（含超限值），无效时通知 0，失焦不替玩家改量。 */
+  preserveInput?: boolean
 }
 
 /**
@@ -61,6 +63,7 @@ export function QuantitySelector({
   compact = false,
   className = '',
   commitOnInput = true,
+  preserveInput = false,
 }: QuantitySelectorProps): React.JSX.Element {
   const t = useT()
   const [draft, setDraft] = useState(String(value < min ? min : value))
@@ -73,12 +76,13 @@ export function QuantitySelector({
 
   const commit = useCallback(() => {
     focused.current = false
+    if (preserveInput) return
     const parsed = Number.parseInt(draft, 10)
     const fallback = value >= min ? value : min
     const normalized = Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback
     setDraft(String(normalized))
     if (normalized !== value) onChange(normalized)
-  }, [draft, max, min, onChange, value])
+  }, [draft, max, min, onChange, preserveInput, value])
 
   const choose = useCallback((nextValue: number) => {
     if (nextValue >= min) setDraft(String(nextValue))
@@ -109,12 +113,17 @@ export function QuantitySelector({
         onBlur={commit}
         onChange={event => {
           setDraft(event.target.value)
+          if (preserveInput) {
+            const amount = event.target.valueAsNumber
+            onChange(Number.isSafeInteger(amount) && amount >= min ? amount : 0)
+            return
+          }
           const parsed = Number.parseInt(event.target.value, 10)
           if (commitOnInput && Number.isFinite(parsed) && parsed >= min && parsed <= max) onChange(parsed)
         }}
         onFocus={() => {
           focused.current = true
-          if (value < min) choose(min)
+          if (!preserveInput && value < min) choose(min)
         }}
         onKeyDown={event => {
           if (event.key === 'Enter') event.currentTarget.blur()

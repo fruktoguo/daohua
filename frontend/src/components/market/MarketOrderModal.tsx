@@ -315,20 +315,8 @@ export const MarketOrderModal = memo(function MarketOrderModal({
     setPrice(Math.min(MARKET_ORDER_MAX_PRICE, Math.max(minimumPrice, normalizeMarketPrice(preset, vendorPrice, true))))
   }, [level, minimumPrice, vendorPrice])
 
-  const quantityLimit = useMemo(() => {
-    if (side === 'sell') {
-      return Math.max(1, availableAmount)
-    }
-    const maxAffordable = Math.floor(spiritAmount / Math.max(1, price))
-    return Math.max(1, maxAffordable)
-  }, [price, availableAmount, side, spiritAmount])
-  const safeQuantityLimit = Math.max(1, quantityLimit)
-  const effectiveQuantity = Math.max(1, Math.min(quantity, safeQuantityLimit))
-
-  // 上限变动（方向切换、强化等级变化、调价、可用库存或灵石变更）时同步钳位真实挂单数量，保证展示值与提交值一致
-  useEffect(() => {
-    setQuantity(prev => Math.max(1, Math.min(prev, safeQuantityLimit)))
-  }, [safeQuantityLimit])
+  // 余额与库存只约束提交和快捷填量，调价或快照刷新不能替玩家修改订单。
+  const quantityLimit = side === 'sell' ? availableAmount : Math.floor(spiritAmount / price)
 
   /**
    * 本价位可立即成交的卖盘总量：限价买单只吃报价不高于自身的卖档。
@@ -354,10 +342,11 @@ export const MarketOrderModal = memo(function MarketOrderModal({
     : quantityLimit
 
   /** 买入侧成交拆分：立即撮合量 / 留在求购列表排队的剩余量。 */
-  const immediateQuantity = side === 'buy' ? Math.min(effectiveQuantity, fillableQuantity) : effectiveQuantity
-  const restingQuantity = side === 'buy' ? Math.max(0, effectiveQuantity - fillableQuantity) : 0
+  const immediateQuantity = side === 'buy' ? Math.min(quantity, fillableQuantity) : quantity
+  const restingQuantity = side === 'buy' ? Math.max(0, quantity - fillableQuantity) : 0
 
-  const totalPrice = price * effectiveQuantity
+  const totalPrice = price * quantity
+  const invalidQuantity = quantity <= 0 || !Number.isSafeInteger(totalPrice)
   const tax = Math.ceil(totalPrice * 0.02)
   const netEarnings = Math.max(0, totalPrice - tax)
 
@@ -371,7 +360,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
       return
     }
 
-    if (!Number.isSafeInteger(price) || price < vendorPrice || !Number.isSafeInteger(effectiveQuantity) || effectiveQuantity <= 0) {
+    if (!Number.isSafeInteger(price) || price < vendorPrice || invalidQuantity) {
       setNotice(getT()('market.error.invalidInput'))
       return
     }
@@ -385,11 +374,11 @@ export const MarketOrderModal = memo(function MarketOrderModal({
       return
     }
 
-    if (side === 'sell' && effectiveQuantity > availableAmount) {
+    if (side === 'sell' && quantity > availableAmount) {
       setNotice(getT()('market.error.sellExceedsBagStock'))
       return
     }
-    if (side === 'buy' && price * effectiveQuantity > spiritAmount) {
+    if (side === 'buy' && totalPrice > spiritAmount) {
       setNotice(getT()('market.error.insufficientSpirit'))
       return
     }
@@ -400,7 +389,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
       itemId: instrument.itemId,
       side,
       price,
-      quantity: effectiveQuantity,
+      quantity,
       // 与服务端变体口径一致："+N" 落强化等级簿，null 落基础簿（仅装备允许带强化变体）。
       variant: (isEquipment && level > 0) ? `+${level}` : null,
     })
@@ -410,7 +399,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
       onClose()
       mountedTimeout(onPlaced, 120)
     }
-  }, [availableAmount, blockingOrder, effectiveQuantity, equippedCount, instrument, isEquipment, level, mountedTimeout, onClose, onPlaced, price, setNotice, side, spiritAmount, vendorPrice])
+  }, [availableAmount, blockingOrder, invalidQuantity, totalPrice, quantity, equippedCount, instrument, isEquipment, level, mountedTimeout, onClose, onPlaced, price, setNotice, side, spiritAmount, vendorPrice])
 
   if (!open || !instrument) return null
 
@@ -591,11 +580,12 @@ export const MarketOrderModal = memo(function MarketOrderModal({
             ariaLabel={t('market.quantityAria')}
             compact={false}
             leadingPresets={[1]}
-            max={safeQuantityLimit}
+            max={Math.max(1, quantityLimit)}
             maxShortcut
             maxShortcutValue={maxShortcutValue}
-            onChange={v => setQuantity(Math.max(1, Math.min(v, safeQuantityLimit)))}
-            value={effectiveQuantity}
+            onChange={setQuantity}
+            preserveInput
+            value={quantity}
           />
         </div>
 
@@ -622,7 +612,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
               </div>
               <div className="market-order-summary-row">
                 <span>{t('market.balanceAfter')}</span>
-                <span>{formatNumber(Math.max(0, spiritAmount - totalPrice))} {t('market.spiritUnit')}</span>
+                <span>{totalPrice > spiritAmount ? t('market.error.insufficientSpirit') : <>{formatNumber(spiritAmount - totalPrice)} {t('market.spiritUnit')}</>}</span>
               </div>
             </>
           ) : (
@@ -657,7 +647,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
           </p>
         )}
 
-        {side === 'buy' && restingQuantity > 0 && blockingOrder === null && (
+        {side === 'buy' && totalPrice <= spiritAmount && restingQuantity > 0 && blockingOrder === null && (
           <p className="market-order-rest-hint" role="note">{t('market.restingBidHint')}</p>
         )}
 
@@ -670,8 +660,9 @@ export const MarketOrderModal = memo(function MarketOrderModal({
             disabled={
               connection !== 'online' ||
               blockingOrder !== null ||
-              (side === 'sell' && (availableAmount <= 0 || effectiveQuantity > availableAmount)) ||
-              (side === 'buy' && (spiritAmount < totalPrice || totalPrice <= 0))
+              invalidQuantity ||
+              (side === 'sell' && (availableAmount <= 0 || quantity > availableAmount)) ||
+              (side === 'buy' && spiritAmount < totalPrice)
             }
             type="submit"
           >
