@@ -1620,6 +1620,14 @@ export function extractBuffBonusItems(buff: {
     ]
   }
   if (buff.buffId === 'formation.juling') {
+    const mpRegenEffect = buff.effects?.find(effect => effect.channel === 'mpRegen')?.value
+    const mpRegenPostRatioEffect = buff.effects?.find(effect => effect.channel === 'mpRegenPostRatio')?.value
+    const mpRegenValue = mpRegenEffect != null && mpRegenEffect !== 0
+      ? mpRegenEffect
+      : 5 * formationScale
+    const mpRegenPostRatioPct = mpRegenPostRatioEffect != null && mpRegenPostRatioEffect !== 0
+      ? mpRegenPostRatioEffect * 100
+      : 30 * formationScale
     return [
       {
         glyph: 'realm',
@@ -1631,13 +1639,13 @@ export function extractBuffBonusItems(buff: {
         glyph: 'mp-regen',
         label: t('market.effect.badgeMpRegen'),
         tone: 'cyan',
-        value: `+5${t('market.effect.unitPerFiveSec')}`,
+        value: `+${formatFormationCoefficient(mpRegenValue, 1)}${t('market.effect.unitPerFiveSec')}`,
       },
       {
         glyph: 'mp-regen',
         label: t('market.effect.badgeMpPostRatio'),
         tone: 'cyan',
-        value: '+30%',
+        value: `+${formatFormationCoefficient(mpRegenPostRatioPct, 1)}%`,
       },
     ]
   }
