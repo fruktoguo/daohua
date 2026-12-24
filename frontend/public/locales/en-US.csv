@@ -411,7 +411,7 @@ app.crafting.navTooltipMaxed,已达最高等级,Max Level Reached
 app.crafting.navTooltipSpeed,行动速度 +{value}%,Action Speed +{value}%
 app.crafting.talisman,符箓,Talisman
 app.enhancement.blessingDoubleHint,万机之神的赐福：成功时 {percent}% 概率直接提升 2 级（上限 +{max}）,Blessing of the Omnissiah: {percent}% chance on success to jump +2 levels (cap +{max})
-app.enhancement.blessingProtectHint,万机之神的赐福：保护失败时 10% 概率消耗 3 份保护材料不掉级（余量不足回退普通保护）,Blessing of the Omnissiah: 10% chance on protected failure to consume 3× protection materials without dropping a level (falls back if insufficient)
+app.enhancement.blessingProtectHint,万机之神的赐福：保护失败时 10% 概率消耗 3 份保护材料不掉级（不足时转为普通保护）,Blessing of the Omnissiah: 10% chance on protected failure to consume 3× protection materials without dropping a level (falls back if insufficient)
 app.enhancement.blessingSpiritCostNote,万机之神的赐福生效：单次强化灵石消耗翻倍,Blessing of the Omnissiah active: Spirit Stone cost per attempt doubled
 app.enhancement.costLabel,单次费用,Cost / Attempt
 app.enhancement.currentLevel,当前 +{level},Current +{level}
@@ -833,8 +833,8 @@ app.leaderboard.emptyList,本榜当前尚无入榜修士或宗门，请等待整
 app.leaderboard.errorNotFound,指定的排行榜不存在。,The requested leaderboard does not exist.
 app.leaderboard.errorTitle,榜单加载失败,Failed to Load Rankings
 app.leaderboard.expSuffix,经验,EXP
-app.leaderboard.loadFailed,拉取排行榜快照失败，请稍后重试。,Failed to fetch leaderboard snapshot. Please try again later.
-app.leaderboard.loading,正在读取天榜快照…,Reading Heavenly Rankings snapshot…
+app.leaderboard.loadFailed,读取天榜失败，请稍后重试。,Failed to fetch leaderboard snapshot. Please try again later.
+app.leaderboard.loading,正在读取天榜…,Reading Heavenly Rankings snapshot…
 app.leaderboard.myRankLabel,我的名次,My Rank
 app.leaderboard.myRealmScore,境界第 {level} 层,Realm Stage {level}
 app.leaderboard.mySectTag,本宗,My Sect
@@ -862,7 +862,7 @@ app.leaderboard.techniqueSubAria,生活技艺分类,Life Art categories
 app.leaderboard.title,全服天榜,Heavenly Rankings
 app.leaderboard.unrankedHint,暂未入榜（需达到对应榜单最低入榜条件，或等待下次整点快照凝练）,Unranked (meet the minimum threshold or wait for the next hourly snapshot)
 app.leaderboard.valuationSub,境界、装备、功法与特质综合道行（悬停看构成）,"Dao Attainment from realm, gear, abilities & traits (hover for details)"
-app.leaderboard.warmingDesc,服务端刚完成启机预热，预计 {seconds} 秒后自动重新拉取首份榜单快照。,The server just finished warming up. The first ranking snapshot will be fetched automatically in ~{seconds}s.
+app.leaderboard.warmingDesc,天榜正在凝练中，预计 {seconds} 秒后自动刷新。,The server just finished warming up. The first ranking snapshot will be fetched automatically in ~{seconds}s.
 app.leaderboard.warmingTitle,天榜正在整点凝练中,Distilling Heavenly Rankings
 app.leaderboard.zongmenMembers,{count} 名弟子,{count} disciples
 app.loadout.applyConfirmDescription,将用此配装覆盖当前穿戴的装备、功法、特质与自动消耗品配置；配装中留空的槽位会被卸下，切换持续丹药会清零原余时。未在配装内单独修改的释放条件将保持当前设置不变。,"This will overwrite your current equipment, abilities, traits, and auto-use consumables with this loadout. Empty slots will be unequipped, and switching continuous pills resets remaining duration. Trigger rules not individually customized in this loadout will remain unchanged."
@@ -1908,7 +1908,7 @@ combat.dungeon.recommendedValBadge,推荐身家 {value},Rec. Valuation {value}
 combat.dungeon.repeatAria,追忆副本连续挑战次数,Memory Dungeon challenge count
 combat.dungeon.repeatInfiniteHint,持续挑战直至体力不足或全灭停止,Repeats until Tili runs out or party wipes
 combat.dungeon.repeatLabel,挑战次数,Challenges
-combat.dungeon.ruleNote,每次进入第 1 波直接扣除体力，团灭或撤退不返还；第 1~10 波逐波独立结算，通关第 10 波额外发放专属特殊材料与奖励；追忆副本禁斗法且不受封魔阵影响。,Tili is deducted upfront at Wave 1 (non-refundable on wipe/retreat). Waves 1-10 settle individually; Wave 10 grants clear-exclusive materials and rewards. PvP and Demon Seal Array are disabled.
+combat.dungeon.ruleNote,进入第 1 波扣除体力，团灭或撤退不返还；1~10 波逐波结算，通关第 10 波额外获得专属奖励。追忆副本禁斗法且不受封魔阵影响。,Tili is deducted upfront at Wave 1 (non-refundable on wipe/retreat). Waves 1-10 settle individually; Wave 10 grants clear-exclusive materials and rewards. PvP and Demon Seal Array are disabled.
 combat.dungeon.startSoloBtn,立即挑战（消耗 {cost} 体力）,Challenge (-{cost} Tili)
 combat.dungeon.syncPartyBtn,同步至当前队伍并前往,Sync to Party & Go
 combat.dungeon.tierOptionWithCost,{name}（{cost} 体力/次）,{name} ({cost} Tili/run)
@@ -2236,7 +2236,7 @@ combat.report.totalEncounters,已完成 {n} 场,{n} encounters completed
 combat.report.viewModeAria,统计视图切换,Switch statistics view
 combat.simulator.abilities,功法槽,Ability Slots
 combat.simulator.abilityLevelLabel,等级,Lv.
-combat.simulator.abilityUnlimitedHint,可选配表全部功法并自由设定 1~127 级；点击右下/右上角条件徽标配置施法条件,Select any ability from the database and set Lv. 1–127; click the corner condition badge to configure cast triggers
+combat.simulator.abilityUnlimitedHint,可选全部功法并自由设定 1~127 级；点击角标配置施法条件,Select any ability from the database and set Lv. 1–127; click the corner condition badge to configure cast triggers
 combat.simulator.activeRatio,战斗耗时占比,Combat Time Ratio
 combat.simulator.addCustom,添加自定义,Add Custom
 combat.simulator.addMember,添加队员,Add Member
@@ -2339,7 +2339,7 @@ combat.simulator.envLoading,环境加载中…,Loading environment…
 combat.simulator.equipChangeHint,点击替换,Click to replace
 combat.simulator.equipEmptyHint,点击选择装备,Click to select gear
 combat.simulator.equipment,装备,Equipment
-combat.simulator.equipmentEmptyStageHint,点击左右装备槽位可选配表全部装备（无背包与境界限制）,Click left/right gear slots to equip any item from the database (no inventory or realm limits)
+combat.simulator.equipmentEmptyStageHint,点击左右装备槽位可选全部装备（无背包与境界限制）,Click left/right gear slots to equip any item from the database (no inventory or realm limits)
 combat.simulator.equipmentEnhancementStrip,当前穿戴强化微调（+0~+20）,Equipped Enhancement Tuning (+0 to +20)
 combat.simulator.equippedTraits,已装配特质,Equipped Traits
 combat.simulator.error.clipboard,无法访问剪贴板。,Cannot access clipboard.
@@ -2348,7 +2348,7 @@ combat.simulator.error.dungeons,目标副本不合法。,Invalid target dungeons
 combat.simulator.error.duration,时长需在 1~86400 秒之间。,"Duration must be between 1 and 86,400 seconds."
 combat.simulator.error.environment,环境快照无效。,Invalid environment snapshot.
 combat.simulator.error.hpOverMax,气血超过上限 {max}。,HP exceeds maximum ({max}).
-combat.simulator.error.invalidJson,配置文件 JSON 格式无效。,Invalid JSON configuration file.
+combat.simulator.error.invalidJson,导入的配置文件格式无效。,Invalid JSON configuration file.
 combat.simulator.error.memberFull,成员已满（5 人）。,Party is full (5 members).
 combat.simulator.error.members,成员档案不完整。,Incomplete member profile.
 combat.simulator.error.mpOverMax,灵力超过上限 {max}。,MP exceeds maximum ({max}).
@@ -2968,7 +2968,7 @@ common.itemMenu.codex,图鉴,Codex
 common.itemMenu.viewMarketBook,查看盘口,View Market
 common.localeName,简体中文,English
 common.maxLevelReached,已达最高等级,Max Level Reached
-common.net.catalogVersionMismatch,游戏配表版本不一致，请稍后重试。,Game catalog version mismatch. Please try again shortly.
+common.net.catalogVersionMismatch,游戏数据版本已更新，请稍后重试。,Game catalog version mismatch. Please try again shortly.
 common.net.cmdError.abilityNotLearned,尚未习得该功法。,You have not learned this ability yet.
 common.net.cmdError.actionLocked,该行动尚未解锁。,This action is not unlocked yet.
 common.net.cmdError.actionNotFound,目标行动不存在或已结束。,Target action does not exist or has already ended.
@@ -3091,7 +3091,7 @@ common.net.deviceQuotaExceeded,当前设备已登录其他账号，本账号已�
 common.net.duplicateSession,该账号已有在线连接，请关闭其他窗口后重试。,This account is already online. Close other windows and try again.
 common.net.invalidCommand,操作格式无效。,Invalid command format.
 common.net.kickedByOther,账号已在其他窗口或设备登录，当前连接已被替换。,Account logged in elsewhere. This connection has been replaced.
-common.net.parsePacketFailed,协议包解析失败。,Failed to parse protocol packet.
+common.net.parsePacketFailed,传讯数据解析异常，请稍后重试。,Failed to parse protocol packet.
 common.net.parseUnstable,传讯数据持续异常，已重置连接以恢复同步。,Transmission data unstable. Connection reset to restore sync.
 common.net.queueOffline,连接尚未建立，操作将在重连后可用。,Not connected yet. Actions will be available once reconnected.
 common.net.rateLimited,请求过于频繁，请稍后再试。,Too many requests. Please try again shortly.
@@ -3100,13 +3100,13 @@ common.net.requestAwaitingReconnect,连接已断开，已提交的操作正在�
 common.net.requestFailedStatus,请求失败 ({status}),Request failed ({status})
 common.net.requestTimeout,操作响应超时，请检查传讯连接后重试。,Action timed out. Check your connection and try again.
 common.net.serverUnavailable,服务器当前暂不可用或正在重启恢复，请稍候重试。,Server unavailable or restarting. Please try again shortly.
-common.net.serverUnavailableNotice,服务端正在重启或恢复中，正在尝试重连…,"Server restarting or recovering, reconnecting…"
+common.net.serverUnavailableNotice,服务器正在重启或恢复中，正在尝试重连…,"Server restarting or recovering, reconnecting…"
 common.net.serverUpdating,服务器正在进行更新与维护，完成后将恢复开放，请稍候重试。,Server is undergoing maintenance. It will reopen shortly; please try again later.
 common.net.serverUpdatingNotice,服务器正在更新维护中，完成后将自动重连。,Server updating. Will reconnect automatically once complete.
 common.net.sessionExpired,登录会话已失效，请重新登录。,Session expired. Please log in again.
 common.net.snapshotUnavailable,未能恢复游戏进度，请重新连接。,Failed to restore game progress. Please reconnect.
 common.net.snapshotUpdateRequired,当前版本无法载入游戏，请刷新页面更新。,Current version cannot load the game. Refresh the page to update.
-common.net.versionCircuitBroken,检测到仙途新版本，请按 Ctrl+F5 强制刷新页面。,New version detected. Press Ctrl+F5 to force-refresh.
+common.net.versionCircuitBroken,检测到仙途新版本，请刷新页面后重试。,New version detected. Press Ctrl+F5 to force-refresh.
 common.net.versionUpdating,检测到仙途新版本，正在自动重载...,"New version detected, reloading automatically..."
 common.net.wsError.awakeningSettlementUnknown,未能确认上次觉醒结果，请稍后重试。,Unable to confirm previous awakening result. Please try again shortly.
 common.net.wsError.chatChannelUnavailable,当前频道暂不可用。,This chat channel is currently unavailable.
@@ -6310,35 +6310,35 @@ game.trigger.template.roleIsNot,当 {dependency} 不是 {role} 时,When {depende
 game.trigger.template.status,当 {dependency} 的 {condition} {comparator} 时,When {dependency}'s {condition} {comparator}
 game.trigger.template.value,当 {dependency} 的 {condition} {comparator} {value}{unit} 时,When {dependency}'s {condition} {comparator} {value}{unit}
 game.trigger.unit.seconds,秒,s
-hints.basic,"「{name}」无冷却，连续施放可能让普攻及其增益难以发挥。建议设置使用条件。","{name} has no cooldown. Repeated casts may prevent basic attacks and waste their bonuses. Set a condition."
-hints.behind,"前方的「{first}」无冷却，可能让「{next}」难以施放。请调整顺序或设置条件。","{first} has no cooldown and may crowd out {next}. Reorder skills or set a condition."
-hints.blocked,"「{name}」无限重复，后续行动可能无法开始。请调整次数或顺序。","{name} repeats indefinitely and may block later actions. Change the count or order."
-hints.both,"气血和灵力","HP and MP"
-hints.conflict,"第 {a}、{b} 条条件无法同时满足。请调整条件或改用「或」。","Conditions {a} and {b} cannot both be true. Edit them or use OR."
-hints.conversion,"两种双极转换不能同时生效。当前转换结束前，另一种不会施放。","The two conversions cannot overlap. The second must wait for the first to end."
-hints.duration,"「{name}」还剩约 {time}，更换或卸下会清除剩余时间。","{name} has about {time} left. Replacing or removing it clears the remaining time."
-hints.empty,"此配装未设置战斗消耗品，使用时将清空当前战斗消耗品栏。","This preset has no combat supplies and will clear your combat supply slots when applied."
-hints.heal,"「{name}」设为无条件后，即使全队气血充足也可能施放。","Without conditions, {name} may be cast even when the whole party is at full HP."
-hints.hold,"目标吟唱指定技能时会暂停对它的普攻，即使本技能还在冷却或其他条件不满足。","Basic attacks against that target pause during the specified cast, even if this skill is on cooldown or other conditions fail."
-hints.hp,"气血","HP"
-hints.label,"操作提醒","Gameplay tips"
-hints.lastHp,"「欲速则不达」可能让敌人剩下 1 点气血，「藏锋」又禁用普攻。请保留能在此时施放的攻击技能。","Your attacks may leave enemies at 1 HP and basic attacks are disabled. Keep an attack that works at 1 HP."
-hints.loop,"「{name}」无限重复，队列可能无法轮换。请设置有限次数。","{name} repeats indefinitely and may stop the queue from rotating. Set a finite count."
-hints.medicine,"「{name}」设为无条件后，即使{resource}充足也可能消耗。建议设置使用条件。","Without conditions, {name} may be consumed even at full {resource}. Consider adding a condition."
-hints.missing,"此配装有 {count} 件装备当前不可用，切换时将保留对应位置可用的原装备。","{count} preset item(s) are unavailable. Valid gear in those slots will be kept."
-hints.move,"「{name}」只能占一个战斗槽。移到新槽不会重置冷却。","{name} can occupy only one combat slot. Moving it does not reset its cooldown."
-hints.mp,"灵力","MP"
-hints.noAttack,"「藏锋」禁用普攻，当前没有直接攻击技能。请检查输出手段。","Cangfeng disables basic attacks. You have no direct attack skill equipped. Check your damage sources."
-hints.paused,"队列已暂停，恢复后才会继续执行。","The queue is paused. Resume it to continue."
-hints.pipeline,"「流水线」使炼丹、炼器、制符和阵法制造的感悟归零，「温故知新」无法增加这些收益。","Assembly Line removes insight from alchemy, forging, talisman and formation crafting. Reviewing the Past cannot increase those gains."
-hints.remote,"未开启自动赶路，若当前位置不能执行此行动，行动将受阻。可提前前往「{name}」。","Auto-travel is off. If the action cannot run here, it will be blocked. Travel to {name} first."
-hints.reset,"恢复操作提醒","Restore dismissed tips"
-hints.restoreFailed,"仅恢复本页提醒，请检查浏览器存储权限。","Tips restored for this page only. Check browser storage permissions."
-hints.restored,"已恢复操作提醒","Gameplay tips restored."
-hints.selfCast,"吟唱时不会选择下一个主动技能，「自身正在施放」可能让这组条件无法满足。","Active skills are chosen between casts. Requiring yourself to be casting may prevent this group from triggering."
-hints.selfTime,"选择下一个主动技能时，自身已没有读条，无法判断自身剩余读条时间。","When choosing an active skill, you have no cast in progress to check for remaining cast time."
-hints.shared,"同名「{name}」共享冷却，重复装配不会缩短使用间隔。","Copies of {name} share a cooldown. Equipping more does not shorten it."
-hints.talisman,"卸下「符法·天命」会一并移除术法槽中的 {count} 张符箓。","Removing Fufa Tianming also unequips {count} talisman(s) from skill slots."
+hints.basic,「{name}」无冷却，连续施放可能让普攻及其增益难以发挥。建议设置使用条件。,{name} has no cooldown. Repeated casts may prevent basic attacks and waste their bonuses. Set a condition.
+hints.behind,前方的「{first}」无冷却，可能让「{next}」难以施放。请调整顺序或设置条件。,{first} has no cooldown and may crowd out {next}. Reorder skills or set a condition.
+hints.blocked,「{name}」无限重复，后续行动可能无法开始。请调整次数或顺序。,{name} repeats indefinitely and may block later actions. Change the count or order.
+hints.both,气血和灵力,HP and MP
+hints.conflict,第 {a}、{b} 条条件无法同时满足。请调整条件或改用「或」。,Conditions {a} and {b} cannot both be true. Edit them or use OR.
+hints.conversion,两种双极转换不能同时生效。当前转换结束前，另一种不会施放。,The two conversions cannot overlap. The second must wait for the first to end.
+hints.duration,「{name}」还剩约 {time}，更换或卸下会清除剩余时间。,{name} has about {time} left. Replacing or removing it clears the remaining time.
+hints.empty,此配装未设置战斗消耗品，使用时将清空当前战斗消耗品栏。,This preset has no combat supplies and will clear your combat supply slots when applied.
+hints.heal,「{name}」设为无条件后，即使全队气血充足也可能施放。,"Without conditions, {name} may be cast even when the whole party is at full HP."
+hints.hold,目标吟唱指定技能时会暂停对它的普攻，即使本技能还在冷却或其他条件不满足。,"Basic attacks against that target pause during the specified cast, even if this skill is on cooldown or other conditions fail."
+hints.hp,气血,HP
+hints.label,操作提醒,Gameplay tips
+hints.lastHp,「欲速则不达」可能让敌人剩下 1 点气血，「藏锋」又禁用普攻。请保留能在此时施放的攻击技能。,Your attacks may leave enemies at 1 HP and basic attacks are disabled. Keep an attack that works at 1 HP.
+hints.loop,「{name}」无限重复，队列可能无法轮换。请设置有限次数。,{name} repeats indefinitely and may stop the queue from rotating. Set a finite count.
+hints.medicine,「{name}」设为无条件后，即使{resource}充足也可能消耗。建议设置使用条件。,"Without conditions, {name} may be consumed even at full {resource}. Consider adding a condition."
+hints.missing,此配装有 {count} 件装备当前不可用，切换时将保留对应位置可用的原装备。,{count} preset item(s) are unavailable. Valid gear in those slots will be kept.
+hints.move,「{name}」只能占一个战斗槽。移到新槽不会重置冷却。,{name} can occupy only one combat slot. Moving it does not reset its cooldown.
+hints.mp,灵力,MP
+hints.noAttack,「藏锋」禁用普攻，当前没有直接攻击技能。请检查输出手段。,Cangfeng disables basic attacks. You have no direct attack skill equipped. Check your damage sources.
+hints.paused,队列已暂停，恢复后才会继续执行。,The queue is paused. Resume it to continue.
+hints.pipeline,「流水线」使炼丹、炼器、制符和阵法制造的感悟归零，「温故知新」无法增加这些收益。,"Assembly Line removes insight from alchemy, forging, talisman and formation crafting. Reviewing the Past cannot increase those gains."
+hints.remote,未开启自动赶路，若当前位置不能执行此行动，行动将受阻。可提前前往「{name}」。,"Auto-travel is off. If the action cannot run here, it will be blocked. Travel to {name} first."
+hints.reset,恢复操作提醒,Restore dismissed tips
+hints.restoreFailed,仅恢复本页提醒，请检查浏览器存储权限。,Tips restored for this page only. Check browser storage permissions.
+hints.restored,已恢复操作提醒,Gameplay tips restored.
+hints.selfCast,吟唱时不会选择下一个主动技能，「自身正在施放」可能让这组条件无法满足。,Active skills are chosen between casts. Requiring yourself to be casting may prevent this group from triggering.
+hints.selfTime,选择下一个主动技能时，自身已没有读条，无法判断自身剩余读条时间。,"When choosing an active skill, you have no cast in progress to check for remaining cast time."
+hints.shared,同名「{name}」共享冷却，重复装配不会缩短使用间隔。,Copies of {name} share a cooldown. Equipping more does not shorten it.
+hints.talisman,卸下「符法·天命」会一并移除术法槽中的 {count} 张符箓。,Removing Fufa Tianming also unequips {count} talisman(s) from skill slots.
 insight.badge.description,突破更高境界可大幅提升生命、灵力及各项战斗属性。,"Breaking through to a higher realm greatly increases HP, MP, and all combat stats."
 insight.badge.layerProgress,本层进度,Layer Progress
 insight.badge.levelBadge,境界 Lv.{level},Realm Lv.{level}
@@ -6420,8 +6420,8 @@ insight.combat.actionSpeedTooltip,"缩短所有读条与吟唱时间
 公式：读条 ×100/(100+行动速度)","Shortens all cast and channel times.
 Formula: Cast Time × 100 / (100 + Action Speed)"
 insight.combat.armor,护甲,Armor
-insight.combat.armorPreview,"承受来自【{realm}】的敌人的物理伤害减免 {pct}%","Reduces physical damage from 【{realm}】 enemies by {pct}%."
-insight.combat.armorTooltip,"物理伤害减免率 = 护甲 /（护甲 + 攻击者等级对应的期望护甲）","Physical damage reduction = Armor / (Armor + expected Armor at the attacker's level)."
+insight.combat.armorPreview,承受来自【{realm}】的敌人的物理伤害减免 {pct}%,Reduces physical damage from 【{realm}】 enemies by {pct}%.
+insight.combat.armorTooltip,物理伤害减免率 = 护甲 /（护甲 + 攻击者等级对应的期望护甲）,Physical damage reduction = Armor / (Armor + expected Armor at the attacker's level).
 insight.combat.attackSpeed,攻击速度,Attack Speed
 insight.combat.attackSpeedTooltip,"缩短普通攻击的出手读条
 公式：普攻读条 ×100/(100+攻击速度)","Shortens basic attack wind-up time.
@@ -6435,7 +6435,7 @@ insight.combat.combatExpBonus,战斗修为获取,Combat Cultivation Gain
 insight.combat.combatExpBonusTooltip,"增幅战斗中击杀怪物获得的境界修为
 公式：战斗修为 ×(1+(修为获取+战斗修为获取)/100)","Amplifies realm Cultivation gained from slaying monsters.
 Formula: Combat Cultivation × (1 + (Cultivation Gain + Combat Cultivation Gain) / 100)"
-insight.combat.convertedMagicResPreview,"术法伤害转为物理伤害，按护甲结算。承受来自【{realm}】的敌人的术法伤害减免 {pct}%","Spell damage converts to physical damage. Armor reduces spell damage from 【{realm}】 enemies by {pct}%."
+insight.combat.convertedMagicResPreview,术法伤害转为物理伤害，按护甲结算。承受来自【{realm}】的敌人的术法伤害减免 {pct}%,Spell damage converts to physical damage. Armor reduces spell damage from 【{realm}】 enemies by {pct}%.
 insight.combat.cooldownReduction,冷却缩减,Cooldown Reduction
 insight.combat.cooldownReductionTooltip,"缩短所有功法冷却时间
 公式：冷却 ×100/(100+冷却缩减)","Shortens all Ability cooldowns.
@@ -6514,8 +6514,8 @@ insight.combat.loadoutEmpty,暂无功法、装备与特质,"No Abilities, equipm
 insight.combat.loadoutEquipment,装备,Equipment
 insight.combat.loadoutTraits,特质,Traits
 insight.combat.magicRes,法抗,Magic RES
-insight.combat.magicResPreview,"承受来自【{realm}】的敌人的术法伤害减免 {pct}%","Reduces spell damage from 【{realm}】 enemies by {pct}%."
-insight.combat.magicResTooltip,"术法伤害减免率 = 法抗 /（法抗 + 攻击者等级对应的期望护甲）","Spell damage reduction = Magic RES / (Magic RES + expected Armor at the attacker's level)."
+insight.combat.magicResPreview,承受来自【{realm}】的敌人的术法伤害减免 {pct}%,Reduces spell damage from 【{realm}】 enemies by {pct}%.
+insight.combat.magicResTooltip,术法伤害减免率 = 法抗 /（法抗 + 攻击者等级对应的期望护甲）,Spell damage reduction = Magic RES / (Magic RES + expected Armor at the attacker's level).
 insight.combat.metalBoostReduce,金,Metal
 insight.combat.metalBoostReduceTooltip,"增加自身造成的金系伤害
 减少自身受到的金系伤害","Increases Metal damage dealt.
@@ -6583,6 +6583,28 @@ insight.fabao.gourd,消耗余灵等量转盾，最高 {shield}。,Convert all st
 insight.fabao.ice,水增伤 +{stacks} 点；每次水伤造成气血损失叠 {slow} 层减速，每层行动速度 −1，刷新至 5 秒。冰冻中不叠层。,"Water damage +{stacks}. Each water hit that reduces HP adds {slow} Slow stacks (−1 speed each), refreshing duration to 5s. No stacks while frozen."
 insight.fabao.jindan,金丹,Jindan
 insight.fabao.mirror,满灵耗尽，分身持续 12 秒，普攻物理威力为物攻 + 50% 术攻，造成 {dealt}% 伤害，承受 {taken}% 伤害。,Spend a full charge for 12s clones. Basic power: ATK + 50% MATK. Deal {dealt}% and take {taken}% damage.
+insight.fabao.pill.banner,损血回复,HP Loss Heal
+insight.fabao.pill.bell,累计余量,Stored Surplus
+insight.fabao.pill.bellValue,保留 · 停用清零,Kept · Cleared on Off
+insight.fabao.pill.capacity,储灵上限,Spirit Cap
+insight.fabao.pill.charge,每秒供灵,Charge /s
+insight.fabao.pill.dewFactor,×{factor} 向上取整,×{factor} ceil
+insight.fabao.pill.fireDew,燃烧转甘露,Burn → Dew
+insight.fabao.pill.fireRes,火减,Fire Resist
+insight.fabao.pill.gourd,余灵转盾,Surplus → Shield
+insight.fabao.pill.gourdValue,最高 {shield},Up to {shield}
+insight.fabao.pill.iceDmg,水增伤,Water Dmg
+insight.fabao.pill.iceSlow,水伤减速,Frost Slow
+insight.fabao.pill.mirrorDealt,分身伤害,Clone Dmg
+insight.fabao.pill.mirrorDur,分身持续,Clone Duration
+insight.fabao.pill.mirrorDurValue,12 秒,12s
+insight.fabao.pill.mirrorTaken,分身承伤,Clone Taken
+insight.fabao.pill.points,+{value} 点,+{value}
+insight.fabao.pill.seal,实付转盾,Mana → Shield
+insight.fabao.pill.slowStacks,+{slow} 层 · 5秒,+{slow} stacks · 5s
+insight.fabao.pill.swords,每剑物理,Per-Sword Phys
+insight.fabao.pill.swordsValue,(物攻+30%术攻)×{ratio}%,(PATK+30%SATK)×{ratio}%
+insight.fabao.pill.upkeep,每秒耗灵,Upkeep /s
 insight.fabao.preview,目标 +{level} 威能,Power at +{level}
 insight.fabao.refill,回补 <,Refill <
 insight.fabao.seal,自身实付灵力的 {ratio}% 转为护盾，法宝自身支出除外。,"Gain a shield equal to {ratio}% of mana spent, excluding artifact drain."

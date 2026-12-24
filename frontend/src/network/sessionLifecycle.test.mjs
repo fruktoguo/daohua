@@ -623,7 +623,7 @@ test('配表仅在整批指纹一致并校验成功后发布，混版整批 relo
 
   mode = 'missing'
   calls.length = 0
-  await assert.rejects(fetchGameCatalog(), /配表版本不一致/)
+  await assert.rejects(fetchGameCatalog(), /游戏数据版本已更新/)
   assert.equal(calls.length, 22)
   assert.equal(getCatalogFingerprint(), 'next', '失败批次不覆盖最后一次有效指纹')
   mode = 'bad-body'
