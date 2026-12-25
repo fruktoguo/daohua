@@ -445,6 +445,7 @@ app.crafting.alchemyExtraction,提炼,Refining
 app.crafting.empty,当前分类下暂无已解锁的配方或行动,No unlocked recipes or actions in this category
 app.crafting.enhancement,秘法,Secret Art
 app.crafting.forgeArmor,衣服,Armor
+app.crafting.forgeFabao,法宝,Artifact
 app.crafting.forgeHead,头部,Head
 app.crafting.forgeLegs,腿部,Legs
 app.crafting.forgeOffHand,副手,Off-Hand

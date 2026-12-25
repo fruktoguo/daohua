@@ -77,7 +77,7 @@ export type CraftingMode = 'alchemy' | 'forging' | 'talisman' | 'formation' | 'e
 /** 炼丹顶部子选项卡：提炼 vs 修炼丹药 vs 斗法药剂 */
 export type AlchemySubTab = 'extraction' | 'cultivation' | 'combat'
 /** 炼器顶部子选项卡：精炼 vs 六大装备部位 vs 技艺工具分组 */
-export type ForgingSubTab = 'refining' | 'weapon' | 'off-hand' | 'head' | 'armor' | 'legs' | 'trinket' | 'qiwu' | 'technique'
+export type ForgingSubTab = 'refining' | 'weapon' | 'off-hand' | 'head' | 'armor' | 'legs' | 'trinket' | 'qiwu' | 'fabao' | 'technique'
 /** 秘法顶部子选项卡：强化 vs 化灵 vs 分解 vs 转化 */
 export type EnhancementSubTab = 'enhance' | 'liquefy' | 'disassemble' | 'convert'
 

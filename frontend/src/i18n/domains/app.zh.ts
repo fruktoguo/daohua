@@ -674,6 +674,7 @@ export const appZh = {
       forgeOffHand: '副手',
       forgeTrinket: '饰品',
       forgeQiwu: '奇物',
+      forgeFabao: '法宝',
       forgeTechnique: '技艺',
       materialRefine: '灵材萃炼',
       empty: '当前分类下暂无已解锁的配方或行动',

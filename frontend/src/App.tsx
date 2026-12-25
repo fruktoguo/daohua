@@ -1617,8 +1617,8 @@ const ALCHEMY_SUB_TABS: ReadonlyArray<{ id: AlchemySubTab; labelKey: 'alchemyExt
   { id: 'combat', labelKey: 'alchemyCombat' },
 ]
 
-/** 炼器页顶部子选项卡配置（精炼 + 六大装备部位 + 技艺工具分组） */
-const FORGING_SUB_TABS: ReadonlyArray<{ id: ForgingSubTab; labelKey: 'forgeRefining' | 'forgeWeapon' | 'forgeOffHand' | 'forgeHead' | 'forgeArmor' | 'forgeLegs' | 'forgeTrinket' | 'forgeQiwu' | 'forgeTechnique' }> = [
+/** 炼器页顶部子选项卡配置（精炼 + 六大装备部位 + 奇物/法宝/技艺工具分组） */
+const FORGING_SUB_TABS: ReadonlyArray<{ id: ForgingSubTab; labelKey: 'forgeRefining' | 'forgeWeapon' | 'forgeOffHand' | 'forgeHead' | 'forgeArmor' | 'forgeLegs' | 'forgeTrinket' | 'forgeQiwu' | 'forgeFabao' | 'forgeTechnique' }> = [
   { id: 'refining', labelKey: 'forgeRefining' },
   { id: 'weapon', labelKey: 'forgeWeapon' },
   { id: 'off-hand', labelKey: 'forgeOffHand' },
@@ -1627,6 +1627,7 @@ const FORGING_SUB_TABS: ReadonlyArray<{ id: ForgingSubTab; labelKey: 'forgeRefin
   { id: 'legs', labelKey: 'forgeLegs' },
   { id: 'trinket', labelKey: 'forgeTrinket' },
   { id: 'qiwu', labelKey: 'forgeQiwu' },
+  { id: 'fabao', labelKey: 'forgeFabao' },
   { id: 'technique', labelKey: 'forgeTechnique' },
 ]
 
@@ -1828,7 +1829,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
         list = pool.filter(a => !isExtraction(a) && !isCombatPill(a))
       }
     } else if (craftingMode === 'forging') {
-      // 炼器：精炼、武器、头部、衣服、腿部、饰品、奇物、工具（严格限定 technique === 'forging'）
+      // 炼器：精炼、武器、头部、衣服、腿部、饰品、奇物、法宝、工具（严格限定 technique === 'forging'）
       const pool = availableActions.filter(a => a.technique === 'forging' || a.id.startsWith('forge.') || a.id.startsWith('craft.refine-'))
       if (forgingSubTab === 'refining') {
         // 精炼：百炼铁、桃木晶、赤铜精、灵松晶等锻造灵材精炼
@@ -1841,6 +1842,9 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
           a.id.startsWith('craft.refine-') ||
           (a.id.startsWith('craft.') && !a.id.startsWith('craft.extract-'))
         )
+      } else if (forgingSubTab === 'fabao') {
+        // 法宝配方：forge.fabao-* 产出物为法宝材料，不占装备槽位，需独立分组展示
+        list = pool.filter(a => a.id.startsWith('forge.fabao-'))
       } else if (forgingSubTab === 'technique') {
         // 技艺工具配方：任一产出物在装备目录中命中 tool-* 专属槽位即归入本组
         list = pool.filter(a => (a.yields ?? []).some(yieldEntry =>
