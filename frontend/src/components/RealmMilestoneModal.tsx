@@ -3,6 +3,7 @@ import { calculateRealmInfo, HALF_STEP_JINDAN_REALM_LEVEL } from '../game/combat
 import { useGameStore } from '../game/gameStore'
 import { crossedMilestones, type RealmMilestone } from '../game/realmMilestones'
 import { useT } from '../i18n'
+import { RichTemplateText } from './EntityReference'
 import { Modal } from './Modal'
 import '../styles/realm-milestone.css'
 
@@ -37,7 +38,7 @@ export const RealmMilestoneModal = memo(function RealmMilestoneModal({ hidden }:
         {current.tips.map(tip => (
           <div key={tip}>
             <dt>{t(`insight.milestone.${tip}Title`)}</dt>
-            <dd>{t(`insight.milestone.${tip}Body`)}</dd>
+            <dd><RichTemplateText template={t(`insight.milestone.${tip}Body`)} /></dd>
           </div>
         ))}
       </dl>

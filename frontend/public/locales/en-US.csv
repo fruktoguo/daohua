@@ -7096,32 +7096,32 @@ insight.jindan.unformedDesc,先择定一条金丹道途，再引动九重天劫�
 insight.jindan.unformedTitle,尚未结丹,Golden Core Unformed
 insight.jindan.unprovenShort,未证,Unproven
 insight.jindan.valuationLabel,道行加成,Valuation Bonus
-insight.milestone.artifactBody,在「炼器 → 法宝」锻造法宝，前往「详情」装配，设置自动供灵与启动条件。,Forge an artifact in Forging → Artifact. Equip it in Details and set its automatic charging and activation conditions.
+insight.milestone.artifactBody,在{{mechanic:entry|炼器 → 法宝}}锻造法宝，前往{{mechanic:entry|详情}}装配，设置{{mechanic:benefit|自动供灵}}与启动条件。,Forge an artifact in {{mechanic:entry|Forging → Artifact}}. Equip it in {{mechanic:entry|Details}} and set {{mechanic:benefit|auto-charging}} and activation conditions.
 insight.milestone.artifactTitle,法宝,Artifacts
-insight.milestone.capBody,半步炼虚是当前开放的最高境界。,Half-Step Void Refining is the highest realm currently available.
+insight.milestone.capBody,[[半步炼虚]]是当前开放的{{mechanic:benefit|最高境界}}。,[[Half-Step Void Refining]] is the {{mechanic:benefit|highest realm}} currently available.
 insight.milestone.capTitle,境界上限,Realm Limit
-insight.milestone.conversionBody,在「内视 → 根基 → 装备属性排序」拖动或点选两项交换。全身金丹装备按排序转化基础属性，低阶装备不变。,"In Insight → Root Base → Equipment Stat Order, drag or select two stats to swap them. All Golden Core gear converts base stats in this order. Lower tiers stay unchanged."
+insight.milestone.conversionBody,在{{mechanic:entry|内视 → 根基}}的{{mechanic:entry|装备属性排序}}中拖动或点选两项交换。全身[[金丹装备]]按排序{{mechanic:benefit|转化基础属性}}，低阶装备不变。,"In {{mechanic:entry|Insight → Root Base}}, open {{mechanic:entry|Equipment Stat Order}}. Drag or select two stats to swap them. All [[Golden Core gear]] will {{mechanic:benefit|convert base stats}} in this order. Lower tiers stay unchanged."
 insight.milestone.conversionTitle,装备属性转化,Equipment Stat Conversion
-insight.milestone.curioBody,在「炼器 → 奇物」锻造奇物，装入独立槽位，不占用常规装备位。,Craft a curio in Forging → Curio. It has its own slot and does not replace regular gear.
+insight.milestone.curioBody,在{{mechanic:entry|炼器 → 奇物}}锻造奇物，装入{{mechanic:benefit|独立槽位}}，不占用常规装备位。,Craft a curio in {{mechanic:entry|Forging → Curio}}. Its {{mechanic:benefit|dedicated slot}} leaves regular gear slots free.
 insight.milestone.curioTitle,奇物槽,Curio Slot
-insight.milestone.demonBody,修为圆满后，在「内视」挑战心魔。心魔会复制你的开场状态、功法和药量。须在 300 秒内击败它并存活。,"At full cultivation, challenge your inner demon in Insight. It copies your starting state, skills and medicine supply. Defeat it within 300 seconds and survive."
+insight.milestone.demonBody,[[修为圆满]]后，在{{mechanic:entry|内视}}挑战心魔。心魔会复制你的开场状态、功法和药量。须在[[300 秒]]内{{mechanic:risk|击败它并存活}}。,"At [[full cultivation]], challenge your inner demon in {{mechanic:entry|Insight}}. It copies your starting state, skills and medicine supply. {{mechanic:risk|Defeat it and survive}} within [[300 seconds]]."
 insight.milestone.demonTitle,心魔化神,Face Your Inner Demon
-insight.milestone.foundationBody,根基上限增加 20 点。此后只要修为足够，就能继续凝练，无需等到圆满。,"Your Root Base limit rises by 20. Keep refining whenever you have enough cultivation, even before it fills up."
+insight.milestone.foundationBody,根基上限增加[[20 点]]。此后只要修为足够，就能{{mechanic:benefit|继续凝练}}，无需等到圆满。,"Your Root Base limit rises by [[20 points]]. You can {{mechanic:benefit|keep refining}} whenever you have enough cultivation, even before it fills up."
 insight.milestone.foundationTitle,根基上限提升,Higher Root Base Limit
-insight.milestone.gateBody,修为圆满后，在「内视」顶部点「开天门」，抽取并分配五行灵根。确认后即可突破练气。,"At full cultivation, open Heaven’s Gate at the top of Insight. Draw and assign your elemental roots, then confirm to advance to Qi Refining."
+insight.milestone.gateBody,[[修为圆满]]后，在{{mechanic:entry|内视}}顶部点{{mechanic:entry|开天门}}，抽取并分配{{mechanic:benefit|五行灵根}}。确认后即可突破练气。,"At [[full cultivation]], open {{mechanic:entry|Heaven’s Gate}} at the top of {{mechanic:entry|Insight}}. Draw and assign your {{mechanic:benefit|elemental roots}}, then confirm to advance to Qi Refining."
 insight.milestone.gateTitle,开天门,Open Heaven’s Gate
-insight.milestone.genjiBody,修为圆满后，在「内视 → 根基」消耗修为凝练，每点提升全六维 1%。任一属性达到 99 点且修为圆满，即可筑基。,"At full cultivation, spend cultivation in Insight → Root Base. Each point raises all six attributes by 1%. Reach 99 in any attribute and refill cultivation to enter Foundation."
+insight.milestone.genjiBody,[[修为圆满]]后，在{{mechanic:entry|内视 → 根基}}消耗修为凝练，每点{{mechanic:benefit|全六维 +1%}}。任一属性达到[[99 点]]且修为圆满，即可筑基。,"At [[full cultivation]], spend cultivation in {{mechanic:entry|Insight → Root Base}}. Each point grants {{mechanic:benefit|+1% to all six attributes}}. Reach [[99]] in any attribute and refill cultivation to enter Foundation."
 insight.milestone.genjiTitle,凝练根基,Refine Your Root Base
-insight.milestone.reserveBody,自然回灵时也会为金丹蓄灵。自身灵力偏低时，金丹会自动补灵，可在「详情」调整补灵阈值。,Natural MP recovery also fills your core. It restores MP when you run low. Adjust the threshold in Details.
+insight.milestone.reserveBody,{{mechanic:benefit|自然回灵}}时也会为金丹蓄灵。自身灵力偏低时，金丹会{{mechanic:benefit|自动补灵}}，可在{{mechanic:entry|详情}}调整补灵阈值。,{{mechanic:benefit|Natural MP recovery}} also fills your core. It {{mechanic:benefit|restores MP}} when you run low. Adjust the threshold in {{mechanic:entry|Details}}.
 insight.milestone.reserveTitle,金丹储灵,Golden Core Reserve
-insight.milestone.shatterBody,修为圆满后，在「内视」用最高品金丹连续挑战两关。碎丹时伤及自身，结婴时需持续供灵，请提前配好装备。,"At full cultivation, take on both stages in Insight with your highest-grade core. Prepare one loadout for both: shattering hurts you and forming the soul drains MP."
+insight.milestone.shatterBody,[[修为圆满]]后，在{{mechanic:entry|内视}}用[[最高品金丹]]连续挑战两关。碎丹时{{mechanic:risk|伤及自身}}，结婴时需{{mechanic:risk|持续供灵}}，请提前配好装备。,"At [[full cultivation]], take on both stages in {{mechanic:entry|Insight}} with your [[highest-grade core]]. Prepare one loadout for both: shattering {{mechanic:risk|hurts you}} and forming the soul {{mechanic:risk|drains MP}}."
 insight.milestone.shatterTitle,碎丹结婴,Shatter the Core
-insight.milestone.soulBody,元婴可在第二行动队列打坐修炼，本体可同时行动。元婴储灵上限是同品金丹的两倍。,Your Nascent Soul can meditate in a second queue while you act. Its reserve holds twice as much MP as a core of the same grade.
+insight.milestone.soulBody,元婴可在{{mechanic:entry|第二行动队列}}打坐修炼，本体可{{mechanic:benefit|同时行动}}。元婴储灵上限是同品金丹的[[两倍]]。,Your Nascent Soul can meditate in a {{mechanic:entry|second queue}} while you {{mechanic:benefit|act independently}}. Its reserve holds [[twice]] as much MP as a core of the same grade.
 insight.milestone.soulTitle,元婴修炼,Nascent Soul Meditation
-insight.milestone.spiritBody,元婴已化为元神，可独立旅行、采集、制造和战斗。与本体同地时可随队，功法可单独配置。,"Your spirit can travel, gather, craft and fight independently. It can join your party at the same location and use its own skills."
+insight.milestone.spiritBody,元婴已化为元神，可{{mechanic:benefit|独立行动}}，包括旅行、采集、制造和战斗。与本体[[同地]]时可随队，功法可{{mechanic:benefit|单独配置}}。,"Your spirit can {{mechanic:benefit|act independently}} to travel, gather, craft and fight. It can join your party at the [[same location]] and use {{mechanic:benefit|its own skills}}."
 insight.milestone.spiritTitle,元神独行,Independent Spirit
 insight.milestone.success,破境成功,Breakthrough Successful
-insight.milestone.tribulationBody,修为圆满后，前往「内视」选择道途并渡劫。渡过至少一重后手动凝丹，再补满修为突破金丹。,"At full cultivation, choose a path in Insight and face the tribulation. Clear at least one wave, form your core manually, then refill cultivation to advance."
+insight.milestone.tribulationBody,[[修为圆满]]后，前往{{mechanic:entry|内视}}选择道途并渡劫。渡过[[至少一重]]后{{mechanic:entry|手动凝丹}}，再补满修为突破金丹。,"At [[full cultivation]], choose a path in {{mechanic:entry|Insight}} and face the tribulation. Clear [[at least one wave]], {{mechanic:entry|form your core manually}}, then refill cultivation to advance."
 insight.milestone.tribulationTitle,择道渡劫,Choose a Path
 insight.nextExp,突破所需,Next Breakthrough
 insight.poJing.cost,开战扣当级修为 50%：,Entry: 50% of required cultivation:
