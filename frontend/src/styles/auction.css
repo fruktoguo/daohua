@@ -5,30 +5,28 @@
   width: min(1100px, calc(100vw - 40px));
   max-width: none;
   height: min(600px, calc(100dvh - 40px));
-  background: radial-gradient(ellipse at top left, var(--gold-faint), transparent 45%), var(--panel);
   color: var(--text);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-.auction-modal button:not(.modal-close), .auction-modal input {
+.auction-modal :is(.auction-header, .auction-tabs, .auction-body, .auction-notes) button, .auction-modal :is(.auction-tabs, .auction-detail, .auction-price) input {
   min-width: 0;
   padding: 7px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
   color: var(--text);
   background: var(--surface-card);
   font: inherit;
 }
-.auction-modal button:not(.modal-close):enabled { cursor: pointer; }
-.auction-modal button:not(.modal-close):enabled:hover, .auction-modal input:focus { border-color: var(--gold); }
-.auction-modal button:not(.modal-close)[aria-pressed="true"] {
+.auction-modal :is(.auction-header, .auction-tabs, .auction-body, .auction-notes) button:enabled { cursor: pointer; }
+.auction-modal :is(.auction-header, .auction-tabs, .auction-body, .auction-notes) button:enabled:hover, .auction-modal :is(.auction-tabs, .auction-detail, .auction-price) input:focus { border-color: var(--gold); }
+.auction-modal :is(.auction-header, .auction-tabs, .auction-body, .auction-notes) button[aria-pressed="true"] {
   color: var(--gold-bright);
   border-color: var(--gold);
   background: linear-gradient(110deg, var(--gold-faint), var(--surface-card));
   box-shadow: inset 3px 0 var(--gold);
 }
 .auction-modal button:disabled { opacity: .55; }
-.auction-modal input { background: var(--surface-input); }
+.auction-modal :is(.auction-tabs, .auction-detail, .auction-price) input { background: var(--surface-input); }
 .auction-header, .auction-header h2, .auction-header > span, .auction-header button, .auction-tabs,
 .auction-schedule, .auction-item, .auction-line, .auction-detail label, .auction-card, .auction-info > span {
   display: flex;
@@ -53,7 +51,8 @@
   gap: 8px;
   overflow: auto;
   min-width: 0;
-  padding: 2px;
+  padding: 10px;
+  border: 1px solid var(--gold-dim);
 }
 .auction-catalog p { grid-column: 1 / -1; text-align: center; }
 .auction-modal .auction-card:not(.modal-close) { padding: 11px; gap: 12px; text-align: left; }
@@ -70,8 +69,7 @@
   overflow: auto;
   padding: 18px;
   background: linear-gradient(var(--gold-faint), transparent 130px), var(--surface-card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--gold-dim);
 }
 .auction-item { gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); line-height: 1.7; }
 .auction-detail > * { flex-shrink: 0; }
@@ -98,7 +96,7 @@
   .auction-header h2 { font-size: 17px; gap: 3px; }
   .auction-header, .auction-header > span, .auction-tabs { gap: 4px; }
   .auction-tabs input { flex: 1; width: 0; }
-  .auction-modal button:not(.modal-close), .auction-modal input { padding: 7px; }
+  .auction-modal :is(.auction-header, .auction-tabs, .auction-body, .auction-notes) button, .auction-modal :is(.auction-tabs, .auction-detail, .auction-price) input { padding: 7px; }
   .auction-body { flex-direction: column; }
   .auction-detail { width: 100%; min-width: 0; max-height: 60%; padding: 10px; gap: 6px; }
   .auction-catalog { min-height: 90px; }
@@ -106,4 +104,35 @@
   .auction-item { padding-bottom: 6px; }
   .auction-detail small, .auction-schedule { font-size: 12px; }
   .auction-info { gap: 2px; }
+}
+
+/* 弹窗沿用 panel 的金线与角纹，槽位、数量按钮保留公共组件自身样式。 */
+.auction-header { padding-bottom: 8px; border-bottom: 1px solid var(--gold-faint); }
+.modal-shell.auction-modal.is-listing { height: auto; max-height: calc(100dvh - 28px); }
+.auction-listing {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.auction-listing .settings-group { min-width: 0; border-color: var(--gold-dim); }
+.auction-listing .setting-row { flex-wrap: wrap; gap: 6px 12px; }
+.auction-listing .quantity-selector { flex-wrap: wrap; }
+.auction-target .item-use-slot { width: 118px; }
+.auction-target-name { display: grid; gap: 5px; flex: 1 1 100px; min-width: 0; color: var(--text-dim); }
+.auction-price { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.auction-price input { width: 165px; text-align: right; }
+.auction-notes { grid-area: 1 / 2 / 3 / 3; }
+.auction-notes .setting-row:last-of-type { color: var(--gold-bright); border-top: 1px solid var(--border-gold); }
+.auction-notes p { color: var(--text-dim); font-size: 13px; line-height: 1.6; margin: 6px 0; }
+.auction-notes .auction-submit { margin-top: auto; }
+@media (max-width: 760px) {
+  .auction-listing { gap: 7px; grid-template-columns: minmax(0, 1fr); }
+  .auction-notes { grid-area: auto; }
+  .auction-listing .settings-group { padding: 9px 10px; }
+  .auction-listing .settings-group-title { margin-bottom: 5px; }
+  .auction-listing .setting-row { padding: 4px 0; }
+  .auction-notes p { margin: 3px 0; }
+  .auction-notes .auction-submit { margin-top: 6px; }
 }

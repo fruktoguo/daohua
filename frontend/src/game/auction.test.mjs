@@ -35,3 +35,11 @@ test('拍卖列表和详情共用带实体标识、强化等级和整包数量�
   assert.match(tile, /enhancementLevel=\{enhancementLevel\}/)
   assert.match(tile, /amount=\{quantity\}/)
 })
+
+test('上架仅从通用单槽选取拍品，按物品与强化变体独立选择、提交', async () => {
+  const source = await readFile(new URL('../components/AuctionModal.tsx', import.meta.url), 'utf8')
+  assert.match(source, /<ItemUseSlot\b[^>]*item=\{item\}/)
+  assert.match(source, /<ItemGridPicker\b[^>]*items=\{candidates\}/)
+  assert.match(source, /itemPickerEntryKey\(entry\.itemId, entry\.variant\)/)
+  assert.match(source, /onCreate\(\{ assetId: item\.itemId, variant: item\.variant/)
+})

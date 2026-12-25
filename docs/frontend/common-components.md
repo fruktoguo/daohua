@@ -23,7 +23,7 @@
 
 ### 拍卖行
 
-- 商会与玩家竞价、玩家上架共用 [AuctionModal](../../frontend/src/components/AuctionModal.tsx) 的独立大弹窗和 [auction.css](../../frontend/src/styles/auction.css)。
+- 商会与玩家竞价、玩家上架共用 [AuctionModal](../../frontend/src/components/AuctionModal.tsx) 的独立大弹窗和 [auction.css](../../frontend/src/styles/auction.css)。上架像强化页一样使用 [ItemUseSlot + ItemGridPicker](../../frontend/src/components/ItemGridPicker.tsx) 单槽按变体选物，数量复用 `QuantitySelector`。
 
 ### 自选觉醒石特质选择界面 (`AwakeningChoiceDialog`)
 
