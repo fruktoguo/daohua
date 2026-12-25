@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { resolveAssetName } from '../game/entityNames'
 import { formatInteger, formatRemainingSeconds } from '../game/format'
-import { findActionInCatalog, findItemInCatalog, resolveActionLevel } from '../game/ids'
+import { findActionInCatalog, findItemInCatalog, resolveActionLevel, resolveCatalogItemMetadata, resolveItemCategoryLabel } from '../game/ids'
 import { isDongfuResidenceNodeId, isResidenceNodeId } from '../game/queueLocation'
 import { useT } from '../i18n'
 import { requestJson, resolveApiErrorMessage } from '../network/apiClient'
@@ -10,9 +10,11 @@ import { gameClient } from '../network/gameClient'
 import { getSessionGeneration } from '../network/sessionState'
 import type { LingtianNodeSlotsDto, LingtianSlotDto } from '../network/protocol'
 import { useUiStore } from '../uiStore'
+import { CandidatePicker, type CandidateOption } from './CandidatePicker'
 import { ConfirmDialog } from './ConfirmDialog'
+import type { FloatingAsideCard } from './FloatingPopover'
 import { Icon } from './Icon'
-import { ItemIcon, ItemReference } from './ItemDisplay'
+import { ItemIcon, ItemReference, ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { Modal } from './Modal'
 
 const RECLAIM_COST = 10_000
@@ -35,7 +37,7 @@ const SlotProgressBar = ({ value, tone = 'stock' }: { value: number; tone?: 'sto
 /**
  * 地图 → 建筑页下方「灵田槽位」区块：
  * 仅当玩家位于宗门驻地或个人洞府且已建成灵田（Lv >= 1）时渲染。
- * 支持点击空槽 `+` 开垦全部非货币采集/挖掘物（每项 1 万直接满额、同地同物限一槽）、
+ * 支持点击空槽 `+` 经贴槽通用待选列表（CandidatePicker）选择采集/挖掘物开垦（每项 1 万直接满额、同地同物限一槽）、
  * 分批投入对应物品升级扩容（目标容量 2 倍、全员可投）、查看每小时回复进度与权限门控二次确认铲除。
  */
 export const LingtianSlotsSection = memo(function LingtianSlotsSection({
@@ -56,7 +58,7 @@ export const LingtianSlotsSection = memo(function LingtianSlotsSection({
   const [data, setData] = useState<LingtianNodeSlotsDto | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [plantSlotIndex, setPlantSlotIndex] = useState<number | null>(null)
+  const [plantPicker, setPlantPicker] = useState<{ slotIndex: number; anchor: HTMLElement } | null>(null)
   const [pendingPlantCrop, setPendingPlantCrop] = useState<EligibleCropOption | null>(null)
   const [detailSlotIndex, setDetailSlotIndex] = useState<number | null>(null)
   const [contributeAmount, setContributeAmount] = useState('')
@@ -90,7 +92,7 @@ export const LingtianSlotsSection = memo(function LingtianSlotsSection({
   }, [nodeId, lingtianLevel])
 
   useEffect(() => {
-    setPlantSlotIndex(null)
+    setPlantPicker(null)
     setPendingPlantCrop(null)
     setDetailSlotIndex(null)
     setContributeAmount('')
@@ -126,16 +128,22 @@ export const LingtianSlotsSection = memo(function LingtianSlotsSection({
     return () => window.clearInterval(timer)
   }, [hasRecoveringSlot])
 
-  // 全部可种植非货币采集/挖掘物（与服务端 LingtianRules.TryResolveEligibleCrop 同源：排除 currency.* 灵石矿脉）
+  // 全部可种植非货币采集/挖掘物（与服务端 LingtianRules.TryResolveEligibleCrop 同源：
+  // 仅历练类计时行动、采集/挖掘技艺、恰好 1 条按轮结算的非货币物品收益）
   const eligibleCrops = useMemo<EligibleCropOption[]>(() => {
     const byItem = new Map<string, EligibleCropOption>()
     for (const action of actions) {
-      if (action.hiddenFromCatalog) continue
+      if (action.hiddenFromCatalog || action.type !== 'exploration') continue
+      if (action.executionKind && action.executionKind !== 'timed') continue
       if (action.technique !== 'gathering' && action.technique !== 'mining') continue
-      const itemYield = action.yields?.find(y => y.kind === 'item' && y.id && !y.id.startsWith('currency.'))
-      if (!itemYield?.id || byItem.has(itemYield.id)) continue
-      byItem.set(itemYield.id, {
-        itemId: itemYield.id,
+      const itemYields = (action.yields ?? []).filter(
+        y => (y.per ?? 'repeat') === 'repeat' && y.kind === 'item' && y.id,
+      )
+      if (itemYields.length !== 1) continue
+      const yieldItemId = itemYields[0].id as string
+      if (yieldItemId.startsWith('currency.') || byItem.has(yieldItemId)) continue
+      byItem.set(yieldItemId, {
+        itemId: yieldItemId,
         actionId: action.id,
         actionName: action.name,
         technique: action.technique,
@@ -153,14 +161,93 @@ export const LingtianSlotsSection = memo(function LingtianSlotsSection({
     return map
   }, [inventory])
 
+  const plantedItemIds = useMemo(
+    () => new Set((data?.slots ?? []).map(slot => slot.itemId)),
+    [data?.slots],
+  )
+  const plantSlotIndex = plantPicker?.slotIndex ?? null
+
+  // 槽位被外部同步开垦（如宗门另一管理者开垦或定时刷新）后自动收起待选列表，避免锚点随旧空槽卸载
+  useEffect(() => {
+    if (!plantPicker || !data?.slots) return
+    if (data.slots.some(slot => slot.slotIndex === plantPicker.slotIndex)) {
+      setPlantPicker(null)
+    }
+  }, [data?.slots, plantPicker])
+
+  // 通用待选列表候选：瓦片展示图标/等阶/持有数/技艺丝带，悬浮展示物品详情与开垦门槛，选中后走二次确认
+  const cropOptions = useMemo<readonly CandidateOption[]>(() => {
+    if (plantSlotIndex === null) return []
+    const targetSlotIndex = plantSlotIndex
+    return eligibleCrops.map(crop => {
+      const owned = Math.floor(inventoryMap.get(crop.itemId) ?? 0)
+      const alreadyPlanted = plantedItemIds.has(crop.itemId)
+      const enough = owned >= RECLAIM_COST
+      const disabled = alreadyPlanted || !enough
+      const itemDef = findItemInCatalog(items, crop.itemId)
+      const itemName = resolveAssetName(t, crop.itemId, itemDef?.name)
+      const techniqueLabel = t(`insight.technique.${crop.technique}`)
+      const categoryLabel = itemDef ? resolveItemCategoryLabel(itemDef.category, t) : techniqueLabel
+      const metadata = resolveCatalogItemMetadata(crop.itemId, {
+        itemDefinition: itemDef ?? undefined,
+        tier: itemDef?.tier ?? undefined,
+        name: itemName,
+        category: itemDef?.category,
+        description: itemDef?.description,
+        glyph: itemName.slice(0, 1),
+        tone: 'gold',
+        t,
+      })
+      const statusText = alreadyPlanted
+        ? t('combat.lingtian.alreadyPlantedHere')
+        : t('combat.lingtian.reclaimOwnedNeed', { owned: formatInteger(owned), need: formatInteger(RECLAIM_COST) })
+      const reclaimAside: FloatingAsideCard = {
+        id: 'lingtian-reclaim-rule',
+        title: t('combat.lingtian.pickerTitle', { index: targetSlotIndex + 1 }),
+        tone: disabled ? 'muted' : 'jade',
+        lines: [statusText],
+        estimatedRowCount: 1,
+      }
+      return {
+        key: crop.itemId,
+        tile: (
+          <ItemTile
+            amount={owned}
+            category={techniqueLabel}
+            className="item-grid-picker-cell"
+            itemId={crop.itemId}
+            level={metadata.level || crop.level}
+            name={itemName}
+            rarity={metadata.rarity}
+          />
+        ),
+        disabled,
+        ariaLabel: `${itemName}，${statusText}`,
+        searchText: `${itemName} ${itemDef?.name ?? ''} ${categoryLabel} ${techniqueLabel} ${crop.actionName}`,
+        wrapCell: cell => (
+          <ItemTooltipTarget
+            amount={owned}
+            className="item-grid-picker-tooltip"
+            definition={itemDef ?? undefined}
+            disableActionMenu
+            extraAsideCards={[reclaimAside]}
+            itemId={crop.itemId}
+            metadata={metadata}
+            tabIndex={-1}
+          >
+            {cell}
+          </ItemTooltipTarget>
+        ),
+      }
+    })
+  }, [eligibleCrops, inventoryMap, items, plantedItemIds, plantSlotIndex, t])
+
   if (!active) return null
 
   const effectiveLevel = Math.max(lingtianLevel, data?.lingtianLevel ?? 0)
   const slotsByIndex = new Map<number, LingtianSlotDto>()
-  const plantedItemIds = new Set<string>()
   for (const slot of data?.slots ?? []) {
     slotsByIndex.set(slot.slotIndex, slot)
-    plantedItemIds.add(slot.itemId)
   }
   const canManageSlots = data?.canManageSlots ?? isDongfu
   const recoveryMult = data?.recoverySpeedMultiplier ?? (1 + effectiveLevel * 0.1)
@@ -181,7 +268,7 @@ export const LingtianSlotsSection = memo(function LingtianSlotsSection({
     if (plantSlotIndex === null || !pendingPlantCrop) return
     if (gameClient.sendCommand('lingtian.plant', { slotIndex: plantSlotIndex, itemId: pendingPlantCrop.itemId })) {
       setPendingPlantCrop(null)
-      setPlantSlotIndex(null)
+      setPlantPicker(null)
     }
   }
 
@@ -238,13 +325,18 @@ export const LingtianSlotsSection = memo(function LingtianSlotsSection({
             if (!slot) {
               return (
                 <button
+                  aria-expanded={canManageSlots ? plantPicker?.slotIndex === slotIndex : undefined}
+                  aria-haspopup={canManageSlots ? 'listbox' : undefined}
                   aria-label={t('combat.lingtian.plantSlotAria', { index: slotIndex + 1 })}
-                  className={`nearby-card lingtian-slot-card is-empty${canManageSlots ? '' : ' is-locked'}`}
+                  className={`nearby-card lingtian-slot-card is-empty${canManageSlots ? '' : ' is-locked'}${plantPicker?.slotIndex === slotIndex ? ' is-picking' : ''}`}
                   disabled={!canManageSlots}
                   key={`empty-${slotIndex}`}
-                  onClick={() => {
+                  onClick={event => {
                     if (!canManageSlots) return
-                    setPlantSlotIndex(slotIndex)
+                    const anchorEl = event.currentTarget
+                    setPlantPicker(current =>
+                      current?.slotIndex === slotIndex ? null : { slotIndex, anchor: anchorEl },
+                    )
                   }}
                   title={canManageSlots ? t('combat.lingtian.emptySlotHint') : t('combat.lingtian.noManagePermHint')}
                   type="button"
@@ -281,7 +373,7 @@ export const LingtianSlotsSection = memo(function LingtianSlotsSection({
                 type="button"
               >
                 <span className="lingtian-slot-icon">
-                  <ItemIcon itemId={slot.itemId} />
+                  <ItemIcon itemId={slot.itemId} size={32} />
                 </span>
                 <div className="lingtian-slot-body">
                   <div className="nearby-monster-title">
@@ -327,68 +419,23 @@ export const LingtianSlotsSection = memo(function LingtianSlotsSection({
         </div>
       )}
 
-      {/* 开垦选种弹窗 */}
-      {plantSlotIndex !== null && (
-        <Modal
-          className="building-detail-modal lingtian-picker-modal"
-          labelledBy="lingtian-picker-title"
-          onClose={() => {
-            setPlantSlotIndex(null)
-            setPendingPlantCrop(null)
-          }}
-          open
-          size="medium"
-        >
-          <header className="build-picker-header">
-            <h2 id="lingtian-picker-title">
-              {t('combat.lingtian.pickerTitle', { index: plantSlotIndex + 1 })}
-            </h2>
-          </header>
-          <div className="building-detail-body">
-            <p className="contribute-hint">
-              {t('combat.lingtian.pickerRuleHint', { cost: formatInteger(RECLAIM_COST) })}
-            </p>
-            <div className="lingtian-crop-list">
-              {eligibleCrops.map(crop => {
-                const alreadyPlanted = plantedItemIds.has(crop.itemId)
-                const owned = Math.floor(inventoryMap.get(crop.itemId) ?? 0)
-                const enough = owned >= RECLAIM_COST
-                const itemDef = findItemInCatalog(items, crop.itemId)
-                const itemName = resolveAssetName(t, crop.itemId, itemDef?.name)
-                const disabled = alreadyPlanted || !enough
-                return (
-                  <button
-                    className={`lingtian-crop-option${alreadyPlanted ? ' is-planted' : ''}${!enough ? ' is-short' : ''}`}
-                    disabled={disabled}
-                    key={crop.itemId}
-                    onClick={() => setPendingPlantCrop(crop)}
-                    type="button"
-                  >
-                    <ItemIcon itemId={crop.itemId} />
-                    <div className="lingtian-crop-info">
-                      <div className="lingtian-crop-head">
-                        <strong>{itemName}</strong>
-                        <span className="nearby-level-badge">Lv.{crop.level}</span>
-                        <small className="lingtian-crop-tech">
-                          {t(`insight.technique.${crop.technique}`)}
-                        </small>
-                      </div>
-                      <small className={enough ? '' : 'is-warning'}>
-                        {alreadyPlanted
-                          ? t('combat.lingtian.alreadyPlantedHere')
-                          : t('combat.lingtian.reclaimOwnedNeed', {
-                              owned: formatInteger(owned),
-                              need: formatInteger(RECLAIM_COST),
-                            })}
-                      </small>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        </Modal>
-      )}
+      {/* 开垦选种：贴靠目标空槽的通用待选列表（CandidatePicker），选中后弹二次确认 */}
+      <CandidatePicker
+        allowEmpty={false}
+        anchor={plantPicker?.anchor ?? null}
+        hint={t('combat.lingtian.pickerRuleHint', { cost: RECLAIM_COST.toLocaleString('en-US') })}
+        onClose={() => setPlantPicker(null)}
+        onSelect={key => {
+          if (key === null || plantSlotIndex === null) return
+          const crop = eligibleCrops.find(entry => entry.itemId === key)
+          if (!crop || plantedItemIds.has(crop.itemId)) return
+          setPendingPlantCrop(crop)
+        }}
+        open={plantPicker !== null}
+        options={cropOptions}
+        title={plantSlotIndex !== null ? t('combat.lingtian.pickerTitle', { index: plantSlotIndex + 1 }) : ''}
+        value={null}
+      />
 
       {/* 开垦二次确认 */}
       <ConfirmDialog

@@ -1302,6 +1302,13 @@
     font-size: var(--text-base);
   }
 }
+.candidate-picker-hint {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
 .candidate-picker-grid {
   /* 约 4 行半高度：露出第 5 行边缘提示可滚动 */
   max-height: 312px;
@@ -1311,7 +1318,8 @@
 
 /* 正在被待选列表设置的槽位高亮描边 */
 :is(.auto-use-slot, .combat-slot-card, .abilities-slot-card).is-picking,
-.equipment-slot-btn.is-picking {
+.equipment-slot-btn.is-picking,
+.lingtian-slot-card.is-picking {
   outline: 1px solid var(--gold-bright);
   outline-offset: 2px;
   border-radius: 7px;

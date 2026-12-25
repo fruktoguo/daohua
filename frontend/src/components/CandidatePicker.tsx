@@ -69,6 +69,8 @@ interface CandidatePickerProps {
   placement?: FloatingPlacement
   /** 待选列表顶部伴随的触发条件大按钮配置 */
   conditionAction?: CandidateConditionAction | null
+  /** 可选规则提示文本（展示在标题栏与候选网格之间，如开垦消耗与限制说明） */
+  hint?: ReactNode
 }
 /**
  * 通用待选列表组件 (CandidatePicker)
@@ -93,6 +95,7 @@ export function CandidatePicker({
   filterKey,
   placement = 'top',
   conditionAction,
+  hint,
 }: CandidatePickerProps): React.JSX.Element | null {
   const t = useT()
   const [query, setQuery] = useState('')
@@ -175,6 +178,7 @@ export function CandidatePicker({
             </button>}
           </header>
           {filters}
+          {hint ? <p className="candidate-picker-hint">{hint}</p> : null}
           <div ref={gridRef} aria-label={titleText} className="candidate-picker-grid" role="listbox">
             {filters && !visibleOptions.length && !allowEmpty && (
               <p className="item-grid-picker-empty">{t('market.picker.noAvailableMatch')}</p>
