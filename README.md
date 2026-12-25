@@ -6,6 +6,8 @@
 
 ## 金丹与法宝
 
+Lv.43 起可穿戴[金丹六套、野外四珍与追忆双器](docs/design/三境战斗装备.md)，内视通过 WebSocket 命令 `equipment.stat_order` 提交 `equipmentStatOrder`（十二个基础属性键的完整排列），全量和增量 `loadout` 分段返回同名字段。装备目录 `rankedFlatStats`、`rankedBaseStatRatios` 按顺位映射，低阶装备沿用指定属性。升级前先核对[存档变更台账](docs/backend/db-version-changes.md)中的金丹装备合并和配装分段变更。
+
 Lv.43 起使用金丹储灵与一个独立法宝位。WebSocket `fabao.configure` 提交 `fabaoItemId`（空串卸下）、`fabaoEnhancementLevel`（0～20 整数，卸下为 0）、`jindanThreshold`、`fabaoThreshold`（百分比 0～100，−1 关闭对应自动行为）、`fabaoEnabled`（战斗自动发动）。快照与增量 `fabao` 另含 `jindanMana`、`maxJindanMana`、`fabaoMana`、`maxFabaoMana`。行动队列 `frozenFabaoKeys` 仅列本人冻结的法宝变体（`物品ID#强化等级`），与当前装配按变体去重计算占用，另计强化队列锁定。竞技场与模拟切磋每局金丹满、法宝空，不回写本体。新增战内法宝状态、召唤物和斗法资源投影；模拟器导出档版本 3。见[配表与收益基准](docs/design/金丹配表.md)和[存档升级](docs/backend/db-version-changes.md)。
 
 ## 最终架构
@@ -83,7 +85,7 @@ Storage__EnableSchemaBootstrap=true \
 dotnet run --project src/Server/Server.csproj
 ```
 
-默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v106**，八分段载荷标签为 **v74**，客户端最低读者为 **v73**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
+默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v110**，八分段载荷标签为 **v75**，客户端最低读者为 **v73**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
 
 玩家快照 `stats` 新增 `jindanHasStarted`（是否已开过金丹渡劫）和 `jindanFailureStacks`（金丹各道途共享的累计失败层数）。
 

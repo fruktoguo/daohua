@@ -70,6 +70,23 @@ const parityCases = JSON.parse(
 
 const catalog = buildGameDataCatalog(catalogJson)
 
+test('顺位装备：预演读取角色顺位，固定生命按十二倍、百分比按原值强化，半步金丹禁穿', async () => {
+  const { resolvePlayerAttributesFromState, restoreToState } = await import('./attributeResolver.ts')
+  const { DEFAULT_EQUIPMENT_STAT_ORDER } = await import('../../equipmentStatOrder.ts')
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const live = buildGameDataCatalog(buildSimulatorCatalogPayload())
+  const order = [...DEFAULT_EQUIPMENT_STAT_ORDER]
+  ;[order[0], order[7]] = [order[7], order[0]]
+  const profile = { ...createDefaultProfile(live), realmLevel: 43, equipmentStatOrder: order,
+    equipment: [{ itemId: 'equipment.jindan-01', enhancementLevel: 1 }] }
+  const resolve = p => resolvePlayerAttributesFromState(restoreToState(p, 0, 'test', {}, live, 1000), live)
+  const bare = resolve({ ...profile, equipment: [] })
+  const stats = resolve(profile)
+  assert.ok(Math.abs(stats.maxHitpoints - (bare.maxHitpoints + 44 * 12 * 1.05) * (1 + 0.44 * 1.05)) < 1e-8)
+  assert.throws(() => validateMember({ ...profile, realmLevel: 42 }, 0, live), /装备所需境界/)
+  assert.throws(() => validateMember({ ...profile, equipmentStatOrder: order.slice(1) }, 0, live), /装备属性排序无效/)
+})
+
 // 手工单位未指定攻方基数时 K=1（总纲 §7.7.1）。
 function categoryResistanceDamage(rawDamage, resistance) {
   return rawDamage * (1 / (1 + resistance))

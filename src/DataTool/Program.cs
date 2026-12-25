@@ -294,6 +294,15 @@ static void ValidateReferences(string directory)
             foreach (var key in ObjectKeys(Property(equipment, "flatStats")).Where(name => name.EndsWith("Points", StringComparison.Ordinal)))
                 Require(percentPointKeys.Contains(key) || (Text(equipment, "slot") == "qiwu" && qiwuPointKeys.Contains(key)),
                     $"{Rel(directory, file)} 装备 {eqId} 的 flatStats.{key} 不在授权词汇表内。");
+            foreach (var key in new[] { "rankedFlatStats", "rankedBaseStatRatios" })
+            {
+                var ranks = Property(equipment, key);
+                if (ranks.ValueKind == JsonValueKind.Undefined) continue;
+                Require(Number(equipment, "level", 0) >= 43 && ranks.ValueKind == JsonValueKind.Array
+                    && ranks.GetArrayLength() is > 0 and <= 12
+                    && ranks.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var n) && double.IsFinite(n)),
+                    $"{Rel(directory, file)} 装备 {eqId} 的 {key} 仅允许金丹起使用 1～12 项有限数值。");
+            }
             var techniqueBonus = Property(equipment, "techniqueBonus");
             if (techniqueBonus.ValueKind == JsonValueKind.Object)
             {

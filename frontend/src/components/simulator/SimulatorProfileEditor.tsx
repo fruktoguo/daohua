@@ -182,10 +182,10 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     ),
   [combatEligibleConsumables, slottedTalismanIds])
 
-  // 无限制沙盒：全量列出部位匹配装备，不限制境界或背包持有
+  // 沙盒不限制持有，顺位装备仅在对应境界开放
   const equipmentPickerItems = useCallback((match: readonly EquipmentSlot[]): ItemPickerEntry[] =>
     equipmentCatalog
-      .filter(eq => match.includes(eq.slot))
+      .filter(eq => match.includes(eq.slot) && (!(eq.rankedFlatStats || eq.rankedBaseStatRatios) || member.realmLevel >= (eq.level ?? 43)))
       .map(eq => {
         const definition = items.find(i => i.itemId === eq.equipmentId)
         const meta = resolveCatalogItemMetadata(eq.equipmentId, { itemDefinition: definition, equipmentDefinition: eq, t })
@@ -201,7 +201,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
         }
       })
       .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name)),
-  [equipmentCatalog, items, t])
+  [equipmentCatalog, items, member.realmLevel, t])
 
   const abilityTriggers = member.abilityTriggers ?? {}
   const consumableTriggers = member.consumableTriggers ?? {}

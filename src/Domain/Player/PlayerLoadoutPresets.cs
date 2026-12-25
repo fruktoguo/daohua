@@ -32,6 +32,8 @@ public sealed record PlayerLoadoutPresetConfig(
 {
     /// <summary>仅行动冻结根持有，普通、妖王与斗法按槽位和物品共用；不属于可保存预设。</summary>
     public IReadOnlyList<AutoUseSlotState>? CombatClocks { get; init; }
+    /// <summary>仅战斗开场和临时恢复使用，不允许在命名预设中覆盖全身顺位。</summary>
+    public string[]? FrozenStatOrder { get; init; }
 }
 
 /// <summary>玩家命名保存的单套配装预设，包含唯一标识、展示名与完整装配选择。</summary>
@@ -170,6 +172,7 @@ public static class PlayerLoadoutPresets
         GameDataCatalog data, Func<AssetKey, double> balance)
     {
         if (config.UseCurrent || config.BossPreset is not null || config.DuelPreset is not null || config.CombatClocks is not null
+            || config.FrozenStatOrder is not null
             || config.Equipment is null || config.Equipment.Count > 24 || config.Equipment.Any(e => e is null
                 || string.IsNullOrWhiteSpace(e.ItemId) || string.IsNullOrWhiteSpace(e.Slot) || !double.IsFinite(e.EnhancementLevel)
                 || e.EnhancementLevel < 0 || e.EnhancementLevel > EnhancementRules.MaxLevel || e.EnhancementLevel != Math.Floor(e.EnhancementLevel))
@@ -654,6 +657,7 @@ public static class PlayerLoadoutPresets
         for (var i = 0; i < player.Loadout.Equipment.Count; i++)
         {
             var e = player.Loadout.Equipment[i];
+            if (data.IsRankedEquipmentLocked(e.ItemId, player.Progression.RealmLevel)) continue;
             if (SlotFor(data, e.ItemId) is { } slot)
                 list.Add(new PlayerLoadoutPresetEquipment(slot, e.ItemId, e.EnhancementLevel));
         }

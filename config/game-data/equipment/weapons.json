@@ -499,18 +499,15 @@
     "slot": "weapon",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.44
-    },
+    "rankedBaseStatRatios": [0.44],
+    "rankedFlatStats": [44, 26, 20],
     "flatStats": {
-      "physicalAttack": 44,
-      "accuracy": 26,
-      "breakPower": 20,
       "physicalDamageBonusPoints": 16,
       "basicAttackBonusPoints": 20,
-      "attackSpeedPoints": 12
+      "attackSpeedPoints": 12,
+      "spellDamageBonusPoints": 16
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-05",
@@ -519,18 +516,15 @@
     "slot": "weapon",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.5
-    },
+    "rankedBaseStatRatios": [0.5],
+    "rankedFlatStats": [50, 18, 16],
     "flatStats": {
-      "physicalAttack": 50,
-      "accuracy": 18,
-      "criticalChance": 16,
-      "physicalDamageBonusPoints": 22,
+      "physicalDamageBonusPoints": 24,
       "skillBonusPoints": 16,
-      "criticalDamageBonusPoints": 12
+      "criticalDamageBonusPoints": 12,
+      "spellDamageBonusPoints": 24
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-10",
@@ -539,58 +533,14 @@
     "slot": "weapon",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.2,
-      "physicalArmor": 0.54
-    },
+    "rankedBaseStatRatios": [0.54, 0.2],
+    "rankedFlatStats": [40, 20],
     "flatStats": {
-      "physicalAttack": 20,
-      "physicalArmor": 40,
-      "threatBonusPoints": 420
-    },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-14",
-    "name": "逆鳞环首刀",
-    "description": "刀环嵌逆鳞，格开敌刃时鳞锋随势回挑。",
-    "slot": "weapon",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.16,
-      "maxHitpoints": 0.28,
-      "physicalArmor": 0.2,
-      "spellResistance": 0.14
-    },
-    "flatStats": {
-      "physicalAttack": 16,
-      "maxHitpoints": 18,
-      "physicalArmor": 12,
-      "spellResistance": 10,
+      "threatBonusPoints": 420,
       "damageReflectPoints": 11,
-      "threatBonusPoints": 320,
       "threatOnTakenPoints": 100
     },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-18",
-    "name": "沉星照海杖",
-    "description": "杖首一粒寒星，照见倒悬千丈的海底。",
-    "slot": "weapon",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.5
-    },
-    "flatStats": {
-      "spellAttack": 50,
-      "accuracy": 34,
-      "spellDamageBonusPoints": 24,
-      "skillBonusPoints": 12
-    },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-22",
@@ -599,21 +549,17 @@
     "slot": "weapon",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.4,
-      "maxManapoints": 0.08
-    },
+    "rankedBaseStatRatios": [0.4, 0.08],
+    "rankedFlatStats": [40, 20, 10],
     "flatStats": {
-      "spellAttack": 40,
-      "accuracy": 20,
       "manapointRegen": 4,
       "spellDamageBonusPoints": 16,
       "skillBonusPoints": 8,
       "actionSpeedPoints": 10,
       "cooldownReductionPoints": 8,
-      "maxManapoints": 10
+      "physicalDamageBonusPoints": 16
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-27",
@@ -622,82 +568,37 @@
     "slot": "weapon",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.36
-    },
+    "rankedBaseStatRatios": [0.36],
+    "rankedFlatStats": [36, 5],
     "flatStats": {
-      "spellAttack": 36,
-      "maxManapoints": 5,
       "manapointRegen": 6,
       "healingBonusPoints": 115,
       "spellDamageBonusPoints": 20,
-      "skillBonusPoints": 10
-    },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-30",
-    "name": "引灯七弦琴",
-    "description": "七弦应七灯，一音落下，下一盏灯已明。",
-    "slot": "weapon",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.3,
-      "maxManapoints": 0.07
-    },
-    "flatStats": {
-      "spellAttack": 30,
-      "manapointRegen": 6,
-      "healingBonusPoints": 75,
+      "skillBonusPoints": 10,
       "cooldownReductionPoints": 12,
-      "spellDamageBonusPoints": 18,
-      "skillBonusPoints": 9,
-      "maxManapoints": 10
+      "physicalDamageBonusPoints": 20
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-33",
-    "name": "赤篆点睛笔",
+    "name": "天机点睛笔",
     "description": "笔尖一点朱红，纸上游龙便睁开双眼。",
     "slot": "weapon",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.36
-    },
+    "rankedBaseStatRatios": [0.36],
+    "rankedFlatStats": [36, 22, 16],
     "flatStats": {
-      "spellAttack": 36,
-      "accuracy": 22,
-      "criticalChance": 16,
       "manapointRegen": 6,
       "talismanDamageBonusPoints": 16,
       "criticalDamageBonusPoints": 8,
       "spellDamageBonusPoints": 4,
-      "skillBonusPoints": 2
-    },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-36",
-    "name": "封海定星盘",
-    "description": "盘上星位不移，任谁也挪不走阵中一滴海水。",
-    "slot": "weapon",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "physicalArmor": 0.3,
-      "spellResistance": 0.3
-    },
-    "flatStats": {
-      "evasion": 22,
-      "criticalAvoidance": 12,
-      "hitpointRegen": 4,
-      "manapointRegen": 6,
+      "skillBonusPoints": 2,
       "formationDamageBonusPoints": 16,
-      "damageAbsorptionPoints": 3
+      "damageAbsorptionPoints": 3,
+      "physicalDamageBonusPoints": 4
     },
-    "level": 42
+    "level": 43
   }
 ]

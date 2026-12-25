@@ -73,14 +73,15 @@ import {
   JindanTribulationConfirmModal,
 } from './JindanPanel'
 import { StatGlyph } from './StatGlyph'
+import { EquipmentStatOrderPanel } from './EquipmentStatOrderPanel'
 import { TraitBarItem } from './TraitBarItem'
 import { ItemIcon } from './ItemDisplay'
 
 /** 内视五大核心模块 Tab 标识 */
 type InsightTab = 'roots' | 'foundation' | 'combat' | 'technique' | 'biography' | 'traits'
 
-/** 根基模块二级子 Tab 标识 (六维、基础、灵根、金丹) */
-type RootsSubTab = 'sixDimensions' | 'baseAttributes' | 'linggen' | 'jindan'
+/** 根基模块二级子 Tab 标识 (六维、基础、灵根、金丹、装备属性排序) */
+type RootsSubTab = 'sixDimensions' | 'baseAttributes' | 'linggen' | 'jindan' | 'statOrder'
 
 const EMPTY_BUFFS: NonNullable<ReturnType<typeof useGameStore.getState>['buffs']> = []
 const EMPTY_ABILITY_SLOTS: NonNullable<NonNullable<ReturnType<typeof useGameStore.getState>['combat']>['abilitySlots']> = []
@@ -266,6 +267,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const hasAnyJindan = Boolean(jindanPathGrades && Object.keys(jindanPathGrades).length > 0)
   // 开劫已扣修为，不能再用当前修为决定能否择道和凝丹。
   const showJindanSubTab = realmLevel >= JINDAN_REALM_LEVEL && (jindanHasStarted || jindanCanTribulate)
+  const showStatOrder = realmLevel >= JINDAN_REALM_LEVEL + 1
   const jindanExpCost = authoritativeExpToNext * JINDAN_EXP_COST_RATIO
   const showOpenGateBtn = shouldShowOpenHeavenGate(realmLevel, heavenGateEntered, expFull)
   const showCondenseJindanBtn = !showOpenGateBtn
@@ -276,7 +278,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const jindanNextWave = Math.min(JINDAN_MAX_GRADE, jindanSelectedPendingWave + 1)
   useEffect(() => {
     if (!showJindanSubTab && rootsSubTab === 'jindan') setRootsSubTab('sixDimensions')
-  }, [showJindanSubTab, rootsSubTab])
+    if (!showStatOrder && rootsSubTab === 'statOrder') setRootsSubTab('sixDimensions')
+  }, [showJindanSubTab, showStatOrder, rootsSubTab])
   const effectiveActiveGrade = jindanActivePathId
     ? (jindanPathGrades?.[jindanActivePathId] ?? jindanActiveGrade)
     : jindanActiveGrade
@@ -893,6 +896,17 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   {t('insight.subTab.jindan')}
                 </button>
               )}
+              {showStatOrder && (
+                <button
+                  aria-selected={rootsSubTab === 'statOrder'}
+                  className={`insight-sub-tab-btn ${rootsSubTab === 'statOrder' ? 'active' : ''}`}
+                  onClick={() => setRootsSubTab('statOrder')}
+                  role="tab"
+                  type="button"
+                >
+                  {t('insight.statOrder.title')}
+                </button>
+              )}
             </div>
 
             {rootsSubTab === 'sixDimensions' ? (
@@ -1090,6 +1104,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
               </div>
             ) : rootsSubTab === 'jindan' && realmLevel >= JINDAN_REALM_LEVEL ? (
               <JindanPanel expCost={jindanExpCost} />
+            ) : rootsSubTab === 'statOrder' && showStatOrder ? (
+              <EquipmentStatOrderPanel locked={loadoutLocked} />
             ) : (
               <div className="insight-base-layout">
                 {/* 第 1 排：血蓝与自然回复 */}

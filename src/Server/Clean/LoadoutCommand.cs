@@ -8,6 +8,16 @@ namespace Server.Clean;
 /// <summary>客户端只能装配自己持有的装备与已经习得的功法，不能修改成长数据。</summary>
 public static class LoadoutCommand
 {
+    /// <summary>只接受属性名的完整排列，不接受客户端提供的倍率或属性数值。</summary>
+    public static void ConfigureEquipmentStatOrder(JsonElement payload, PlayerAggregate player, GameDataCatalog catalog)
+    {
+        if (!payload.TryGetProperty("equipmentStatOrder", out var order) || order.ValueKind != JsonValueKind.Array
+            || order.GetArrayLength() != player.Loadout.EquipmentStatOrder.Length
+            || order.EnumerateArray().Any(key => key.ValueKind != JsonValueKind.String))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "装备属性排序格式无效。");
+        player.ConfigureEquipmentStatOrder(order.EnumerateArray().Select(key => key.GetString()!).ToArray(), catalog);
+    }
+
     /// <summary>仅允许装配钱包中未锁定的精确强化变体；储灵余额不接受客户端写入。</summary>
     public static void ConfigureFabao(JsonElement payload, PlayerAggregate player, AssetWallet wallet, GameDataCatalog catalog)
     {
@@ -57,7 +67,7 @@ public static class LoadoutCommand
             throw new DomainException(DomainErrorCode.InvalidArgument, "装配槽位载荷无效。");
         var equipment = new List<PlayerEquipmentSlot>();
         var slots = new HashSet<string>(StringComparer.Ordinal);
-        // 收集本次替换前已穿戴的装备清单：已有装备即使境界不足也豁免拦截（不强制脱下），仅新穿戴装备严格校验境界等级。
+        // 仅指定属性装备允许保留已穿戴的低境界变体；顺位装备必须已突破金丹。
         // 必须按 (ItemId, EnhancementLevel) 精确匹配（对齐 PlayerLoadoutPresets），防止借低强已穿戴件免检替换高强同 ID 变体。
         var currentlyEquipped = new HashSet<(string ItemId, int EnhancementLevel)>(
             player.Loadout.Equipment.Select(e => (e.ItemId, (int)Math.Floor(e.EnhancementLevel))));
@@ -82,7 +92,7 @@ public static class LoadoutCommand
             if (heldQuantity - lockedInEnhance < 1)
                 throw new DomainException(DomainErrorCode.InvalidArgument, "该装备正处于强化锁定中，无法穿戴。");
             // 技艺工具：境界等级与对应技艺等级任一达标即可穿戴；其余装备仅看境界。
-            if (!currentlyEquipped.Contains((id, (int)enhancement))
+            if ((catalog.IsRankedEquipmentLocked(id, playerRealmLevel) || !currentlyEquipped.Contains((id, (int)enhancement)))
                 && !CraftingRecipeRules.MeetsEquipmentRequirement(id, playerRealmLevel, player.Loadout.TechniqueExperiences, catalog, out var requiredLevel))
                 throw new DomainException(DomainErrorCode.InvalidArgument,
                     CraftingRecipeRules.ResolveEquipmentTechnique(id, catalog.RawEquipments) is null

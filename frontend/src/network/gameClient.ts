@@ -1527,6 +1527,7 @@ export const COMMAND_SUCCESS_I18N_KEYS: Readonly<Record<string, string>> = {
   'loadout.preset.apply': 'common.net.cmdSuccess.loadoutPresetApply',
   'loadout.preset.delete': 'common.net.cmdSuccess.loadoutPresetDelete',
   'loadout.preset.save': 'common.net.cmdSuccess.loadoutPresetSave',
+  'equipment.stat_order': 'common.net.cmdSuccess.equipmentStatOrder',
   'shop.buy': 'common.net.cmdSuccess.shopBuy',
 }
 

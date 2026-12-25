@@ -1,3 +1,4 @@
+import { resolveEquipmentStats } from '../../game/equipmentStatOrder'
 import { findAbilityInCatalog, resolveItemSubCategory } from '../../game/ids'
 import { isEquipmentInstrument } from '../../game/marketSort'
 import type { CombatAbilityDefinition } from '../../game/types'
@@ -97,12 +98,11 @@ export function matchesManual(
  * 装备战斗类型解析：比例段攻击键为主、固定值段兜底，均无攻击键归防御
  * （护甲、减伤、回复与辅助型装备）。
  */
-export function resolveEquipmentKind(item: MarketInstrument): Exclude<EquipmentKindFilter, 'any'> {
-  const ratios = item.equipmentDefinition?.baseStatRatios ?? {}
+export function resolveEquipmentKind(item: MarketInstrument, order?: readonly string[]): Exclude<EquipmentKindFilter, 'any'> {
+  const { baseStatRatios: ratios = {}, flatStats: flat = {} } = resolveEquipmentStats(item.equipmentDefinition ?? {}, order)
   if ((ratios.spellAttack ?? 0) > 0) return 'spell'
   if ((ratios.physicalAttack ?? 0) > 0) return 'physical'
 
-  const flat = item.equipmentDefinition?.flatStats ?? {}
   if ((flat.spellAttack ?? 0) > 0) return 'spell'
   if ((flat.physicalAttack ?? 0) > 0) return 'physical'
 
@@ -134,6 +134,7 @@ export function matchesEquipment(
   item: MarketInstrument,
   kind: EquipmentKindFilter,
   slot: EquipmentSlotFilter,
+  order?: readonly string[],
 ): boolean {
   if (!isEquipmentInstrument(item)) return false
   const itemSlot = resolveEquipmentSlot(item)
@@ -141,7 +142,7 @@ export function matchesEquipment(
   if (ignoresEquipmentKind(slot)) return true
   if (kind === 'any') return true
   if (ignoresEquipmentKind(itemSlot)) return false
-  return resolveEquipmentKind(item) === kind
+  return resolveEquipmentKind(item, order) === kind
 }
 
 /**

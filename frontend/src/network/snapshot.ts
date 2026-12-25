@@ -12,6 +12,7 @@ import { isBuffEffectChannel, type BuffEffectEntry } from '../game/buffChannels'
 import { calculateRealmProgress, serverExpToNextCap } from '../game/combatConstants'
 import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, ITEM_META_MAP, resolveActionDefinition, resolveAssetLabel, resolveItemMetadata, resolveItemSubCategory } from '../game/ids'
 import { arePresetConfigsEqual } from '../game/loadoutPresets'
+import { DEFAULT_EQUIPMENT_STAT_ORDER, isEquipmentStatOrder } from '../game/equipmentStatOrder'
 import {
   COMBAT_TRIGGER_COMPARATORS,
   COMBAT_TRIGGER_CONDITIONS,
@@ -1201,10 +1202,17 @@ function mapPresets(value: unknown): LoadoutPreset[] {
   })
 }
 
+/** 仅角色本体持有排序，不随预设或元神装配复制。 */
+function mapEquipmentStatOrder(value: unknown): string[] {
+  if (value === undefined) return [...DEFAULT_EQUIPMENT_STAT_ORDER]
+  if (!isEquipmentStatOrder(value)) throw new Error('loadout.equipmentStatOrder 属性顺位无效。')
+  return value
+}
+
 function mapLoadout(value: unknown): CombatLoadout {
   const row = requiredObject(value, 'loadout')
   const core = requiredObject(row.coreAttributes, 'loadout.coreAttributes')
-  // 消耗品槽位已收敛至 settings.autoUseSlots 单一通道，loadout 只携带功法槽与装备。
+  // 消耗品槽位已收敛至 settings.autoUseSlots 单一通道。
   if (!Array.isArray(row.abilitySlots) || !Array.isArray(row.equipment)) {
     throw new Error('loadout section 槽位载荷无效。')
   }
@@ -1782,7 +1790,7 @@ export async function decodePlayerSnapshotDto(
   const progression = requiredObject(sections.get('progression'), 'progression')
   const world = mapWorld(requiredObject(sections.get('world'), 'world'))
   const combat = mapCombat(requiredObject(sections.get('combat'), 'combat'))
-  const loadout = mapLoadout(requiredObject(sections.get('loadout'), 'loadout'))
+  const loadout = requiredObject(sections.get('loadout'), 'loadout')
   const duel = mapDuel(sections.get('duel'))
   if (!Array.isArray(sections.get('buffs')) || !Array.isArray(sections.get('action_queue'))) {
     throw new Error('玩家快照 buffs/action_queue section 载荷无效。')
@@ -1820,7 +1828,8 @@ export async function decodePlayerSnapshotDto(
     inventory: mapAssets(dto.assets),
     buffs: mapBuffs(sections.get('buffs')),
     stats,
-    combat: loadout,
+    combat: mapLoadout(loadout),
+    equipmentStatOrder: mapEquipmentStatOrder(loadout.equipmentStatOrder),
     combatResources: combat.resources,
     combatAttributes: combat.attributes,
     visual: visualFor(name, avatarId),
@@ -2025,7 +2034,10 @@ export async function decodePlayerSnapshotDeltaDto(
     patch.combatAttributes = combat.attributes
   }
   if (sections.has('loadout')) {
-    const nextCombat = mapLoadout(sections.get('loadout'))
+    const loadout = requiredObject(sections.get('loadout'), 'loadout')
+    const order = mapEquipmentStatOrder(loadout.equipmentStatOrder)
+    if (!equalStringArray(order, current.equipmentStatOrder)) patch.equipmentStatOrder = order
+    const nextCombat = mapLoadout(loadout)
     const prevCombat = current.combat
     if (prevCombat) {
       if (

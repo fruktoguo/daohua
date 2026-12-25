@@ -16,6 +16,25 @@ namespace Server.Tests;
 /// </summary>
 public sealed class SectionCodecTests
 {
+    [Fact]
+    public void EquipmentStatOrder_RoundTripsAndRollsBackWithoutChangingEquipment()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var aggregate = PlayerAggregate.Create(new PlayerId(Guid.NewGuid()), new AccountId(Guid.NewGuid()), "顺位测试", now, "fp");
+        var checkpoint = aggregate.CaptureSectionCheckpoint(PlayerSectionKind.Loadout);
+        var original = aggregate.ExportState().Loadout.EquipmentStatOrder;
+        var order = original.Reverse().ToArray();
+        aggregate.Loadout.SetEquipmentStatOrder(order);
+        var decoded = DecodeBundleAggregate(aggregate, now);
+        Assert.Equal(order, PlayerAggregate.Restore(decoded).Loadout.EquipmentStatOrder);
+        aggregate.RestoreSectionCheckpoint(PlayerSectionKind.Loadout, checkpoint);
+        Assert.Equal(original, aggregate.ExportState().Loadout.EquipmentStatOrder);
+        Assert.Throws<DomainException>(() => PlayerAggregate.Restore(decoded with
+        {
+            Loadout = decoded.Loadout with { EquipmentStatOrder = [.. order.Skip(1), order[1]] }
+        }));
+    }
+
     /// <summary>大载荷自动走 Brotli 压缩，经 checksum 校验往返还原。</summary>
     [Fact]
     public void LargePayload_UsesBrotliAndRoundTripsWithChecksum()

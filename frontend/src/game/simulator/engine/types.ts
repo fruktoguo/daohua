@@ -110,6 +110,7 @@ export interface SimulatorProfileDto {
   coreAttributes: SimulatorCoreAttributesDto;
   abilitySlots: SimulatorAbilitySlotDto[];
   abilityExperiences?: Record<string, number> | null;
+  equipmentStatOrder?: string[]
   equipment: SimulatorEquipmentSlotDto[];
   techniqueExperiences?: Record<string, number> | null;
   abilityTriggers?: Record<string, unknown[]> | null;
@@ -621,6 +622,7 @@ export interface PlayerState {
   coreAttributes: SimulatorCoreAttributesDto;
   abilitySlots: SimulatorAbilitySlotDto[];
   abilityExperiences: Record<string, number>;
+  equipmentStatOrder?: string[]
   equipment: SimulatorEquipmentSlotDto[];
   equippedItemIds: string[];
   techniqueExperiences: Record<string, number>;

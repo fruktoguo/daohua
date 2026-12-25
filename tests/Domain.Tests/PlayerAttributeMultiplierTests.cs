@@ -184,22 +184,30 @@ public sealed class PlayerAttributeMultiplierTests
     }
 
     [Fact]
-    public void SpellDpsEquipment_SkillBonusIsHalfOfSpellDamageBonus()
+    public void EquipmentDamageBonuses_UseHalfSkillForNamedStatsAndEqualDamageForRankedStats()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var checkedCount = 0;
+        var rankedCount = 0;
         foreach (var (id, raw) in catalog.RawEquipments)
         {
             if (!raw.TryGetProperty("flatStats", out var flat)
                 || !flat.TryGetProperty("spellDamageBonusPoints", out var spellBonusProp))
                 continue;
             var spellBonus = spellBonusProp.GetDouble();
+            if (raw.TryGetProperty("rankedFlatStats", out _))
+            {
+                Assert.Equal(spellBonus, flat.GetProperty("physicalDamageBonusPoints").GetDouble(), precision: 9);
+                rankedCount++;
+                continue;
+            }
             Assert.True(flat.TryGetProperty("skillBonusPoints", out var skillBonusProp),
                 $"{id} 配置了 spellDamageBonusPoints={spellBonus}，必须同步配置半额 skillBonusPoints。");
             Assert.Equal(spellBonus * 0.5, skillBonusProp.GetDouble(), precision: 9);
             checkedCount++;
         }
-        Assert.Equal(49, checkedCount); // 原有 32 件，金丹追加 17 件术伤装备。
+        Assert.Equal(32, checkedCount);
+        Assert.Equal(20, rankedCount);
     }
 
     [Fact]

@@ -485,6 +485,7 @@ public static class ProtocolSnapshotMapper
             },
             state.Loadout.AbilitySlots,
             state.Loadout.Equipment,
+            state.Loadout.EquipmentStatOrder,
             learnedAbilityIds = state.LearnedAbilities.Select(id => id.Value).ToArray(),
             abilityExperiences = state.Loadout.AbilityExperiences ?? new Dictionary<string, double>(),
             techniqueExperiences = state.Loadout.TechniqueExperiences ?? new Dictionary<string, double>(),

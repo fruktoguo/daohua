@@ -22,6 +22,38 @@ public sealed class LoadoutRealmRequirementTests
 {
     private const string Fabao = "item.fabao-zijinhulu";
 
+    [Theory]
+    [InlineData(42)]
+    [InlineData(43)]
+    public async Task 金丹装备和排序同时解锁且顺位通过增量和预演档案返回(int level)
+    {
+        var id = Guid.NewGuid();
+        var data = GameDataCatalog.LoadEmbedded();
+        await using var runtime = EcsRuntimeFactory.Create(new FakeRepository(id, p => p.Progression.RealmLevel = level),
+            new EquipmentAssets(id), new NoopEconomy(), data);
+        var loadout = JsonSerializer.SerializeToElement(new
+        {
+            equipment = new[] { new { itemId = "equipment.jindan-01", enhancementLevel = 0 } },
+            abilitySlots = Enumerable.Range(0, 4).Select(_ => new { abilityId = (string?)null, level = 1, triggers = Array.Empty<JsonElement>() })
+        });
+        var equipped = await runtime.ExecuteAsync(id, "loadout.replace", loadout, 0, Guid.NewGuid());
+        Assert.Equal(level == 43, equipped.Success);
+        var initial = ProtocolSnapshotMapper.ToSnapshot(equipped.Snapshot, data.Fingerprint, data);
+        var order = JsonSerializer.SerializeToElement(initial.Sections.Single(s => s.Section == "loadout").Data, ProtocolJson.Options)
+            .GetProperty("equipmentStatOrder").Deserialize<string[]>()!;
+        (order[0], order[7]) = (order[7], order[0]);
+        var result = await runtime.ExecuteAsync(id, "equipment.stat_order", JsonSerializer.SerializeToElement(new { equipmentStatOrder = order }), 0, Guid.NewGuid());
+        Assert.Equal(level == 43, result.Success);
+        if (level == 42) return;
+        var delta = ProtocolSnapshotMapper.BuildDelta(result.Snapshot, data.Fingerprint, data, result.Snapshot.TouchedSections,
+            initial.Sections.ToDictionary(s => s.Section, s => s.Checksum), initial.Assets, out _, out _);
+        var changed = JsonSerializer.SerializeToElement(delta.ChangedSections.Single(s => s.Section == "loadout").Data, ProtocolJson.Options);
+        Assert.Equal(order, changed.GetProperty("equipmentStatOrder").Deserialize<string[]>());
+        Assert.Equal(order, SimulatorProfileCapture.Capture(result.Snapshot.State, [], data).EquipmentStatOrder);
+        Assert.Equal(order, ArenaGrowth.From(result.Snapshot.State).CreateMirror(result.Snapshot.State).Loadout.EquipmentStatOrder);
+        Assert.True(result.Snapshot.State.Combat.MaxHitpoints > equipped.Snapshot.State.Combat.MaxHitpoints);
+    }
+
     [Fact]
     public async Task 阵盘充能后卸下奇物再读档保留记录但按进队装备结算()
     {
@@ -297,6 +329,7 @@ public sealed class LoadoutRealmRequirementTests
             ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>(
             [
                 new AssetBalanceRecord(playerId, "equipment.qingfeng-sword", string.Empty, 1, 0),
+                new AssetBalanceRecord(playerId, "equipment.jindan-01", string.Empty, 1, 0),
                 new AssetBalanceRecord(playerId, "equipment.xuantie-sword", string.Empty, 1, 0),
                 new AssetBalanceRecord(playerId, "equipment.pogang-sword", string.Empty, 1, 0),
                 new AssetBalanceRecord(playerId, Fabao, string.Empty, fabaoCount, 0),

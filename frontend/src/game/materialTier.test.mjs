@@ -157,14 +157,19 @@ test('材料品阶：专属特殊装备锻造必须消耗对应稀有材料', ()
   }
 })
 
-test('金丹：44 张配方都有新料，四珍与追忆的锻材、代护、来源一致', () => {
+const jindanSets = [[1, 2, 3, 4], [5, 6, 7, 21, 9], [22, 23, 24, 25], [10, 11, 12, 16, 13], [27, 28, 32, 29], [33, 34, 8, 38]]
+const jindanNumbers = [...jindanSets.flat(), 39, 40, 41, 42, 43, 44]
+
+test('金丹：32 张配方都有新料，四珍与追忆的锻材、代护、来源一致', () => {
   const special = ['jinggu-yu', 'jiaolei-zhu', 'wuying-wei', 'jiri-zhusha', 'daohaizhutai', 'buxidengxin']
   const dungeons = readJson('dungeons/dungeons.json')
   const equipment = readDir('equipment').flatMap(f => readJson(`equipment/${f}`))
-  for (let i = 1; i <= 44; i++) {
+  assert.equal(actions.filter(a => a.id.startsWith('forge.jindan-')).length, 32)
+  for (const i of jindanNumbers) {
     const id = `equipment.jindan-${String(i).padStart(2, '0')}`
     const recipes = actions.filter(a => a.technique === 'forging' && a.yields?.some(y => y.id === id && y.amount === 1))
     assert.equal(recipes.length, 1, id)
+    assert.equal(recipes[0].level, 42, id)
     const inputs = Object.keys(recipes[0].inputs)
     assert.ok(inputs.some(key => {
       const mat = materialById.get(key)
@@ -183,34 +188,49 @@ test('金丹：44 张配方都有新料，四珍与追忆的锻材、代护、�
   }
 })
 
-test('金丹升阶：同槽原型各项属性不降，白板预算符合品质与部位权重', () => {
+test('金丹升阶：基础属性只走顺位，特殊词条保留，白板预算符合品质与部位权重', () => {
   const byId = new Map(readDir('equipment').flatMap(f => readJson(`equipment/${f}`)).map(e => [e.id, e]))
   const gear = [...byId.values()].filter(e => e.id.startsWith('equipment.jindan-'))
-  assert.equal(gear.length, 44)
+  assert.equal(gear.length, 32)
+  for (const e of byId.values()) {
+    if (!e.id.startsWith('equipment.jindan-')) {
+      assert.equal(e.rankedFlatStats, undefined, e.id)
+      assert.equal(e.rankedBaseStatRatios, undefined, e.id)
+    }
+  }
   for (const e of gear) {
     const recipe = actions.find(a => a.yields?.some(y => y.id === e.id))
-    const [baseId] = Object.keys(recipe.inputs).filter(id => byId.has(id))
+    const inputs = Object.keys(recipe.inputs).filter(id => id.startsWith('equipment.'))
+    assert.equal(inputs.length, 1, e.id)
+    const [baseId] = inputs
     const base = byId.get(baseId)
     assert.equal(e.slot, base.slot, e.name)
-    assert.equal(e.level, 42)
+    assert.equal(e.level, 43)
     assert.equal(e.quality, Number(e.id.slice(-2)) <= 38 ? 4 : Number(e.id.slice(-2)) <= 42 ? 5 : 6)
     assert.equal(base.quality, e.quality === 4 ? 3 : 4)
-    // 同强化时倍率相同，原表逐项比较可防止把百分比改成固定值后暗降。
-    for (const part of ['baseStatRatios', 'flatStats']) {
-      for (const [key, value] of Object.entries(base[part] ?? {})) {
-        assert.ok(e[part]?.[key] >= value, `${base.name} → ${e.name}：${part}.${key}`)
+    assert.equal(e.baseStatRatios, undefined, e.id)
+    assert.equal(e.flatStats.physicalDamageBonusPoints, e.flatStats.spellDamageBonusPoints, e.id)
+    assert.equal(e.flatStats.talismanDamageBonusPoints, e.flatStats.formationDamageBonusPoints, e.id)
+    for (const [key, value] of Object.entries(base.flatStats)) {
+      if (key.endsWith('Points')) assert.ok(e.flatStats[key] >= value, `${e.name}：${key}`)
+    }
+    for (const part of ['rankedFlatStats', 'rankedBaseStatRatios']) {
+      assert.ok(e[part].length > 0 && e[part].length <= 12, e.name)
+      for (const [index, value] of e[part].entries()) {
+        assert.ok(value > 0 && Number.isFinite(value), e.name)
+        assert.ok(value >= (base[part]?.[index] ?? 0), e.name)
       }
     }
-    const ratios = Object.values(e.baseStatRatios ?? {}).reduce((sum, v) => sum + v * 100, 0)
-    const flat = Object.entries(e.flatStats).reduce((sum, [k, v]) =>
-      sum + (k.endsWith('Points') ? 0 : k.endsWith('Regen') ? 4 : 1) * v, 0)
+    const ratios = e.rankedBaseStatRatios.reduce((sum, v) => sum + v * 100, 0)
+    const regen = Object.entries(e.flatStats).reduce((sum, [k, v]) => {
+      assert.ok(k.endsWith('Points') || k === 'hitpointRegen' || k === 'manapointRegen', e.name)
+      return sum + (k.endsWith('Regen') ? 4 * v : 0)
+    }, 0)
+    const flat = e.rankedFlatStats.reduce((sum, v) => sum + v, regen)
     const weight = e.slot === 'armor' || e.slot === 'weapon' ? 1.4 : 0.8
     const quality = { 4: 1.6, 5: 1.9, 6: 2.3 }[e.quality]
     const expected = Math.round(60 * weight * quality * (baseId.endsWith('-zither') ? 0.75 : 1))
     assert.ok(Math.abs(ratios + flat - expected) < 1e-6, `${e.name} 预算应为 ${expected}`)
-    if (e.slot !== 'trinket' && e.flatStats.spellAttack) {
-      assert.equal(e.flatStats.skillBonusPoints, e.flatStats.spellDamageBonusPoints / 2, e.name)
-    }
   }
 })
 

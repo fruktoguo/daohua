@@ -615,7 +615,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 if (before.State.Actions.Any(a => a.Intent.ActionId.Value == PoJingTrial.ActionId)
                     && (isAwakening || command.StartsWith("progression.", StringComparison.Ordinal)
                         || command.StartsWith("loadout.", StringComparison.Ordinal)
-                        || command is "queue.auto_use.configure" or "queue.configure" or "fabao.configure" or "trait.set"
+                        || command is "queue.auto_use.configure" or "queue.configure" or "fabao.configure" or "equipment.stat_order" or "trait.set"
                             or "ability.learn" or "item.use" or "world.travel" or "tutorial.restart" or "tutorial.skip"))
                     return new PlayerCommandResult(false, "CONFLICT", "破境期间不能更换配置，请先放弃挑战。", before);
                 var hasUnitFlag = payload.TryGetProperty("yuanshen", out var secondFlag);
@@ -1221,6 +1221,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     case "loadout.preset.delete":
                     {
                         touched = ecs.MutatePlayer(playerId, aggregate => LoadoutPresetCommand.Delete(payload, aggregate));
+                        break;
+                    }
+                    case "equipment.stat_order":
+                    {
+                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
+                        touched = ecs.MutatePlayer(playerId, aggregate => LoadoutCommand.ConfigureEquipmentStatOrder(payload, aggregate, gameData));
                         break;
                     }
                     case "fabao.configure":
@@ -5859,7 +5865,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         || command.StartsWith("dongfu.", StringComparison.Ordinal)
         || command.StartsWith("lingtian.", StringComparison.Ordinal)
         || command is
-        "action.enqueue" or "action.remove" or "fabao.configure" or
+        "action.enqueue" or "action.remove" or "fabao.configure" or "equipment.stat_order" or
         "queue.configure" or "queue.move" or "queue.set_anchor" or "queue.clear" or "queue.auto_use.configure" or
         "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "progression.jindan.choose" or "progression.jindan.condense" or "progression.jindan.select" or "progression.jindan.tribulation" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or

@@ -370,18 +370,15 @@
     "slot": "off-hand",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.28
-    },
+    "rankedBaseStatRatios": [0.28],
+    "rankedFlatStats": [28, 11, 10],
     "flatStats": {
-      "physicalAttack": 28,
-      "accuracy": 11,
-      "breakPower": 10,
       "physicalDamageBonusPoints": 6,
       "basicAttackBonusPoints": 8,
-      "attackSpeedPoints": 6
+      "attackSpeedPoints": 6,
+      "spellDamageBonusPoints": 6
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-13",
@@ -390,55 +387,30 @@
     "slot": "off-hand",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalArmor": 0.2,
-      "spellResistance": 0.2
-    },
+    "rankedBaseStatRatios": [0.2, 0.2],
+    "rankedFlatStats": [37],
     "flatStats": {
-      "maxHitpoints": 37,
-      "damageAbsorptionPoints": 8
-    },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-17",
-    "name": "逆鳞棘盾",
-    "description": "盾缘密布倒刺，来者用力越猛，收手越难。",
-    "slot": "off-hand",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "maxHitpoints": 0.2,
-      "physicalArmor": 0.12,
-      "spellResistance": 0.1
-    },
-    "flatStats": {
-      "maxHitpoints": 19,
-      "physicalArmor": 8,
-      "spellResistance": 8,
+      "damageAbsorptionPoints": 8,
       "damageReflectPoints": 7,
-      "damageAbsorptionPoints": 4,
       "threatOnTakenPoints": 100
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-21",
-    "name": "沉星海珠",
+    "name": "断潮沉星珠",
     "description": "海珠沉入水底，满天星辰也随之下坠。",
     "slot": "off-hand",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.28
-    },
+    "rankedBaseStatRatios": [0.28],
+    "rankedFlatStats": [28, 21],
     "flatStats": {
-      "spellAttack": 28,
-      "accuracy": 21,
       "spellDamageBonusPoints": 8,
-      "skillBonusPoints": 4
+      "skillBonusPoints": 4,
+      "physicalDamageBonusPoints": 8
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-25",
@@ -447,61 +419,33 @@
     "slot": "off-hand",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.22,
-      "maxManapoints": 0.06
-    },
+    "rankedBaseStatRatios": [0.22, 0.06],
+    "rankedFlatStats": [22, 15, 12],
     "flatStats": {
-      "spellAttack": 22,
-      "accuracy": 15,
       "spellDamageBonusPoints": 6,
       "skillBonusPoints": 3,
       "actionSpeedPoints": 6,
       "cooldownReductionPoints": 4,
-      "maxManapoints": 12
+      "physicalDamageBonusPoints": 6
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-32",
-    "name": "引灯琉璃盏",
+    "name": "鲸歌引灯盏",
     "description": "琉璃盏中一星灯火，映得满船人面生辉。",
     "slot": "off-hand",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "maxManapoints": 0.09
-    },
+    "rankedBaseStatRatios": [0.09],
+    "rankedFlatStats": [24],
     "flatStats": {
       "hitpointRegen": 5,
       "manapointRegen": 6,
       "healingBonusPoints": 10,
-      "cooldownReductionPoints": 10,
-      "maxManapoints": 24
+      "cooldownReductionPoints": 10
     },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-35",
-    "name": "赤篆朱砂囊",
-    "description": "囊口只容一指，探入时总能沾得正好一笔朱砂。",
-    "slot": "off-hand",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.16
-    },
-    "flatStats": {
-      "spellAttack": 16,
-      "accuracy": 9,
-      "criticalChance": 12,
-      "manapointRegen": 6,
-      "talismanDamageBonusPoints": 12,
-      "criticalDamageBonusPoints": 6,
-      "spellDamageBonusPoints": 2,
-      "skillBonusPoints": 1
-    },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-39",
@@ -510,16 +454,14 @@
     "slot": "off-hand",
     "tier": 5,
     "quality": 5,
-    "baseStatRatios": {
-      "physicalArmor": 0.26,
-      "spellResistance": 0.26
-    },
+    "rankedBaseStatRatios": [0.26, 0.26],
+    "rankedFlatStats": [39],
     "flatStats": {
-      "maxHitpoints": 39,
       "damageAbsorptionPoints": 8,
-      "damageReflectPoints": 4
+      "damageReflectPoints": 11,
+      "threatOnTakenPoints": 100
     },
-    "level": 42,
+    "level": 43,
     "enhanceProtectionItems": [
       "item.jinggu-yu"
     ]
@@ -531,21 +473,18 @@
     "slot": "off-hand",
     "tier": 5,
     "quality": 5,
-    "baseStatRatios": {
-      "spellAttack": 0.18
-    },
+    "rankedBaseStatRatios": [0.28],
+    "rankedFlatStats": [28, 23],
     "flatStats": {
-      "spellAttack": 18,
-      "accuracy": 13,
-      "criticalChance": 14,
-      "manapointRegen": 7,
+      "manapointRegen": 3,
       "talismanDamageBonusPoints": 12,
       "criticalDamageBonusPoints": 6,
-      "spellDamageBonusPoints": 2,
-      "skillBonusPoints": 1,
-      "formationDamageBonusPoints": 10
+      "spellDamageBonusPoints": 8,
+      "skillBonusPoints": 4,
+      "formationDamageBonusPoints": 12,
+      "physicalDamageBonusPoints": 8
     },
-    "level": 42,
+    "level": 43,
     "enhanceProtectionItems": [
       "item.jiri-zhusha"
     ]
@@ -557,17 +496,15 @@
     "slot": "off-hand",
     "tier": 6,
     "quality": 6,
-    "baseStatRatios": {
-      "spellAttack": 0.36
-    },
+    "rankedBaseStatRatios": [0.36],
+    "rankedFlatStats": [36, 22],
     "flatStats": {
-      "spellAttack": 36,
-      "accuracy": 22,
       "manapointRegen": 4,
       "spellDamageBonusPoints": 8,
-      "skillBonusPoints": 4
+      "skillBonusPoints": 4,
+      "physicalDamageBonusPoints": 8
     },
-    "level": 42,
+    "level": 43,
     "enhanceProtectionItems": [
       "item.daohaizhutai"
     ]

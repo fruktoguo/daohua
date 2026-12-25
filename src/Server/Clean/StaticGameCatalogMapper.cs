@@ -171,7 +171,7 @@ public static class StaticGameCatalogMapper
         }).ToArray();
 
     /// <summary>
-    /// 装备静态目录投影：只透传配表原始数值块（baseStatRatios/flatStats/
+    /// 装备静态目录投影：只透传配表原始数值块（指定和顺位的百分比、固定值及
     /// enhancementBonus）。战斗终值由服务端 PlayerAttributeResolver 统一结算并经 combat.attributes
     /// 下发，协议不再提供派生 stats 幻影块，前端也不得本地重建。
     /// </summary>
@@ -229,6 +229,8 @@ public static class StaticGameCatalogMapper
                 quality,
                 level,
                 sellPrice,
+                rankedFlatStats = eq.TryGetProperty("rankedFlatStats", out var rankedFlat) ? rankedFlat : (JsonElement?)null,
+                rankedBaseStatRatios = eq.TryGetProperty("rankedBaseStatRatios", out var rankedRatios) ? rankedRatios : (JsonElement?)null,
                 baseStatRatios,
                 flatStats,
                 enhancementBonus,

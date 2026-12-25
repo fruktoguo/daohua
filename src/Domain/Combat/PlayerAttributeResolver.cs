@@ -305,6 +305,16 @@ public static class PlayerAttributeResolver
         string? jindanActivePathId = null, int jindanActiveGrade = 0, bool isYuanshen = false)
     {
         var traits = traitIds is { Count: > 0 } ? traitIds.ToArray() : null;
+        // 快照和镜像可直接提供装备列表，不经穿戴命令；未解锁的顺位装备连同专属被动一起排除。
+        if (level < PlayerLoadoutState.EquipmentStatOrderUnlockLevel && equipment.Count != 0)
+        {
+            for (var i = 0; i < equipment.Count; i++)
+            {
+                if (!catalog.IsRankedEquipmentLocked(equipment[i].Value, level)) continue;
+                equipment = equipment.Where(id => !catalog.IsRankedEquipmentLocked(id.Value, level)).ToArray();
+                break;
+            }
+        }
         var equipmentPassives = CombatEquipmentRules.ResolveFlags(equipment);
         var threatOnTaken = CombatTraitRules.ThreatOnTakenPoints(traits, traitLevels);
         // 符箓/阵法技艺等级每级分别提供 +1 点对应伤害增幅（总纲 §20.1.3，独立点数通道，仅作用于伤害型符/阵）。
@@ -440,6 +450,21 @@ public static class PlayerAttributeResolver
                     target[statName] = target.GetValueOrDefault(statName) + number * enhancementScale;
                 }
             Add(item, "baseStatRatios", ratios, enhancementScale);
+            if (catalog.RankedEquipmentStats.TryGetValue(id.Value, out var ranked))
+            {
+                // 固定值只按目标属性折算一次，不走指定属性的防御翻倍；百分比原样强化。
+                var order = loadout.EquipmentStatOrder;
+                for (var i = 0; i < ranked.Flat.Length; i++)
+                {
+                    var key = order[i];
+                    flat[key] = flat.GetValueOrDefault(key) + ranked.Flat[i] * PlayerLoadoutState.RankedFlatWeight(key) * enhancementScale;
+                }
+                for (var i = 0; i < ranked.Ratios.Length; i++)
+                {
+                    var key = order[i];
+                    ratios[key] = ratios.GetValueOrDefault(key) + ranked.Ratios[i] * enhancementScale;
+                }
+            }
         }
         // 内功常驻面板被动（总纲 §5.3.1）：装配在 0 号内功位的心法 passive 点数与固定值生效，
         // 随参悟等级线性成长：每级 +5%（缩放倍率 = 1.0 + passiveEfficiencyPerLevel * (level - 1)）。

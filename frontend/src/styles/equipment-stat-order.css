@@ -1,0 +1,47 @@
+.insight-panel--roots > .insight-sub-tabs {
+  flex-wrap: wrap;
+}
+
+.equipment-stat-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.equipment-stat-actions button {
+  flex-shrink: 0;
+}
+
+.equipment-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.equipment-stat-grid button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 5px 8px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.equipment-stat-grid button[draggable="true"] { cursor: grab; }
+.equipment-stat-grid b { color: var(--gold-bright); font-variant-numeric: tabular-nums; }
+
+.equipment-stat-order { container-type: inline-size; }
+@container (max-width: 525px) {
+  .equipment-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .equipment-stat-grid button { padding: 4px; gap: 4px; }
+}
+
+@media (max-width: 720px) {
+  .insight-panel--roots > .insight-sub-tabs { gap: 4px; }
+  .insight-panel--roots > .insight-sub-tabs > button { padding: 5px 6px; }
+}

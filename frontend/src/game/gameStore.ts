@@ -10,6 +10,7 @@ import { withPrivateResidences } from './zongmenMap'
 import { useUiStore } from '../uiStore'
 import type { ActionDefinition, AutoUseBarType, AutoUseSlot, BuildingDefinition, CombatAbilityDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ItemDefinition, MarketItemStats, PlayerPatch, PlayerSnapshot, QueueState, TriggerBuffOption, TriggerSpec, WorldMapDefinition, WorldState } from './types'
 import { DEFAULT_TRIGGER_SPEC } from './types'
+import { DEFAULT_EQUIPMENT_STAT_ORDER } from './equipmentStatOrder'
 
 /** 服务端原始目录缓存：语言切换时基于权威原值即时重算本地化视图 */
 const rawCatalogCache: {
@@ -114,6 +115,7 @@ interface GameStore {
   stats: PlayerSnapshot['stats']
   /** 战斗装配（流派、已学技能、技能槽配置、战斗消耗品槽） */
   combat: PlayerSnapshot['combat']
+  equipmentStatOrder: string[]
   /** 实时战斗资源（生命值、灵力值、冷却时间） */
   combatResources: PlayerSnapshot['combatResources']
   /** 战斗属性面板（攻击力、护甲、抗性、命中/闪避等） */
@@ -285,6 +287,7 @@ function createInitialSnapshot(playerId = 'local-player'): PlayerSnapshot {
     respawnTargetPlayerId: null,
     publicLoadoutVisible: true,
     loadoutInspectPrice: 0,
+    equipmentStatOrder: [...DEFAULT_EQUIPMENT_STAT_ORDER],
   }
 }
 
@@ -707,6 +710,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   buffs: initial.buffs,
   stats: initial.stats,
   combat: initial.combat,
+  equipmentStatOrder: initial.equipmentStatOrder,
   combatResources: initial.combatResources,
   combatAttributes: initial.combatAttributes,
   world: initial.world!,
@@ -876,6 +880,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       buffs: snapshot.buffs,
       stats: reconcileStats(snapshot.stats, isSamePlayer ? state.stats : initial.stats),
       combat: normalizeCombat(snapshot.combat),
+      equipmentStatOrder: snapshot.equipmentStatOrder,
       combatResources: snapshot.combatResources,
       combatAttributes: snapshot.combatAttributes,
       world: localizeWorldState(rawWorld, getT()),
@@ -965,6 +970,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       buffs: patch.buffs ?? state.buffs,
       stats: patch.stats ? reconcileStats(patch.stats, state.stats) : state.stats,
       combat: patch.combat ? normalizeCombat(patch.combat, state.combat) : state.combat,
+      equipmentStatOrder: patch.equipmentStatOrder ?? state.equipmentStatOrder,
       combatResources: patch.combatResources ? reconcileCombatResources(patch.combatResources, state.combatResources) : state.combatResources,
       combatAttributes: patch.combatAttributes ?? state.combatAttributes,
       world: nextWorld,
@@ -1000,6 +1006,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       buffs: state.buffs,
       stats: state.stats,
       combat: state.combat,
+      equipmentStatOrder: state.equipmentStatOrder,
       combatResources: state.combatResources,
       combatAttributes: state.combatAttributes,
       world: state.world,
@@ -1051,6 +1058,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     buffs: initial.buffs,
     stats: initial.stats,
     combat: initial.combat,
+    equipmentStatOrder: initial.equipmentStatOrder,
     combatResources: initial.combatResources,
     combatAttributes: initial.combatAttributes,
     world: initial.world!,

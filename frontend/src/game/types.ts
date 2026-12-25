@@ -2079,6 +2079,9 @@ export interface CombatEquipmentDefinition {
   enhancementBonus?: Record<string, number>
   /** 配表原始比例段（服务端透传，供详情面板展示） */
   baseStatRatios?: Record<string, number>
+  /** 从第一顺位起的固定值（按属性权重换算）与原样百分比。 */
+  rankedFlatStats?: number[]
+  rankedBaseStatRatios?: number[]
   /** 配表原始固定值段（*Points 键为百分比点数，与固定值同受强化缩放） */
   flatStats?: Record<string, number>
   /** 强化保护材料白名单：配置后可用列表内任一材料代护；缺省时以同装备无强化基础件代护 */
@@ -2671,6 +2674,8 @@ export interface WorldState {
  * 该类型只服务于 React 渲染，不作为网络或持久化契约。
  */
 export interface PlayerSnapshot {
+  /** 全身共用的属性顺位，独立于配装预设。 */
+  equipmentStatOrder: string[]
   fabao?: FabaoState
   /** 玩家唯一 ID */
   playerId: string
@@ -2733,6 +2738,7 @@ export interface PlayerSnapshot {
  * 仅携带本次发生变更的分段；action_queue 分段为唯一行动队列通道（全量分段替换）。
  */
 export interface PlayerPatch {
+  equipmentStatOrder?: string[]
   fabao?: FabaoState
   playerId: string
   version: number

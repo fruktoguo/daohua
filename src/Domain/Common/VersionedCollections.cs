@@ -15,7 +15,7 @@ public sealed class VersionedList<T> : IList<T>, IReadOnlyList<T>
     /// <summary>内容修订号：写入严格单调递增，只读不变。</summary>
     internal long Version { get; private set; }
 
-    private void NoteMutation() => Version = checked(Version + 1);
+    internal void NoteMutation() => Version = checked(Version + 1);
 
     /// <inheritdoc />
     public int Count => _inner.Count;

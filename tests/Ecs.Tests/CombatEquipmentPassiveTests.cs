@@ -49,7 +49,7 @@ public sealed class CombatEquipmentPassiveTests
             "追忆测试者",
             DateTimeOffset.UnixEpoch,
             catalog.Fingerprint);
-        player.Progression.RealmLevel = 42;
+        player.Progression.RealmLevel = 43;
         foreach (var eqId in new[]
         {
             CombatEquipmentRules.ChanghuPendantId,
@@ -78,7 +78,7 @@ public sealed class CombatEquipmentPassiveTests
         var catalog = GameDataCatalog.LoadEmbedded();
         var player = PlayerAggregate.Create(new PlayerId(Guid.NewGuid()), new AccountId(Guid.NewGuid()),
             "追忆双器", DateTimeOffset.UnixEpoch, catalog.Fingerprint);
-        player.Progression.RealmLevel = 42;
+        player.Progression.RealmLevel = 43;
         foreach (var item in new[] { "equipment.jindan-43", "equipment.jindan-44" })
         {
             Assert.True(catalog.RawEquipments.ContainsKey(item));

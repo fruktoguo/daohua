@@ -9,6 +9,7 @@ import {
   resolveEquipmentTechnique,
 } from '../game/equipmentRequirement'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
+import { resolveEquipmentStats } from '../game/equipmentStatOrder'
 import { useGameStore } from '../game/gameStore'
 import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEnhancedAssetDisplayLabel, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
@@ -2783,8 +2784,9 @@ export function extractEquipmentBonusItems(
     : 0
   const enhanceScale = Math.pow(1.05, clampedLvl)
 
-  if (equipment.baseStatRatios) {
-    for (const [key, val] of Object.entries(equipment.baseStatRatios)) {
+  const { baseStatRatios, flatStats } = resolveEquipmentStats(equipment, useGameStore.getState().equipmentStatOrder)
+  if (baseStatRatios) {
+    for (const [key, val] of Object.entries(baseStatRatios)) {
       if (val !== 0) {
         const label = EQUIPMENT_RATIO_LABEL_KEYS[key] ? t(EQUIPMENT_RATIO_LABEL_KEYS[key]) : key
         const tone = (STAT_TONE_MAP[key] ?? 'default') as PillTone
@@ -2799,8 +2801,8 @@ export function extractEquipmentBonusItems(
     }
   }
 
-  if (equipment.flatStats) {
-    for (const [key, val] of Object.entries(equipment.flatStats)) {
+  if (flatStats) {
+    for (const [key, val] of Object.entries(flatStats)) {
       if (val === 0) continue
       const point = POINT_STAT_LABELS[key]
       if (point) {

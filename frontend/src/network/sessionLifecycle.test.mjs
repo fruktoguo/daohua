@@ -208,14 +208,18 @@ test('坏首快照立即重连；有效全量、合法跳版本和同版本资�
   await socket.deliver(Wire.SnapshotDelta, delta(16))
   assert.equal(useGameStore.getState().hasReceivedSnapshot, false)
   const full = snapshot(account().playerId)
+  const order = [...useGameStore.getState().equipmentStatOrder].reverse()
+  full.sections.find(row => row.section === 'loadout').data.equipmentStatOrder = order
   full.fabao = { fabaoEnhancementLevel: 7, fabaoItemId: 'item.fabao-sanshengjing', jindanThreshold: 50, fabaoThreshold: -1,
     fabaoEnabled: false, jindanMana: 250, maxJindanMana: 1000, fabaoMana: 125, maxFabaoMana: 10000 }
   await decodePlayerSnapshotDto(full)
   await socket.deliver(Wire.Snapshot, full)
   assert.deepEqual(useGameStore.getState().fabao, full.fabao)
+  assert.deepEqual(useGameStore.getState().equipmentStatOrder, order)
   assert.equal(useGameStore.getState().connection, 'online')
   await socket.deliver(Wire.SnapshotDelta, delta(16))
   assert.equal(useGameStore.getState().version, 16)
+  assert.deepEqual(useGameStore.getState().equipmentStatOrder, order, '不含装配分段的增量不能重置角色排序')
   await socket.deliver(Wire.SnapshotDelta, delta(16, { changedAssets: [{ assetId: 'item.lingshi', quantity: 9 }] }))
   assert.equal(useGameStore.getState().inventory[0].amount, 9)
   const avatarBefore = useAvatarStore.getState().avatarId

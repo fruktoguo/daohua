@@ -71,7 +71,8 @@ public static class SimulatorProfileCapture
             Clean.ProtocolSnapshotMapper.ToFabaoDto(state, combat.MaxManapoints, catalog, independent: true),
             progression.GenjiPoints,
             progression.JindanActivePathId,
-            progression.JindanPathGrades is null ? null : new Dictionary<string, int>(progression.JindanPathGrades, StringComparer.Ordinal));
+            progression.JindanPathGrades is null ? null : new Dictionary<string, int>(progression.JindanPathGrades, StringComparer.Ordinal),
+            loadout.EquipmentStatOrder.ToArray());
     }
 
     /// <summary>将玩家跨战技能冷却与吟唱状态转换为战斗预演器 DTO。</summary>

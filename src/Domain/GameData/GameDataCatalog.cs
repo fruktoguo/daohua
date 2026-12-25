@@ -687,6 +687,13 @@ public sealed class GameDataCatalog
     public IReadOnlyDictionary<string, JsonElement> RawItems { get; }
     /// <summary>装备原始定义，用于宿主映射为全功能装备配置 DTO。</summary>
     public IReadOnlyDictionary<string, JsonElement> RawEquipments { get; }
+    private readonly Dictionary<string, (double[] Flat, double[] Ratios)> _rankedEquipmentStats = new(StringComparer.Ordinal);
+    internal IReadOnlyDictionary<string, (double[] Flat, double[] Ratios)> RankedEquipmentStats => _rankedEquipmentStats;
+
+    /// <summary>已穿戴、预设或镜像中的顺位装备也不能绕开金丹境界门槛。</summary>
+    public bool IsRankedEquipmentLocked(string id, int realmLevel)
+        => realmLevel < PlayerLoadoutState.EquipmentStatOrderUnlockLevel && _rankedEquipmentStats.ContainsKey(id);
+
     /// <summary>已解析的怪物战斗定义，键为 enemy ID。</summary>
     public IReadOnlyDictionary<string, CombatMonsterDefinition> CombatMonsters { get; }
     /// <summary>已解析的遭遇战定义，键为 encounter ID。</summary>
@@ -1802,15 +1809,38 @@ public sealed class GameDataCatalog
     /// （生命上限、护甲、法抗、闪避、免爆、拆招）统一乘以 2；百分比减伤等 *Points、输出和回复在此保持原值。
     /// 装备固定回血由玩家属性结算按穿戴者的境界阶段缩放。
     /// </summary>
-    private static Dictionary<string, JsonElement> NormalizeEquipments(IReadOnlyDictionary<string, JsonElement>? rawEquipments)
+    private Dictionary<string, JsonElement> NormalizeEquipments(IReadOnlyDictionary<string, JsonElement>? rawEquipments)
     {
         if (rawEquipments is null || rawEquipments.Count == 0)
             return new Dictionary<string, JsonElement>(StringComparer.Ordinal);
 
         var normalized = new Dictionary<string, JsonElement>(rawEquipments.Count, StringComparer.Ordinal);
         foreach (var (id, element) in rawEquipments)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                var flat = ReadRankedStats(id, element, "rankedFlatStats");
+                var ratios = ReadRankedStats(id, element, "rankedBaseStatRatios");
+                if (flat.Length + ratios.Length != 0)
+                {
+                    if (!element.TryGetProperty("level", out var level) || level.ValueKind != JsonValueKind.Number
+                        || !level.TryGetInt32(out var required) || required < PlayerLoadoutState.EquipmentStatOrderUnlockLevel)
+                        throw new DomainException(DomainErrorCode.InvalidArgument, $"顺位装备 {id} 最低穿戴境界须为金丹一层。");
+                    _rankedEquipmentStats.Add(id, (flat, ratios));
+                }
+            }
             normalized[id] = ScaleEquipmentDefenseStats(element);
+        }
         return normalized;
+    }
+
+    private static double[] ReadRankedStats(string id, JsonElement item, string key)
+    {
+        if (!item.TryGetProperty(key, out var values)) return [];
+        if (values.ValueKind != JsonValueKind.Array || values.GetArrayLength() is < 1 or > 12
+            || values.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.Number || !double.IsFinite(value.GetDouble())))
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"装备 {id} 的 {key} 必须为一至十二项有限数值。");
+        return values.EnumerateArray().Select(value => value.GetDouble()).ToArray();
     }
 
     /// <summary>对单件装备的 baseStatRatios 与 flatStats 中的防御相关属性执行 ×2 缩放，其余字段保持原样。</summary>

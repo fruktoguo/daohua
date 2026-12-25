@@ -1009,20 +1009,15 @@
     "slot": "armor",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.28
-    },
+    "rankedBaseStatRatios": [0.28],
+    "rankedFlatStats": [28, 26, 24, 14, 14],
     "flatStats": {
-      "physicalAttack": 28,
-      "accuracy": 14,
-      "breakPower": 14,
-      "maxHitpoints": 24,
-      "physicalArmor": 26,
       "physicalDamageBonusPoints": 2,
       "basicAttackBonusPoints": 10,
-      "attackSpeedPoints": 6
+      "attackSpeedPoints": 6,
+      "spellDamageBonusPoints": 2
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-03",
@@ -1031,20 +1026,15 @@
     "slot": "head",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.16
-    },
+    "rankedBaseStatRatios": [0.16],
+    "rankedFlatStats": [16, 13, 13, 10, 9],
     "flatStats": {
-      "physicalAttack": 16,
-      "accuracy": 10,
-      "breakPower": 9,
-      "maxHitpoints": 13,
-      "physicalArmor": 13,
       "physicalDamageBonusPoints": 2,
       "basicAttackBonusPoints": 6,
-      "attackSpeedPoints": 4
+      "attackSpeedPoints": 4,
+      "spellDamageBonusPoints": 2
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-06",
@@ -1053,20 +1043,15 @@
     "slot": "armor",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.28
-    },
+    "rankedBaseStatRatios": [0.28],
+    "rankedFlatStats": [28, 26, 24, 16, 12],
     "flatStats": {
-      "physicalAttack": 28,
-      "accuracy": 12,
-      "criticalChance": 16,
-      "maxHitpoints": 24,
-      "physicalArmor": 26,
-      "physicalDamageBonusPoints": 3,
+      "physicalDamageBonusPoints": 4,
       "skillBonusPoints": 6,
-      "criticalDamageBonusPoints": 6
+      "criticalDamageBonusPoints": 6,
+      "spellDamageBonusPoints": 4
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-07",
@@ -1075,42 +1060,35 @@
     "slot": "head",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.16
-    },
+    "rankedBaseStatRatios": [0.16],
+    "rankedFlatStats": [16, 13, 13, 10, 9],
     "flatStats": {
-      "physicalAttack": 16,
-      "accuracy": 9,
-      "criticalChance": 10,
-      "maxHitpoints": 13,
-      "physicalArmor": 13,
-      "physicalDamageBonusPoints": 3,
+      "physicalDamageBonusPoints": 4,
       "skillBonusPoints": 4,
-      "cooldownReductionPoints": 3
+      "cooldownReductionPoints": 3,
+      "spellDamageBonusPoints": 4
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-08",
-    "name": "断潮缚腿",
-    "description": "束带内缝沉玉，踏定礁石再发千钧之力。",
+    "name": "天机符胫",
+    "description": "缚带藏符，胫甲刻阵，足下每一步皆能成局。",
     "slot": "legs",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalAttack": 0.16
-    },
+    "rankedBaseStatRatios": [0.16],
+    "rankedFlatStats": [16, 14, 12, 12, 7],
     "flatStats": {
-      "physicalAttack": 16,
-      "accuracy": 12,
-      "criticalChance": 7,
-      "maxHitpoints": 12,
-      "physicalArmor": 14,
       "physicalDamageBonusPoints": 3,
       "skillBonusPoints": 4,
-      "cooldownReductionPoints": 3
+      "cooldownReductionPoints": 3,
+      "talismanDamageBonusPoints": 12,
+      "criticalDamageBonusPoints": 6,
+      "spellDamageBonusPoints": 3,
+      "formationDamageBonusPoints": 12
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-11",
@@ -1119,18 +1097,15 @@
     "slot": "armor",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalArmor": 0.48,
-      "spellResistance": 0.2
-    },
+    "rankedBaseStatRatios": [0.48, 0.2],
+    "rankedFlatStats": [34, 20, 12],
     "flatStats": {
-      "maxHitpoints": 34,
-      "physicalArmor": 20,
-      "spellResistance": 12,
       "damageAbsorptionPoints": 3,
-      "threatBonusPoints": 260
+      "threatBonusPoints": 260,
+      "damageReflectPoints": 10,
+      "threatOnTakenPoints": 80
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-12",
@@ -1139,105 +1114,29 @@
     "slot": "head",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "physicalArmor": 0.26,
-      "spellResistance": 0.12
-    },
+    "rankedBaseStatRatios": [0.26, 0.12],
+    "rankedFlatStats": [19, 12, 8],
     "flatStats": {
-      "maxHitpoints": 19,
-      "physicalArmor": 12,
-      "spellResistance": 8,
       "damageAbsorptionPoints": 3,
       "threatBonusPoints": 190
     },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-15",
-    "name": "逆鳞镜铠",
-    "description": "镜铠乍看光洁如水，触之才知片片逆生。",
-    "slot": "armor",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "maxHitpoints": 0.3,
-      "physicalArmor": 0.24,
-      "spellResistance": 0.14
-    },
-    "flatStats": {
-      "maxHitpoints": 32,
-      "physicalArmor": 20,
-      "spellResistance": 14,
-      "damageReflectPoints": 10,
-      "damageAbsorptionPoints": 2,
-      "threatBonusPoints": 200,
-      "threatOnTakenPoints": 80
-    },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-16",
-    "name": "逆鳞护胫",
+    "name": "负岳逆鳞胫",
     "description": "胫甲棱锋向外，贴身而战也难讨得便宜。",
     "slot": "legs",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "maxHitpoints": 0.18,
-      "physicalArmor": 0.12,
-      "spellResistance": 0.06
-    },
+    "rankedBaseStatRatios": [0.18, 0.12, 0.06],
+    "rankedFlatStats": [21, 12, 8],
     "flatStats": {
-      "maxHitpoints": 21,
-      "physicalArmor": 12,
-      "spellResistance": 8,
       "damageReflectPoints": 6,
       "damageAbsorptionPoints": 2,
       "threatBonusPoints": 140
     },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-19",
-    "name": "沉星墨羽袍",
-    "description": "墨羽层叠，袍角轻扬便有星光透出。",
-    "slot": "armor",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.28
-    },
-    "flatStats": {
-      "spellAttack": 28,
-      "accuracy": 18,
-      "criticalChance": 10,
-      "maxHitpoints": 24,
-      "spellResistance": 26,
-      "spellDamageBonusPoints": 4,
-      "skillBonusPoints": 2
-    },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-20",
-    "name": "沉星月冠",
-    "description": "冠中玉轮随月相盈亏，月暗时星辉最盛。",
-    "slot": "head",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.16
-    },
-    "flatStats": {
-      "spellAttack": 16,
-      "accuracy": 12,
-      "criticalChance": 7,
-      "maxHitpoints": 13,
-      "spellResistance": 13,
-      "spellDamageBonusPoints": 4,
-      "skillBonusPoints": 2
-    },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-23",
@@ -1246,23 +1145,17 @@
     "slot": "armor",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.22,
-      "maxManapoints": 0.06
-    },
+    "rankedBaseStatRatios": [0.22, 0.06],
+    "rankedFlatStats": [22, 20, 18, 16, 14],
     "flatStats": {
-      "spellAttack": 22,
-      "accuracy": 14,
-      "maxHitpoints": 20,
-      "spellResistance": 18,
       "manapointRegen": 4,
       "spellDamageBonusPoints": 2,
       "skillBonusPoints": 1,
       "actionSpeedPoints": 6,
       "cooldownReductionPoints": 4,
-      "maxManapoints": 16
+      "physicalDamageBonusPoints": 2
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-24",
@@ -1271,22 +1164,17 @@
     "slot": "legs",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.14,
-      "maxManapoints": 0.06
-    },
+    "rankedBaseStatRatios": [0.14, 0.06],
+    "rankedFlatStats": [14, 12, 10, 9],
     "flatStats": {
-      "spellAttack": 14,
-      "accuracy": 9,
-      "spellResistance": 12,
       "manapointRegen": 3,
       "spellDamageBonusPoints": 2,
       "skillBonusPoints": 1,
       "actionSpeedPoints": 5,
       "cooldownReductionPoints": 3,
-      "maxManapoints": 10
+      "physicalDamageBonusPoints": 2
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-28",
@@ -1295,93 +1183,39 @@
     "slot": "armor",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.22,
-      "maxManapoints": 0.08
-    },
+    "rankedBaseStatRatios": [0.22, 0.08],
+    "rankedFlatStats": [22, 22, 18, 18],
     "flatStats": {
-      "spellAttack": 22,
-      "maxHitpoints": 22,
-      "spellResistance": 18,
       "manapointRegen": 6,
       "healingBonusPoints": 30,
       "spellDamageBonusPoints": 2,
       "skillBonusPoints": 1,
-      "maxManapoints": 18
-    },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-31",
-    "name": "引灯长袖衣",
-    "description": "长袖拂过灯火，余光随指尖牵入下一道法诀。",
-    "slot": "armor",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.16,
-      "maxManapoints": 0.1
-    },
-    "flatStats": {
-      "spellAttack": 16,
-      "maxHitpoints": 22,
-      "spellResistance": 18,
-      "manapointRegen": 7,
-      "healingBonusPoints": 15,
       "cooldownReductionPoints": 8,
-      "spellDamageBonusPoints": 2,
-      "skillBonusPoints": 1,
-      "maxManapoints": 24
+      "physicalDamageBonusPoints": 2
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-34",
-    "name": "赤篆百符衣",
+    "name": "天机百符衣",
     "description": "内衬缀满小符，抬袖便能取到所需那张。",
     "slot": "armor",
     "tier": 4,
     "quality": 4,
-    "baseStatRatios": {
-      "spellAttack": 0.22,
-      "physicalArmor": 0.16,
-      "spellResistance": 0.16
-    },
+    "rankedBaseStatRatios": [0.22, 0.16, 0.16],
+    "rankedFlatStats": [22, 10, 8, 8],
     "flatStats": {
-      "spellAttack": 22,
-      "maxHitpoints": 8,
-      "physicalArmor": 10,
-      "spellResistance": 8,
       "manapointRegen": 8,
       "talismanDamageBonusPoints": 12,
       "cooldownReductionPoints": 5,
       "spellDamageBonusPoints": 2,
-      "skillBonusPoints": 1
-    },
-    "level": 42
-  },
-  {
-    "id": "equipment.jindan-37",
-    "name": "封海八门袍",
-    "description": "八门环身，衣襟一合，阵门尽闭。",
-    "slot": "armor",
-    "tier": 4,
-    "quality": 4,
-    "baseStatRatios": {
-      "physicalArmor": 0.28,
-      "spellResistance": 0.28
-    },
-    "flatStats": {
-      "physicalArmor": 20,
-      "spellResistance": 18,
-      "maxHitpoints": 8,
-      "hitpointRegen": 4,
-      "manapointRegen": 4,
+      "skillBonusPoints": 1,
       "formationDamageBonusPoints": 12,
       "damageAbsorptionPoints": 2,
-      "spellDamageReductionPoints": 2
+      "spellDamageReductionPoints": 2,
+      "physicalDamageBonusPoints": 2
     },
-    "level": 42
+    "level": 43
   },
   {
     "id": "equipment.jindan-41",
@@ -1390,22 +1224,16 @@
     "slot": "head",
     "tier": 5,
     "quality": 5,
-    "baseStatRatios": {
-      "physicalAttack": 0.18,
-      "evasion": 0.08
-    },
+    "rankedBaseStatRatios": [0.18, 0.08],
+    "rankedFlatStats": [18, 13, 13, 12, 9],
     "flatStats": {
-      "physicalAttack": 18,
-      "accuracy": 12,
-      "breakPower": 9,
-      "maxHitpoints": 13,
-      "physicalArmor": 13,
       "physicalDamageBonusPoints": 2,
       "basicAttackBonusPoints": 6,
       "attackSpeedPoints": 4,
-      "criticalDamageBonusPoints": 8
+      "criticalDamageBonusPoints": 8,
+      "spellDamageBonusPoints": 2
     },
-    "level": 42,
+    "level": 43,
     "enhanceProtectionItems": [
       "item.wuying-wei"
     ]

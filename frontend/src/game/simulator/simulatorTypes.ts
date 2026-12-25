@@ -22,6 +22,7 @@ export interface SimulatorProfileDto {
   coreAttributes: SimulatorCoreAttributesDto
   abilitySlots: SimulatorAbilitySlotDto[]
   abilityExperiences?: Record<string, number>
+  equipmentStatOrder?: string[]
   equipment: SimulatorEquipmentSlotDto[]
   techniqueExperiences?: Record<string, number>
   abilityTriggers?: Record<string, unknown[]>

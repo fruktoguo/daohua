@@ -1,3 +1,4 @@
+import { resolveEquipmentStats } from '../../equipmentStatOrder.ts';
 import type { GameDataCatalog } from './catalog.ts';
 import { CombatantState } from './combatModels.ts';
 import { compareOrdinal, roundAwayFromZero, TICKS_PER_MILLISECOND } from './math.ts';
@@ -173,6 +174,7 @@ export function resolvePlayerAttributesFromState(
     state.techniqueExperiences,
     state.jindanActivePathId ?? null,
     state.jindanPathGrades ?? null,
+    state.equipmentStatOrder,
   );
 }
 
@@ -200,6 +202,7 @@ export function resolveAttributesCore(
   techniqueExperiences?: Record<string, number> | null,
   jindanActivePathId?: string | null,
   jindanPathGrades?: Record<string, number> | null,
+  equipmentStatOrder?: readonly string[],
 ): PlayerAttributes {
   const traits = traitIds && traitIds.length > 0 ? [...traitIds] : null;
   const threatOnTaken = resolveThreatOnTakenPoints(traits, traitLevels);
@@ -305,7 +308,7 @@ export function resolveAttributesCore(
       }
     }
     const enhancementScale = Math.pow(1.05, enhancement);
-    const flatProps = item.flatStats as Record<string, unknown> | undefined;
+    const { flatStats: flatProps, baseStatRatios: baseRatios } = resolveEquipmentStats(item, equipmentStatOrder);
     if (flatProps && typeof flatProps === 'object') {
       for (const [rawKey, rawVal] of Object.entries(flatProps)) {
         const numberVal = Number(rawVal);
@@ -317,7 +320,7 @@ export function resolveAttributesCore(
         }
       }
     }
-    const baseRatios = item.baseStatRatios as Record<string, unknown> | undefined;
+
     if (baseRatios && typeof baseRatios === 'object') {
       for (const [rawKey, rawVal] of Object.entries(baseRatios)) {
         const numberVal = Number(rawVal);
@@ -989,6 +992,7 @@ export function restoreToState(
       return { ...s };
     }),
     abilityExperiences: profile.abilityExperiences ? { ...profile.abilityExperiences } : {},
+    equipmentStatOrder: profile.equipmentStatOrder,
     equipment: profile.equipment.map((e) => ({ ...e })),
     equippedItemIds: profile.equipment.map((e) => e.itemId),
     techniqueExperiences: profile.techniqueExperiences ? { ...profile.techniqueExperiences } : {},

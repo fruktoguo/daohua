@@ -3,6 +3,11 @@
  */
 export const insightZh = {
   insight: {
+    statOrder: {
+      title: '装备属性排序',
+      hint: '拖放或依次点击两项交换，全身装备共用。',
+      save: '保存排序',
+    },
     fabao: {
       capacity: '容量 {capacity} · 每秒供灵上限 {charge}（5%）',
       upkeep: '每秒耗灵 {cost}（6%），不足即停。',

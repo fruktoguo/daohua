@@ -21,7 +21,7 @@ const cursor = (kinds, partyFilter, inboxFilter) => `DECLARE targets NO SCROLL C
   UNION ALL SELECT json_build_array('inbox', ctid, null, null, null, encode(convert_to(payload::text,'UTF8'),'hex'))::text
     FROM social.party_session_inbox WHERE consumed_at IS NULL AND (${inboxFilter});`;
 
-function update([kind, tid, codec, size, checksum, hex], convert) {
+function update([kind, tid, codec, size, checksum, hex, ...context], convert) {
   const stored = Buffer.from(hex, 'hex');
   const player = kind === 'section' || kind === 'queue';
   if (player && (!stored.length || stored.length > limit || !['json', 'br-json'].includes(codec)))
@@ -30,7 +30,7 @@ function update([kind, tid, codec, size, checksum, hex], convert) {
   if (player && (raw.length !== size || sha(raw) !== checksum)) throw new Error('分段长度或校验和不符');
   // 远征种子、序列号等 Int64 不可通过 JS double 往返；保留原始数字文本。
   const doc = JSON.parse(raw.toString('utf8'), (_, v, ctx) => typeof v === 'number' ? JSON.rawJSON(ctx.source) : v);
-  if (!convert(doc)) return '';
+  if (!convert(doc, ...context)) return '';
   const bytes = Buffer.from(JSON.stringify(doc));
   const where = `WHERE ctid = '${tid}'::tid;`;
   if (!player) {
@@ -52,6 +52,8 @@ export async function migrate(from, targetSection, kinds, convert, {
   partyFilter = "spec::text LIKE '%buff.shuangji-%' OR runtime_state::text LIKE '%buff.shuangji-%'",
   inboxFilter = "payload::text LIKE '%buff.shuangji-%'",
   marker = 'shuangji_converted',
+  sectionCursor = null,
+  setup = '',
 } = {}) {
   if (typeof JSON.rawJSON !== 'function') throw new Error('需要 Node.js 22 或更新版本');
   const to = from + 1;
@@ -67,7 +69,12 @@ export async function migrate(from, targetSection, kinds, convert, {
     ? spawn('docker', ['exec', '-i', env.DB_CONTAINER, 'psql', ...args])
     : spawn('psql', ['-h', host, '-p', env.DB_PORT ?? '5432', ...args]);
   // 不输出 psql 原始错误（可能含存档）；失败时关闭连接，未提交的写入全部回滚。
-  child.stderr.resume();
+  // 仅允许迁移脚本内以当前步骤号开头的固定阻断原因；不要透传 DETAIL、SQL 或存档内容。
+  const errors = createInterface({ input: child.stderr });
+  errors.on('line', line => {
+    const reason = line.match(/ERROR:\s+(\d{4} .+)$/)?.[1];
+    if (reason?.startsWith(`${step} `) && sql.includes(`RAISE EXCEPTION '${reason}';`)) console.error(reason);
+  });
   let phase = '连接或停写、版本、提交头检查';
   child.stdin.on('error', () => child.kill());
   const exit = new Promise(resolve => {
@@ -82,7 +89,7 @@ export async function migrate(from, targetSection, kinds, convert, {
     for await (const line of lines) {
       if (line === String(from)) {
         phase = '载荷读取、校验与改写';
-        child.stdin.write(`${cursor(kinds, partyFilter, inboxFilter)}\n${fetch}`);
+        child.stdin.write(`${setup}\n${sectionCursor ?? cursor(kinds, partyFilter, inboxFilter)}\n${fetch}`);
       } else if (line === String(to) || (line === 'BATCH' && count < 32)) {
         phase = '提交头更新、标签推进或提交';
         child.stdin.end(`SET LOCAL daohua.${marker} = 'yes';\n${after}\nSELECT 'COMMITTED' FROM platform.schema_version HAVING max(version) = ${to};\n`);

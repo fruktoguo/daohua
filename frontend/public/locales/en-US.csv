@@ -3113,6 +3113,7 @@ common.net.cmdSuccess.breakthrough,已开始突破。,Breakthrough initiated.
 common.net.cmdSuccess.buildingBuild,建造已发起。,Construction started.
 common.net.cmdSuccess.buildingContribute,材料已提交。,Materials contributed.
 common.net.cmdSuccess.buildingUpgrade,升级已发起。,Upgrade started.
+common.net.cmdSuccess.equipmentStatOrder,装备属性排序已保存。,Equipment stat order saved.
 common.net.cmdSuccess.ganwuUsed,感悟转化成功，获得 {foundation} 底蕴。,Converted Insight into {foundation} Foundation.
 common.net.cmdSuccess.genji,根基已凝练，道基愈固。,Foundation Root condensed; your Dao base grows firmer.
 common.net.cmdSuccess.heavenGate,天门已应，灵根既定。,Heaven Gate answered; Spirit Roots established.
@@ -3757,8 +3758,8 @@ game.action.forge.jindan-06.description,锻造断潮战袍。,Forge Tidebreaker 
 game.action.forge.jindan-06.name,断潮战袍,Tidebreaker Mantle
 game.action.forge.jindan-07.description,锻造断潮金冠。,Forge Tidebreaker Crown.
 game.action.forge.jindan-07.name,断潮金冠,Tidebreaker Crown
-game.action.forge.jindan-08.description,锻造断潮缚腿。,Forge Tidebreaker Leg Wraps.
-game.action.forge.jindan-08.name,断潮缚腿,Tidebreaker Leg Wraps
+game.action.forge.jindan-08.description,锻造天机符胫。,Forge Celestial Sigil Greaves.
+game.action.forge.jindan-08.name,天机符胫,Celestial Sigil Greaves
 game.action.forge.jindan-09.description,锻造听涛戒。,Forge Surfwhisper Ring.
 game.action.forge.jindan-09.name,听涛戒,Surfwhisper Ring
 game.action.forge.jindan-10.description,锻造负岳斩鲸刀。,Forge Peakbearer Whaling Saber.
@@ -3769,22 +3770,10 @@ game.action.forge.jindan-12.description,锻造负岳覆额盔。,Forge Peakbeare
 game.action.forge.jindan-12.name,负岳覆额盔,Peakbearer Helm
 game.action.forge.jindan-13.description,锻造负岳镇海盾。,Forge Peakbearer Sea Shield.
 game.action.forge.jindan-13.name,负岳镇海盾,Peakbearer Sea Shield
-game.action.forge.jindan-14.description,锻造逆鳞环首刀。,Forge Backscale Ring Saber.
-game.action.forge.jindan-14.name,逆鳞环首刀,Backscale Ring Saber
-game.action.forge.jindan-15.description,锻造逆鳞镜铠。,Forge Backscale Mirror Mail.
-game.action.forge.jindan-15.name,逆鳞镜铠,Backscale Mirror Mail
-game.action.forge.jindan-16.description,锻造逆鳞护胫。,Forge Backscale Greaves.
-game.action.forge.jindan-16.name,逆鳞护胫,Backscale Greaves
-game.action.forge.jindan-17.description,锻造逆鳞棘盾。,Forge Backscale Thorn Shield.
-game.action.forge.jindan-17.name,逆鳞棘盾,Backscale Thorn Shield
-game.action.forge.jindan-18.description,锻造沉星照海杖。,Forge Sunken Star Staff.
-game.action.forge.jindan-18.name,沉星照海杖,Sunken Star Staff
-game.action.forge.jindan-19.description,锻造沉星墨羽袍。,Forge Sunken Star Feather Robe.
-game.action.forge.jindan-19.name,沉星墨羽袍,Sunken Star Feather Robe
-game.action.forge.jindan-20.description,锻造沉星月冠。,Forge Sunken Star Moon Crown.
-game.action.forge.jindan-20.name,沉星月冠,Sunken Star Moon Crown
-game.action.forge.jindan-21.description,锻造沉星海珠。,Forge Sunken Star Pearl.
-game.action.forge.jindan-21.name,沉星海珠,Sunken Star Pearl
+game.action.forge.jindan-16.description,锻造负岳逆鳞胫。,Forge Peakbearer Backscale Greaves.
+game.action.forge.jindan-16.name,负岳逆鳞胫,Peakbearer Backscale Greaves
+game.action.forge.jindan-21.description,锻造断潮沉星珠。,Forge Tidebreaker Star Pearl.
+game.action.forge.jindan-21.name,断潮沉星珠,Tidebreaker Star Pearl
 game.action.forge.jindan-22.description,锻造回潮引雷杖。,Forge Rising Tide Thunderstaff.
 game.action.forge.jindan-22.name,回潮引雷杖,Rising Tide Thunderstaff
 game.action.forge.jindan-23.description,锻造回潮云纹袍。,Forge Rising Tide Cloud Robe.
@@ -3793,32 +3782,20 @@ game.action.forge.jindan-24.description,锻造回潮水云裳。,Forge Rising Ti
 game.action.forge.jindan-24.name,回潮水云裳,Rising Tide Skirt
 game.action.forge.jindan-25.description,锻造回潮雷珠。,Forge Rising Tide Thunder Pearl.
 game.action.forge.jindan-25.name,回潮雷珠,Rising Tide Thunder Pearl
-game.action.forge.jindan-26.description,锻造照夜凝神佩。,Forge Nightwatch Pendant.
-game.action.forge.jindan-26.name,照夜凝神佩,Nightwatch Pendant
 game.action.forge.jindan-27.description,锻造鲸歌冰弦琴。,Forge Whalesong Frost Zither.
 game.action.forge.jindan-27.name,鲸歌冰弦琴,Whalesong Frost Zither
 game.action.forge.jindan-28.description,锻造鲸歌素纱衣。,Forge Whalesong Gauze Robe.
 game.action.forge.jindan-28.name,鲸歌素纱衣,Whalesong Gauze Robe
 game.action.forge.jindan-29.description,锻造鲸歌泪玉。,Forge Whalesong Tear Jade.
 game.action.forge.jindan-29.name,鲸歌泪玉,Whalesong Tear Jade
-game.action.forge.jindan-30.description,锻造引灯七弦琴。,Forge Lamplighter Zither.
-game.action.forge.jindan-30.name,引灯七弦琴,Lamplighter Zither
-game.action.forge.jindan-31.description,锻造引灯长袖衣。,Forge Lamplighter Robe.
-game.action.forge.jindan-31.name,引灯长袖衣,Lamplighter Robe
-game.action.forge.jindan-32.description,锻造引灯琉璃盏。,Forge Lamplighter Glass Cup.
-game.action.forge.jindan-32.name,引灯琉璃盏,Lamplighter Glass Cup
-game.action.forge.jindan-33.description,锻造赤篆点睛笔。,Forge Vermilion Seal Brush.
-game.action.forge.jindan-33.name,赤篆点睛笔,Vermilion Seal Brush
-game.action.forge.jindan-34.description,锻造赤篆百符衣。,Forge Vermilion Seal Robe.
-game.action.forge.jindan-34.name,赤篆百符衣,Vermilion Seal Robe
-game.action.forge.jindan-35.description,锻造赤篆朱砂囊。,Forge Vermilion Seal Pouch.
-game.action.forge.jindan-35.name,赤篆朱砂囊,Vermilion Seal Pouch
-game.action.forge.jindan-36.description,锻造封海定星盘。,Forge Sea Seal Astrolabe.
-game.action.forge.jindan-36.name,封海定星盘,Sea Seal Astrolabe
-game.action.forge.jindan-37.description,锻造封海八门袍。,Forge Sea Seal Gate Robe.
-game.action.forge.jindan-37.name,封海八门袍,Sea Seal Gate Robe
-game.action.forge.jindan-38.description,锻造封海阵玉。,Forge Sea Seal Jade.
-game.action.forge.jindan-38.name,封海阵玉,Sea Seal Jade
+game.action.forge.jindan-32.description,锻造鲸歌引灯盏。,Forge Whalesong Lamp.
+game.action.forge.jindan-32.name,鲸歌引灯盏,Whalesong Lamp
+game.action.forge.jindan-33.description,锻造天机点睛笔。,Forge Celestial Script Brush.
+game.action.forge.jindan-33.name,天机点睛笔,Celestial Script Brush
+game.action.forge.jindan-34.description,锻造天机百符衣。,Forge Celestial Sigil Robe.
+game.action.forge.jindan-34.name,天机百符衣,Celestial Sigil Robe
+game.action.forge.jindan-38.description,锻造天机阵玉。,Forge Celestial Formation Jade.
+game.action.forge.jindan-38.name,天机阵玉,Celestial Formation Jade
 game.action.forge.jindan-39.description,锻造鲸脊镇海盾。,Forge Whalebone Sea Shield.
 game.action.forge.jindan-39.name,鲸脊镇海盾,Whalebone Sea Shield
 game.action.forge.jindan-40.description,锻造鲛泪同心佩。,Forge Siren Tear Pendant.
@@ -4411,8 +4388,8 @@ game.item.equipment.jindan-06.description,袍上金线绷紧时，正是重剑�
 game.item.equipment.jindan-06.label,断潮战袍,Tidebreaker Mantle
 game.item.equipment.jindan-07.description,金冠压住乱发，双目只看潮头最薄处。,"With unruly hair pinned back, the eye finds the weakest point in the crest."
 game.item.equipment.jindan-07.label,断潮金冠,Tidebreaker Crown
-game.item.equipment.jindan-08.description,束带内缝沉玉，踏定礁石再发千钧之力。,Weighted jade sewn into the straps anchors the wearer for a crushing blow.
-game.item.equipment.jindan-08.label,断潮缚腿,Tidebreaker Leg Wraps
+game.item.equipment.jindan-08.description,缚带藏符，胫甲刻阵，足下每一步皆能成局。,Talismans line the bindings and formation marks cover the greaves. Each step sets a new pattern.
+game.item.equipment.jindan-08.label,天机符胫,Celestial Sigil Greaves
 game.item.equipment.jindan-09.description,贴耳细听，戒中潮声与心跳渐合一拍。,Hold it to your ear and the waves within fall in step with your heart.
 game.item.equipment.jindan-09.label,听涛戒,Surfwhisper Ring
 game.item.equipment.jindan-10.description,刀背刻有鲸群负山北去的长卷。,Whales carrying mountains northward are etched along its spine.
@@ -4423,22 +4400,10 @@ game.item.equipment.jindan-12.description,宽大的覆额只留一线视野，�
 game.item.equipment.jindan-12.label,负岳覆额盔,Peakbearer Helm
 game.item.equipment.jindan-13.description,盾面潮纹回旋，迎头巨浪到此也要分流。,Spiraling tide marks part even the mightiest breaker.
 game.item.equipment.jindan-13.label,负岳镇海盾,Peakbearer Sea Shield
-game.item.equipment.jindan-14.description,刀环嵌逆鳞，格开敌刃时鳞锋随势回挑。,A reversed scale in the pommel ring hooks back at every parried blade.
-game.item.equipment.jindan-14.label,逆鳞环首刀,Backscale Ring Saber
-game.item.equipment.jindan-15.description,镜铠乍看光洁如水，触之才知片片逆生。,"Smooth as still water to the eye, sharp against the grain to the touch."
-game.item.equipment.jindan-15.label,逆鳞镜铠,Backscale Mirror Mail
 game.item.equipment.jindan-16.description,胫甲棱锋向外，贴身而战也难讨得便宜。,Outward ridges make close combat a painful proposition.
-game.item.equipment.jindan-16.label,逆鳞护胫,Backscale Greaves
-game.item.equipment.jindan-17.description,盾缘密布倒刺，来者用力越猛，收手越难。,"The harder the blow, the deeper its barbed rim bites."
-game.item.equipment.jindan-17.label,逆鳞棘盾,Backscale Thorn Shield
-game.item.equipment.jindan-18.description,杖首一粒寒星，照见倒悬千丈的海底。,A cold star at its tip illuminates the floor of the hanging sea.
-game.item.equipment.jindan-18.label,沉星照海杖,Sunken Star Staff
-game.item.equipment.jindan-19.description,墨羽层叠，袍角轻扬便有星光透出。,Starlight slips through layers of ink-black feathers at the slightest movement.
-game.item.equipment.jindan-19.label,沉星墨羽袍,Sunken Star Feather Robe
-game.item.equipment.jindan-20.description,冠中玉轮随月相盈亏，月暗时星辉最盛。,"The jade moon waxes and wanes, revealing the brightest stars on dark nights."
-game.item.equipment.jindan-20.label,沉星月冠,Sunken Star Moon Crown
+game.item.equipment.jindan-16.label,负岳逆鳞胫,Peakbearer Backscale Greaves
 game.item.equipment.jindan-21.description,海珠沉入水底，满天星辰也随之下坠。,"As the pearl sinks, the entire night sky follows."
-game.item.equipment.jindan-21.label,沉星海珠,Sunken Star Pearl
+game.item.equipment.jindan-21.label,断潮沉星珠,Tidebreaker Star Pearl
 game.item.equipment.jindan-22.description,杖中雷声未散，潮水已把下一道雷送来。,The tide brings another bolt before the last rumble fades.
 game.item.equipment.jindan-22.label,回潮引雷杖,Rising Tide Thunderstaff
 game.item.equipment.jindan-23.description,流云绕袖，散去的灵气循着纹路流回掌心。,Cloud patterns along the sleeves guide scattered qi back to the palm.
@@ -4447,32 +4412,20 @@ game.item.equipment.jindan-24.description,裙裾随水舒卷，转身便又聚�
 game.item.equipment.jindan-24.label,回潮水云裳,Rising Tide Skirt
 game.item.equipment.jindan-25.description,潮水漫过珠心时，细小电光往复不息。,Lightning flickers through the heart of the pearl with each passing tide.
 game.item.equipment.jindan-25.label,回潮雷珠,Rising Tide Thunder Pearl
-game.item.equipment.jindan-26.description,夜航人凭此佩辨明群星，不惧浓雾迷心。,Sailors use this pendant to read the stars through the thickest fog.
-game.item.equipment.jindan-26.label,照夜凝神佩,Nightwatch Pendant
 game.item.equipment.jindan-27.description,冰弦轻颤，远海传来长鲸温厚的和声。,A tremor of the icy strings draws a warm reply from distant whales.
 game.item.equipment.jindan-27.label,鲸歌冰弦琴,Whalesong Frost Zither
 game.item.equipment.jindan-28.description,素纱浸透海雾，披在伤处却如春日般温暖。,"Soaked in sea mist, the gauze feels like spring sunlight on a wound."
 game.item.equipment.jindan-28.label,鲸歌素纱衣,Whalesong Gauze Robe
 game.item.equipment.jindan-29.description,玉中悬着一滴鲸泪，捂暖后有低歌入耳。,Warm the suspended whale tear in your hands to hear its low song.
 game.item.equipment.jindan-29.label,鲸歌泪玉,Whalesong Tear Jade
-game.item.equipment.jindan-30.description,七弦应七灯，一音落下，下一盏灯已明。,"Seven strings for seven lamps. As one note fades, another lamp stirs."
-game.item.equipment.jindan-30.label,引灯七弦琴,Lamplighter Zither
-game.item.equipment.jindan-31.description,长袖拂过灯火，余光随指尖牵入下一道法诀。,"Long sleeves brush a flame, drawing its afterglow into the next spell."
-game.item.equipment.jindan-31.label,引灯长袖衣,Lamplighter Robe
 game.item.equipment.jindan-32.description,琉璃盏中一星灯火，映得满船人面生辉。,One spark in the glass lights every face aboard the ship.
-game.item.equipment.jindan-32.label,引灯琉璃盏,Lamplighter Glass Cup
+game.item.equipment.jindan-32.label,鲸歌引灯盏,Whalesong Lamp
 game.item.equipment.jindan-33.description,笔尖一点朱红，纸上游龙便睁开双眼。,One dot of red opens the eyes of the dragon on the page.
-game.item.equipment.jindan-33.label,赤篆点睛笔,Vermilion Seal Brush
+game.item.equipment.jindan-33.label,天机点睛笔,Celestial Script Brush
 game.item.equipment.jindan-34.description,内衬缀满小符，抬袖便能取到所需那张。,"A hundred talismans line the sleeves, each within easy reach."
-game.item.equipment.jindan-34.label,赤篆百符衣,Vermilion Seal Robe
-game.item.equipment.jindan-35.description,囊口只容一指，探入时总能沾得正好一笔朱砂。,Its narrow opening measures out just enough cinnabar for one stroke.
-game.item.equipment.jindan-35.label,赤篆朱砂囊,Vermilion Seal Pouch
-game.item.equipment.jindan-36.description,盘上星位不移，任谁也挪不走阵中一滴海水。,"While its stars hold their positions, not a drop within the formation can move."
-game.item.equipment.jindan-36.label,封海定星盘,Sea Seal Astrolabe
-game.item.equipment.jindan-37.description,八门环身，衣襟一合，阵门尽闭。,Eight gates circle the wearer and close as the lapels meet.
-game.item.equipment.jindan-37.label,封海八门袍,Sea Seal Gate Robe
+game.item.equipment.jindan-34.label,天机百符衣,Celestial Sigil Robe
 game.item.equipment.jindan-38.description,方玉四角各藏两门，在掌中一转便换了阵势。,Each corner hides two gates. A turn of the wrist changes the formation.
-game.item.equipment.jindan-38.label,封海阵玉,Sea Seal Jade
+game.item.equipment.jindan-38.label,天机阵玉,Celestial Formation Jade
 game.item.equipment.jindan-39.description,鲸骨玉作脊，浪涛撞上盾面便循原路反卷。,A spine of whalebone jade turns each wave back upon itself.
 game.item.equipment.jindan-39.label,鲸脊镇海盾,Whalebone Sea Shield
 game.item.equipment.jindan-40.description,两行细纹在鲛泪珠心相合，隔海也能听见彼此心跳。,"Two veins meet inside the pearl, carrying a heartbeat across the sea."
@@ -7209,6 +7162,9 @@ insight.root.strength.desc,"力可拔山，势能断岳。
 Each point grants +1% +1 Physical ATK, +1% +1 Crit, +1% +1 Break."
 insight.root.strength.name,力道,Strength
 insight.root.strength.pinyin,lì dào,lì dào
+insight.statOrder.hint,拖放或依次点击两项交换，全身装备共用。,Drag and drop or select two stats to swap them. This order applies to all equipped gear.
+insight.statOrder.save,保存排序,Save Order
+insight.statOrder.title,装备属性排序,Equipment Stat Order
 insight.subTab.base,基础,Base
 insight.subTab.jindan,金丹,Golden Core
 insight.subTab.linggen,灵根,Spirit Root

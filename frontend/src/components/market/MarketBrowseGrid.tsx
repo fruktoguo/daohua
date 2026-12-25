@@ -344,6 +344,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
   const manualDiscipline = useMarketStore(state => state.manualDiscipline)
   const manualCategory = useMarketStore(state => state.manualCategory)
   const manualForm = useMarketStore(state => state.manualForm)
+  const equipmentStatOrder = useGameStore(state => state.equipmentStatOrder)
   const equipmentKind = useMarketStore(state => state.equipmentKind)
   const equipmentSlot = useMarketStore(state => state.equipmentSlot)
   const consumableKind = useMarketStore(state => state.consumableKind)
@@ -539,7 +540,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
         if (!matchesMaterialRarity(item, materialRarity)) return false
         break
       case 'equipment':
-        if (!matchesEquipment(item, equipmentKind, equipmentSlot)) return false
+        if (!matchesEquipment(item, equipmentKind, equipmentSlot, equipmentStatOrder)) return false
         break
       case 'consumable':
         if (!matchesConsumable(item, consumableKind)) return false
@@ -569,6 +570,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
     gradeFilter,
     materialRarity,
     equipmentKind,
+    equipmentStatOrder,
     equipmentSlot,
     consumableKind,
     manualDiscipline,

@@ -194,7 +194,7 @@ test('讨伐行动不受境界等级门禁锁定，level 仅作推荐强度参�
   assert.equal(isActionUnlocked(reversePill, 18, 18, 0), true)
 })
 
-test('EQUIPMENT_BASE_SELL_PRICES 100% 覆盖全仓 193 件装备且与后端双倍原材料公式严格一致', () => {
+test('EQUIPMENT_BASE_SELL_PRICES 100% 覆盖全仓 181 件装备且与后端双倍原材料公式严格一致', () => {
   const root = process.cwd()
   const loadDir = rel => {
     const dir = path.resolve(root, rel)
@@ -237,7 +237,8 @@ test('EQUIPMENT_BASE_SELL_PRICES 100% 覆盖全仓 193 件装备且与后端双�
     return unitCost
   }
 
-  assert.equal(equipments.length, 193)
+  assert.equal(equipments.length, 181)
+  assert.equal(Object.keys(EQUIPMENT_BASE_SELL_PRICES).length, equipments.length)
   for (const eq of equipments) {
     const expectedBase = computeCost(eq.id) * 2
     assert.equal(

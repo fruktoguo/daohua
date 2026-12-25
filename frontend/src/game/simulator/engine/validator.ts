@@ -1,3 +1,4 @@
+import { isEquipmentStatOrder } from '../../equipmentStatOrder.ts';
 import type { GameDataCatalog } from './catalog.ts';
 import {
   CASTING_ABILITY_CONDITION,
@@ -648,6 +649,9 @@ export function validateMember(
     throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员缺必需段。`);
   }
 
+  if (profile.equipmentStatOrder !== undefined && !isEquipmentStatOrder(profile.equipmentStatOrder)) {
+    throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员装备属性排序无效。`);
+  }
   // Equipment
   const eqSlots = new Set<string>();
   for (const slot of profile.equipment) {
@@ -667,6 +671,9 @@ export function validateMember(
       throw new SimulatorValidationError(
         `预演档案第 ${memberIndex + 1} 名成员装备了不存在的装备：${slot.itemId}。`,
       );
+    }
+    if ((def.rankedFlatStats || def.rankedBaseStatRatios) && profile.realmLevel < Number(def.level)) {
+      throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员未达到装备所需境界。`);
     }
     const slotId = String(def.slot ?? '');
     if (

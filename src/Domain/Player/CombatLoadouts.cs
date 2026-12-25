@@ -32,6 +32,8 @@ public static class CombatLoadouts
         }
         action.FrozenLoadout = normal with
         {
+            FrozenStatOrder = player.Progression.RealmLevel >= PlayerLoadoutState.EquipmentStatOrderUnlockLevel
+                ? player.Loadout.EquipmentStatOrder : null,
             BossPreset = boss,
             DuelPreset = duel,
             CombatClocks = clocks?.ToArray()
@@ -53,20 +55,25 @@ public static class CombatLoadouts
         // 多数帧没有手动编辑，也没有切换；嵌套资源推进沿用外层装配。
         if (frozen is null) return null;
         var action = player.Actions.Count > 0 ? player.Actions[0] : null;
-        var matches = Matches(player, frozen);
+        // 普通、妖王和斗法共用开场时的顺位，编辑态只供下一场使用。
+        var order = action?.FrozenLoadout?.FrozenStatOrder;
+        var matches = (order is null || player.Loadout.MatchesStatOrder(order)) && Matches(player, frozen);
         // 仅进入有效配装时刷新，退出作用域恢复的编辑态不是本场装备。
         if (matches) QiwuRules.RefreshActiveEffects(player, data);
         if (matches && action?.FrozenLoadout?.CombatClocks is null) return null;
         // 进入子作用域前先保存外层尚未提交的扣时，否则反向切回时会从旧值重放。
         player.Settings.CombatClockScope?.Save();
         var clocks = action?.FrozenLoadout?.CombatClocks;
-        var original = matches ? null : PlayerLoadoutPresets.Capture(player, data);
+        var original = matches ? null : PlayerLoadoutPresets.Capture(player, data) with
+        {
+            FrozenStatOrder = order is null ? null : player.Loadout.EquipmentStatOrder
+        };
         var previous = matches ? null : player.Settings.AutoUseSlots.ToArray();
         try
         {
             if (!matches)
             {
-                Install(player, frozen, data);
+                Install(player, order is null ? frozen : frozen with { FrozenStatOrder = order }, data);
                 QiwuRules.RefreshActiveEffects(player, data);
             }
             if (clocks is not null) ApplyClocks(player, clocks);
@@ -158,6 +165,7 @@ public static class CombatLoadouts
             traits.AddRange(config.TraitIds);
             player.MarkDirty(PlayerSectionKind.Progression);
         }
+        if (config.FrozenStatOrder is { } order) player.Loadout.SetEquipmentStatOrder(order);
         PlayerLoadoutPresets.Apply(player, new(config, []), data, temporary: true);
         // 预设缺键表示跟随，而战斗快照缺键表示当时无条件，不能漏入后来编辑的触发条件。
         void Replace(VersionedDictionary<string, JsonElement[]> current, IReadOnlyDictionary<string, JsonElement[]>? desired)

@@ -124,7 +124,8 @@ public sealed record SimulatorProfileDto(
     FabaoDto Fabao,
     int GenjiPoints = 0,
     string? JindanActivePathId = null,
-    IReadOnlyDictionary<string, int>? JindanPathGrades = null);
+    IReadOnlyDictionary<string, int>? JindanPathGrades = null,
+    IReadOnlyList<string>? EquipmentStatOrder = null);
 
 /// <summary>单座节点建筑快照。</summary>
 public sealed record SimulatorNodeBuildingDto(

@@ -160,8 +160,12 @@ public sealed record PlayerLoadoutDocument(
     double JindanThreshold = 50,
     double FabaoThreshold = 60,
     bool FabaoEnabled = true,
-    int FabaoEnhancementLevel = 0)
+    int FabaoEnhancementLevel = 0,
+    string[]? EquipmentStatOrder = null)
 {
+    /// <summary>角色全局顺位，不放入可切换的配装预设。</summary>
+    public string[] EquipmentStatOrder { get; init; } = EquipmentStatOrder ?? PlayerLoadoutState.CreateDefaultStatOrder();
+
     /// <summary>离线名片、竞技场等直接读取装配文档，不经过聚合恢复；槽位缓存须与当前经验表对齐。</summary>
     internal PlayerLoadoutDocument WithCurrentAbilityLevels()
     {
@@ -184,6 +188,8 @@ public sealed record PlayerLoadoutDocument(
 /// <summary>装配分段运行时状态（六维根骨、功法槽位、装备与技能经验）。</summary>
 public sealed partial class PlayerLoadoutState
 {
+    internal static string[] CreateDefaultStatOrder() => [.. DefaultOrder];
+
     // 同一分片内两条行动同时结算到同一成长源，不在窗口结束后猜测差量。
     private PlayerLoadoutState? _growthOwner;
     internal PlayerLoadoutState? YuanshenGrowthPeer { get; set; }
@@ -321,7 +327,7 @@ public sealed partial class PlayerLoadoutState
             _cachedTechniqueExperiences,
             _cachedAbilityTriggers,
             _cachedConsumableTriggers,
-            _cachedPresets, FabaoItemId, JindanThreshold, FabaoThreshold, FabaoEnabled, FabaoEnhancementLevel);
+            _cachedPresets, FabaoItemId, JindanThreshold, FabaoThreshold, FabaoEnabled, FabaoEnhancementLevel, EquipmentStatOrder);
         _exportedDocument = document;
         _exportedRevision = ExportRevision;
         return document;
@@ -350,6 +356,7 @@ public sealed partial class PlayerLoadoutState
             || (document.ConsumableTriggers?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null
                 || pair.Value.Any(trigger => trigger.ValueKind != JsonValueKind.Object)) ?? false))
             throw new DomainException(DomainErrorCode.InvalidArgument, "装配快照无效。");
+        SetEquipmentStatOrder(document.EquipmentStatOrder);
         SetFabao(document.FabaoItemId, document.JindanThreshold, document.FabaoThreshold, document.FabaoEnabled, document.FabaoEnhancementLevel);
         CoreAttributes = core;
         AbilitySlots.Clear();
