@@ -4771,8 +4771,8 @@
   },
   {
     "id": "forge.jindan-22",
-    "name": "回潮引雷杖",
-    "description": "锻造回潮引雷杖。",
+    "name": "回风引雷杖",
+    "description": "锻造回风引雷杖。",
     "type": "alchemy",
     "technique": "forging",
     "level": 42,
@@ -4800,8 +4800,8 @@
   },
   {
     "id": "forge.jindan-23",
-    "name": "回潮云纹袍",
-    "description": "锻造回潮云纹袍。",
+    "name": "回风云纹袍",
+    "description": "锻造回风云纹袍。",
     "type": "alchemy",
     "technique": "forging",
     "level": 42,
@@ -4829,8 +4829,8 @@
   },
   {
     "id": "forge.jindan-24",
-    "name": "回潮水云裳",
-    "description": "锻造回潮水云裳。",
+    "name": "回风水云裳",
+    "description": "锻造回风水云裳。",
     "type": "alchemy",
     "technique": "forging",
     "level": 42,
@@ -4857,8 +4857,8 @@
   },
   {
     "id": "forge.jindan-25",
-    "name": "回潮雷珠",
-    "description": "锻造回潮雷珠。",
+    "name": "回风雷珠",
+    "description": "锻造回风雷珠。",
     "type": "alchemy",
     "technique": "forging",
     "level": 42,

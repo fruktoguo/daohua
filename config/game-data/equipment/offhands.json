@@ -414,8 +414,8 @@
   },
   {
     "id": "equipment.jindan-25",
-    "name": "回潮雷珠",
-    "description": "潮水漫过珠心时，细小电光往复不息。",
+    "name": "回风雷珠",
+    "description": "风绕珠心，细小电光往复不息。",
     "slot": "off-hand",
     "tier": 4,
     "quality": 4,

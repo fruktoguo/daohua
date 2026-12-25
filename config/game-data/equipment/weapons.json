@@ -544,8 +544,8 @@
   },
   {
     "id": "equipment.jindan-22",
-    "name": "回潮引雷杖",
-    "description": "杖中雷声未散，潮水已把下一道雷送来。",
+    "name": "回风引雷杖",
+    "description": "杖中雷声未散，回风已将下一道雷送来。",
     "slot": "weapon",
     "tier": 4,
     "quality": 4,

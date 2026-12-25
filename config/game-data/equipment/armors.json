@@ -1140,7 +1140,7 @@
   },
   {
     "id": "equipment.jindan-23",
-    "name": "回潮云纹袍",
+    "name": "回风云纹袍",
     "description": "流云绕袖，散去的灵气循着纹路流回掌心。",
     "slot": "armor",
     "tier": 4,
@@ -1159,7 +1159,7 @@
   },
   {
     "id": "equipment.jindan-24",
-    "name": "回潮水云裳",
+    "name": "回风水云裳",
     "description": "裙裾随水舒卷，转身便又聚起一层薄云。",
     "slot": "legs",
     "tier": 4,

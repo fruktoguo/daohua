@@ -3774,14 +3774,14 @@ game.action.forge.jindan-16.description,锻造负岳逆鳞胫。,Forge Peakbeare
 game.action.forge.jindan-16.name,负岳逆鳞胫,Peakbearer Backscale Greaves
 game.action.forge.jindan-21.description,锻造断潮沉星珠。,Forge Tidebreaker Star Pearl.
 game.action.forge.jindan-21.name,断潮沉星珠,Tidebreaker Star Pearl
-game.action.forge.jindan-22.description,锻造回潮引雷杖。,Forge Rising Tide Thunderstaff.
-game.action.forge.jindan-22.name,回潮引雷杖,Rising Tide Thunderstaff
-game.action.forge.jindan-23.description,锻造回潮云纹袍。,Forge Rising Tide Cloud Robe.
-game.action.forge.jindan-23.name,回潮云纹袍,Rising Tide Cloud Robe
-game.action.forge.jindan-24.description,锻造回潮水云裳。,Forge Rising Tide Skirt.
-game.action.forge.jindan-24.name,回潮水云裳,Rising Tide Skirt
-game.action.forge.jindan-25.description,锻造回潮雷珠。,Forge Rising Tide Thunder Pearl.
-game.action.forge.jindan-25.name,回潮雷珠,Rising Tide Thunder Pearl
+game.action.forge.jindan-22.description,锻造回风引雷杖。,Forge Returning Wind Thunderstaff.
+game.action.forge.jindan-22.name,回风引雷杖,Returning Wind Thunderstaff
+game.action.forge.jindan-23.description,锻造回风云纹袍。,Forge Returning Wind Cloud Robe.
+game.action.forge.jindan-23.name,回风云纹袍,Returning Wind Cloud Robe
+game.action.forge.jindan-24.description,锻造回风水云裳。,Forge Returning Wind Skirt.
+game.action.forge.jindan-24.name,回风水云裳,Returning Wind Skirt
+game.action.forge.jindan-25.description,锻造回风雷珠。,Forge Returning Wind Thunder Pearl.
+game.action.forge.jindan-25.name,回风雷珠,Returning Wind Thunder Pearl
 game.action.forge.jindan-27.description,锻造鲸歌冰弦琴。,Forge Whalesong Frost Zither.
 game.action.forge.jindan-27.name,鲸歌冰弦琴,Whalesong Frost Zither
 game.action.forge.jindan-28.description,锻造鲸歌素纱衣。,Forge Whalesong Gauze Robe.
@@ -4404,14 +4404,14 @@ game.item.equipment.jindan-16.description,胫甲棱锋向外，贴身而战也�
 game.item.equipment.jindan-16.label,负岳逆鳞胫,Peakbearer Backscale Greaves
 game.item.equipment.jindan-21.description,海珠沉入水底，满天星辰也随之下坠。,"As the pearl sinks, the entire night sky follows."
 game.item.equipment.jindan-21.label,断潮沉星珠,Tidebreaker Star Pearl
-game.item.equipment.jindan-22.description,杖中雷声未散，潮水已把下一道雷送来。,The tide brings another bolt before the last rumble fades.
-game.item.equipment.jindan-22.label,回潮引雷杖,Rising Tide Thunderstaff
+game.item.equipment.jindan-22.description,杖中雷声未散，回风已将下一道雷送来。,The returning wind brings another bolt before the last rumble fades.
+game.item.equipment.jindan-22.label,回风引雷杖,Returning Wind Thunderstaff
 game.item.equipment.jindan-23.description,流云绕袖，散去的灵气循着纹路流回掌心。,Cloud patterns along the sleeves guide scattered qi back to the palm.
-game.item.equipment.jindan-23.label,回潮云纹袍,Rising Tide Cloud Robe
+game.item.equipment.jindan-23.label,回风云纹袍,Returning Wind Cloud Robe
 game.item.equipment.jindan-24.description,裙裾随水舒卷，转身便又聚起一层薄云。,The hem flows like water and gathers clouds at every turn.
-game.item.equipment.jindan-24.label,回潮水云裳,Rising Tide Skirt
-game.item.equipment.jindan-25.description,潮水漫过珠心时，细小电光往复不息。,Lightning flickers through the heart of the pearl with each passing tide.
-game.item.equipment.jindan-25.label,回潮雷珠,Rising Tide Thunder Pearl
+game.item.equipment.jindan-24.label,回风水云裳,Returning Wind Skirt
+game.item.equipment.jindan-25.description,风绕珠心，细小电光往复不息。,Lightning flickers as wind circles the heart of the pearl.
+game.item.equipment.jindan-25.label,回风雷珠,Returning Wind Thunder Pearl
 game.item.equipment.jindan-27.description,冰弦轻颤，远海传来长鲸温厚的和声。,A tremor of the icy strings draws a warm reply from distant whales.
 game.item.equipment.jindan-27.label,鲸歌冰弦琴,Whalesong Frost Zither
 game.item.equipment.jindan-28.description,素纱浸透海雾，披在伤处却如春日般温暖。,"Soaked in sea mist, the gauze feels like spring sunlight on a wound."
