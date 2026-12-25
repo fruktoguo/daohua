@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useT } from '../i18n'
 import { FloatingPopover, type FloatingPlacement } from './FloatingPopover'
 import { Icon } from './Icon'
@@ -61,6 +61,10 @@ interface CandidatePickerProps {
   allowEmpty?: boolean
   /** 候选数超过该阈值才显示搜索框（默认 12） */
   searchThreshold?: number
+  /** 自带筛选栏时由调用方过滤 options，不再叠加内置搜索。 */
+  filters?: ReactNode
+  /** 仅主动筛选时回到首行，库存更新不改变滚动位置。 */
+  filterKey?: string
   /** 浮层优选方向（默认 'top'：候选框浮于槽位上方，空间不足自动翻转） */
   placement?: FloatingPlacement
   /** 待选列表顶部伴随的触发条件大按钮配置 */
@@ -85,18 +89,24 @@ export function CandidatePicker({
   onSelect,
   allowEmpty = true,
   searchThreshold = DEFAULT_SEARCH_THRESHOLD,
+  filters,
+  filterKey,
   placement = 'top',
   conditionAction,
 }: CandidatePickerProps): React.JSX.Element | null {
   const t = useT()
   const [query, setQuery] = useState('')
+  const gridRef = useRef<HTMLDivElement>(null)
   const normalizedQuery = query.trim().toLocaleLowerCase('zh-CN')
+  useLayoutEffect(() => {
+    if (gridRef.current) gridRef.current.scrollTop = 0
+  }, [filterKey, normalizedQuery])
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const handleOpenChange = useCallback((next: boolean) => {
     if (!next) onCloseRef.current()
   }, [])
-  const searchable = options.length > searchThreshold
+  const searchable = !filters && options.length > searchThreshold
 
   useEffect(() => {
     if (open) setQuery('')
@@ -123,12 +133,13 @@ export function CandidatePicker({
   return (
     <FloatingPopover
       anchorEl={anchor}
-      className="candidate-picker-card"
+      className={filters ? 'candidate-picker-card item-picker-panel' : 'candidate-picker-card'}
       closeOnEsc
       content={(
         <div className="candidate-picker">
           <header className="candidate-picker-header">
             <div className="candidate-picker-header-main">
+              {filters && <Icon name="inventory" size={16} />}
               <span className="candidate-picker-title">{title}</span>
               {searchable && (
                 <input
@@ -159,8 +170,15 @@ export function CandidatePicker({
                 <span className="candidate-picker-condition-label">{conditionAction.label}</span>
               </button>
             )}
+            {filters && <button type="button" className="item-picker-close" aria-label={t('common.close')} onClick={onClose}>
+              <Icon name="close" size={16} />
+            </button>}
           </header>
-          <div aria-label={titleText} className="candidate-picker-grid" role="listbox">
+          {filters}
+          <div ref={gridRef} aria-label={titleText} className="candidate-picker-grid" role="listbox">
+            {filters && !visibleOptions.length && !allowEmpty && (
+              <p className="item-grid-picker-empty">{t('market.picker.noAvailableMatch')}</p>
+            )}
             {allowEmpty && (
               <button
                 aria-selected={value === null}
@@ -193,7 +211,7 @@ export function CandidatePicker({
               return <Fragment key={option.key}>{node}</Fragment>
             })}
           </div>
-          {visibleOptions.length === 0 && (
+          {!filters && visibleOptions.length === 0 && (
             <p className="item-grid-picker-empty">{t('market.picker.noAvailableMatch')}</p>
           )}
         </div>

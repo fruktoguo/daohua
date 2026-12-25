@@ -191,7 +191,7 @@
 
 - **适用场景**：
   - **通用待选列表**（贴靠目标槽位的浮层候选网格，取代全屏模态挑选：入参 = 设置目标锚点 `anchor` + 所有列表 `options`，`auto-fill` 自动判列，首格可带「空选/移除」，候选数超 `searchThreshold`（默认 12）才出现搜索框，选中/点外/ESC 即关闭，正在设置的槽位以 `is-picking` 高亮描边） -> `CandidatePicker`
-  - **物品待选列表**（`ItemPickerEntry[]` 适配为候选：品质光晕瓦片 + 悬浮详情 + 持存 0 禁用 + 名称/品类/描述搜索文本；传入 `ignoreQuantity` 时进入无限沙盒模式，隐藏库存数字与不足置灰） -> `ItemGridPicker`
+  - **物品待选列表**（`ItemPickerEntry[]` 适配为候选：品质光晕瓦片 + 悬浮详情 + 持存 0 禁用；始终提供名称、品类、品阶、强化变体和描述的多词搜索，复用 `OptionToggle` 进行品类筛选。筛选栏与结果同属一个浮层，搜索、切换品类和重置不提交选择；筛选期间不显示卸下格。样式见 [item-picker.css](../../frontend/src/styles/item-picker.css)；传入 `ignoreQuantity` 时进入无限沙盒模式，隐藏库存数字与不足置灰） -> `ItemGridPicker`
   - **资产变体复合键纪律**：`ItemPickerEntry` 携带 `variant`（形如 `"+3"`）与 `enhancementLevel`；同 itemId 的多个强化等级资产行必须经 `itemPickerEntryKey(itemId, variant)` 复合键区分（与钱包 AssetKey 合入键同构），禁止仅以 itemId 去重或作选中态判定。`onSelect(itemId, entry)` 第二参回传完整条目，装备槽穿戴等需要保留强化等级的场景一律读取 `entry.enhancementLevel`，不得默认归 0。
   - **秘法即时转化收拢**：化灵、分解、转化三个工作台全面淘汰整屏平铺背包可用物品的旧网格，与装备强化同构收拢为目标槽位 `ItemUseSlot` + 点击浮动唤起 `ItemGridPicker`，配合 `QuantitySelector` 进行批量次数选择与多变体精准匹配。
   - **功法/战技待选列表**（功法装配槽位选择；按 `slotIndex` 过滤功法 `discipline`——0 号内功位只列内功心法，术法位只列术法；`levelFor` 提供参悟等级供瓦片角标与悬浮详情） -> `AbilityGridPicker`

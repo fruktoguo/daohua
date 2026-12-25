@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react'
+import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatNumber } from '../game/format'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, type ItemMetadata } from '../game/ids'
 import { useDocumentVisible } from '../game/combatVfxStore'
@@ -7,6 +7,10 @@ import { useT, type TFunction } from '../i18n'
 import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, ItemDefinition, QueueEntry } from '../game/types'
 import { resolveSustainedDurationClock } from '../game/sustainedConsumables'
 import { CandidatePicker, type CandidateOption } from './CandidatePicker'
+import { Icon } from './Icon'
+import { OptionToggle } from './OptionToggle'
+import { filterPickerItems, pickerCategories } from '../game/itemPickerFilters'
+import '../styles/item-picker.css'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 
 /**
@@ -84,7 +88,7 @@ function getMetadata(item: ItemPickerEntry, t: TFunction): ItemMetadata {
   })
 }
 
-const EMPTY_CANDIDATE_OPTIONS: readonly CandidateOption[] = []
+type ItemOption = CandidateOption & { category: string; searchText: string }
 
 /**
  * 物品网格待选列表组件 (ItemGridPicker)
@@ -105,7 +109,7 @@ export function ItemGridPicker({
   onEditCondition,
   triggerCount,
   ignoreQuantity = false,
-}: ItemGridPickerProps): React.JSX.Element {
+}: ItemGridPickerProps): React.JSX.Element | null {
   const t = useT()
 
   const conditionAction = useMemo(() => {
@@ -119,53 +123,90 @@ export function ItemGridPicker({
       ariaLabel: t('market.picker.editConditions'),
     }
   }, [onEditCondition, triggerCount, t])
-  const options = useMemo<readonly CandidateOption[]>(() => {
-    if (!open) return EMPTY_CANDIDATE_OPTIONS
-    return items.map(item => {
-    const metadata = getMetadata(item, t)
-    const categoryLabel = resolveItemCategoryLabel(
-      resolveItemSubCategory(item.itemId, item.definition, item.equipmentDefinition, item.category), t)
-    return {
-      key: itemPickerEntryKey(item.itemId, item.variant),
-      tile: (
-        <ItemTile
-          amount={ignoreQuantity ? undefined : item.amount}
-          category={categoryLabel}
-          className="item-grid-picker-cell"
-          enhancementLevel={item.enhancementLevel}
-          itemId={item.itemId}
-          level={metadata.level}
-          name={item.name}
-          rarity={metadata.rarity}
-        />
-      ),
-      disabled: ignoreQuantity ? false : item.amount <= 0,
-      ariaLabel: ignoreQuantity
-        ? item.name
-        : t('market.browse.itemOwned', { name: item.name, count: formatNumber(item.amount) }),
-      searchText: `${item.name} ${item.category} ${categoryLabel} ${item.description}`,
-      wrapCell: cell => (
-        <ItemTooltipTarget
-          amount={ignoreQuantity ? undefined : item.amount}
-          className="item-grid-picker-tooltip"
-          definition={item.definition}
-          disableActionMenu
-          enhancementLevel={item.enhancementLevel}
-          equipmentDefinition={item.equipmentDefinition}
-          itemId={item.itemId}
-          metadata={metadata}
-          tabIndex={-1}
-        >
-          {cell}
-        </ItemTooltipTarget>
-      ),
-    }
-  })
+  const options = useMemo<ItemOption[]>(() => {
+    if (!open) return []
+    return items.map((item): ItemOption => {
+      const metadata = getMetadata(item, t)
+      const categoryLabel = resolveItemCategoryLabel(
+        resolveItemSubCategory(item.itemId, item.definition, item.equipmentDefinition, item.category), t)
+      return {
+        key: itemPickerEntryKey(item.itemId, item.variant),
+        tile: (
+          <ItemTile
+            amount={ignoreQuantity ? undefined : item.amount}
+            category={categoryLabel}
+            className="item-grid-picker-cell"
+            enhancementLevel={item.enhancementLevel}
+            itemId={item.itemId}
+            level={metadata.level}
+            name={item.name}
+            rarity={metadata.rarity}
+          />
+        ),
+        disabled: ignoreQuantity ? false : item.amount <= 0,
+        ariaLabel: ignoreQuantity
+          ? item.name
+          : t('market.browse.itemOwned', { name: item.name, count: formatNumber(item.amount) }),
+        category: categoryLabel,
+        searchText: [item.name, item.category, categoryLabel, metadata.rarityLabel, item.variant, item.description].join(' ').toLowerCase(),
+        wrapCell: cell => (
+          <ItemTooltipTarget
+            amount={ignoreQuantity ? undefined : item.amount}
+            className="item-grid-picker-tooltip"
+            definition={item.definition}
+            disableActionMenu
+            enhancementLevel={item.enhancementLevel}
+            equipmentDefinition={item.equipmentDefinition}
+            itemId={item.itemId}
+            metadata={metadata}
+            tabIndex={-1}
+          >
+            {cell}
+          </ItemTooltipTarget>
+        ),
+      }
+    })
   }, [ignoreQuantity, items, open, t])
+
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
+  useLayoutEffect(() => {
+    setQuery('')
+    setCategory('')
+  }, [anchor, open])
+  const categories = useMemo(() => pickerCategories(options, t('app.codex.filterAll')), [options, t])
+  const activeCategory = categories.some(option => option.value === category) ? category : ''
+  const visible = useMemo(() => filterPickerItems(options, activeCategory, query), [options, activeCategory, query])
+  if (!open || !anchor) return null
 
   return (
     <CandidatePicker
-      allowEmpty={allowEmpty}
+      allowEmpty={allowEmpty && !activeCategory && !query.trim()}
+      filterKey={`${activeCategory}\u001f${query}`}
+      filters={(
+        <div className="item-picker-filters" data-rows={Math.max(1, Math.ceil((options.length + Number(allowEmpty)) / 4))}
+          onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}
+          onClick={event => event.stopPropagation()}>
+          <div className="item-picker-tools">
+            <label className="item-picker-search">
+              <Icon name="search" size={15} />
+              <input type="search" autoComplete="off" value={query} placeholder={t('market.picker.searchNameCategory')}
+                aria-label={t('market.picker.searchTitleTemplate', { title })}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
+                  event.stopPropagation()
+                }}
+                onChange={event => setQuery(event.target.value)} />
+            </label>
+            <span role="status">{visible.length} / {options.length}</span>
+            <button type="button" disabled={!query && !activeCategory} onClick={() => { setQuery(''); setCategory('') }}>
+              {t('insight.traits.resetFilterBtn')}
+            </button>
+          </div>
+          {categories.length > 2 && <OptionToggle ariaLabel={t('market.browse.filter.subCategoryLabel')}
+            options={categories} value={activeCategory} onChange={setCategory} />}
+        </div>
+      )}
       anchor={anchor}
       onClose={onClose}
       onSelect={key => {
@@ -173,7 +214,7 @@ export function ItemGridPicker({
         onSelect(entry?.itemId ?? null, entry)
       }}
       open={open}
-      options={options}
+      options={visible}
       title={title}
       value={value}
       conditionAction={conditionAction}
