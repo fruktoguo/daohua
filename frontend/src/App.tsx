@@ -11,6 +11,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { PlayerCardModal } from './components/PlayerCardModal'
 import { ItemCodexModal } from './components/ItemCodexModal'
 import { AwakenResultModal } from './components/AwakenResultModal'
+import { RealmMilestoneModal } from './components/RealmMilestoneModal'
 import { HelpPromptModal } from './components/HelpPromptModal'
 import { DeviceEvictedModal } from './components/DeviceEvictedModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
@@ -4713,6 +4714,7 @@ export default function App(): React.JSX.Element {
         <PlayerCardModal />
         <ItemCodexModal />
         <AwakenResultModal />
+        <RealmMilestoneModal key={zongmenPlayerId} hidden={showIdleOverlay} />
         {changelogNoticeOpen && (
           <Suspense fallback={null}>
             <ChangelogNoticeModal

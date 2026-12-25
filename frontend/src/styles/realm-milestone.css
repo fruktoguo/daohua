@@ -1,0 +1,106 @@
+.realm-milestone header {
+  text-align: center;
+  color: var(--accent-gold);
+  font-size: 13px;
+  letter-spacing: .12em;
+}
+
+.realm-milestone h2 {
+  margin: 4px 0 0;
+  font-size: 24px;
+  letter-spacing: .04em;
+}
+
+.realm-milestone dl {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.realm-milestone dt {
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.realm-milestone dd {
+  margin: 3px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.realm-milestone .primary-btn { width: 100%; }
+
+/* 三缕丹气自外向内收束，结丹后保留静态丹纹。 */
+.realm-core {
+  position: relative;
+  height: 100px;
+  margin: -6px 0 6px;
+  background: radial-gradient(ellipse closest-side, #ffb73545, transparent);
+  overflow: hidden;
+}
+
+.realm-core::before, .realm-core::after, .realm-core i {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 50%;
+}
+
+.realm-core::before {
+  width: 78px;
+  height: 78px;
+  border: 1px solid #e4ac4b80;
+  outline: 1px dashed #e4ac4b99;
+  outline-offset: 5px;
+}
+
+.realm-core::after {
+  width: 48px;
+  height: 48px;
+  background: radial-gradient(circle at 35% 29%, #fff, #fff2ad 10%, #ffc23b 35%, #b75a0c 67%, #ffe184 83%);
+  box-shadow: inset 0 0 5px #fff6ba, 0 0 17px #ffb723b0;
+  animation: realm-condense 1.45s ease-out;
+}
+
+.realm-core i {
+  width: 112px;
+  height: 38px;
+  border: 1px solid transparent;
+  border-top-color: #ffda80;
+  border-bottom-color: #cc843e;
+  transform: rotate(var(--angle));
+  animation: realm-gather 1.2s ease-in-out;
+}
+
+.realm-core i:first-child { --angle: 0deg; }
+.realm-core i:nth-child(2) { --angle: 60deg; }
+.realm-core i:last-child { --angle: 120deg; }
+
+@keyframes realm-gather {
+  from { transform: rotate(calc(var(--angle) - 240deg)) scale(3); opacity: 0; }
+  35% { opacity: 1; }
+  75% { transform: rotate(var(--angle)) scale(.35); }
+}
+
+@keyframes realm-condense {
+  from { transform: scale(0); }
+  55% { transform: scale(.42); }
+  72% { transform: scale(1.18); filter: brightness(1.6); }
+}
+
+@media (max-height: 540px) {
+  .modal-shell.realm-milestone { max-width: 620px; padding-block: 14px; }
+  .realm-milestone header { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; padding-right: 24px; }
+  .realm-core { width: 94px; margin: -20px -10px; transform: scale(.55); }
+  .realm-milestone dl { gap: 6px; margin: 10px 0; }
+}
+
+@media (max-height: 540px) and (min-width: 560px) {
+  .realm-milestone dl > div { display: grid; grid-template-columns: 7em 1fr; gap: 10px; }
+  .realm-milestone dd { margin: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .realm-core i, .realm-core::after { animation: none; }
+}
