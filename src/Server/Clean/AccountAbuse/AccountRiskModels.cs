@@ -26,10 +26,18 @@ public sealed partial record AccountRiskPolicy(
     /// <summary>可单独开关的检测模块。</summary>
     public IReadOnlyList<AccountRiskModulePolicy> Modules { get; init; } = DefaultModules;
 
+    private static readonly List<AccountRiskModulePolicy> Extensions = BuildExtensions();
     private static readonly IReadOnlyList<AccountRiskModulePolicy> DefaultModules = BuildModules();
 
     static partial void AddModules(List<AccountRiskModulePolicy> modules);
     partial void ValidateExtensions();
+
+    private static List<AccountRiskModulePolicy> BuildExtensions()
+    {
+        List<AccountRiskModulePolicy> extensions = [];
+        AddModules(extensions);
+        return extensions;
+    }
 
     private static IReadOnlyList<AccountRiskModulePolicy> BuildModules()
     {
@@ -43,12 +51,26 @@ public sealed partial record AccountRiskPolicy(
             new("registrationVelocity", "注册频率", true, 80, 3),
             new("accountAssociation", "账号关联上限", true, 100, 2),
         ];
-        AddModules(modules);
+        modules.AddRange(Extensions);
         return modules.ToArray();
     }
 
     /// <summary>当前内测默认策略：一个安装标识注册一个账号，同一关联主体最多两个账号。</summary>
     public static AccountRiskPolicy Default { get; } = new();
+
+    /// <summary>仅在读取持久化策略时按已安装模块投影；运维提交仍严格校验完整集合。</summary>
+    internal AccountRiskPolicy ForInstalledModules()
+    {
+        if (Modules is null || Modules.Any(item => item is null || string.IsNullOrWhiteSpace(item.Id)))
+            throw new InvalidOperationException("账号检测策略模块无效。");
+        var installed = Modules.Where(item => DefaultModules.Any(m => m.Id == item.Id)).ToList();
+        // 只为首次安装的扩展提供默认值，不补缺失的通用注册保护模块。
+        if (Extensions.Count > 0 && !installed.Any(item => Extensions.Any(m => m.Id == item.Id)))
+            installed.AddRange(Extensions);
+        var policy = this with { Modules = installed };
+        policy.Validate();
+        return policy;
+    }
 
     /// <summary>校验策略边界，防止运维配置把限制误改成无效值。</summary>
     public void Validate()

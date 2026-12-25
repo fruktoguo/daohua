@@ -263,6 +263,13 @@ run_backend_pipeline() {
 
 run_frontend_pipeline() {
   ensure_frontend_deps
+  # 前端回归会直接导入编辑器的 Vite 配置，首次运行也须先安装它的依赖。
+  if [[ "${SKIP_NPM_CI:-0}" != 1 ]]; then
+    local editor_stamp="tools/config-editor/node_modules/.package-lock.json"
+    if [[ ! -d tools/config-editor/node_modules || ! -f "$editor_stamp" || tools/config-editor/package-lock.json -nt "$editor_stamp" ]]; then
+      npm --prefix tools/config-editor ci --include=dev --ignore-scripts --no-audit --no-fund
+    fi
+  fi
 
   # 私有客户端模块挂载：存在即完整版构建（vite alias 自动切换），缺失即开源 stub。
   printf '%s\n' '==> 同步私有客户端模块挂载'
@@ -305,12 +312,6 @@ run_frontend_pipeline() {
   fi
 
   printf '%s\n' '==> 配表编辑器类型检查 (tools/config-editor)'
-  if [[ "${SKIP_NPM_CI:-0}" != 1 ]]; then
-    local editor_stamp="tools/config-editor/node_modules/.package-lock.json"
-    if [[ ! -d tools/config-editor/node_modules || ! -f "$editor_stamp" || tools/config-editor/package-lock.json -nt "$editor_stamp" ]]; then
-      npm --prefix tools/config-editor ci --include=dev --ignore-scripts --no-audit --no-fund
-    fi
-  fi
   (cd tools/config-editor && npx --no-install tsc -b)
 }
 

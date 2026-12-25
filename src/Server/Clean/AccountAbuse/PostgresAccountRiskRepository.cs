@@ -40,7 +40,7 @@ public sealed partial class PostgresAccountRiskRepository(
             var raw = reader.GetString(0);
             policy = JsonSerializer.Deserialize<AccountRiskPolicy>(raw, JsonOptions)
                 ?? throw new InvalidOperationException("账号检测策略载荷无效。");
-            policy.Validate();
+            policy = policy.ForInstalledModules();
             updatedAt = reader.GetFieldValue<DateTimeOffset>(1);
         }
 
@@ -65,7 +65,14 @@ public sealed partial class PostgresAccountRiskRepository(
         await using var command = new NpgsqlCommand("""
             INSERT INTO platform.account_risk_policy(policy_id, payload, updated_at)
             VALUES (1, $1::jsonb, clock_timestamp()) ON CONFLICT (policy_id)
-            DO UPDATE SET payload = EXCLUDED.payload,
+            -- 在同一行锁内仅覆盖本次构建可编辑的字段，保留未装配扩展的配置。
+            DO UPDATE SET payload = platform.account_risk_policy.payload || EXCLUDED.payload ||
+                jsonb_build_object('modules', (EXCLUDED.payload->'modules') || COALESCE((
+                    SELECT jsonb_agg(saved ORDER BY position)
+                    FROM jsonb_array_elements(platform.account_risk_policy.payload->'modules') WITH ORDINALITY AS old(saved, position)
+                    WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(EXCLUDED.payload->'modules') AS active
+                                      WHERE active->>'id' = saved->>'id')
+                ), '[]'::jsonb)),
                           updated_at = GREATEST(clock_timestamp(), platform.account_risk_policy.updated_at + interval '1 microsecond')
             RETURNING updated_at
             """, connection, transaction);

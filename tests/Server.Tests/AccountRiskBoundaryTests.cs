@@ -46,6 +46,41 @@ public sealed class AccountRiskBoundaryTests
         Assert.Equal(saved.Modules.ToArray(), loaded.Modules.ToArray());
     }
 
+    /// <summary>缺少扩展时仍能加载和修改通用策略，且不会暴露或覆盖未装配的设置。</summary>
+    [Fact]
+    public async Task UninstalledModulesStayDormantAcrossPolicyEdits()
+    {
+        await using var fixture = await OpenFixtureAsync();
+        await fixture.Risk.ReplacePolicyAsync(AccountRiskPolicy.Default);
+        await using var connection = await fixture.Source.OpenConnectionAsync();
+        await using var inject = new NpgsqlCommand("""
+            UPDATE platform.account_risk_policy SET payload = payload || '{"optionalSetting":42}'::jsonb ||
+                jsonb_build_object('modules', (payload->'modules') ||
+                    '[{"id":"optionalTest","name":"测试扩展","enabled":true,"weight":20,"threshold":2}]'::jsonb)
+            WHERE policy_id = 1 RETURNING payload::text
+            """, connection);
+        var original = Assert.IsType<string>(await inject.ExecuteScalarAsync());
+        try
+        {
+            var policy = await fixture.Risk.LoadPolicyAsync();
+            Assert.Equal(AccountRiskPolicy.Default.Modules.ToArray(), policy.Modules.ToArray());
+            var overview = JsonSerializer.SerializeToElement(await fixture.Risk.GetOpsOverviewAsync(), JsonOptions);
+            Assert.DoesNotContain("optional", overview.GetProperty("policy").GetRawText());
+            await fixture.Risk.ReplacePolicyAsync(policy with { RiskThreshold = 56 });
+            await using var query = new NpgsqlCommand("SELECT payload::text FROM platform.account_risk_policy WHERE policy_id = 1", connection);
+            var expected = System.Text.Json.Nodes.JsonNode.Parse(original)!;
+            expected["riskThreshold"] = 56;
+            var actual = System.Text.Json.Nodes.JsonNode.Parse(Assert.IsType<string>(await query.ExecuteScalarAsync()));
+            Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(expected, actual));
+        }
+        finally
+        {
+            await using var cleanup = new NpgsqlCommand("UPDATE platform.account_risk_policy SET payload = $1::jsonb WHERE policy_id = 1", connection);
+            cleanup.Parameters.AddWithValue(JsonSerializer.Serialize(AccountRiskPolicy.Default, JsonOptions));
+            await cleanup.ExecuteNonQueryAsync();
+        }
+    }
+
     /// <summary>运维查询实际注册事件和关联，覆盖 JSON 反序列化、SQL 列与 reader 类型。</summary>
     [Fact]
     public async Task OpsOverviewReadsActualEventsAndAssociations()

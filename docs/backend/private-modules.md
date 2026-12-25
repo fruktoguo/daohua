@@ -42,7 +42,7 @@
 
 ## 4. 构建与部署口径
 
-`Server.Tests` 与 `Server.Clean` 使用同一个 `DaoHuaPrivateRoot`，完整版额外编入私有 `tests/Server.Tests/` 复用 PostgreSQL 夹具；独立测试仍在私有 `tests/DaoHuaPrivate.Tests/`。两种构建的可用策略模块集合不同，请使用各自的数据库，不要跨版本共用已保存的运维策略。
+`Server.Tests` 与 `Server.Clean` 使用同一个 `DaoHuaPrivateRoot`，完整版额外编入私有 `tests/Server.Tests/` 复用 PostgreSQL 夹具；独立测试仍在私有 `tests/DaoHuaPrivate.Tests/`。同一版本切换构建时，数据库中的策略按当前已装配模块读取。未装配模块不参与判定、不出现在运维响应中，保存通用策略时原样保留其配置。首次装配的扩展使用自身默认值；通用模块仍须完整且有效。
 
 | 入口 | 口径 | 机制 |
 | --- | --- | --- |

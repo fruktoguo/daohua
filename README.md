@@ -65,6 +65,8 @@ git submodule update --init --recursive
 npm --prefix frontend ci
 ```
 
+**自建服运维**：开源版自带[运维面板](docs/backend/ops-panel.md)，无需私有仓库。根目录 `compose.yaml` 默认启用；本地启动后访问游戏同源的 `/ops`，使用 `OPS_TOKEN` 配置的面板密码。自行启动服务端时设置 `Ops__Enabled=true`、`Ops__Path=/ops` 和独立的 `Ops__Token`，只向管理员开放。专用扩展未安装时不显示对应控件。
+
 可选私有扩展模块（反多开等，闭源子系统的兄弟仓库 `DaoHua-Private`）：克隆到本仓库同级目录即自动拼装为完整版（`dotnet build`/`dev.sh`/`verify.sh` 自动探测；前端挂载由 `scripts/sync-private-modules.mjs` 完成），缺失时构建纯开源版。详见 `docs/backend/private-modules.md`。
 
 ```bash
