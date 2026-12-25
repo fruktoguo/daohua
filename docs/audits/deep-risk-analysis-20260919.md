@@ -117,7 +117,7 @@
 | L-08 | `ToWorldSection` 用墙钟投影 → world 段 checksum 恒变、增量推送空转 | `ProtocolSnapshotMapper.cs:355` |
 | L-09 | 前端 duel 分段 delta 每次触发同步 localStorage 写（热路径 I/O） | `gameStore.ts:371`；`battleReportStore.ts:92-105` |
 | L-10 | 前端终态掉线仅 2.6s 提示、无重登引导；Hello 前 sendCommand 露原始错误码 | `App.tsx:1951-1955`；`gameClient.ts:171-175,236-248` |
-| L-11 | 前端标签互斥开关 on→off→on 单向生效；localStorage 不可用时守卫静默失效 | `antiMulti/index.ts:39-46`；`tabGuard.ts:130-137` |
+| L-11 | 可选客户端扩展生命周期问题 | 详见私有记录 |
 | L-12 | 前端错误文案硬编码中文绕过 i18n；RenameModal 草稿残留 | `apiClient.ts:104` 等；`RenameModal.tsx:26` |
 | L-13 | Caddy 拦截边角：`/api/debug` 精确路径与大小写变体可绕过 | `xx.yuohira.com.caddy:10` |
 | L-14 | `/healthz` 公网未拦截泄露版本号；smoke 默认口令硬编码注册 `smoke_probe` | `smoke-production.mjs:102-103` |
@@ -137,7 +137,7 @@
 - **玩家 8 分段（含 Duel）全链路**：`PlayerSectionKind` ↔ `SectionCodec` ↔ `ProtocolSnapshotMapper` ↔ schema v3 一一对应无丢段；快照映射 5 个调用点全部显式透传 `GameDataCatalog`。
 - **协议信封前后端严格对齐**：`WireMessageType` 1-17 逐值一致；36B 信封头/魔数 DHW1/版本/1MB 上限/Guid 混合端序全部正确。
 - **服务端并发与持久化**：Actor 单写者无聚合外泄；市场 Serializable+fence+幂等键+行锁排序完整；section durable 队列 latest-only+lease+SKIP LOCKED+头校验和；写回失败恢复证据链完整。
-- **认证**：PBKDF2-SHA512 600k+固定时间比较+token SHA256 入库+HttpOnly/SameSite=Lax；防多开配额/顶替/拆除链无竞态。
+- **认证**：PBKDF2-SHA512 600k+固定时间比较+token SHA256 入库+HttpOnly/SameSite=Lax。
 - **SQL/注入/XSS**：全部参数化；前端零 `dangerouslySetInnerHTML`/`innerHTML`/`eval`。
 - **部署加固**：容器 read_only+cap_drop+no-new-privileges+非 root+限额+健康检查；密钥全部环境注入无明文默认值；端口仅 `127.0.0.1:15128`；`migrations/` 合规可整体删除；备份脚本 flock+原子 rename+SHA256+三层轮转完整。
 - **ComputeNode 边界本身健全**：固定时间令牌比较、缺令牌 fail-fast、Brotli 炸弹防护、批处理契约校验、无 DB 凭据——问题只在"不算东西"。

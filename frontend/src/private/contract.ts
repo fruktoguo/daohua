@@ -3,6 +3,21 @@
  * 开源 stub 与私有实现都必须满足该导出面；实现侧导出面漂移在完整口径类型检查中报错。
  */
 import type { ComponentType } from 'react'
+import type { EvictedDeviceAccountDto } from '../network/protocol'
+import type { OpsAccountAbusePolicy } from '../ops/opsTypes'
+
+export interface SessionNotices {
+  receive(accounts: EvictedDeviceAccountDto[] | null | undefined): void
+  clear(): void
+}
+
+export interface AccountPolicyEditorProps {
+  draft: OpsAccountAbusePolicy
+  updateDraft(update: (policy: OpsAccountAbusePolicy) => OpsAccountAbusePolicy): void
+  busy: boolean
+  setSaveError(message: string): void
+  parseBoundedNumber(value: string, minimum: number, maximum: number, fallback: number): number
+}
 
 /** 私有客户端模块的本地状态形状（标签页互斥守卫的展示状态）。 */
 export interface PrivateModuleState {
@@ -12,6 +27,11 @@ export interface PrivateModuleState {
 
 /** 私有客户端模块契约（导出面即调用面，详见 docs/backend/private-modules.md）。 */
 export interface PrivateClientModuleContract {
+  readonly sessionNotices: SessionNotices | undefined
+  readonly SessionNoticeModal: ComponentType
+  readonly AccountPolicyEditor: ComponentType<AccountPolicyEditorProps>
+  accountPolicyFields(policy: OpsAccountAbusePolicy): object
+  isPolicyLimitModule(id: string): boolean
   /** 关闭码 → i18n 提示词条映射；命中即禁止自动重连 */
   readonly ANTI_MULTI_CLOSE_NOTICE_KEYS: Readonly<Record<number, string>>
   /** 应用服务端经 HelloAck 下发的标签页互斥开关 */

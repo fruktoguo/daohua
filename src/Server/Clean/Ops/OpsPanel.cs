@@ -26,17 +26,29 @@ public sealed record OpsGrantFoundationRequest(Guid? PlayerId, double Amount);
 public sealed record OpsDrainRequest(Guid? NodeId);
 
 /// <summary>运维面板可修改的账号检测策略；所有阈值由服务端校验。</summary>
-public sealed record OpsAccountRiskPolicyRequest(bool Enabled, bool RequireDeviceSignal, bool RegistrationEnabled, int MaxAccountsPerPerson,
-    int MaxAccountsPerDevice, int RiskThreshold, string HighRiskAction, IReadOnlyList<AccountRiskModulePolicy> Modules,
-    int MaxActiveAccountsPerDevice = 1, IReadOnlyList<DeviceQuotaOverride>? DeviceQuotaOverrides = null);
+public sealed partial record OpsAccountRiskPolicyRequest(bool Enabled, bool RequireDeviceSignal, bool RegistrationEnabled, int MaxAccountsPerPerson,
+    int MaxAccountsPerDevice, int RiskThreshold, string HighRiskAction, IReadOnlyList<AccountRiskModulePolicy> Modules)
+{
+    internal void ApplyTo(ref AccountRiskPolicy policy) => ApplyExtensions(ref policy);
+    partial void ApplyExtensions(ref AccountRiskPolicy policy);
+}
 
 /// <summary>
 /// 运维监控面板。
 /// 面板并入主 API 端口，页面由前端 React 应用承载；本类提供 `{Ops:Path}/api/*` 数据端点（Development 环境额外兼容 `/ops/api/*`）。
 /// 所有只读视图与写操作统一强制校验密码（`X-Ops-Token`），写操作额外记录审计日志。
 /// </summary>
-public static class OpsPanel
+public static partial class OpsPanel
 {
+    private static object? AdmissionOverview(AccountRiskPolicy policy)
+    {
+        object? result = null;
+        PopulateAdmissionOverview(policy, ref result);
+        return result;
+    }
+
+    static partial void PopulateAdmissionOverview(AccountRiskPolicy policy, ref object? result);
+
     /// <summary>运维踢出会话使用的自定义关闭码（私有段，避开防多开 4005-4008、慢消费者 4009 与专用客户端要求 4010——4010 前端禁止自动重连）。</summary>
     public const int KickCloseCode = 4011;
 
@@ -104,17 +116,6 @@ public static class OpsPanel
         {
             if (RejectWriteRequest(context, opts) is { } rejected) return rejected;
             var current = await risk.LoadPolicyAsync(ct);
-            var sanitizedOverrides = (request.DeviceQuotaOverrides ?? [])
-                .Select(static item =>
-                {
-                    if (item is null) return null!;
-                    var cleanNote = item.Note is null ? null : Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(item.Note);
-                    return new DeviceQuotaOverride(
-                        AccountRiskPolicy.NormalizeOverrideTarget(item.Target),
-                        item.MaxActiveAccounts,
-                        string.IsNullOrWhiteSpace(cleanNote) ? null : cleanNote);
-                })
-                .ToArray();
             var sanitizedModules = request.Modules?
                 .Select(static module => module is null
                     ? null!
@@ -122,9 +123,8 @@ public static class OpsPanel
                 .ToArray();
             var policy = current with { Enabled = request.Enabled, RequireDeviceSignal = request.RequireDeviceSignal, RegistrationEnabled = request.RegistrationEnabled,
                 MaxAccountsPerPerson = request.MaxAccountsPerPerson, MaxAccountsPerDevice = request.MaxAccountsPerDevice,
-                MaxActiveAccountsPerDevice = request.MaxActiveAccountsPerDevice,
-                DeviceQuotaOverrides = sanitizedOverrides,
                 RiskThreshold = request.RiskThreshold, HighRiskAction = request.HighRiskAction, Modules = sanitizedModules! };
+            request.ApplyTo(ref policy);
             try { policy.Validate(); }
             catch (InvalidOperationException) { return Results.BadRequest(new { code = "INVALID_RISK_POLICY", message = "账号检测策略无效。" }); }
             await risk.ReplacePolicyAsync(policy, ct);
@@ -519,13 +519,7 @@ public static class OpsPanel
                 offlineBatchIntervalMinutes = serverOptions.OfflineBatchInterval.TotalMinutes,
                 offlineIdleLimitHours = Domain.Player.PlayerLifecycleRules.OfflineIdleLimit.TotalHours
             },
-            antiMultiOpen = new
-            {
-                tabGuardEnabled = riskPolicies.Current.Enabled && riskPolicies.Current.Modules.FirstOrDefault(item => item.Id == "tabGuard")?.Enabled == true,
-                singleSessionKickEnabled = riskPolicies.Current.Enabled && riskPolicies.Current.Modules.FirstOrDefault(item => item.Id == "singleSession")?.Enabled == true,
-                deviceQuotaEnabled = riskPolicies.Current.Enabled && riskPolicies.Current.Modules.FirstOrDefault(item => item.Id == "onlineDeviceQuota")?.Enabled == true,
-                deviceQuotaMaxAccounts = riskPolicies.Current.MaxActiveAccountsPerDevice
-            }
+            antiMultiOpen = AdmissionOverview(riskPolicies.Current)
         }));
 
         group.MapGet("/api/logs", (OpsLogBuffer buffer, string? level, string? category, string? q, int? limit) =>

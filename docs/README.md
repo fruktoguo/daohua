@@ -52,7 +52,7 @@ docs/
 | [ws-login-capacity.md](decisions/ws-login-capacity.md) | **登录收发与后台展示刷新分离**：WebSocket 登录关键路径、存在感投影、风控取池顺序与容量复验边界。 |
 | [game-data.md](backend/game-data.md) | `config/game-data` 配置架构：权威源、文档拓扑、版本与发布校验。 |
 | [performance-baseline.md](backend/performance-baseline.md) | 性能基线现行入口：当前支持的重测场景与参数口径；2026-08-06 历史样本已归档至 `archive/perf-baseline-20260806.md`。 |
-| [anti-multi-open.md](backend/anti-multi-open.md) | 防多开模块设计规约：标签页互斥 / 单账号互踢 / 设备指纹配额三道独立开关防线、准入裁决顺序、顶替会话安全拆除链与协议关闭码约定。 |
+| [anti-multi-open.md](backend/anti-multi-open.md) | 账号保护与准入扩展边界 |
 | [backend/private-modules.md](backend/private-modules.md) | 私有模块拼装机制设计真源：兄弟私有仓构建期拼装、模块声明强制配对与开源/完整双口径编译及部署规范。 |
 | [distributed-readiness.md](distributed-readiness.md) | **分布式演进就绪缺口审计**：单主服 → 多主服的失效点排序与修复路径，含优雅排空；任务派发链结论为近乎天然多写者安全，缺口集中在玩家连接层。**演进规划，非现行契约**。 |
 | [perf-arch-changelog.md](perf-arch-changelog.md) | 性能与分布式改造变更账本（TASK-20260924-08）：逐批记录改动动机、内容与验证方式，约束为「游戏内容完全不变」。 |

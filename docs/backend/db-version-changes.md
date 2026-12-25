@@ -1410,7 +1410,7 @@
 
 ## v105 -> v106
 
-1. `identity.accounts` 增加 `active_device_hashes`、`active_device_at` 和 GIN 索引。互踢只认当前归属，避免曾经代登导致跨设备下线。
+1. `identity.accounts` 增加 `active_device_hashes`、`active_device_at` 和 GIN 索引。
 2. 历史风控信号原样保留，当前归属初始为空，由下次成功登录或握手建立。不改玩家载荷 v74 和读者地板 v73。
 3. 停写备份后执行 `migrations/0106_v105_to_v106.sql`，核对库版本 v106、旧账号归属为空后恢复写入。回退使用配套备份及镜像。
 

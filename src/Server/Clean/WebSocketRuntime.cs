@@ -908,7 +908,7 @@ public static class WebSocketEndpoint
                         // 后续风险观测/准入/快照构建是服务端耗时，不能让期限在握手途中关通道
                         // （否则 RequestClose 与 QueueJsonAsync 竞态产生 ChannelClosedException 噪音）。
                         handshakeDeadline.Cancel();
-                        // 风控落库与同设备单活踢线前先校验会话令牌：防止已吊销会话在握手时误踢同设备合法在线账号。
+                        // 在风险观测和准入前拒绝已吊销的会话。
                         var accounts = context.RequestServices.GetService<IAccountRepository>();
                         if (!string.IsNullOrWhiteSpace(wsSessionToken)
                             && accounts is not null
@@ -917,7 +917,7 @@ public static class WebSocketEndpoint
                             session.RequestClose(1008, "会话已吊销，请重新登录。");
                             return;
                         }
-                        // 防多开准入裁决：配额先于顶替，拒绝时通知帧随关闭码一并下发。
+                        // 准入拒绝时通知帧随关闭码一并下发。
                         AccountAbuse.AccountRiskSignals riskSignals;
                         try
                         {
@@ -942,23 +942,19 @@ public static class WebSocketEndpoint
                             session.RequestClose(closeCode, rejectMessage);
                             return;
                         }
-                        // 设备标识优先，避免相同配置的独立设备被合并为同一在线额度主体。
-                        // Android 移动端硬件配置高度集中，严禁回退到 DeviceConfigHash，避免把全国同款手机塞入同一个在线配额桶。
-                        var isAndroid = AccountAbuse.AccountRiskRequestContext.IsAndroid(context);
-                        var quotaKey = riskSignals.DeviceId ?? (isAndroid ? null : riskSignals.DeviceConfigHash) ?? hello.DeviceFingerprint;
-                        // 预选同设备候选，但只在准入与令牌复核通过后提交归属并执行切号。
-                        var singleActive = context.RequestServices.GetService<AccountAbuse.DeviceSingleActiveCoordinator>();
-                        IReadOnlyList<EvictedDeviceAccountDto> handshakeEvicted = [];
+                        var loginAdmission = context.RequestServices.GetRequiredService<Server.Clean.Admission.ILoginAdmission>();
+                        var admissionKey = loginAdmission.ResolveKey(context, riskSignals, hello.DeviceFingerprint);
+                        IReadOnlyList<EvictedDeviceAccountDto>? evictedAccounts = null;
                         WebSocketSession? kickedSession = null;
                         string? kickNoticeErrorCode = null;
                         string? kickNoticeMessage = null;
                         int? kickCloseCode = null;
                         try
                         {
-                            using var deviceAdmission = singleActive is null ? null : await singleActive.BeginAdmissionAsync(
+                            using var lease = await loginAdmission.PrepareAsync(
                                 accountId, session.PlayerId, riskSignals, riskPolicy, cancellationToken,
                                 context.User.FindFirstValue(ClaimTypes.Name));
-                            var admit = admission.Admit(session, quotaKey, hello.ModuleDeclaration, riskPolicy);
+                            var admit = admission.Admit(session, admissionKey, hello.ModuleDeclaration, riskPolicy);
                             if (!admit.Accepted)
                             {
                                 await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
@@ -979,9 +975,9 @@ public static class WebSocketEndpoint
                                 session.RequestClose(1008, "会话已吊销，请重新登录。");
                                 return;
                             }
-                            if (deviceAdmission is not null)
+                            if (lease is not null)
                             {
-                                handshakeEvicted = await deviceAdmission.CommitAsync(cancellationToken);
+                                evictedAccounts = await lease.CompleteAsync(cancellationToken);
                             }
                         }
                         finally
@@ -993,9 +989,6 @@ public static class WebSocketEndpoint
                                 NotifyAndCloseKickedSession(kickedToClose, kickNoticeErrorCode, kickNoticeMessage, kickCloseCode);
                             }
                         }
-                        // 准入与会话复核全部通过后再消费一次性挤线通知，防止准入被拒或会话失效吞掉待展示列表。
-                        var pendingEvicted = singleActive?.TakePendingNotices(session.PlayerId) ?? [];
-                        var evictedAccounts = AccountAbuse.DeviceSingleActiveCoordinator.MergeEvicted(pendingEvicted, handshakeEvicted);
                         if (kickedSession is { } kicked)
                         {
                             // 等待旧会话完成拆除再加载 Actor：杜绝新旧会话并发驱动同一聚合、

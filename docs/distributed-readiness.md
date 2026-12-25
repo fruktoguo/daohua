@@ -2,7 +2,7 @@
 
 > 本文回答一个问题：现在这套「一个主服 + 一群主动拨入的计算节点」的结构，将来要变成「多个主服」时，**哪些地方会坏、先修哪个、怎么修**。
 > 结论先行：**任务层（冷挂机派发链）几乎天然多写者安全，真正的缺口集中在玩家连接层**。先把"单主服多副本"做稳，再谈真多主服。
-> 关联文档：`docs/perf-arch-changelog.md`（本批改动账本）、`docs/ops/deployment.md`（生产部署基线）、`docs/backend/anti-multi-open.md`（防多开设计真源）。
+> 关联文档：`docs/perf-arch-changelog.md`（本批改动账本）、`docs/ops/deployment.md`（生产部署基线）、`docs/backend/anti-multi-open.md`（准入扩展边界）。
 
 ## 0. 现在长什么样
 
@@ -25,7 +25,7 @@
 | 玩家运行时单写者 | `game.player_runtime_leases` | ✅ 已安全：`PostgresPlayerOwnershipRepository` UPSERT 抢占/续租/释放，失败即 fail-closed（`EcsPlayerRuntimeAdapter.cs` 加载时 Acquire、操作前去抖 Renew、卸载 Release） |
 | 市场分片写者 | `market.partition_leases` | ✅ 已安全：抢占 + fence token 递增 fencing（`PostgresMarketRepository.cs:165-191`） |
 | section 落盘队列 / outbox | `platform.section_flush_queue` / `platform.integration_outbox` | ✅ 已安全：SKIP LOCKED + 行租约 |
-| **玩家连接层**（会话/存在感/聊天扇出/设备配额/互踢） | **进程内存** | ❌ 缺口全部在这里 |
+| **玩家连接层**（会话/存在感/聊天扇出/准入扩展/互踢） | **进程内存** | ❌ 缺口全部在这里 |
 | **节点组视图**（ComputeLinkRegistry） | 进程内存 | ⚠️ 按"拨入归属"天然分片可用，缺集群级视图 |
 
 ## 1. 关键判断：任务层天然多写者安全，缺口在玩家连接层
@@ -66,7 +66,7 @@
 | A | 会话注册表 `SessionRegistry` | 进程内存（`WebSocketRuntime.cs:135`） | 互踢只对本实例生效；同账号可在两个实例各挂一条会话 | P1 |
 | B | 在线存在感 `OnlinePresenceRegistry` | 进程内存（`Social/OnlinePresenceRegistry.cs`） | 跨实例玩家互不可见：附近列表、好友在线状态缺一半 | P1 |
 | C | 传音 `ChatRuntime` | 收件人按本地 presence 解析（`Social/ChatRuntime.cs:129-147`） | 世界/附近频道跨实例收不到；节流窗按实例翻倍 | P1 |
-| D | 设备配额 `DeviceQuotaRegistry` + 准入 | 进程内存（`AntiMultiOpen/DeviceQuotaRegistry.cs`） | 同设备账号配额按实例数翻倍，防线失效 | P1 |
+| D | 准入扩展 | 进程内存 | 多实例间状态可能不一致 | P1 |
 | E | 节点注册表 `ComputeLinkRegistry` | 进程内存，按拨入归属分片（`ComputeLinkRegistry.cs`） | 本身可工作；但 `JOB_TOO_LARGE` 判死只看本实例节点组，可能误杀别实例大节点能接的任务 | P1 |
 | F | 节点建筑 `NodeBuildingRegistry` | PG 锁行事务串行化贡献与资产扣减 | 已修复丢更新；跨实例读投影仍非实时 | P1 读侧 |
 | G | 玩家请求跨实例路由 | 租约表已有 owner_instance_id，无实例目录、无转发 | 请求落到非持有实例：actor 加载失败或等租约过期 | P1 |
@@ -102,13 +102,9 @@
   - 节流窗：发言频率限制是防刷辅助线，不是安全边界；多实例下可接受 ×N，或随 presence 表落成后改查"近 1 秒该玩家全集群发言数"。
   - 衔接：消息真源本来就在 PG，历史回放不受多实例影响；`PresenceChanged` 的社交刷新扇出（`SocialRuntime.NotifyAsync`）同理由 NOTIFY 事件扩展到全实例。
 
-### D. 设备配额 `DeviceQuotaRegistry` + 准入（`AntiMultiOpen/DeviceQuotaRegistry.cs`、`AntiMultiOpen/AntiMultiOpenAdmission.cs`）
+### D. 准入扩展
 
-- **现状**：进程内 `fingerprint → {playerId: refcount}`，`TryEnter/Leave` 以 socket 生命周期为真值，无需心跳。
-- **失效模式**：同一设备指纹在两个实例上各记各的，"同设备同时在线账号数上限"实际放大为 上限×实例数。
-- **演进路径**：
-  - P1：`platform.device_sessions`（fingerprint、player_id、instance_id、session_id、entered_at，配合实例心跳清理孤儿行）；`TryEnter` 改为"事务内 `SELECT COUNT(DISTINCT player_id)` + 插入"，仍保持"先配额后顶替"的裁决顺序（`AntiMultiOpenAdmission.cs:46-64`）；`Leave` 改为按行删除。
-  - 衔接：与 §A 共用同一个"会话登记"动作——设备会话行和 §B 的 presence 行可以在同一个事务/同一组 INSERT-DELETE 里落地，不增加额外往返。
+- **演进要求**：与 §A 的会话登记协调，在多实例部署前验证跨节点准入一致性和异常退出后的状态回收。
 
 ### E. 计算节点注册表 `ComputeLinkRegistry`（`ComputeLinkRegistry.cs`）
 
@@ -231,7 +227,7 @@
 | 阶段 | 目标 | 内容 |
 | --- | --- | --- |
 | **P0 单主服多副本就绪** | 滚动重启/主备切换不丢东西、可灰度 | ✅ drain 帧与双侧排空（本次）；✅ 建筑 PG 锁行贡献与冷扫描咨询锁；待部署侧多副本 compose + Caddy 多 upstream + `lb_policy cookie` 粘滞预案 |
-| **P1 真多主服前置** | 多实例功能正确 | `platform.server_instances` + `platform.compute_nodes` 心跳表；玩家路由（粘滞优先、实例目录必备）；互踢/存在感/聊天扇出/设备配额跨实例化；市场动态分片认领 + 请求路由 + 跨分片结算领取；斗法跨实例撮合；集群容量视图；判死口径接集群视图 |
+| **P1 真多主服前置** | 多实例功能正确 | `platform.server_instances` + `platform.compute_nodes` 心跳表；玩家路由（粘滞优先、实例目录必备）；互踢/存在感/聊天扇出/准入扩展跨实例化；市场动态分片认领 + 请求路由 + 跨分片结算领取；斗法跨实例撮合；集群容量视图；判死口径接集群视图 |
 | **P2 多主服运营形态** | 体验与容量 | 节点多上游列表；限流跨实例口径；会话缓存 NOTIFY 失效；drain 转移 hint；集群容量视图进运维面板 |
 
 ## 6. 明确不做的事

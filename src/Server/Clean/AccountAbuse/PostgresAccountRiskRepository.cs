@@ -6,7 +6,7 @@ using Npgsql;
 namespace Server.Clean.AccountAbuse;
 
 /// <summary>账号检测策略、脱敏关联与审计的 PostgreSQL 权威存储。</summary>
-public sealed class PostgresAccountRiskRepository(
+public sealed partial class PostgresAccountRiskRepository(
     NpgsqlDataSource dataSource,
     AccountRiskPolicyRegistry policyRegistry,
     AccountRiskHasher hasher)
@@ -159,9 +159,9 @@ public sealed class PostgresAccountRiskRepository(
         }
         await using var updated = new NpgsqlCommand("SELECT updated_at FROM platform.account_risk_policy WHERE policy_id=1", connection);
         var updatedAt = await updated.ExecuteScalarAsync(cancellationToken);
-        return new { policy = new { policy.Enabled, policy.RequireDeviceSignal, policy.RegistrationEnabled, policy.MaxAccountsPerPerson, policy.MaxAccountsPerDevice,
-            policy.MaxActiveAccountsPerDevice, DeviceQuotaOverrides = policy.DeviceQuotaOverrides ?? [],
-            policy.RiskThreshold, policy.HighRiskAction, policy.Modules, updatedAt }, stats, recentEvents = events, associations };
+        var view = JsonSerializer.SerializeToNode(policy, JsonOptions)!.AsObject();
+        view["updatedAt"] = JsonSerializer.SerializeToNode(updatedAt, JsonOptions);
+        return new { policy = view, stats, recentEvents = events, associations };
     }
 
     /// <summary>记录无法正规化的外部设备信息拒绝，不保存原始信号。</summary>
@@ -481,109 +481,5 @@ public sealed class PostgresAccountRiskRepository(
         while (await reader.ReadAsync(cancellationToken))
             counts[(reader.GetString(0), reader.GetString(1))] = checked((int)reader.GetInt64(2));
         return counts;
-    }
-
-    /// <summary>同设备活跃/挂机账号候选（附带最近活跃时刻，供超限时按最近活跃优先保留）。</summary>
-    public sealed record ActiveDeviceAccountCandidate(
-        Protocol.EvictedDeviceAccountDto Account,
-        DateTimeOffset LastSeenAt);
-
-    /// <summary>同设备活跃/挂机查询快照：含当前归属账号名集合（供白名单匹配）。</summary>
-    public sealed record ActiveDeviceAccountsSnapshot(
-        IReadOnlyList<ActiveDeviceAccountCandidate> ActiveOthers,
-        IReadOnlyList<string> AssociatedAccountNames);
-
-    /// <summary>互踢只认服务端签发的设备标识。浏览器指纹可能跨设备碰撞，不能作为下线依据。</summary>
-    public string[] GetDeviceHashes(AccountRiskSignals? signals) =>
-        string.IsNullOrWhiteSpace(signals?.DeviceId)
-            ? []
-            : [hasher.HashValue(AccountRiskSignalKind.DeviceId, signals.DeviceId.Trim().ToUpperInvariant())];
-
-    /// <summary>按账号整体替换归属；不能合并历史摘要，否则换设备后旧设备仍能踢人。</summary>
-    public async ValueTask SetActiveDeviceAsync(Guid accountId, string[] hashes, CancellationToken cancellationToken)
-    {
-        await using var command = dataSource.CreateCommand("""
-            UPDATE identity.accounts SET active_device_hashes = $2, active_device_at = clock_timestamp()
-            WHERE account_id = $1
-            """);
-        command.Parameters.AddWithValue(accountId);
-        command.Parameters.AddWithValue(hashes);
-        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
-            throw new InvalidOperationException("更新设备归属时账号不存在。");
-    }
-
-    /// <summary>在角色门内复核：候选查询后角色可能已成功切换设备。</summary>
-    public async ValueTask<bool> MatchesActiveDeviceAsync(Guid playerId, string[] hashes, CancellationToken cancellationToken)
-    {
-        await using var command = dataSource.CreateCommand("""
-            SELECT EXISTS (SELECT 1 FROM identity.players JOIN identity.accounts USING(account_id)
-                           WHERE player_id = $1 AND active_device_hashes && $2)
-            """);
-        command.Parameters.AddWithValue(playerId);
-        command.Parameters.AddWithValue(hashes);
-        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
-    }
-
-    /// <summary>只在当前归属匹配的账号中合并持久化挂机状态与内存活跃状态。</summary>
-    public async ValueTask<ActiveDeviceAccountsSnapshot> FindActiveDeviceAccountsAsync(
-        Guid excludeAccountId,
-        string[] deviceHashes,
-        DateTimeOffset now,
-        CancellationToken cancellationToken = default,
-        IReadOnlyCollection<Guid>? inMemoryActivePlayerIds = null)
-    {
-        if (deviceHashes.Length == 0) return new([], []);
-        var inMemoryIds = inMemoryActivePlayerIds is { Count: > 0 } ? inMemoryActivePlayerIds.ToArray() : Array.Empty<Guid>();
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("""
-            SELECT pl.player_id,
-                   a.login_normalized,
-                   pl.display_name,
-                   a.active_device_at AS latest_seen_at,
-                   (
-                     pl.player_id = ANY($4)
-                     OR p.presence = 'online'
-                     OR (
-                       p.presence = 'offline'
-                       AND p.offline_since IS NOT NULL
-                       AND p.offline_since >= $3 - CASE
-                         WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
-                         THEN interval '72 hours'
-                         ELSE interval '48 hours'
-                       END
-                     )
-                   ) AS is_active,
-                   (a.account_id <> $2) AS is_other
-            FROM identity.accounts a
-            JOIN identity.players pl
-              ON pl.account_id = a.account_id
-            LEFT JOIN game.player_projection p
-              ON p.player_id = pl.player_id
-            WHERE a.is_bot = false AND a.active_device_hashes && $1
-            ORDER BY latest_seen_at DESC
-            """, connection);
-        command.Parameters.AddWithValue(deviceHashes);
-        command.Parameters.AddWithValue(excludeAccountId);
-        command.Parameters.AddWithValue(now);
-        command.Parameters.AddWithValue(inMemoryIds);
-
-        var activeOthers = new List<ActiveDeviceAccountCandidate>();
-        var associatedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            var playerId = reader.GetGuid(0);
-            var accountName = reader.GetString(1);
-            var displayName = reader.GetString(2);
-            var lastSeenAt = reader.GetFieldValue<DateTimeOffset>(3);
-            var isActive = !reader.IsDBNull(4) && reader.GetBoolean(4);
-            var isOther = reader.GetBoolean(5);
-            associatedNames.Add(accountName);
-            if (isOther && isActive)
-                activeOthers.Add(new ActiveDeviceAccountCandidate(
-                    new Protocol.EvictedDeviceAccountDto(playerId, accountName, displayName),
-                    lastSeenAt));
-        }
-        return new ActiveDeviceAccountsSnapshot(activeOthers, [.. associatedNames]);
     }
 }

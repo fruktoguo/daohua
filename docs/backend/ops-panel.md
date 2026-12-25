@@ -90,7 +90,7 @@
 
 | 端点 | 作用 | 实现路径 |
 | --- | --- | --- |
-| `POST /ops/api/account-abuse/policy` | 更新模块开关、设备必填、额度与软风险处置，提交数据库审计 | `PostgresAccountRiskRepository.ReplacePolicyAsync` |
+| `POST /ops/api/account-abuse/policy` | 更新账号保护策略，提交数据库审计 | `PostgresAccountRiskRepository.ReplacePolicyAsync` |
 | `POST /ops/api/actions/kick` | 踢下线指定玩家会话 | `SessionRegistry` 取出会话并请求关闭（带关闭码与原因） |
 | `POST /ops/api/actions/flush` | 强制存档（单玩家或全部） | `IPlayerRuntime.FlushAsync` / `FlushAllAsync(force: true)` |
 | `POST /ops/api/actions/unload` | 卸载玩家运行时（不落盘） | `IPlayerRuntime.RemoveAsync(flush: false)` |
@@ -191,6 +191,6 @@
 
 ## 9. 账号检测页
 
-账号检测页复用现有 OpsCard、OpsTable、OpsStatGrid 与 ConfirmDialog，不新增公共模板。设备 ID 注册额度和账号关联额度属于硬限制；设备配置、IP、网段、浏览器指纹、成功注册频率属于软评分，只有软模块编辑权重与命中阈值。策略修改沿用令牌、私有来源校验与确认弹窗，草稿不会被自动刷新覆盖。
+账号检测页复用现有 OpsCard、OpsTable、OpsStatGrid 与 ConfirmDialog，不新增公共模板。专用管理项由扩展提供。策略修改沿用令牌、私有来源校验与确认弹窗，草稿不会被自动刷新覆盖。
 
-统计口径是风险判定次数；事件区分注册、登录和连接握手，拒绝登录不会签发会话。只显示账号 UUID 与 HMAC 摘要前缀，不显示口令、Cookie、完整 IP 或原始设备字段。详情与动态生效边界见 [`anti-multi-open.md`](anti-multi-open.md)。
+统计口径是风险判定次数；事件区分注册、登录和连接握手，拒绝登录不会签发会话。只显示账号 UUID 与 HMAC 摘要前缀，不显示口令、Cookie、完整 IP 或原始设备字段。接入边界见[账号保护与准入扩展](anti-multi-open.md)。

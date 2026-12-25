@@ -76,7 +76,7 @@ Domain 不依赖 Protocol；禁止让 Domain 反向依赖 Server、前端或部�
 - 正式前端、HTTP API 和 WebSocket 使用同一来源；生产代码不得硬编码开发端口。
 - 当前服务端不存在任何 `/api/debug/*` 或 `/api/metrics` 端点；任何 debug/metrics 端点只允许在 `Development` 环境存在，生产 Caddy 必须显式拦截对应路径（拦截规则已配置）。
 - 账号鉴权已落地：`/api/v1/auth/register|login|logout|session`，PBKDF2 密码哈希 + HttpOnly Cookie 会话 + 认证限流；客户端不再仅凭本地 UUID 标识玩家。该实现为内测口径——涉及充值、真实资产或开放注册前，必须先完成服务端身份认证、授权与审计的强化评审。
-- 防多开子系统已私有模块化（TASK-20261024-04）：实现在兄弟私有仓库 `DaoHua-Private`（永不公开），主仓库只保留中性扩展点 `src/Server/Clean/Admission/`（`IHelloAdmissionHook` + 默认开放语义 + `IHostModuleStartup` 反射发现）与前端契约 stub `frontend/src/private/`。拼装遵循「存在即完整，缺失即开源」：`Server.Clean.csproj` 探测 `../DaoHua-Private` 注入 `server/**/*.cs`，前端经 `scripts/sync-private-modules.mjs` junction 挂载 `src/private-impl/` + vite alias 切换；完整版服务端无条件校验 Hello `ModuleDeclaration`（缺失即 4010 拒绝开源前端）。关闭码占用：4001-4004 鉴权、4005-4008 与 4010 反多开（私有）、4009 慢消费者。拼装真源见 `docs/backend/private-modules.md`，裁决语义见 `docs/backend/anti-multi-open.md`。
+- **防多开增量开发边界（硬规则）**：当前版本按功能隔离，主仓库保留基础鉴权、限流和通用注册保护，不清理 Git 历史。今后新增或修改反多开、反小号、同设备单活等私有判定逻辑时，具体实现、策略参数、对应判定测试和详细设计只写入兄弟私有仓库 `DaoHua-Private`，不得借通用账号风控等目录写回主仓库。私有仓库不可用时暂停该部分并说明，不在主仓库临时实现。主仓库新增接入仅限中性扩展点 `src/Server/Clean/Admission/`（`IHelloAdmissionHook` + 默认开放语义 + `IHostModuleStartup` 反射发现）与前端契约 stub `frontend/src/private/`。拼装遵循「存在即完整，缺失即开源」：`Server.Clean.csproj` 探测 `../DaoHua-Private` 注入 `server/**/*.cs`，前端经 `scripts/sync-private-modules.mjs` junction 挂载 `src/private-impl/` + vite alias 切换；完整版服务端无条件校验 Hello `ModuleDeclaration`（缺失即 4010 拒绝开源前端）。关闭码占用：4001-4004 鉴权、4005-4008 与 4010 反多开（私有）、4009 慢消费者。拼装真源见 `docs/backend/private-modules.md`，具体裁决语义仅见私有仓库文档。
 
 ## 4. 修改前检查
 

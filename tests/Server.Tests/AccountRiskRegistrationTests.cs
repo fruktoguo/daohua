@@ -12,40 +12,8 @@ namespace Server.Tests;
 /// <summary>注册风控的真实事务边界：配额、并发、动态开关与拒绝审计。</summary>
 [Collection("PostgresIntegration")]
 [Trait("Category", "PostgresIntegration")]
-public sealed class AccountRiskRegistrationTests
+public sealed partial class AccountRiskRegistrationTests
 {
-    /// <summary>历史代登不能导致跨设备互踢；当前设备仍匹配，换机后旧候选在执行前失效。</summary>
-    [Fact]
-    public async Task DeviceQuotaFollowsCurrentOwnerWithoutErasingRiskHistory()
-    {
-        await using var fixture = await OpenRepositoryAsync();
-        var risk = new PostgresAccountRiskRepository(fixture.Source, fixture.Registry, fixture.Hasher);
-        var old = new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("D"), PersonKey: $"fp:{Guid.NewGuid():N}");
-        var registered = await fixture.Repository.RegisterAsync(UniqueAccount(), "risk-pass-1", null, null, old);
-        Assert.True(registered.Success);
-        var account = registered.AccountId!.Value;
-        var player = registered.PlayerId!.Value;
-        var previous = risk.GetDeviceHashes(old);
-        var current = risk.GetDeviceHashes(old with { DeviceId = Guid.NewGuid().ToString("D") });
-        var other = Guid.NewGuid();
-        ValueTask<PostgresAccountRiskRepository.ActiveDeviceAccountsSnapshot> Find(string[] hashes) =>
-            risk.FindActiveDeviceAccountsAsync(other, hashes, DateTimeOffset.UtcNow, inMemoryActivePlayerIds: [player]);
-
-        Assert.Empty((await Find(previous)).ActiveOthers);
-        Assert.Empty(risk.GetDeviceHashes(old with { DeviceId = null }));
-        // 线上已有同时记录设备和指纹的归属，不清库也必须立即消除指纹误踢。
-        var fingerprint = fixture.Hasher.HashValue(AccountRiskSignalKind.Person, old.PersonKey!.ToUpperInvariant());
-        await risk.SetActiveDeviceAsync(account, [Assert.Single(previous), fingerprint], default);
-        Assert.Empty((await Find(current)).ActiveOthers);
-        Assert.Equal(player, Assert.Single((await Find(previous)).ActiveOthers).Account.PlayerId);
-        await risk.SetActiveDeviceAsync(account, current, default);
-        Assert.False(await risk.MatchesActiveDeviceAsync(player, previous, default));
-        Assert.Empty((await Find(previous)).AssociatedAccountNames);
-        Assert.Equal(player, Assert.Single((await Find(current)).ActiveOthers).Account.PlayerId);
-        Assert.True(await risk.MatchesActiveDeviceAsync(player, current, default));
-        Assert.Equal(1, await CountAssociatedAccountsAsync(fixture, old, AccountRiskSignalKind.DeviceId));
-    }
-
     /// <summary>已有注册关联的设备不能再次注册，拒绝不会写入第二份账号关联。</summary>
     [Fact]
     public async Task SameDeviceRejectsSecondRegistration()

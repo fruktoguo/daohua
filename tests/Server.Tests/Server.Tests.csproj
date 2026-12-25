@@ -4,7 +4,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- 与 Server.Clean 共用私有根目录口径，集成用例复用本程序集的数据库夹具。 -->
+    <DaoHuaPrivateRoot Condition="'$(DaoHuaPrivateRoot)' == '' and Exists('$(MSBuildThisFileDirectory)../../../DaoHua-Private')">$(MSBuildThisFileDirectory)../../../DaoHua-Private</DaoHuaPrivateRoot>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(DaoHuaPrivateRoot)' != '' and Exists('$(DaoHuaPrivateRoot)/tests/Server.Tests')">
+    <Compile Include="$(DaoHuaPrivateRoot)/tests/Server.Tests/**/*.cs" LinkBase="Private" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

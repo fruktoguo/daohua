@@ -60,6 +60,7 @@ import type { AwakenedTraitResult } from '../game/types'
 import { collectAccountSignals } from './accountSignals'
 import {
   ANTI_MULTI_CLOSE_NOTICE_KEYS,
+  sessionNotices,
   applyAntiMultiOpenConfig,
   getModuleDeclaration,
   isTabBlocked,
@@ -981,14 +982,7 @@ export class GameClient {
             throw new Error('服务端 HelloAck 载荷无效。')
           }
           notifyServerVersion(hello.serverVersion)
-          if (Array.isArray(hello.evictedAccounts) && hello.evictedAccounts.length > 0) {
-            const ui = useUiStore.getState()
-            const merged = new Map(ui.evictedDeviceAccounts.map(item => [item.playerId, item]))
-            for (const item of hello.evictedAccounts) {
-              if (item?.playerId) merged.set(item.playerId, item)
-            }
-            ui.setEvictedDeviceAccounts([...merged.values()])
-          }
+          sessionNotices?.receive(hello.evictedAccounts)
           if (expectedFingerprint && hello.gameDataFingerprint !== expectedFingerprint) {
             this.catalogRefreshPending = true
             sourceSocket.close(1000, '服务端配表指纹不匹配')

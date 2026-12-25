@@ -11,6 +11,7 @@ import { useZongmenStore } from '../game/zongmenStore'
 import { useDongfuStore } from '../game/dongfuStore'
 import { gameLogService } from '../logging/gameLogService'
 import { useLogUnreadStore } from '../logging/logUnreadStore'
+import { sessionNotices } from '../private'
 import { useUiStore } from '../uiStore'
 import { resetMascotLootSuppress } from '../mascot/mascotLootGuard'
 import { requestJson, resolveApiErrorMessage } from './apiClient'
@@ -336,7 +337,7 @@ function activateSession(info: StoredAccountInfo | null): void {
   ui.setGuideFocusPostId(null)
   ui.clearInventoryFocus()
   resetMascotLootSuppress()
-  ui.clearEvictedDeviceAccounts()
+  sessionNotices?.clear()
   useMailStore.getState().reset()
   useCheckinStore.getState().reset()
   useForumStore.getState().reset()
@@ -359,9 +360,7 @@ function applyAuthResponse(response: AuthResponseDto): AuthResponseDto {
   if (!response.success) return response
   const info = accountFromResponse(response)
   activateSession(info)
-  if (Array.isArray(response.evictedAccounts) && response.evictedAccounts.length > 0) {
-    useUiStore.getState().setEvictedDeviceAccounts(response.evictedAccounts)
-  }
+  sessionNotices?.receive(response.evictedAccounts)
   useAccountStore.setState({
     currentAccount: info,
     savedAccounts: rememberAccount(info, useAccountStore.getState().savedAccounts),

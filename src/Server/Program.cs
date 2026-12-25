@@ -14,6 +14,7 @@ using Domain.Market;
 using Protocol;
 using Server.Clean;
 using Server.Clean.Ops;
+using Server.Clean.Admission;
 using Server.Clean.AccountAbuse;
 using DaoHua.Ecs;
 using Server;
@@ -208,7 +209,7 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<AccountRiskPolicyRegistry>();
     builder.Services.AddSingleton<PostgresAccountRiskRepository>();
     builder.Services.AddSingleton<AccountRiskRequestContext>();
-    builder.Services.AddSingleton<DeviceSingleActiveCoordinator>();
+    builder.Services.AddSingleton<ILoginAdmission, OpenLoginAdmission>();
     builder.Services.AddSingleton<IAccountRepository, PostgresAccountRepository>();
     builder.Services.AddSingleton<IAssetBalanceRepository, PostgresAssetRepository>();
     builder.Services.AddSingleton<IEconomyTransactionStore, PostgresEconomyRepository>();
@@ -641,14 +642,14 @@ if (processRole == ServerProcessRole.Api)
     }).RequireAuthorization().RequireRateLimiting("command");
 
     var auth = app.MapGroup("/api/v1/auth");
-    auth.MapGet("/client-policy", (PostgresAccountRiskRepository risk, HttpContext context) =>
+    auth.MapGet("/client-policy", (PostgresAccountRiskRepository risk, IHelloAdmissionHook admission, HttpContext context) =>
     {
         context.Response.Headers.CacheControl = "no-store";
         // 客户端策略只读进程内注册表快照：注册表在加载/替换时已回写，匿名端点不得每次直连查库。
         var policy = risk.CurrentPolicy;
-        return Results.Ok(new { tabGuardEnabled = policy.Enabled && policy.Modules.FirstOrDefault(item => item.Id == "tabGuard")?.Enabled == true });
+        return Results.Ok(new { tabGuardEnabled = admission.TabGuardEnabled(policy) });
     }).RequireRateLimiting("auth");
-    auth.MapPost("/register", async (RegisterRequest request, IAccountRepository accounts, PostgresAccountRiskRepository risk, AccountRiskRequestContext riskContext, DeviceSingleActiveCoordinator singleActive, IPlayerRuntime runtime, EcsPlayerRuntimeAdapter adapter, ServerOptions serverOptions, HttpContext context, CancellationToken ct) =>
+    auth.MapPost("/register", async (RegisterRequest request, IAccountRepository accounts, PostgresAccountRiskRepository risk, AccountRiskRequestContext riskContext, ILoginAdmission loginAdmission, IPlayerRuntime runtime, EcsPlayerRuntimeAdapter adapter, ServerOptions serverOptions, HttpContext context, CancellationToken ct) =>
     {
         AccountRiskSignals signals;
         try { signals = riskContext.Collect(context, request.RiskSignals); }
@@ -678,7 +679,7 @@ if (processRole == ServerProcessRole.Api)
             if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(registeredPlayerId, wasLoaded);
         }
-        var registerEvicted = await singleActive.EnforceAsync(
+        var registerEvicted = await loginAdmission.EnforceAsync(
             result.AccountId!.Value, registeredPlayerId, signals, policy, ct, result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Created($"/api/v1/players/{result.PlayerId:D}", new
@@ -691,7 +692,7 @@ if (processRole == ServerProcessRole.Api)
             evictedAccounts = registerEvicted
         });
     }).RequireRateLimiting("auth");
-    auth.MapPost("/login", async (LoginRequest request, IAccountRepository accounts, PostgresAccountRiskRepository risk, AccountRiskRequestContext riskContext, DeviceSingleActiveCoordinator singleActive, ServerOptions serverOptions, HttpContext context, CancellationToken ct) =>
+    auth.MapPost("/login", async (LoginRequest request, IAccountRepository accounts, PostgresAccountRiskRepository risk, AccountRiskRequestContext riskContext, ILoginAdmission loginAdmission, ServerOptions serverOptions, HttpContext context, CancellationToken ct) =>
     {
         AccountRiskSignals signals;
         try { signals = riskContext.Collect(context, request.RiskSignals); }
@@ -707,7 +708,7 @@ if (processRole == ServerProcessRole.Api)
             var status = result.ErrorCode == "INVALID_CREDENTIALS" ? 401 : 403;
             return Results.Json(Problem(status, result.ErrorCode!, result.Message!), statusCode: status);
         }
-        var loginEvicted = await singleActive.EnforceAsync(
+        var loginEvicted = await loginAdmission.EnforceAsync(
             result.AccountId!.Value, result.PlayerId!.Value, signals, policy, ct, result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Ok(new { result.AccountId, result.PlayerId, result.Account, result.DisplayName, result.SequenceId, evictedAccounts = loginEvicted });
@@ -793,7 +794,7 @@ if (processRole == ServerProcessRole.Api)
         IAccountRepository accounts,
         PostgresAccountRiskRepository risk,
         AccountRiskRequestContext riskContext,
-        DeviceSingleActiveCoordinator singleActive,
+        ILoginAdmission loginAdmission,
         IPlayerRuntime runtime,
         ServerOptions serverOptions,
         HttpContext context,
@@ -857,7 +858,7 @@ if (processRole == ServerProcessRole.Api)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(callbackPlayerId, callbackWasLoaded);
         }
 
-        await singleActive.EnforceAsync(
+        await loginAdmission.EnforceAsync(
             result.AccountId!.Value, callbackPlayerId, signals, policy, ct, result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Redirect("/?login_success=taptap");
@@ -868,7 +869,7 @@ if (processRole == ServerProcessRole.Api)
         IAccountRepository accounts,
         PostgresAccountRiskRepository risk,
         AccountRiskRequestContext riskContext,
-        DeviceSingleActiveCoordinator singleActive,
+        ILoginAdmission loginAdmission,
         IPlayerRuntime runtime,
         ServerOptions serverOptions,
         HttpContext context,
@@ -923,7 +924,7 @@ if (processRole == ServerProcessRole.Api)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(nativePlayerId, nativeWasLoaded);
         }
 
-        var nativeEvicted = await singleActive.EnforceAsync(
+        var nativeEvicted = await loginAdmission.EnforceAsync(
             result.AccountId!.Value, nativePlayerId, signals, policy, ct, result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Ok(new

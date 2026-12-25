@@ -28,7 +28,7 @@ namespace Server.Tests;
 /// <summary>真实 PostgreSQL、会话宿主与跨分片成员适配器的完整结算装配链。</summary>
 [Collection("PostgresIntegration")]
 [Trait("Category", "PostgresIntegration")]
-public sealed class ParticipationAdapterIntegrationTests
+public sealed partial class ParticipationAdapterIntegrationTests
 {
     [Fact]
     public async Task 元神已有秘境行动时本体不能再就绪组队秘境()
@@ -1266,41 +1266,6 @@ public sealed class ParticipationAdapterIntegrationTests
         Assert.Null(paidCard.AbilitySlots);
     }
 
-    /// <summary>换机后旧设备登录不影响本人；新设备握手被拒也不能停挂机，只有准入成功才执行下线。</summary>
-    [Fact]
-    public async Task DeviceSwitchEvictsOnlyAfterAdmissionOnCurrentDevice()
-    {
-        await using var fixture = await Fixture.CreateAsync(startSession: false);
-        var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Storage:ConnectionString"] = "Host=unused;Database=unused"
-        }).Build());
-        var risk = new PostgresAccountRiskRepository(fixture.Source, new AccountRiskPolicyRegistry(), new AccountRiskHasher("device-tests"));
-        var grace = new DisconnectGraceRegistry(fixture.Presence, fixture.Adapter, fixture.Clock, options, NullLogger<DisconnectGraceRegistry>.Instance);
-        var coordinator = new DeviceSingleActiveCoordinator(risk, new SessionRegistry(), grace, fixture.Presence,
-            fixture.Adapter, await fixture.CreateSocialRuntimeAsync(), fixture.Clock, NullLogger<DeviceSingleActiveCoordinator>.Instance);
-        var owner = fixture.Players[0];
-        var friend = fixture.Players[1];
-        // 两台不同设备上报相同浏览器指纹，不能因此互踢。
-        var old = new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("D"), PersonKey: $"fp:{Guid.NewGuid():N}");
-        var current = old with { DeviceId = Guid.NewGuid().ToString("D") };
-        async Task Login(Guid player, AccountRiskSignals device) =>
-            Assert.Empty(await coordinator.EnforceAsync(player, player, device, risk.CurrentPolicy, default, null));
-
-        await Login(owner, old);
-        await Login(owner, current);
-        await Login(friend, old);
-        using (await coordinator.BeginAdmissionAsync(friend, friend, current, risk.CurrentPolicy, default, null))
-        {
-            // 模拟握手拒绝，释放门锁但不提交。
-        }
-        Assert.NotNull(fixture.Adapter.TryGetLoaded(owner));
-        Assert.True(await risk.MatchesActiveDeviceAsync(friend, risk.GetDeviceHashes(old), default));
-        using var accepted = await coordinator.BeginAdmissionAsync(friend, friend, current, risk.CurrentPolicy, default, null);
-        Assert.Equal(owner, Assert.Single(await accepted.CommitAsync(default)).PlayerId);
-        Assert.Null(fixture.Adapter.TryGetLoaded(owner));
-    }
-
     /// <summary>真实社交库阻塞时也能回心跳、收玩法命令；解锁后仍补齐首份社交视图。</summary>
     [Fact]
     public async Task WebSocketAcceptsBusinessWhileInitialSocialReadIsBlocked()
@@ -1318,6 +1283,7 @@ public sealed class ParticipationAdapterIntegrationTests
         await using var services = new ServiceCollection().AddLogging()
             .AddSingleton(options).AddSingleton(fixture.Catalog).AddSingleton(sessions)
             .AddSingleton<IHelloAdmissionHook>(new OpenHelloAdmissionHook(sessions))
+            .AddSingleton<ILoginAdmission, OpenLoginAdmission>()
             .AddSingleton<IPlayerRuntime>(fixture.Adapter).AddSingleton<IPlayerSimulationClock>(fixture.Clock)
             .AddSingleton(fixture.Presence).AddSingleton(chat).AddSingleton(social)
             .AddSingleton<IPlayerPresenceStatsService>(new PlayerPresenceStatsService(fixture.Presence, fixture.Social, fixture.Clock))

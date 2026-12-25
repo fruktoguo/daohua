@@ -161,9 +161,11 @@ export function OpsConfigView(): React.JSX.Element {
           <OpsCard title="冷挂机派发链">
             <OpsKeyValues items={flatten(data.compute)} />
           </OpsCard>
-          <OpsCard title="防多开">
-            <OpsKeyValues items={flatten(data.antiMultiOpen)} />
-          </OpsCard>
+          {data.antiMultiOpen && (
+            <OpsCard title="防多开">
+              <OpsKeyValues items={flatten(data.antiMultiOpen)} />
+            </OpsCard>
+          )}
         </>
       )}
     </OpsAsyncView>

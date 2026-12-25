@@ -258,13 +258,13 @@ schema v61 将身份/命令回执、租约、账本等留存集中在 API；独�
 
 条件存储在 `loadout` 分段分两条互不通用的通道：功法条件 `abilityTriggers`（键为已习得功法 ID，写消耗品 ID 会被拒绝），消耗品条件 `consumableTriggers`（键为配表 `consumable` 物品 ID）。两条通道均为「键存在即覆盖」语义，空数组表示玩家显式选择无条件恒可用，命令层不得把空数组折叠为键缺失。存档标签 v37 新增 `consumableTriggers`，可缺省解码为 null。
 
-## 账号检测与反小号（schema v10）
+## 账号保护与准入扩展（schema v10）
 
-账号检测策略由 `platform.account_risk_policy` 保存，不再读取 `AntiMultiOpen:*` 启动配置。注册、登录和 Hello 使用当前策略；`GET /api/v1/auth/client-policy` 仅返回标签互斥开关，前端每 30 秒更新。注册/登录请求新增 `riskSignals`（设备 ID、配置摘要、网络类型摘要、浏览器指纹），Hello 新增 `deviceId` 与 `deviceConfigHash`。
+通用注册保护在开源版和完整版均保留。账号保护配置由 `platform.account_risk_policy` 保存，不再读取启动配置。
 
-默认稳定设备只注册一个账号、关联最多两个账号；配置/IP/网段/指纹/成功注册频率参与风险评分。自然人身份无法仅凭浏览器确定。Development 运维面板新增“账号检测”，策略写入仍需令牌、私有来源和确认；生产 Ops 访问边界保持关闭。规则与模块独立关闭语义见 [`anti-multi-open.md`](../backend/anti-multi-open.md)。
+完整部署必须配套构建前后端，见[私有模块拼装](../backend/private-modules.md)及[准入边界](../backend/anti-multi-open.md)。
 
-数据库备份必须包括 `identity.account_risk_signals`、`identity.account_risk_events`、`platform.account_risk_policy`、`platform.account_risk_key` 与现有 Data Protection key。丢失 HMAC 密钥会破坏历史关联匹配；设备 Cookie 依赖 Data Protection key，二者不得独立清空。风险事件按独立 `Storage:AccountRiskEventRetentionDays`（默认 30 天、范围 1..365）小批量清理，每小时批次为普通清理批次的 16 倍且不超过 10000，稳定关联和风险密钥保留。API/worker 角色授权已同步 `deploy/postgres-local-roles.sql`。本任务未执行任何远端迁移或发布；生产升级 schema v10 须另行授权、先备份并显式应用独立迁移脚本。
+数据库备份必须包括 `identity.account_risk_signals`、`identity.account_risk_events`、`platform.account_risk_policy`、`platform.account_risk_key` 与现有 Data Protection key。丢失 HMAC 密钥会破坏历史关联匹配，关联数据与密钥不得独立清空。风险事件按独立 `Storage:AccountRiskEventRetentionDays`（默认 30 天、范围 1..365）小批量清理，每小时批次为普通清理批次的 16 倍且不超过 10000，稳定关联和风险密钥保留。API/worker 角色授权已同步 `deploy/postgres-local-roles.sql`。本任务未执行任何远端迁移或发布；生产升级 schema v10 须另行授权、先备份并显式应用独立迁移脚本。
 
 ## 组队权威会话与恢复（历史迁移与现行边界）
 

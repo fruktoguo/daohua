@@ -19,14 +19,14 @@ public sealed class AdmissionTests
     {
         var requestId = Guid.NewGuid();
         var requestEnvelope = WireEnvelope.Json(WireMessageType.Hello, requestId, 1,
-            new HelloRequest("dev", "fp-data", "fp-device", "fp-config", "id-device", "daohua.private.admission.v1"));
+            new HelloRequest("dev", "fp-data", "fp-device", "fp-config", "id-device", "test.admission.v1"));
         Assert.True(WireEnvelopeCodec.TryDecode(WireEnvelopeCodec.Encode(requestEnvelope), out var decodedRequest));
         Assert.True(WireEnvelopeCodec.TryDeserializeJson<HelloRequest>(decodedRequest, out var hello));
         Assert.Equal("fp-device", hello!.DeviceFingerprint);
         Assert.Equal("fp-data", hello.GameDataFingerprint);
         Assert.Equal("fp-config", hello.DeviceConfigHash);
         Assert.Equal("id-device", hello.DeviceId);
-        Assert.Equal("daohua.private.admission.v1", hello.ModuleDeclaration);
+        Assert.Equal("test.admission.v1", hello.ModuleDeclaration);
 
         // 未携带声明的开源构建：字段缺省为 null，编解码不丢失其余载荷。
         var bareEnvelope = WireEnvelope.Json(WireMessageType.Hello, requestId, 2, new HelloRequest("dev"));

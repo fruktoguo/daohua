@@ -15,7 +15,7 @@
 
 5. **ComputeNode 令牌鉴权描述与实现相反**：`README.md:97` 与 `src/ComputeNode/Program.cs:3` 均称「只接受/仅凭 X-Compute-Token」，实际 `TokenValidator.cs:23-27` 兼容 `Authorization: Bearer` 回退。0916 审计 #93 残留。【描述错误】【中】
 
-6. **AGENTS.md 未登记防多开子系统**：`docs/backend/anti-multi-open.md` 已存在并被索引，但 AGENTS §2 目录边界与 §3 架构未提 `src/Server/Clean/AntiMultiOpen/`、`frontend/src/antiMulti/`。【文档滞后】【低】
+6. **准入模块边界未登记**：当前见[拼装说明](../backend/private-modules.md)。【文档滞后】【低】
 
 ## 二、设计真源缺口与滞后
 
@@ -44,7 +44,7 @@
 ## 四、正向确认（非问题）
 
 - `战斗设计.md` §7.4 钩子管线与 `CombatHooks.cs`（`ICombatResolveMutator`/`ICombatDamageMutator`/`ICombatAftermathHook`/`CombatHookOrder`/`NextRoll`）逐项吻合。
-- 防多开关闭码 4005-4008 服务端 `AntiMultiOpenConstants.cs` 与前端 `codes.ts` 一致。
+- 准入扩展的关闭码需前后端保持一致，见[接入边界](../backend/anti-multi-open.md)。
 - `common-components.md` §24 已登记 `StatsPanel` 三小节结构，与实现一致。
 - 0916 审计的 `verify.sh --strict`、冒烟口令、`dev-service.sh` 卷名、`Storage__SchemaVersion` 死配置、PG 角色清单、LoadTests 四场景、ComputeNode 派发链均已落地。
 

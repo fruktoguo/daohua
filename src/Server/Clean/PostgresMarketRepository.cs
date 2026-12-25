@@ -6,7 +6,7 @@ namespace Server.Clean;
 /// 市场订单、冻结、成交和资产转移的 PostgreSQL 事务实现。
 /// 订单簿本身是可重建投影；本类只提交权威订单与资产事实。
 /// </summary>
-public sealed class PostgresMarketRepository(
+public sealed partial class PostgresMarketRepository(
     NpgsqlDataSource dataSource,
     ServerOptions options,
     ILogger<PostgresMarketRepository> logger,
@@ -1284,6 +1284,9 @@ public sealed class PostgresMarketRepository(
             throw new ArgumentException("成交参数无效。", nameof(fill));
     }
 
+    static partial void StartTradeAudit(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        Guid buyerId, Guid sellerId, CancellationToken cancellationToken, ref ValueTask audit);
+
     private static async Task ValidateCrossTradeEligibilityAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
@@ -1294,36 +1297,10 @@ public sealed class PostgresMarketRepository(
         if (buyerId == sellerId)
             throw new MarketProhibitedTradeException("不可购买自身订单。");
 
-        // 关联交易审计记录：反多开/小号机制仅在注册登录层面硬性阻止；
-        // 游戏内部交易（同设备、邀请关联等）允许正常撮合成交，仅记录特征与审计流水，不干扰正常游戏流程。
-        await using (var riskCheck = new NpgsqlCommand("""
-            SELECT 1
-            FROM identity.players pb
-            JOIN identity.players ps ON ps.player_id = $2
-            JOIN identity.account_risk_signals sb ON sb.account_id = pb.account_id
-            JOIN identity.account_risk_signals ss ON ss.account_id = ps.account_id
-            WHERE pb.player_id = $1
-              AND sb.signal_kind IN ('person', 'device_id', 'user_agent')
-              AND ss.signal_kind = sb.signal_kind
-              AND ss.signal_hash = sb.signal_hash
-            LIMIT 1
-            """, connection, transaction))
-        {
-            riskCheck.Parameters.Add(new NpgsqlParameter { Value = buyerId });
-            riskCheck.Parameters.Add(new NpgsqlParameter { Value = sellerId });
-            if (await riskCheck.ExecuteScalarAsync(cancellationToken) is not null)
-            {
-                await using var auditCmd = new NpgsqlCommand("""
-                    INSERT INTO identity.audit_events (event_id, actor_id, event_type, target_id, payload, occurred_at)
-                    VALUES ($1, $2, 'market.trade.associated', $3, '{"reason":"same_device_association"}'::jsonb, now())
-                    ON CONFLICT (event_id) DO NOTHING
-                    """, connection, transaction);
-                auditCmd.Parameters.Add(new NpgsqlParameter { Value = Guid.NewGuid() });
-                auditCmd.Parameters.Add(new NpgsqlParameter { Value = buyerId });
-                auditCmd.Parameters.Add(new NpgsqlParameter { Value = sellerId });
-                await auditCmd.ExecuteNonQueryAsync(cancellationToken);
-            }
-        }
+        // 扩展审计与成交共享事务，异常直接交由事务边界处理。
+        ValueTask audit = default;
+        StartTradeAudit(connection, transaction, buyerId, sellerId, cancellationToken, ref audit);
+        await audit;
 
         await using (var inviteCheck = new NpgsqlCommand("""
             SELECT 1 FROM social.player_invitations

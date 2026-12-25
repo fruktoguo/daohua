@@ -2,7 +2,6 @@ import { create } from 'zustand'
 import type { CodexFilterState } from './game/codexFilters'
 import { DEFAULT_CODEX_FILTERS } from './game/codexFilters'
 import type { AwakenedTraitResult, LoadoutPresetConfig } from './game/types'
-import type { EvictedDeviceAccountDto } from './network/protocol'
 import { useI18nStore } from './i18n'
 import { MOBILE_NAV_GROUP_DEFS, MOBILE_NAV_GROUP_ORDER, mobileNavGroupIdOf, type MobileNavGroupId } from './mobileNav'
 
@@ -132,12 +131,6 @@ function persistIdleTerminalLang(lang: IdleTerminalLang): void {
 interface UiStore {
   /** 当前激活的主页签 */
   activeTab: TabId
-  /** 同设备单活限制下本次登录挤下线的同设备旧账号列表（非空时弹出告知） */
-  evictedDeviceAccounts: EvictedDeviceAccountDto[]
-  /** 记录本次登录挤下线的同设备账号列表 */
-  setEvictedDeviceAccounts: (accounts: EvictedDeviceAccountDto[]) => void
-  /** 关闭同设备下线提示弹窗 */
-  clearEvictedDeviceAccounts: () => void
   /** 切换主页签 */
   setActiveTab: (tab: TabId) => void
   /** 历练页异地预览节点：非空时历练页展示该地点的行动（地图点选后跳转）；null 表示跟随实际所在地 */
@@ -554,9 +547,6 @@ export const useUiStore = create<UiStore>(set => ({
   setTutorialOverlayActive: tutorialOverlayActive => set({ tutorialOverlayActive }),
   tutorialExternalSkipSeq: 0,
   notifyTutorialExternalSkip: () => set(state => ({ tutorialExternalSkipSeq: state.tutorialExternalSkipSeq + 1 })),
-  evictedDeviceAccounts: [],
-  setEvictedDeviceAccounts: evictedDeviceAccounts => set({ evictedDeviceAccounts }),
-  clearEvictedDeviceAccounts: () => set({ evictedDeviceAccounts: [] }),
   navigateToHelp: () => set({
     helpPromptOpen: false,
     helpModalOpen: true,

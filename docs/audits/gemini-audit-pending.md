@@ -675,37 +675,28 @@
 
 ---
 
-### 36. `[GA-PEND-036]` 个人 PVP 斗法进行中（`ActiveDuelId != null`）被同设备单活切号触发 `ForceCompletelyOfflineAsync` 强卸导致半场斗法悬空风险（PVP 切号胜负规则裁定）
+### 36. `[GA-PEND-036]` 强制下线时未结束的个人斗法如何结算
 
 - **首次检出轮次**：2026-12-08 第 26 轮
-- **类别**：同设备单活切号生命周期 / 个人 PVP 斗法胜负结算规则裁定
+- **类别**：会话生命周期 / 个人斗法
 - **精确位置**：
-  - `src/Server/EcsPlayerRuntimeAdapter.cs`（`ForceCompletelyOfflineAsync` 推进至 `now` 后若 `ActiveDuelId` 仍未自然结束，直接执行 `_offlineDuelResidents.TryRemove` + `ecs.ForceCompletelyOffline` + `ClearLoadedPlayerStateOwned` 强卸）
+  - 强制下线流程与个人斗法结算交界处。
 - **现象与量化影响**：
-  - 当账号 A 正处于一场尚未完结的个人 PVP 斗法（`ActiveDuelId != null`）中，玩家在同一设备登录账号 B 触发 `DeviceSingleActiveCoordinator.EnforceAsync` → `ForceCompletelyOfflineAsync(playerA, now)` 时，若推进至 `now` 该场斗法仍未打完，账号 A 会被直接摘除 `_offlineDuelResidents` 并强卸出内存，既不再随斗法批推进完赛，也未结算胜负。
+  - 下线时个人斗法可能尚未自然结束。
   - 其结果是：① 账号 A 重登时残留未结清的半场 `ActiveDuelId` 状态；② 若期间对手主动调整队首触发弃战路由 `RouteDuelForfeitAsync`，还会出现异常悬空或双败风险。
 - **需二次确认原因**：
-  - 同设备切号强制下线在业务规则上应判为「被切走的旧号主动脱战弃败」还是「后台保留离线斗法留驻直至本场打完再封顶离线」涉及 PVP 胜负与收益博弈边界，需你裁定。
+  - 强制下线是否按认输结算仍需裁定。
 - **唯一推荐方案**：
-  - 在 `ForceCompletelyOfflineAsync` 推进模拟至 `now` 后，若 `snapshot.State.Duel.ActiveDuelId` 仍未自然结束，按「同设备主动切号视同本场斗法主动弃战」语义执行 `ApplyDuelForfeit` + `CommitSimulationAsync` + `TryRecordDuelCompletionAsync(forfeited: true)`，写妥封顶离线卸载并在玩家门外异步调用 `RouteDuelForfeitAsync` 判对手获胜结清，确保双方斗法账本与落盘状态零悬空。
+  - 在终止挂机前按裁定处理未结束的斗法，并验证重登不会重复结算。
 - **用户裁定批注**：`[待决定]`
 
 ---
 
-### 37. `[GA-PEND-037]` 在途 `MaxActiveAccountsPerDevice` 与 `DeviceQuotaOverrides` 白名单未贯通前置登录风控 `EvaluateAsync` 与完整版在线准入 `IHelloAdmissionHook.Admit`（风控跨模块配额口径裁定）
+### 37. `[GA-PEND-037]` 准入扩展的策略一致性
 
 - **首次检出轮次**：2026-12-09 第 27 轮
-- **类别**：账号风控与多开防线 / 跨模块白名单配额贯通裁定
-- **精确位置**：
-  - `src/Server/Clean/AccountAbuse/PostgresAccountRiskRepository.cs:258-354`（`EvaluateAsync` 在 `registration == false` 登录路径仍按固定 `accountAssociation` 阈值与同设备软风险分判定）
-  - `src/Server/Clean/WebSocketRuntime.cs`（调用 `IHelloAdmissionHook.Admit` 传入原始 `policy` 的 `onlineDeviceQuota.Threshold`）
-  - `src/Server/Clean/AccountAbuse/DeviceSingleActiveCoordinator.cs:308-345`（`ResolveEffectiveLimit`）
-- **现象与量化影响**：
-  - 当运维将 `MaxActiveAccountsPerDevice` 调高或在 `DeviceQuotaOverrides` 为特定测试/家庭共享设备与账号配置 >2 的活跃白名单上限时，`DeviceSingleActiveCoordinator.EnforceAsync` 虽已放行对应活跃数，但第 3 个及以上账号在 HTTP `/login` 阶段仍可能被 `PostgresAccountRiskRepository.EvaluateAsync` 的固定 `accountAssociation` 上限（`403 SEC-P01`）或同设备软信号累加分拒止，或在完整版 WebSocket `Hello` 准入阶段被 `IHelloAdmissionHook.Admit` 的静态 `onlineDeviceQuota.Threshold`（默认 `2`）以 `4006` 拦截。
-- **需二次确认原因**：
-  - `DeviceQuotaOverrides` 是否仅调节「已关联账号间的单活/多活切换数量」，还是同步作为登录关联上限与私有准入模块 `onlineDeviceQuota` 的权威特例放行依据，涉及安全风控策略边界与私有模块联动契约，需你拍板。
-- **唯一推荐方案**：
-  - 在 `registration == false` 的登录风控 `EvaluateAsync` 与 WebSocket 握手路径统一复用 `DeviceSingleActiveCoordinator.ResolveEffectiveLimit`：放宽登录态关联账号上限并在显式命中 `DeviceQuotaOverrides` 白名单时豁免同设备软风险拒止，同时在 `WebSocketRuntime` 握手调用 `admission.Admit` 前将计算出的 `effectiveActiveLimit` 覆盖注入局部策略副本的 `onlineDeviceQuota.Threshold`，实现登录、单活淘汰与私有准入三处配额口径完全一致。
+- **类别**：准入扩展
+- **待确认**：不同入口是否应统一适用范围。详细证据与建议见私有仓库专项记录 `GA-PEND-037`。
 - **用户裁定批注**：`[待决定]`
 
 ---

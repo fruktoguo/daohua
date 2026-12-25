@@ -8,7 +8,12 @@ import type { PrivateClientModuleContract, PrivateModuleState } from './contract
 
 const NullBlockedPage: ComponentType = () => null
 
-const api = {
+const api: PrivateClientModuleContract = {
+  sessionNotices: undefined,
+  SessionNoticeModal: NullBlockedPage,
+  AccountPolicyEditor: () => null,
+  accountPolicyFields: () => ({}),
+  isPolicyLimitModule: () => false,
   ANTI_MULTI_CLOSE_NOTICE_KEYS: {
     4005: 'common.net.kickedByOther',
     4006: 'common.net.deviceQuotaExceeded',
@@ -41,7 +46,13 @@ const api = {
     return selector({ tabBlocked: false, tabGuardEnabled: false })
   },
   MultiTabBlockedPage: NullBlockedPage,
-} satisfies PrivateClientModuleContract
+}
+
+export const sessionNotices = api.sessionNotices
+export const SessionNoticeModal = api.SessionNoticeModal
+export const AccountPolicyEditor = api.AccountPolicyEditor
+export const accountPolicyFields = api.accountPolicyFields
+export const isPolicyLimitModule = api.isPolicyLimitModule
 
 export const ANTI_MULTI_CLOSE_NOTICE_KEYS = api.ANTI_MULTI_CLOSE_NOTICE_KEYS
 export const applyAntiMultiOpenConfig = api.applyAntiMultiOpenConfig

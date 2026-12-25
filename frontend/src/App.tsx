@@ -13,7 +13,6 @@ import { ItemCodexModal } from './components/ItemCodexModal'
 import { AwakenResultModal } from './components/AwakenResultModal'
 import { RealmMilestoneModal } from './components/RealmMilestoneModal'
 import { HelpPromptModal } from './components/HelpPromptModal'
-import { DeviceEvictedModal } from './components/DeviceEvictedModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { PartyLoadoutLock, useCombatLoadoutLocked } from './components/PartyLoadoutLock'
 import { AbilityGridPicker } from './components/AbilityGridPicker'
@@ -99,7 +98,7 @@ import {
 import { useSmoothProgressRef } from './game/useSmoothProgress'
 import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, CombatTrigger, EquipmentSlot, EquippedItem, InventoryItem, LingtianPoolView, QueueEntry, WorldMapDefinition, WorldState } from './game/types'
 import { gameClient, GAME_DATA_MISMATCH_EVENT } from './network/gameClient'
-import { installAntiMultiOpen, disposeAntiMultiOpen, useAntiMultiOpenStore, MultiTabBlockedPage } from './private'
+import { installAntiMultiOpen, disposeAntiMultiOpen, useAntiMultiOpenStore, MultiTabBlockedPage, SessionNoticeModal } from './private'
 import { useAccountStore } from './network/account'
 import { fetchGameCatalog, fetchMarketNpcOfferSummary, resolveApiErrorMessage } from './network/apiClient'
 import { useUiStore, type TabId, type CraftingMode, type AlchemySubTab, type ForgingSubTab, type EnhancementSubTab, type SocialSubTab } from './uiStore'
@@ -4726,7 +4725,7 @@ export default function App(): React.JSX.Element {
           </Suspense>
         )}
         <HelpPromptModal />
-        <DeviceEvictedModal />
+        <SessionNoticeModal />
         {helpModalOpen && (
           <Suspense fallback={null}>
             <HelpModal open={helpModalOpen} onClose={() => setHelpModalOpen(false)} />

@@ -382,7 +382,7 @@ export interface OpsConfig {
   server: { maxWebSocketMessageBytes: number; webSocketOutboundCapacity: number; ecsShardCount: number }
   market: { partitionCount: number; partitionId: number }
   compute: Record<string, string | number | boolean>
-  antiMultiOpen: Record<string, string | number | boolean>
+  antiMultiOpen?: Record<string, string | number | boolean> | null
 }
 
 /** 账号检测模块标识。模块由服务端策略下发，前端只负责展示与提交开关。 */
@@ -403,13 +403,6 @@ export interface OpsAccountAbuseModulePolicy {
   threshold: number
 }
 
-/** 同设备活跃配额白名单覆盖（支持登录账号名或 device:哈希前缀）。 */
-export interface OpsDeviceQuotaOverride {
-  target: string
-  maxActiveAccounts: number
-  note?: string | null
-}
-
 /** 账号检测总策略。敏感原始值不进入该 DTO。 */
 export interface OpsAccountAbusePolicy {
   enabled: boolean
@@ -417,8 +410,6 @@ export interface OpsAccountAbusePolicy {
   registrationEnabled: boolean
   maxAccountsPerPerson: number
   maxAccountsPerDevice: number
-  maxActiveAccountsPerDevice: number
-  deviceQuotaOverrides: OpsDeviceQuotaOverride[]
   riskThreshold: number
   highRiskAction: 'allow' | 'review' | 'deny' | string
   modules: OpsAccountAbuseModulePolicy[]

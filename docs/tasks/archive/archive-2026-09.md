@@ -542,22 +542,17 @@
   附带修复技能冷却/吟唱断源：`ToCombatSection` 补发 `skills.cooldowns`/`castingAbilityId`/`castRemainingMilliseconds` 与 `consumableCooldownMilliseconds`。
   验证：`npm run build`、`check-frontend-contracts.mjs`、`dotnet build Server`、Server.Tests 57/57 全部通过。
 
-### TASK-20260917-04 独立防多开模块落地（标签互斥 / 单账号互踢 / 设备配额三开关）
+### TASK-20260917-04 独立准入模块落地
 - 分类：未标注（前置评审：TASK-20260917-03；设计真源：[../backend/anti-multi-open.md](../../backend/anti-multi-open.md)）
 - 时间：提出 2026-09-17 19:20:00｜完成 无（原文状态：✅ 已完成（含端到端冒烟），未记录完成时刻）
 - 状态：✅ 已完成（含端到端冒烟）
-- 摘要：新建 `src/Server/Clean/AntiMultiOpen/`（`AntiMultiOpenOptions` 配置节、`AntiMultiOpenConstants` 关闭码 4005-4008、`DeviceQuotaRegistry` 指纹→(PlayerId→引用计数)、`AntiMultiOpenAdmission` Hello 期统一裁决）+ 前端 `frontend/src/antiMulti/`（`tabGuard.ts` BroadcastChannel 竞逐 bornAt+tabId 决胜 + localStorage 租约降级、`deviceFingerprint.ts` SHA-256/FNV 降级、`MultiTabBlockedPage.tsx`）；三道防线独立开关，不引入 Redis（进程内注册表）。
-  协议：`HelloRequest.DeviceFingerprint`、`HelloResponse.AntiMultiOpen`/`AntiMultiOpenConfigDto`；`WebSocketRuntime` 改顶替语义（`SessionRegistry.AddOrKick`、准入推迟至 Hello、踢出后等 `TeardownCompleted` 再加载 Actor、finally 按 `Release` 返回值决定 `RemoveAsync` 防误删新会话 Actor），顺带根治刷新竞态「会话过期」误杀。
-  冒烟修复：顶替连接只收到 1006——`linked.Cancel()` 中止阻塞接收会把 socket 置 Aborted 致后续 `CloseAsync` 无效，改为取消接收循环之前先发送自定义关闭帧。
-  验证：Release 构建 0 错 0 警、AntiMultiOpenTests 8/8、全量 Server.Tests 48 过（9 失败为既有 PG 环境前置）、前端 build 通过；端到端冒烟：互踢旧连接收 `SESSION_KICKED` 以 4005 关闭、同指纹第二账号收 `DEVICE_QUOTA_EXCEEDED`+4006 拒绝、不同指纹正常放行。
+- 摘要：接入可选准入模块并完成构建和回归验证。
 
-### TASK-20260917-03 防多开方案评审（多标签互斥 / 单账号互踢 / 设备指纹并发限额）
+### TASK-20260917-03 准入方案评审
 - 分类：未标注
 - 时间：提出 2026-09-17 19:14:49｜完成 无（原文状态：✅ 评审完成，仅分析未改动运行代码）
 - 状态：✅ 评审完成（仅分析，未改动运行代码）
-- 摘要：只读评审外部「防多开」两阶段方案（BroadcastChannel 标签互斥 + Redis 单账号互踢；设备指纹 + Redis ZSET 并发限额）对照本仓实现：`SessionRegistry`（进程内 `ConcurrentDictionary`）已有单连接但为「拒绝新连接」语义（`PolicyViolation`/1008 关新 socket），与踢旧方向相反；全项目无 Redis（TASK-20260827-01 ADR 基线不部署），必须进程内实现；`HelloRequest` 无指纹字段需扩协议。
-  关键发现：陈旧会话误杀重连（刷新竞态下新连接吃 1008 永久停连显示「会话过期」）；踢旧语义引入 actor 误删竞态（`HandleAsync` 的 finally 无条件 `RemoveAsync`）；BroadcastChannel 守卫无法在资源下载前阻断；外部方案 localStorage 降级方向颠倒（storage 事件只在其他标签页触发）、双页近同时打开互判竞态、`window.stop()` 不终止 rAF/定时器/WebSocket；指纹定位为「提高成本」非「身份证明」（iOS/Safari 掩蔽 `UNMASKED_RENDERER_WEBGL`、可伪造），建议指纹+IP 组合。
-  落地建议：`SessionRegistry.TryAddOrKick` 原子互踢 + 独立关闭码 4005（区别于 1008/4001-4004）、进程内 `DeviceRegistry` 配额（socket 生命周期为真值，无需心跳/TTL）、拒绝路径握手早期返回明确 `ErrorDto`。结论附真实文件行号证据（`WebSocketRuntime.cs:120-124`、`gameClient.ts:219`、`Contracts.cs:326`）。
+- 摘要：完成会话一致性与准入扩展方案评审。
 
 ### TASK-20260917-01 斗法（PVP）与战斗收益战报
 - 分类：全栈新功能（领域模型 / 匹配运行时 / 协议对齐 / 前端面板 / 配表数值）
