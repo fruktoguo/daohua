@@ -17,7 +17,7 @@ import {
   getRootPointsForExp,
 } from '../../game/combatConstants'
 import { describeAbility, describeCombatTriggerList, formatAbilityCornerCost, formatNumber } from '../../game/format'
-import { JINDAN_PATH_METAS, JINDAN_MAX_GRADE, formatJindanTitle, getJindanPathName, resolveJindanExtraTraitCapacity } from '../../game/jindanCalculations'
+import { JINDAN_PATH_METAS, JINDAN_MAX_GRADE, JINDAN_REALM_LEVEL, formatJindanTitle, getJindanPathName, resolveJindanExtraTraitCapacity } from '../../game/jindanCalculations'
 import { localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel } from '../../game/ids'
 import { resolveItemIconUrl } from '../../game/itemIcons'
@@ -706,7 +706,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
       {/* 2. 穿戴装备（复用角色六部位舞台 + 下方强化微调/多饰品条，无背包与境界限制） */}
       {subTab === 'equipment' && (
         <div className="sim-equipment-editor-panel">
-          {member.realmLevel >= 43 && <>
+          {member.realmLevel >= JINDAN_REALM_LEVEL && (
             <div className="fabao-line">
               <select className="sim-select" disabled={disabled} aria-label={t('app.loadout.jindanPathLabel')} value={activePath ?? ''}
                 onChange={e => {
@@ -722,8 +722,10 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                 {Array.from({ length: JINDAN_MAX_GRADE }, (_, i) => <option key={i} value={i + 1}>{formatJindanTitle(activePath, i + 1)}</option>)}
               </select>}
             </div>
+          )}
+          {member.realmLevel >= 43 && (
             <FabaoEditor simulation disabled={disabled} config={fabaoConfig(member.fabao)} onChange={fabao => patch({ fabao })} />
-          </>}
+          )}
           <div className="equipment-stage sim-equipment-stage-wrap">
             {[
               { colClass: 'equipment-slot-col--left', slots: LEFT_EQUIP_SLOTS },
