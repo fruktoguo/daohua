@@ -1210,6 +1210,7 @@ app.nav.mobileNavAria,移动端导航,Mobile navigation
 app.nav.more,更多,More
 app.nav.numbers,数值表,Stats
 app.nav.numbersHint,查阅战斗公式、升级经验与属性基准,"View combat formulas, level requirements and baseline stats"
+app.nav.openSubmenu,展开{name}菜单,Open {name} menu
 app.nav.other,其他,Other
 app.nav.records,记录,Records
 app.nav.settings,设置,Settings
@@ -1844,6 +1845,7 @@ combat.chat.nearbyUnavailable,赶路途中无法收发附近传音。,Nearby cha
 combat.chat.noFriends,还没有好友，先在上方向道友递出好友申请。,No friends yet. Send a friend request above.
 combat.chat.offline,离线,Offline
 combat.chat.online,在线,Online
+combat.chat.openMobileChat,打开聊天,Open chat
 combat.chat.openOriginal,新标签打开,Open in New Tab
 combat.chat.outgoingHeading,已发出的申请,Sent Requests
 combat.chat.outgoingPending,等待 {name} 处理,Awaiting {name}

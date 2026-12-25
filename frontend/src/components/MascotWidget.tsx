@@ -172,7 +172,7 @@ function executeBroadcastAction(action: MascotBroadcastAction, isMobile: boolean
         useSocialStore.getState().setActiveFriend(action.friendId)
       }
       useLogUnreadStore.getState().setActiveGroup(action.channel)
-      if (isMobile) ui.setActiveTab('log')
+      if (isMobile) ui.setMobileChatOpen(true)
       return
   }
 }

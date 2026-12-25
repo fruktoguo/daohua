@@ -4,18 +4,18 @@ import type { TabId } from './uiStore'
 /**
  * 移动端底部导航分组模型（纯数据 + 纯函数，无 React 依赖）。
  *
- * 竖屏底部栏由「一级分组 + 组内子行」两级构成：一级 7 个常驻入口，
- * 组内子行在其上方浮现完成二次选择；单页签且无子行的分组不渲染子行，保持一击直达。
+ * 竖屏底部栏为一级分组常驻，多页签分组以悬浮纵向菜单选择；
+ * 主按钮始终直达该组记忆页签，单页签分组保持一击直达。
  */
 
 /** 移动端底部导航分组标识 */
 export type MobileNavGroupId = 'explore' | 'detail' | 'insight' | 'craft' | 'market' | 'bag' | 'more'
 
 /**
- * 子行承载内容：
- * - `tabs`：组内多页签子导航（历练/地图、坊市/商店、更多组五项）；
+ * 菜单承载内容：
+ * - `tabs`：组内多页签子导航（历练/地图、坊市/商店、更多组）；
  * - `crafting`：技艺模式切换条（炼丹/炼器/符箓/阵法/强化，含技艺等级）；
- * - `none`：无子行。
+ * - `none`：无菜单。
  */
 export type MobileNavSubNav = 'tabs' | 'crafting' | 'none'
 
@@ -42,7 +42,7 @@ export const MOBILE_NAV_GROUP_DEFS: { readonly [K in MobileNavGroupId]: Omit<Mob
   craft: { icon: 'crafting', labelKey: 'crafting', tabs: ['crafting'], subNav: 'crafting' },
   market: { icon: 'market', labelKey: 'marketGroup', tabs: ['market', 'shop', 'auction'], subNav: 'tabs' },
   bag: { icon: 'inventory', labelKey: 'inventory', tabs: ['inventory'], subNav: 'none' },
-  more: { icon: 'more', labelKey: 'more', tabs: ['social', 'checkin', 'codex', 'numbers', 'leaderboard', 'changelog', 'help', 'log', 'records', 'settings'], subNav: 'tabs' },
+  more: { icon: 'more', labelKey: 'more', tabs: ['social', 'checkin', 'codex', 'numbers', 'leaderboard', 'changelog', 'help', 'records', 'settings'], subNav: 'tabs' },
 }
 
 /** 一级分组列表（顺序即底部栏展示顺序） */
@@ -71,7 +71,6 @@ const GROUP_OF_TAB = {
   changelog: 'more',
   checkin: 'more',
   help: 'more',
-  log: 'more',
   records: 'more',
   settings: 'more',
 } as const satisfies Record<TabId, MobileNavGroupId>
@@ -86,7 +85,7 @@ export function mobileNavGroupById(id: MobileNavGroupId): MobileNavGroup {
   return { id, ...MOBILE_NAV_GROUP_DEFS[id] }
 }
 
-/** 子行页签的小图标（子行空间窄，图标只做辨认辅助，不参与状态表达） */
+/** 菜单页签的小图标（菜单空间窄，图标只做辨认辅助，不参与状态表达） */
 export const TAB_ICON: Readonly<Record<TabId, IconName>> = {
   insight: 'insight',
   market: 'market',
@@ -105,7 +104,6 @@ export const TAB_ICON: Readonly<Record<TabId, IconName>> = {
   checkin: 'checkin',
   help: 'help',
   inventory: 'inventory',
-  log: 'log',
   records: 'records',
   settings: 'settings',
 }

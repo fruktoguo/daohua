@@ -611,6 +611,7 @@ export const combatZh = {
       guideFreeLabel: '免费公开攻略',
       sectUnavailable: '宗门尚未开放，宗门频道暂不可用。',
       nearbyUnavailable: '赶路途中无法收发附近传音。',
+      openMobileChat: '打开聊天',
       partyUnavailable: '尚未加入队伍，无法使用队伍频道。',
       selectFriend: '请在左侧选择一位好友开始私聊。',
       addFriendHeading: '添加好友',

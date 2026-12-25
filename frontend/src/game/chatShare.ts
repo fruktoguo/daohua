@@ -45,11 +45,11 @@ export function resolveMessageDestination(message: ChatMessage) {
 
 function openComposer(channel: ChatChannel, key: string): void {
   useLogUnreadStore.getState().setActiveGroup(channel)
-  if (window.matchMedia(MOBILE_LAYOUT_QUERY).matches) useUiStore.getState().setActiveTab('log')
+  if (window.matchMedia(MOBILE_LAYOUT_QUERY).matches) useUiStore.getState().setMobileChatOpen(true)
   useChatDraftStore.getState().requestFocus(key)
 }
 
-/** 先写草稿再切页；两者都不依赖输入框是否已挂载。分享只填入，不发送。 */
+/** 先写草稿再打开传音；两者都不依赖输入框是否已挂载。分享只填入，不发送。 */
 export function shareToChat(markup: string): void {
   const currentGroup = useLogUnreadStore.getState().activeGroup
   const destination = resolveDestination(currentGroup) ?? { channel: 'world' as const, scope: '' }

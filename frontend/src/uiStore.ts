@@ -23,11 +23,10 @@ import { MOBILE_NAV_GROUP_DEFS, MOBILE_NAV_GROUP_ORDER, mobileNavGroupIdOf, type
  * - 'checkin': 每日签到（独立居中弹窗，不替换底层主视区）
  * - 'help': 帮助教程
  * - 'inventory': 储物袋（背包）
- * - 'log': 传音道历（日志）
  * - 'records': 记录（离线挂机 / 今日统计 / 近期战报历史）
  * - 'settings': 个人与系统设置
  */
-export type TabId = 'insight' | 'market' | 'shop' | 'auction' | 'exploration' | 'crafting' | 'alchemy' | 'map' | 'combat' | 'social' | 'codex' | 'numbers' | 'leaderboard' | 'changelog' | 'checkin' | 'help' | 'inventory' | 'log' | 'records' | 'settings'
+export type TabId = 'insight' | 'market' | 'shop' | 'auction' | 'exploration' | 'crafting' | 'alchemy' | 'map' | 'combat' | 'social' | 'codex' | 'numbers' | 'leaderboard' | 'changelog' | 'checkin' | 'help' | 'inventory' | 'records' | 'settings'
 
 /** 帮助中心快捷跳转目标（支持直达一级页签与嵌套子选项卡） */
 export type HelpJumpTarget =
@@ -131,6 +130,9 @@ function persistIdleTerminalLang(lang: IdleTerminalLang): void {
 interface UiStore {
   /** 当前激活的主页签 */
   activeTab: TabId
+  /** 移动端传音抽屉开启状态 */
+  mobileChatOpen: boolean
+  setMobileChatOpen: (open: boolean) => void
   /** 切换主页签 */
   setActiveTab: (tab: TabId) => void
   /** 历练页异地预览节点：非空时历练页展示该地点的行动（地图点选后跳转）；null 表示跟随实际所在地 */
@@ -236,7 +238,8 @@ interface UiStore {
   clearInventoryFocus: () => void
   /** 各分组记忆的落点页签：切回分组时直达上次所见的子项 */
   mobileNavMemory: Record<MobileNavGroupId, TabId>
-  /** 按分组激活其记忆页签（首次为组内首项）并展开子行 */
+  /** 按分组激活其记忆页签（首次为组内首项） */
+  selectMobileTab: (tab: TabId) => void
   activateMobileNavGroup: (group: MobileNavGroupId) => void
   /** 战斗模拟器弹窗开启状态 */
   simulatorOpen: boolean
@@ -283,16 +286,40 @@ interface UiStore {
   /** 关闭引导结束提示弹窗并唤起「帮助」独立教程弹窗 */
   navigateToHelp: () => void
   /** 从帮助条目一键跳转到对应游戏页面与子页签 */
-  executeHelpJump: (target: HelpJumpTarget) => void
+  executeHelpJump: (target: HelpJumpTarget | { tab: 'alchemy' }) => void
 }
 
 /** 各分组的初始落点：组内首个页签（与 `MOBILE_NAV_GROUPS` 同源，避免两处硬编码顺序） */
 const INITIAL_NAV_MEMORY = Object.fromEntries(
   MOBILE_NAV_GROUP_ORDER.map(id => [id, MOBILE_NAV_GROUP_DEFS[id].tabs[0] as TabId]),
 ) as Record<MobileNavGroupId, TabId>
+const NAV_KEY = 'daohua.mobile-nav.v1'
+const modes: readonly CraftingMode[] = ['alchemy', 'forging', 'talisman', 'formation', 'enhancement']
+const socialTabs: readonly SocialSubTab[] = ['party', 'arena', 'doudizhu', 'zongmen', 'dongfu', 'guide', 'invite']
+
+/** 过期或跨组的选项只重置所在组。 */
+function readNavPreferences() {
+  const memory = { ...INITIAL_NAV_MEMORY }
+  let craftingMode: CraftingMode = 'alchemy'
+  let socialSubTab: SocialSubTab = 'party'
+  try {
+    const saved = typeof window !== 'undefined' && JSON.parse(window.localStorage.getItem(NAV_KEY) ?? 'null')
+    for (const id of MOBILE_NAV_GROUP_ORDER) {
+      const tab = saved?.memory?.[id]
+      if (MOBILE_NAV_GROUP_DEFS[id].tabs.includes(tab)) memory[id] = tab
+    }
+    if (modes.includes(saved?.craftingMode)) craftingMode = saved.craftingMode
+    if (socialTabs.includes(saved?.socialSubTab)) socialSubTab = saved.socialSubTab
+  } catch {
+    // 存储被禁用或内容损坏时使用默认落点。
+  }
+  return { memory, craftingMode, socialSubTab }
+}
+const initialNav = readNavPreferences()
 
 /** 跨页签跳转时统一收起的全局顶层浮层状态 */
 const CLOSED_NAVIGATION_OVERLAYS = {
+  mobileChatOpen: false,
   mailOpen: false,
   helpModalOpen: false,
   helpPromptOpen: false,
@@ -307,8 +334,10 @@ const CLOSED_NAVIGATION_OVERLAYS = {
 /**
  * UI 视图全局 Zustand 状态管理
  */
-export const useUiStore = create<UiStore>(set => ({
+export const useUiStore = create<UiStore>((set, get) => ({
   activeTab: 'exploration',
+  mobileChatOpen: false,
+  setMobileChatOpen: mobileChatOpen => set({ mobileChatOpen }),
   explorationFocusNodeId: null,
   setExplorationFocusNodeId: nodeId => set({ explorationFocusNodeId: nodeId }),
   navigateToExplorationNode: (nodeId: string) => {
@@ -355,20 +384,23 @@ export const useUiStore = create<UiStore>(set => ({
       mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf(activeTab)]: activeTab },
     }))
   },
-  craftingMode: 'alchemy',
+  craftingMode: initialNav.craftingMode,
   // 切换技艺模式时同时复位对应子选项卡，避免残留上一个模式的深层选中态
   // （符箓/阵法无二级子选项卡，仅切模式即可）
-  setCraftingMode: craftingMode => set({
-    craftingMode,
-    mailOpen: false,
-    ...(craftingMode === 'alchemy'
-      ? { alchemySubTab: 'extraction' as AlchemySubTab }
-      : craftingMode === 'forging'
-        ? { forgingSubTab: 'refining' as ForgingSubTab }
-        : craftingMode === 'enhancement'
-          ? { enhancementSubTab: 'enhance' as EnhancementSubTab }
-          : {}),
-  }),
+  setCraftingMode: craftingMode => {
+    set(state => ({
+      craftingMode,
+      mobileNavMemory: { ...state.mobileNavMemory, craft: 'crafting' },
+      mailOpen: false,
+      ...(craftingMode === 'alchemy'
+        ? { alchemySubTab: 'extraction' as AlchemySubTab }
+        : craftingMode === 'forging'
+          ? { forgingSubTab: 'refining' as ForgingSubTab }
+          : craftingMode === 'enhancement'
+            ? { enhancementSubTab: 'enhance' as EnhancementSubTab }
+            : {}),
+    }))
+  },
   marketNavExpanded: false,
   setMarketNavExpanded: expanded => set(state => ({
     marketNavExpanded: typeof expanded === 'function' ? expanded(state.marketNavExpanded) : expanded,
@@ -397,8 +429,11 @@ export const useUiStore = create<UiStore>(set => ({
   setLoadoutEditorDraft: draft => set(state => ({
     loadoutEditorDraft: typeof draft === 'function' ? draft(state.loadoutEditorDraft) : draft,
   })),
-  socialSubTab: 'party',
-  setSocialSubTab: socialSubTab => set({ socialSubTab }),
+  socialSubTab: initialNav.socialSubTab,
+  setSocialSubTab: socialSubTab => set(state => ({
+    socialSubTab,
+    mobileNavMemory: { ...state.mobileNavMemory, more: 'social' },
+  })),
   partySubTab: 'lobby',
   setPartySubTab: partySubTab => set({ partySubTab }),
   mapSubTab: 'map',
@@ -497,26 +532,18 @@ export const useUiStore = create<UiStore>(set => ({
     })
   },
   clearInventoryFocus: () => set({ inventoryFocusTarget: null }),
-  mobileNavMemory: INITIAL_NAV_MEMORY,
-  activateMobileNavGroup: group => set(state => {
-    // 已在该分组且传书弹窗未打开：子行本就展开，重复点击不再改签，避免误触把玩家从子页签踢回首项；
-    // 若传书弹窗处于打开态，则先收起弹窗回到该分组当前页签；
-    // 若当前停留在异地历练预览态，重复点击该分组快捷清除异地预览回到当前所在地。
-    if (mobileNavGroupIdOf(state.activeTab) === group) {
-      if (state.mailOpen) return { mailOpen: false }
-      if (state.activeTab === 'exploration' && state.explorationFocusNodeId !== null) {
-        return { explorationFocusNodeId: null }
-      }
-      return {}
+  mobileNavMemory: initialNav.memory,
+  selectMobileTab: tab => {
+    set(state => ({ mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf(tab)]: tab } }))
+    get().setActiveTab(tab)
+  },
+  activateMobileNavGroup: group => {
+    const state = get()
+    const target = state.mobileNavMemory[group]
+    if (target !== state.activeTab || state.mailOpen || state.mobileChatOpen || state.explorationFocusNodeId !== null) {
+      state.setActiveTab(target)
     }
-    const target = state.mobileNavMemory[group] ?? MOBILE_NAV_GROUP_DEFS[group].tabs[0]
-    return {
-      ...CLOSED_NAVIGATION_OVERLAYS,
-      activeTab: target,
-      ...(target === 'exploration' ? { explorationFocusNodeId: null } : {}),
-      mobileNavMemory: { ...state.mobileNavMemory, [group]: target },
-    }
-  }),
+  },
   simulatorOpen: false,
   setSimulatorOpen: simulatorOpen => set({ simulatorOpen }),
   mailOpen: false,
@@ -553,16 +580,17 @@ export const useUiStore = create<UiStore>(set => ({
   }),
   executeHelpJump: target => set(state => {
     const baseMemory = { ...state.mobileNavMemory, [mobileNavGroupIdOf(target.tab)]: target.tab }
-    if (target.tab === 'crafting') {
+    if (target.tab === 'crafting' || target.tab === 'alchemy') {
+      const mode: CraftingMode = target.tab === 'alchemy' ? 'alchemy' : target.craftingMode
       return {
         ...CLOSED_NAVIGATION_OVERLAYS,
         activeTab: 'crafting',
-        craftingMode: target.craftingMode,
+        craftingMode: mode,
         craftingNavExpanded: true,
-        ...(target.craftingMode === 'alchemy' ? { alchemySubTab: 'extraction' as AlchemySubTab } : {}),
-        ...(target.craftingMode === 'forging' ? { forgingSubTab: 'refining' as ForgingSubTab } : {}),
-        ...(target.craftingMode === 'enhancement'
-          ? { enhancementSubTab: (target.enhancementSubTab ?? 'enhance') as EnhancementSubTab }
+        ...(mode === 'alchemy' ? { alchemySubTab: 'extraction' as AlchemySubTab } : {}),
+        ...(mode === 'forging' ? { forgingSubTab: 'refining' as ForgingSubTab } : {}),
+        ...(mode === 'enhancement'
+          ? { enhancementSubTab: (target.tab === 'alchemy' ? 'enhance' : target.enhancementSubTab ?? 'enhance') as EnhancementSubTab }
           : {}),
         mobileNavMemory: baseMemory,
       }
@@ -599,5 +627,17 @@ export const useUiStore = create<UiStore>(set => ({
 useI18nStore.subscribe?.((state, prevState) => {
   if (state.locale !== prevState.locale && readPersistedIdleTerminalLang() === null) {
     useUiStore.setState({ idleTerminalLang: state.locale !== 'zh-CN' ? 'en' : 'zh' })
+  }
+})
+
+// 菜单、引导和跨页直达共用同一份偏好，不保存当前页面和浮层状态。
+useUiStore.subscribe((state, prev) => {
+  if (typeof window === 'undefined' || (state.mobileNavMemory === prev.mobileNavMemory
+    && state.craftingMode === prev.craftingMode && state.socialSubTab === prev.socialSubTab)) return
+  const { mobileNavMemory: memory, craftingMode, socialSubTab } = state
+  try {
+    window.localStorage.setItem(NAV_KEY, JSON.stringify({ memory, craftingMode, socialSubTab }))
+  } catch {
+    // 隐私模式或配额不足不阻止本次会话导航。
   }
 })

@@ -1,5 +1,7 @@
 @import './styles/zongmen.css';
 :root {
+  --chat-viewport-height: 100dvh;
+  --chat-viewport-top: 0px;
   color-scheme: dark;
   color: #e9e3d2;
   background: #151412;
@@ -9956,11 +9958,6 @@ img.badge-item-icon[src^="https://"] {
     min-height: 300px;
   }
 
-  /* 竖屏日志面板已是全屏 Tab，扩展按钮无意义 */
-  .log-expand-btn {
-    display: none;
-  }
-
   /* 窄屏下好友/队伍面板的侧栏改为横向铺满，避免 168px 侧栏挤压会话区 */
   .chat-friend-layout,
   .chat-party-layout {
@@ -9973,7 +9970,7 @@ img.badge-item-icon[src^="https://"] {
     max-height: 40%;
   }
 
-  /* 底部导航：一级分组行 + 组内子行两级。子行在上，分组行贴底。
+  /* 底部导航：组内菜单在 Portal 悬浮，不挤占主内容。
      --mobile-nav-offset 由 BottomNav 实测高度反写，供页面底部占位与提示气泡避让。 */
   .bottom-nav {
     position: fixed;
@@ -9982,7 +9979,6 @@ img.badge-item-icon[src^="https://"] {
     left: 0;
     z-index: 40;
     display: flex;
-    flex-direction: column;
     padding-bottom: env(safe-area-inset-bottom);
     border-top: 1px solid var(--gold-dim);
     background: rgba(7, 6, 4, 0.98);
@@ -9990,14 +9986,22 @@ img.badge-item-icon[src^="https://"] {
 
   .bottom-nav-row {
     display: flex;
+    width: 100%;
   }
 
-  .bottom-nav-row button {
+  .bottom-nav-entry {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .bottom-nav-row .bottom-nav-main {
     display: flex;
     min-width: 0;
     min-height: 58px;
     padding: 6px 0 4px;
-    flex: 1;
+    flex: 1 1 auto;
     align-items: center;
     flex-direction: column;
     gap: 2px;
@@ -10007,9 +10011,105 @@ img.badge-item-icon[src^="https://"] {
     font-size: 11px;
   }
 
-  .bottom-nav-row button.active {
+  .bottom-nav-main.active {
     color: var(--gold-bright);
   }
+
+  .bottom-nav-entry { flex-direction: column; align-items: stretch; padding-top: 0; }
+  .bottom-nav-row { align-items: stretch; }
+  .bottom-nav-entry { height: 76px; flex: 1 1 0; }
+  .bottom-nav-row .bottom-nav-main { width: 100%; min-height: 48px; padding: 2px 0 4px; white-space: nowrap; overflow: hidden; }
+  .bottom-caption { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bottom-nav-expand {
+    position: relative;
+    flex: 0 0 28px;
+    display: grid;
+    width: 100%;
+    height: 28px;
+    place-items: center;
+    border: 0;
+    color: var(--text-dim);
+    background: transparent;
+  }
+  .bottom-nav-expand-spacer { display: block; width: 100%; height: 28px; flex: 0 0 28px; }
+  .bottom-nav-expand:not([aria-label]) { border: 0; background: transparent; }
+  .bottom-nav-expand[aria-expanded="true"] { color: var(--gold-bright); }
+  .mobile-nav-flyout {
+    display: flex;
+    max-height: min(65dvh, 560px);
+    flex-direction: column;
+    overflow-y: auto;
+    gap: 2px;
+  }
+  .mobile-nav-flyout > strong { padding: 6px 10px; color: var(--text-dim); font-size: 11px; }
+  .mobile-nav-flyout > button {
+    display: flex;
+    min-height: 44px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 4px;
+    color: var(--text);
+    background: transparent;
+    text-align: left;
+  }
+  .mobile-nav-flyout > button[aria-pressed="true"] { color: var(--gold-bright); background: var(--gold-faint); }
+  .mobile-nav-flyout > button > b, .mobile-nav-flyout > button > small { margin-left: auto; }
+  .mobile-nav-flyout .bottom-glyph-badge { position: static; margin-left: auto; }
+  .mobile-chat-badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 10px;
+    color: #fff;
+    background: var(--danger);
+    font-size: 10px;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  .mobile-chat-bubble {
+    position: fixed;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(var(--mobile-nav-offset, 58px) + 14px + env(safe-area-inset-bottom));
+    z-index: 42;
+    display: grid;
+    width: 48px;
+    height: 48px;
+    place-items: center;
+    border: 1px solid var(--gold);
+    border-radius: 50%;
+    color: var(--gold-bright);
+    background: rgba(15, 12, 7, .96);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .45);
+  }
+  .mobile-chat-bubble[hidden] { display: none; }
+  .mobile-chat-badge { position: absolute; top: -5px; right: -6px; margin: 0; }
+  .mobile-chat-bubble { touch-action: none; }
+  .mobile-chat-drawer {
+    display: flex;
+    position: fixed;
+    z-index: 90;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    transform: none;
+    animation: none;
+    height: calc(var(--chat-viewport-height, 100dvh) * .8);
+    max-height: calc(var(--chat-viewport-height, 100dvh) - env(safe-area-inset-top));
+    flex-direction: column;
+    overflow: hidden;
+    box-sizing: border-box;
+    margin-bottom: max(0px, calc(100dvh - var(--chat-viewport-top, 0px) - var(--chat-viewport-height, 100dvh)));
+    border-radius: 14px 14px 0 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+  }
+  .mobile-chat-title { margin: 0; padding: 10px 44px 8px 14px; font-size: 14px; }
+  .mobile-chat-log-panel { min-height: 0; flex: 1; border: 0; border-radius: 0; }
+  .mobile-chat-log-panel .log-head { flex-wrap: nowrap; overflow-x: auto; }
 
   .bottom-glyph {
     position: relative;
@@ -10025,6 +10125,7 @@ img.badge-item-icon[src^="https://"] {
     border-color: var(--gold);
     box-shadow: 0 0 10px rgba(201, 180, 109, 0.2);
   }
+  .bottom-nav-expand-spacer { border: 0; background: transparent; }
 
   /* 分组层未读/邀请角标：日志与同道沉到「更多」子行后，计数必须在这一级露出 */
   .bottom-glyph-badge {

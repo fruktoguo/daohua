@@ -173,6 +173,7 @@ export const appZh = {
       marketGroup: '坊市',
       more: '更多',
       other: '其他',
+      openSubmenu: '展开{name}菜单',
       sidebarAria: '行动导航',
       mobileNavAria: '移动端导航',
     },

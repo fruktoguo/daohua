@@ -1,0 +1,41 @@
+import '../test-loader.mjs'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const values = new Map([['daohua.mobile-nav.v1', JSON.stringify({ memory: { explore: 'map', market: 'shop', more: 'invalid' }, craftingMode: 'formation', socialSubTab: 'zongmen' })]])
+globalThis.window = { localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) } }
+const { useUiStore } = await import('./uiStore.ts')
+
+test('移动导航：恢复合法快捷项、隔离损坏项，保存子模式但不保存浮层', () => {
+  const ui = useUiStore.getState()
+  assert.equal(ui.mobileNavMemory.explore, 'map')
+  assert.equal(ui.mobileNavMemory.market, 'shop')
+  assert.equal(ui.mobileNavMemory.more, 'social')
+  assert.equal(ui.craftingMode, 'formation')
+  assert.equal(ui.socialSubTab, 'zongmen')
+  assert.equal(ui.mobileChatOpen, false)
+  ui.activateMobileNavGroup('market')
+  assert.equal(useUiStore.getState().activeTab, 'shop')
+  ui.selectMobileTab('auction')
+  assert.equal(useUiStore.getState().auctionModalOpen, true)
+  assert.equal(useUiStore.getState().activeTab, 'shop', '弹窗不替换底层页面')
+  assert.equal(useUiStore.getState().mobileNavMemory.market, 'auction')
+  ui.setActiveTab('exploration')
+  ui.activateMobileNavGroup('market')
+  assert.equal(useUiStore.getState().auctionModalOpen, true)
+  ui.setCraftingMode('forging')
+  ui.setSocialSubTab('arena')
+  ui.executeHelpJump({ tab: 'social', socialSubTab: 'doudizhu' })
+  assert.equal(useUiStore.getState().mobileNavMemory.more, 'social')
+  assert.equal(useUiStore.getState().socialSubTab, 'doudizhu')
+  ui.executeHelpJump({ tab: 'alchemy' })
+  assert.equal(useUiStore.getState().activeTab, 'crafting')
+  assert.equal(useUiStore.getState().craftingMode, 'alchemy')
+  ui.setMobileChatOpen(true)
+  const saved = JSON.parse(values.get('daohua.mobile-nav.v1'))
+  assert.equal(saved.memory.market, 'auction')
+  assert.equal(saved.craftingMode, 'alchemy')
+  assert.equal(saved.socialSubTab, 'doudizhu')
+  assert.equal(saved.mobileChatOpen, undefined)
+  assert.equal(saved.activeTab, undefined)
+})

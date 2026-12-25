@@ -11,7 +11,7 @@ export type LogGroupId = 'all' | 'world' | 'nearby' | 'system' | 'combat' | 'fri
 interface LogUnreadState {
   /** 当前选中的 Tab 分组 */
   activeGroup: LogGroupId
-  /** 日志面板当前是否处于可见挂载态（桌面端常驻为 true；移动端仅 activeTab === 'log' 时为 true） */
+  /** 日志面板当前是否处于可见挂载态（桌面端常驻；移动端聊天抽屉打开时可见） */
   panelVisible: boolean
   /** 各分组未读计数（combat 战斗恒为 0） */
   unreadCounts: Record<LogGroupId, number>
@@ -105,7 +105,7 @@ function buildMarkGroupReadPatch(
 }
 
 /**
- * 计算底部导航「更多 -> 日志」汇总未读角标：
+ * 计算传音气泡汇总未读角标：
  * 综合（all）已精确承载未在综合或各自分项中读过的 system/friend/party 未读份额，
  * 加上三个独立频道（world/nearby/sect），阅读综合后不会因分项残留导致底部角标卡死。
  */

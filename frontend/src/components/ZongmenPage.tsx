@@ -1,3 +1,4 @@
+import { MOBILE_LAYOUT_QUERY } from '../game/chatShare'
 import { useLogUnreadStore } from '../logging/logUnreadStore'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
@@ -146,7 +147,7 @@ const ZongmenOverviewSection = memo(function ZongmenOverviewSection({
 
   const handleOpenChat = (): void => {
     useLogUnreadStore.getState().setActiveGroup('sect')
-    useUiStore.getState().setActiveTab('log')
+    if (window.matchMedia(MOBILE_LAYOUT_QUERY).matches) useUiStore.getState().setMobileChatOpen(true)
   }
 
   return (

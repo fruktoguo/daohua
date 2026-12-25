@@ -19,18 +19,22 @@ test('移动端导航：一级分组恰好 7 项且覆盖全部页签，无重�
   )
   const covered = MOBILE_NAV_GROUPS.flatMap(group => [...group.tabs])
   assert.equal(new Set(covered).size, covered.length, '同一页签不得出现在两个分组')
-  // 除 `alchemy` 外，每个页签都必须能在某个分组里被点到，否则该功能在竖屏彻底不可达。
-  // `alchemy` 只是直达技艺-炼丹的别名，由 setActiveTab 归一为 crafting，不需要独立入口。
+  // `alchemy` 是技艺别名；`log` 由全局聊天气泡打开，不再占用导航菜单项。
   const routable = Object.keys(TAB_ICON).filter(tab => tab !== 'alchemy')
   assert.deepEqual([...covered].sort(), routable.sort())
   assert.equal(mobileNavGroupIdOf('alchemy'), 'craft', '别名页签仍须归入技艺分组，避免记录落点丢失')
 })
 
-test('移动端导航：组内首个页签是分组默认落点，单页签分组不渲染子行', () => {
+test('移动端聊天由全局气泡承载，日志不再占用更多菜单列表', () => {
+  assert.equal(MOBILE_NAV_GROUP_DEFS.more.tabs.includes('log'), false)
+  assert.deepEqual(MOBILE_NAV_GROUP_DEFS.more.tabs.slice(0, 1), ['social'])
+})
+
+test('移动端导航：组内首个页签是分组默认落点，单页签分组不渲染菜单', () => {
   for (const group of MOBILE_NAV_GROUPS) {
     assert.ok(group.tabs.length >= 1, `${group.id} 必须至少有一个页签`)
-    if (group.subNav === 'none') assert.equal(group.tabs.length, 1, `${group.id} 无子行时必须只有一个页签`)
-    if (group.subNav === 'tabs') assert.ok(group.tabs.length > 1, `${group.id} 要渲染多页签子行`)
+    if (group.subNav === 'none') assert.equal(group.tabs.length, 1, `${group.id} 无菜单时必须只有一个页签`)
+    if (group.subNav === 'tabs') assert.ok(group.tabs.length > 1, `${group.id} 要渲染多页签菜单`)
   }
 })
 
@@ -43,10 +47,9 @@ test('移动端导航：页签反查分组与分组取项一致', () => {
   }
 })
 
-test('移动端导航：坊市/商店同组、历练/地图同组、日志、帮助与同道归入更多组', () => {
+test('移动端导航：坊市/商店同组、历练/地图同组、帮助与同道归入更多组', () => {
   assert.equal(mobileNavGroupIdOf('market'), mobileNavGroupIdOf('shop'))
   assert.equal(mobileNavGroupIdOf('exploration'), mobileNavGroupIdOf('map'))
-  assert.equal(mobileNavGroupIdOf('log'), 'more')
   assert.equal(mobileNavGroupIdOf('help'), 'more')
   assert.equal(mobileNavGroupIdOf('numbers'), 'more')
   assert.equal(mobileNavGroupIdOf('social'), 'more')

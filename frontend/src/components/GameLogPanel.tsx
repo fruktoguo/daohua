@@ -49,7 +49,7 @@ const LogGroupPanel = memo(function LogGroupPanel({ channel }: { channel: LogCha
  * 2. 每个分组独立订阅各自数据源（服务端日志事件或传音消息），各自保持贴底滚动；
  * 3. 仅展示当前会话内存缓冲，不提供历史网络查询或本地持久化；
  * 4. 桌面端从固定底边向上展开，主内容与停靠空间不重排；
- *    竖屏日志本身就是全屏 Tab，expandable=false 时不渲染该按钮。
+ *    竖屏日志在传音抽屉内，expandable=false 时不渲染该按钮。
  */
 export const GameLogPanel = memo(function GameLogPanel({ className = '', expandable = true }: { className?: string; expandable?: boolean }): React.JSX.Element {
   const t = useT()

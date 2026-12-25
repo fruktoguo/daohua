@@ -103,8 +103,9 @@ import { useAccountStore } from './network/account'
 import { fetchGameCatalog, fetchMarketNpcOfferSummary, resolveApiErrorMessage } from './network/apiClient'
 import { useUiStore, type TabId, type CraftingMode, type AlchemySubTab, type ForgingSubTab, type EnhancementSubTab, type SocialSubTab } from './uiStore'
 import { useMascotStore } from './mascot/mascotStore'
-import { MOBILE_NAV_GROUPS, TAB_ICON, mobileNavGroupById, mobileNavGroupIdOf } from './mobileNav'
-import { computeTotalLogUnreadBadge, useLogUnreadStore } from './logging/logUnreadStore'
+import { MOBILE_NAV_GROUPS, TAB_ICON, type MobileNavGroup, type MobileNavGroupId } from './mobileNav'
+import { MobileChatBubble } from './components/MobileChatBubble'
+import { useLogUnreadStore } from './logging/logUnreadStore'
 import { useT, getT } from './i18n'
 
 // 非首屏页面按首次进入时拆包；页面组件仍只挂载于 activeTab，保持原有隐藏/卸载生命周期语义。
@@ -1639,11 +1640,7 @@ const ENHANCEMENT_SUB_TABS: ReadonlyArray<{ id: EnhancementSubTab; labelKey: 'en
   { id: 'convert', labelKey: 'convert' },
 ]
 
-/**
- * 竖屏技艺模式切换栏（炼丹/炼器/符箓/阵法/强化）
- * 桌面端由侧边栏可折叠二级菜单承载；竖屏侧边栏整体隐藏，本栏作为底部导航「技艺」组的
- * 子行渲染（与「历练」「市集」「更多」组的子行同层同款），页面主体内不再重复出现。
- */
+/** 只订阅技艺等级变化，避免经验增长频繁刷新菜单。 */
 function selectTechniqueLevelsSignature(techniqueExperiences: Record<string, number> | undefined, ids: readonly string[]): string {
   let sig = ''
   for (let i = 0; i < ids.length; i++) {
@@ -1664,41 +1661,7 @@ function parseTechniqueLevelsSignature(sig: string): Record<string, number> {
   return map
 }
 
-const CRAFTING_NAV_MODE_IDS = CRAFTING_NAV_MODES.map(m => m.id)
-
-const CraftingModeTabs = memo(function CraftingModeTabs(): React.JSX.Element {
-  const t = useT()
-  const craftingMode = useUiStore(state => state.craftingMode)
-  const setCraftingMode = useUiStore(state => state.setCraftingMode)
-  const techLevelsSig = useGameStore(state => selectTechniqueLevelsSignature(state.combat?.techniqueExperiences, CRAFTING_NAV_MODE_IDS))
-  const techLevels = useMemo(() => parseTechniqueLevelsSignature(techLevelsSig), [techLevelsSig])
-  return (
-    <div aria-label={t('app.nav.crafting')} className="bottom-sub-tabs bottom-sub-tabs--crafting" role="tablist">
-      {CRAFTING_NAV_MODES.map(mode => {
-        const level = techLevels[mode.id] ?? 0
-        return (
-          <button
-            aria-selected={craftingMode === mode.id}
-            className={`bottom-sub-tab-btn${craftingMode === mode.id ? ' active' : ''}`}
-            key={mode.id}
-            onClick={() => setCraftingMode(mode.id)}
-            role="tab"
-            type="button"
-          >
-            <span className="bottom-sub-tab-glyph" aria-hidden="true"><StatGlyph glyph={mode.id} tone={mode.tone} size={16} /></span>
-            {/* 等级数字经 pill-tone 容器对子级 underlined-value 分色，与侧边栏技艺色一致 */}
-            <span className={`bottom-sub-tab-text pill-tone--${mode.tone}`}>
-              {t(`app.crafting.${mode.id}`)}
-              <span className="bottom-sub-tab-level underlined-value">{level}</span>
-            </span>
-          </button>
-        )
-      })}
-    </div>
-  )
-})
-
-/** 同道通用二级菜单项（桌面侧栏折叠子菜单与竖屏底部子行共用顺序与标识） */
+/** 同道通用二级菜单项（桌面侧栏折叠子菜单与竖屏浮层共用顺序与标识） */
 const SOCIAL_NAV_TABS: ReadonlyArray<{ id: SocialSubTab; icon: IconName }> = [
   { id: 'party', icon: 'social' },
   { id: 'arena', icon: 'combat' },
@@ -1708,46 +1671,6 @@ const SOCIAL_NAV_TABS: ReadonlyArray<{ id: SocialSubTab; icon: IconName }> = [
   { id: 'guide', icon: 'codex' },
   { id: 'invite', icon: 'chat' },
 ]
-
-/**
- * 竖屏同道二级切换栏，与桌面共用 SOCIAL_NAV_TABS。
- * 桌面端由侧边栏可折叠二级菜单承载；竖屏侧边栏整体隐藏，本栏作为底部导航在激活「同道」页签时
- * 浮现于「更多」子行之上的子行渲染，页面主体内不再重复出现。
- */
-const SocialSubTabs = memo(function SocialSubTabs({
-  inviteBadge,
-  forumUnreadBadge,
-}: {
-  inviteBadge: number
-  forumUnreadBadge: number
-}): React.JSX.Element {
-  const t = useT()
-  const socialSubTab = useUiStore(state => state.socialSubTab)
-  const setSocialSubTab = useUiStore(state => state.setSocialSubTab)
-  return (
-    <div aria-label={t('social.subAria')} className="bottom-sub-tabs bottom-sub-tabs--social" role="tablist">
-      {SOCIAL_NAV_TABS.map(tab => (
-        <button
-          aria-selected={socialSubTab === tab.id}
-          className={`bottom-sub-tab-btn${socialSubTab === tab.id ? ' active' : ''}`}
-          key={tab.id}
-          onClick={() => setSocialSubTab(tab.id)}
-          role="tab"
-          type="button"
-        >
-          <span className="bottom-sub-tab-glyph" aria-hidden="true"><Icon name={tab.icon} /></span>
-          <span className="bottom-sub-tab-text">{t(`social.sub.${tab.id}`)}</span>
-          {tab.id === 'party' && inviteBadge > 0 && socialSubTab !== 'party' && (
-            <span className="bottom-sub-tab-badge">{inviteBadge > 99 ? '99+' : inviteBadge}</span>
-          )}
-          {tab.id === 'guide' && forumUnreadBadge > 0 && (
-            <span className="bottom-sub-tab-badge">{forumUnreadBadge > 99 ? '99+' : forumUnreadBadge}</span>
-          )}
-        </button>
-      ))}
-    </div>
-  )
-})
 
 /**
  * 技艺页面（整合炼丹与炼器两大修仙工艺系统，支持二级模式切换与顶部多子选项卡）
@@ -4142,119 +4065,102 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
 
 
 
-/**
- * 移动端底部导航栏：7 个一级分组 + 组内子行。
- *
- * 分组与组内页签真源在 `mobileNav.ts`；本组件只负责渲染与点击编排：
- * - 点击非当前分组 → 切到该组记忆页签并展开子行（一次点击直达内容）；
- * - 点击当前分组 → 不变签（子行本就展开，重复点可选子项）；
- * - 组内子项点击 → 切换页签，子行保持展开。
- * 子行高度经 `--mobile-nav-offset` 反写页面底部占位，避免内容被遮。
- */
-const BottomNav = memo(function BottomNav(): React.JSX.Element {
+/** 同一组只有一个快捷落点；菜单经 Portal 展开，不改变占位。 */
+export const BottomNav = memo(function BottomNav({ onMenuOpenChange }: { onMenuOpenChange?: (open: boolean) => void }): React.JSX.Element {
   const t = useT()
-  const activeTab = useUiStore(state => state.activeTab)
-  const setActiveTab = useUiStore(state => state.setActiveTab)
-  const activateGroup = useUiStore(state => state.activateMobileNavGroup)
+  const activeTab = useUiStore(s => s.activeTab)
+  const memory = useUiStore(s => s.mobileNavMemory)
+  const crafting = useUiStore(s => s.craftingMode)
+  const social = useUiStore(s => s.socialSubTab)
+  const tutorial = useUiStore(s => s.tutorialOverlayActive)
   const navRef = useRef<HTMLElement>(null)
-  const activeGroupId = mobileNavGroupIdOf(activeTab)
-  const activeGroup = mobileNavGroupById(activeGroupId)
+  const [open, setOpen] = useState<MobileNavGroupId | null>(null)
+  const invited = useSocialStore(s => s.partyInvitation ? 1 : 0)
+  const questions = useForumStore(s => s.unreadQuestionCount)
+  const checkin = useCheckinStore(s => hasCheckinRedDot(s.summary, s.status) ? 1 : 0)
+  const offers = useMarketStore(s => s.npcOfferBadgeCount)
+  const levels = useGameStore(s => open === 'craft' ? selectTechniqueLevelsSignature(s.combat?.techniqueExperiences, TECHNIQUE_IDS) : '')
+  const mode = CRAFTING_NAV_MODES.find(m => m.id === crafting)!
+  const fellow = SOCIAL_NAV_TABS.find(m => m.id === social)!
 
-  // 未读与邀请角标必须上提到一级分组：日志/同道沉到「更多」子行后，
-  // 若不在分组层露出计数，私聊与组队邀请会完全静默。分组角标取两者之和，
-  // 子行各自只显示自己的那一份（日志显示未读数、同道显示有多少条邀请）。
-  const unreadCounts = useLogUnreadStore(state => state.unreadCounts)
-  const partyInvitation = useSocialStore(state => state.partyInvitation)
-  const checkinSummary = useCheckinStore(state => state.summary)
-  const checkinStatus = useCheckinStore(state => state.status)
-  const marketNpcOfferCount = useMarketStore(state => state.npcOfferBadgeCount)
-  const forumUnreadCount = useForumStore(state => state.unreadQuestionCount)
-  const logUnread = useMemo(() => computeTotalLogUnreadBadge(unreadCounts), [unreadCounts])
-  const inviteBadge = partyInvitation ? 1 : 0
-  const socialBadge = inviteBadge + forumUnreadCount
-  const checkinBadge = hasCheckinRedDot(checkinSummary, checkinStatus) ? 1 : 0
-  const moreBadge = logUnread + socialBadge + checkinBadge
-  /** 子行各自角标：日志只报未读条数，同道汇总邀请与论坛未读提问数，签到提示未签，坊市提示云游散修传音议价 */
-  const subBadge = (tab: TabId): number => (
-    tab === 'log' ? logUnread
-      : tab === 'social' ? socialBadge
-        : tab === 'checkin' ? checkinBadge
-          : tab === 'market' ? marketNpcOfferCount
-            : 0
-  )
-
-  // 子行高度随内容（技艺条比纯文字子行高，同道在「更多」子行之上叠加通用二级行）变化，用实测高度反写 CSS 变量驱动底部占位。
-  const subVisible = activeGroup.subNav !== 'none'
-  const socialSubVisible = activeTab === 'social'
   useLayoutEffect(() => {
-    const node = navRef.current
-    if (!node) return undefined
+    const node = navRef.current!
     const root = document.documentElement
     const apply = () => root.style.setProperty('--mobile-nav-offset', `${node.getBoundingClientRect().height}px`)
     apply()
-    if (typeof ResizeObserver !== 'function') return undefined
     const observer = new ResizeObserver(apply)
     observer.observe(node)
-    return () => observer.disconnect()
-  }, [subVisible, socialSubVisible, activeGroupId])
+    return () => { observer.disconnect(); root.style.removeProperty('--mobile-nav-offset') }
+  }, [])
 
-  return (
-    <nav aria-label={t('app.nav.mobileNavAria')} className="bottom-nav" ref={navRef}>
-      {socialSubVisible && (
-        <div className="bottom-sub-nav bottom-sub-nav--social">
-          <SocialSubTabs forumUnreadBadge={forumUnreadCount} inviteBadge={inviteBadge} />
+  useEffect(() => {
+    onMenuOpenChange?.(open !== null)
+    return () => onMenuOpenChange?.(false)
+  }, [open, onMenuOpenChange])
+
+  const badge = (n: number) => n > 0 && <span className="bottom-glyph-badge">{n > 99 ? '99+' : n}</span>
+  const menu = (group: MobileNavGroup) => {
+    const ui = useUiStore.getState()
+    const tech = parseTechniqueLevelsSignature(levels)
+    const item = (id: string, icon: IconName, label: string, selected: boolean, choose: () => void, count = 0) => (
+      <button key={id} type="button" data-tour={id === 'map' && tutorial && group.id === 'explore' ? 'nav-map' : undefined}
+        aria-pressed={selected} onClick={() => { choose(); setOpen(null); onMenuOpenChange?.(false) }}>
+        <Icon name={icon} size={18} /><span>{label}</span>{badge(count)}{selected && <b aria-hidden="true">✓</b>}
+      </button>
+    )
+    return <div className="mobile-nav-flyout" role="group" aria-label={t(`app.nav.${group.labelKey}`)}>
+      {group.id === 'more' && <>
+        <strong>{t('app.nav.social')}</strong>
+        {SOCIAL_NAV_TABS.map(({ id, icon }) => item(id, icon, t(`social.sub.${id}`), memory.more === 'social' && id === social,
+          () => { ui.setSocialSubTab(id); ui.selectMobileTab('social'); onMenuOpenChange?.(false) }, id === 'party' ? invited : id === 'guide' ? questions : 0))}
+        <strong>{t('app.nav.other')}</strong>
+      </>}
+      {group.subNav === 'crafting' ? CRAFTING_NAV_MODES.map(m => (
+        <button type="button" key={m.id} aria-pressed={m.id === crafting} onClick={() => {
+          ui.setCraftingMode(m.id); ui.setActiveTab('crafting'); setOpen(null); onMenuOpenChange?.(false)
+        }}>
+          <StatGlyph glyph={m.id} tone={m.tone} size={18} /><span>{t(`app.crafting.${m.id}`)}</span>
+          <small className={`pill-tone--${m.tone}`}>{tech[m.id]}</small>{m.id === crafting && <b aria-hidden="true">✓</b>}
+        </button>
+      )) : group.tabs.filter(tab => tab !== 'social').map(tab => item(tab, TAB_ICON[tab], t(`app.nav.${tab}`), memory[group.id] === tab,
+        () => { ui.selectMobileTab(tab); onMenuOpenChange?.(false) }, tab === 'market' ? offers : tab === 'checkin' ? checkin : 0))}
+    </div>
+  }
+  return <nav className="bottom-nav" ref={navRef} aria-label={t('app.nav.mobileNavAria')}>
+    <div className="bottom-nav-row">
+      {MOBILE_NAV_GROUPS.map(group => {
+        const tab = memory[group.id]
+        const label = tab === 'crafting' ? t(`app.crafting.${crafting}`) : tab === 'social' ? t(`social.sub.${social}`) : t(`app.nav.${tab}`)
+        const icon = tab === 'crafting' ? mode.icon : tab === 'social' ? fellow.icon : TAB_ICON[tab]
+        const active = tab === activeTab
+        const tourMap = tutorial && group.id === 'explore'
+        return <div className="bottom-nav-entry" key={group.id}>
+          {tourMap ? <span className="bottom-nav-expand-spacer" aria-hidden="true" />
+            : group.subNav !== 'none' ? <FloatingPopover trigger="click" triggerAs="button" placement="top" width={186}
+                triggerClassName="bottom-nav-expand" triggerLabel={t('app.nav.openSubmenu', { name: t(`app.nav.${group.labelKey}`) })}
+                open={open === group.id} onOpenChange={value => {
+                  if (value) {
+                    onMenuOpenChange?.(true)
+                    useUiStore.getState().setMobileChatOpen(false)
+                    setOpen(group.id)
+                  } else {
+                    onMenuOpenChange?.(false)
+                    setOpen(prev => prev === group.id ? null : prev)
+                  }
+                }}
+                closeOnContentClick
+                content={() => menu(group)}>
+                <svg width="16" height="8" viewBox="0 0 16 8" aria-hidden="true"><path d="M2 7L8 2L14 7" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+              </FloatingPopover> : <span className="bottom-nav-expand-spacer" aria-hidden="true" />}
+          <button className={`bottom-nav-main${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} type="button"
+            aria-label={label} onClick={() => { setOpen(null); useUiStore.getState().activateMobileNavGroup(group.id) }}>
+            <span className="bottom-glyph"><Icon name={icon} size={18} />{badge(group.id === 'more' ? invited + questions + checkin : group.id === 'market' ? offers : 0)}</span>
+            <span className="bottom-caption">{label}</span>
+          </button>
         </div>
-      )}
-      {subVisible && (
-        <div className="bottom-sub-nav">
-          {activeGroup.subNav === 'crafting'
-            ? <CraftingModeTabs />
-            : activeGroup.tabs.length > 1 && (
-              <div aria-label={t(`app.nav.${activeGroup.labelKey}`)} className="bottom-sub-tabs" role="tablist">
-                {activeGroup.tabs.map(tab => (
-                  <button
-                    aria-selected={activeTab === tab}
-                    className={`bottom-sub-tab-btn${activeTab === tab ? ' active' : ''}`}
-                    data-tour={tab === 'map' ? 'nav-map' : undefined}
-                    key={tab}
-                    onClick={() => setActiveTab(tab)}
-                    role="tab"
-                    type="button"
-                  >
-                    <span className="bottom-sub-tab-glyph" aria-hidden="true"><Icon name={TAB_ICON[tab]} /></span>
-                    <span className="bottom-sub-tab-text">{t(`app.nav.${tab}`)}</span>
-                    {subBadge(tab) > 0 && activeTab !== tab && (
-                      <span className="bottom-sub-tab-badge">{subBadge(tab) > 99 ? '99+' : subBadge(tab)}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-        </div>
-      )}
-      <div className="bottom-nav-row">
-        {MOBILE_NAV_GROUPS.map(group => {
-          const isActive = group.id === activeGroupId
-          const badge = group.id === 'more' ? moreBadge : group.id === 'market' ? marketNpcOfferCount : 0
-          return (
-            <button
-              aria-current={isActive ? 'page' : undefined}
-              className={isActive ? 'active' : ''}
-              key={group.id}
-              onClick={() => activateGroup(group.id)}
-              type="button"
-            >
-              <span className="bottom-glyph" aria-hidden="true">
-                <Icon name={group.icon} />
-                {badge > 0 && <span className="bottom-glyph-badge">{badge > 99 ? '99+' : badge}</span>}
-              </span>
-              <span>{t(`app.nav.${group.labelKey}`)}</span>
-            </button>
-          )
-        })}
-      </div>
-    </nav>
-  )
+      })}
+    </div>
+  </nav>
 })
 
 /**
@@ -4284,11 +4190,16 @@ export default function App(): React.JSX.Element {
     return () => { gameClient.prepareQueueHint = undefined }
   }, [])
   const t = useT()
+  const [mobileNavMenuOpen, setMobileNavMenuOpen] = useState(false)
   const activeTab = useUiStore(state => state.activeTab)
   const mailOpen = useUiStore(state => state.mailOpen)
   const setMailOpen = useUiStore(state => state.setMailOpen)
+  const mobileChatOpen = useUiStore(state => state.mobileChatOpen)
   const mobileLayout = useMobileLayout()
-  const logPanelVisible = !mobileLayout || activeTab === 'log'
+  const logPanelVisible = !mobileLayout || mobileChatOpen
+  useEffect(() => {
+    if (!mobileLayout && mobileChatOpen) useUiStore.getState().setMobileChatOpen(false)
+  }, [mobileLayout, mobileChatOpen])
   useEffect(() => {
     useLogUnreadStore.getState().setPanelVisible(logPanelVisible)
   }, [logPanelVisible])
@@ -4702,13 +4613,12 @@ export default function App(): React.JSX.Element {
               </Suspense>
               {activeTab === 'records' && <RecordsPanel />}
               {activeTab === 'inventory' && mobileLayout && <RightSidebar className="mobile-tab" />}
-              {activeTab === 'log' && mobileLayout && <GameLogPanel className="mobile-tab" expandable={false} />}
             </main>
             <div className="desktop-log">{!mobileLayout && <GameLogPanel />}</div>
           </div>
           {!mobileLayout && <aside className="right-column"><RightSidebar /></aside>}
         </div>
-        {mobileLayout && <BottomNav />}
+        {mobileLayout && <><BottomNav onMenuOpenChange={setMobileNavMenuOpen} /><MobileChatBubble hidden={mobileNavMenuOpen} /></>}
         <TutorialOverlay key={zongmenPlayerId || currentAccount?.playerId || 'anon'} />
         <PlayerCardModal />
         <ItemCodexModal />
