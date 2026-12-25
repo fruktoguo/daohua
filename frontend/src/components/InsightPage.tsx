@@ -80,7 +80,7 @@ import { ItemIcon } from './ItemDisplay'
 /** 内视五大核心模块 Tab 标识 */
 type InsightTab = 'roots' | 'foundation' | 'combat' | 'technique' | 'biography' | 'traits'
 
-/** 根基模块二级子 Tab 标识 (六维、基础、灵根、金丹、装备属性排序) */
+/** 根基模块二级子 Tab 标识 (六维、基础、灵根、金丹、炼化) */
 type RootsSubTab = 'sixDimensions' | 'baseAttributes' | 'linggen' | 'jindan' | 'statOrder'
 
 const EMPTY_BUFFS: NonNullable<ReturnType<typeof useGameStore.getState>['buffs']> = []

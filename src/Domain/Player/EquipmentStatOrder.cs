@@ -19,7 +19,7 @@ public sealed partial class PlayerLoadoutState
     internal bool SetEquipmentStatOrder(string[] order)
     {
         if (order is null || order.Length != DefaultOrder.Length || !DefaultOrder.All(key => order.Contains(key, StringComparer.Ordinal)))
-            throw new DomainException(DomainErrorCode.InvalidArgument, "装备排序必须包含全部十二项基础属性，且不能重复。");
+            throw new DomainException(DomainErrorCode.InvalidArgument, "炼化顺位必须包含全部十二项基础属性，且不能重复。");
         if (MatchesStatOrder(order)) return false;
         _equipmentStatOrder = [.. order];
         // 装备列表和顺位共用修订号，装配导出、聚合面板、ECS 战斗缓存及回滚检查点同步失效。
@@ -42,7 +42,7 @@ public sealed partial class PlayerAggregate
     public void ConfigureEquipmentStatOrder(string[] order, GameDataCatalog catalog)
     {
         if (Progression.RealmLevel < PlayerLoadoutState.EquipmentStatOrderUnlockLevel)
-            throw new DomainException(DomainErrorCode.Conflict, "金丹一层方可调整装备属性排序。");
+            throw new DomainException(DomainErrorCode.Conflict, "金丹一层方可炼化装备。");
         if (!Loadout.SetEquipmentStatOrder(order)) return;
         // 不得按编辑中的顺位提前截断本场冻结的生命、灵力或金丹余额。
         if (Actions.Count == 0 || Actions[0] is { FrozenLoadout: null, Participation: null })

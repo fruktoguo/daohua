@@ -174,7 +174,7 @@ export const commonZh = {
       },
       cmdSuccess: {
         abilityLearn: '功法参悟完毕。',
-        equipmentStatOrder: '装备属性排序已保存。',
+        equipmentStatOrder: '炼化成功，属性顺位已保存。',
         breakthrough: '已开始突破。',
         buildingBuild: '建造已发起。',
         buildingContribute: '材料已提交。',

@@ -84,7 +84,7 @@ test('顺位装备：预演读取角色顺位，固定生命按十二倍、百�
   const stats = resolve(profile)
   assert.ok(Math.abs(stats.maxHitpoints - (bare.maxHitpoints + 44 * 12 * 1.05) * (1 + 0.44 * 1.05)) < 1e-8)
   assert.throws(() => validateMember({ ...profile, realmLevel: 42 }, 0, live), /装备所需境界/)
-  assert.throws(() => validateMember({ ...profile, equipmentStatOrder: order.slice(1) }, 0, live), /装备属性排序无效/)
+  assert.throws(() => validateMember({ ...profile, equipmentStatOrder: order.slice(1) }, 0, live), /炼化顺位无效/)
 })
 
 // 手工单位未指定攻方基数时 K=1（总纲 §7.7.1）。

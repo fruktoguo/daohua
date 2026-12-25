@@ -650,7 +650,7 @@ export function validateMember(
   }
 
   if (profile.equipmentStatOrder !== undefined && !isEquipmentStatOrder(profile.equipmentStatOrder)) {
-    throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员装备属性排序无效。`);
+    throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员炼化顺位无效。`);
   }
   // Equipment
   const eqSlots = new Set<string>();

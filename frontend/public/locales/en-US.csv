@@ -3113,7 +3113,7 @@ common.net.cmdSuccess.breakthrough,已开始突破。,Breakthrough initiated.
 common.net.cmdSuccess.buildingBuild,建造已发起。,Construction started.
 common.net.cmdSuccess.buildingContribute,材料已提交。,Materials contributed.
 common.net.cmdSuccess.buildingUpgrade,升级已发起。,Upgrade started.
-common.net.cmdSuccess.equipmentStatOrder,装备属性排序已保存。,Equipment stat order saved.
+common.net.cmdSuccess.equipmentStatOrder,炼化成功，属性顺位已保存。,Refinement successful. Stat order saved.
 common.net.cmdSuccess.ganwuUsed,感悟转化成功，获得 {foundation} 底蕴。,Converted Insight into {foundation} Foundation.
 common.net.cmdSuccess.genji,根基已凝练，道基愈固。,Foundation Root condensed; your Dao base grows firmer.
 common.net.cmdSuccess.heavenGate,天门已应，灵根既定。,Heaven Gate answered; Spirit Roots established.
@@ -7100,8 +7100,8 @@ insight.milestone.artifactBody,在{{mechanic:entry|炼器 → 法宝}}锻造法�
 insight.milestone.artifactTitle,法宝,Artifacts
 insight.milestone.capBody,[[半步炼虚]]是当前开放的{{mechanic:benefit|最高境界}}。,[[Half-Step Void Refining]] is the {{mechanic:benefit|highest realm}} currently available.
 insight.milestone.capTitle,境界上限,Realm Limit
-insight.milestone.conversionBody,在{{mechanic:entry|内视 → 根基}}的{{mechanic:entry|装备属性排序}}中拖动或点选两项交换。全身[[金丹装备]]按排序{{mechanic:benefit|转化基础属性}}，低阶装备不变。,"In {{mechanic:entry|Insight → Root Base}}, open {{mechanic:entry|Equipment Stat Order}}. Drag or select two stats to swap them. All [[Golden Core gear]] will {{mechanic:benefit|convert base stats}} in this order. Lower tiers stay unchanged."
-insight.milestone.conversionTitle,装备属性转化,Equipment Stat Conversion
+insight.milestone.conversionBody,在{{mechanic:entry|内视 → 根基}}的{{mechanic:entry|炼化}}中拖动或点选两项交换。全身[[金丹装备]]按排序{{mechanic:benefit|转化基础属性}}，低阶装备不变。,"In {{mechanic:entry|Insight → Root Base}}, open {{mechanic:entry|Refinement}}. Drag or select two stats to swap them. All [[Golden Core gear]] will {{mechanic:benefit|convert base stats}} in this order. Lower tiers stay unchanged."
+insight.milestone.conversionTitle,炼化,Refinement
 insight.milestone.curioBody,在{{mechanic:entry|炼器 → 奇物}}锻造奇物，装入{{mechanic:benefit|独立槽位}}，不占用常规装备位。,Craft a curio in {{mechanic:entry|Forging → Curio}}. Its {{mechanic:benefit|dedicated slot}} leaves regular gear slots free.
 insight.milestone.curioTitle,奇物槽,Curio Slot
 insight.milestone.demonBody,[[修为圆满]]后，在{{mechanic:entry|内视}}挑战心魔。心魔会复制你的开场状态、功法和药量。须在[[300 秒]]内{{mechanic:risk|击败它并存活}}。,"At [[full cultivation]], challenge your inner demon in {{mechanic:entry|Insight}}. It copies your starting state, skills and medicine supply. {{mechanic:risk|Defeat it and survive}} within [[300 seconds]]."
@@ -7189,9 +7189,9 @@ insight.root.strength.desc,"力可拔山，势能断岳。
 Each point grants +1% +1 Physical ATK, +1% +1 Crit, +1% +1 Break."
 insight.root.strength.name,力道,Strength
 insight.root.strength.pinyin,lì dào,lì dào
-insight.statOrder.hint,拖放或依次点击两项交换，全身装备共用。,Drag and drop or select two stats to swap them. This order applies to all equipped gear.
-insight.statOrder.save,保存排序,Save Order
-insight.statOrder.title,装备属性排序,Equipment Stat Order
+insight.statOrder.hint,拖放或点选两项交换顺位，全身金丹装备共用。,Drag or select two stats to swap them. All Golden Core gear shares this order.
+insight.statOrder.save,确认炼化,Confirm Refinement
+insight.statOrder.title,炼化,Refinement
 insight.subTab.base,基础,Base
 insight.subTab.jindan,金丹,Golden Core
 insight.subTab.linggen,灵根,Spirit Root

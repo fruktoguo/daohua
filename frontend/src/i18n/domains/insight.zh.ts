@@ -8,8 +8,8 @@ export const insightZh = {
       artifactTitle: '法宝',
       capBody: '[[半步炼虚]]是当前开放的{{mechanic:benefit|最高境界}}。',
       capTitle: '境界上限',
-      conversionBody: '在{{mechanic:entry|内视 → 根基}}的{{mechanic:entry|装备属性排序}}中拖动或点选两项交换。全身[[金丹装备]]按排序{{mechanic:benefit|转化基础属性}}，低阶装备不变。',
-      conversionTitle: '装备属性转化',
+      conversionBody: '在{{mechanic:entry|内视 → 根基}}的{{mechanic:entry|炼化}}中拖动或点选两项交换。全身[[金丹装备]]按排序{{mechanic:benefit|转化基础属性}}，低阶装备不变。',
+      conversionTitle: '炼化',
       curioBody: '在{{mechanic:entry|炼器 → 奇物}}锻造奇物，装入{{mechanic:benefit|独立槽位}}，不占用常规装备位。',
       curioTitle: '奇物槽',
       demonBody: '[[修为圆满]]后，在{{mechanic:entry|内视}}挑战心魔。心魔会复制你的开场状态、功法和药量。须在[[300 秒]]内{{mechanic:risk|击败它并存活}}。',
@@ -33,9 +33,9 @@ export const insightZh = {
       tribulationTitle: '择道渡劫',
     },
     statOrder: {
-      title: '装备属性排序',
-      hint: '拖放或依次点击两项交换，全身装备共用。',
-      save: '保存排序',
+      title: '炼化',
+      hint: '拖放或点选两项交换顺位，全身金丹装备共用。',
+      save: '确认炼化',
     },
     fabao: {
       capacity: '容量 {capacity} · 每秒供灵上限 {charge}（5%）',

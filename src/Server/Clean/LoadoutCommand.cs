@@ -14,7 +14,7 @@ public static class LoadoutCommand
         if (!payload.TryGetProperty("equipmentStatOrder", out var order) || order.ValueKind != JsonValueKind.Array
             || order.GetArrayLength() != player.Loadout.EquipmentStatOrder.Length
             || order.EnumerateArray().Any(key => key.ValueKind != JsonValueKind.String))
-            throw new DomainException(DomainErrorCode.InvalidArgument, "装备属性排序格式无效。");
+            throw new DomainException(DomainErrorCode.InvalidArgument, "炼化顺位格式无效。");
         player.ConfigureEquipmentStatOrder(order.EnumerateArray().Select(key => key.GetString()!).ToArray(), catalog);
     }
 
