@@ -180,12 +180,12 @@ public sealed class AuctionService(
         var lot = await repository.LoadLotAsync(lotId, ct) ?? throw new DomainException(DomainErrorCode.NotFound, "拍品不存在。");
         if (lot.SellerPlayerId == bidderId) throw new DomainException(DomainErrorCode.InvalidArgument, "不能竞价自己的拍品。");
         var minimum = lot.HighestBidderId is null ? lot.StartingPrice : AuctionRules.NextBid(lot.CurrentPrice);
-        if (!AuctionRules.IsValidPrice(amount) || amount < minimum)
+        if (!AuctionRules.IsValidBid(amount, minimum, lot.HighestBidderId is null))
         {
             // 同一人、拍品和总价唯一标识一次出价；被超价后重试也只返回原回执。
             if (AuctionRules.IsValidPrice(amount) && await repository.HasBidAsync(lotId, bidderId, amount, ct))
                 return lot with { CurrentPrice = amount, HighestBidderId = bidderId, Status = "active" };
-            throw new DomainException(DomainErrorCode.InvalidArgument, $"出价须为不低于 {minimum:0} 的整数。");
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"请按坊市档位出价，最低 {minimum:0} 灵石。");
         }
         if (lot.Status != "active" || lot.EndsAt <= clock.UtcNow) throw new DomainException(DomainErrorCode.Conflict, "拍卖已结束。");
         var deltas = new List<AssetDelta> { new(bidderId, Coins, string.Empty, -amount) };

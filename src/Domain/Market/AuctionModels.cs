@@ -53,7 +53,6 @@ public static class AuctionRules
     public const int DefaultDurationHours = 12;
     public const int MinDurationHours = 1;
     public const int MaxDurationHours = 48;
-    public const double MinBidIncrement = 1d;
 
     public static int NormalizeDurationHours(int durationHours)
         => durationHours is < MinDurationHours or > MaxDurationHours ? throw new DomainException(DomainErrorCode.InvalidArgument, "拍卖时长必须在 1 到 48 小时之间。") : durationHours;
@@ -64,8 +63,24 @@ public static class AuctionRules
     // 保证相邻整数在服务端与浏览器中均可区分。
     public static bool IsValidPrice(double price) => price is >= 1 and <= 9_007_199_254_740_991d && double.IsInteger(price);
 
+    // 与坊市 getMarketPriceIncrement 共用同一档距规则，按整包总价取首位和数量级。
+    private static double BidStep(double price)
+    {
+        var magnitude = 1d;
+        while (price >= magnitude * 10) magnitude *= 10;
+        return Math.Max(1d, price < 3 * magnitude ? magnitude / 20
+            : price < 5 * magnitude ? magnitude / 10 : magnitude / 5);
+    }
+
     public static double NextBid(double currentPrice)
-        => checked(currentPrice + MinBidIncrement);
+    {
+        var target = currentPrice + BidStep(currentPrice);
+        var step = BidStep(target);
+        return Math.Ceiling(target / step) * step;
+    }
+
+    public static bool IsValidBid(double amount, double minimum, bool first)
+        => IsValidPrice(amount) && amount >= minimum && ((first && amount == minimum) || amount % BidStep(amount) == 0);
 
     public static double SellerProceeds(double salePrice)
         => Math.Floor(salePrice * (1d - SellerFeeRate));

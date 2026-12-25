@@ -19,7 +19,21 @@ public sealed class AuctionRulesTests
         Assert.Equal(97, AuctionRules.SellerProceeds(100));
     }
 
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(100, 105)]
+    [InlineData(18499, 19000)]
+    [InlineData(29500, 30000)]
+    [InlineData(30000, 31000)]
+    [InlineData(50000, 52000)]
+    public void NextBidUsesMarketGrid(double current, double next)
+        => Assert.Equal(next, AuctionRules.NextBid(current));
+
     [Fact]
-    public void NextBidMustIncreaseByOneSpiritStone()
-        => Assert.Equal(101, AuctionRules.NextBid(100));
+    public void OnlyOpeningPriceMayBeOffGrid()
+    {
+        Assert.True(AuctionRules.IsValidBid(18499, 18499, true));
+        Assert.False(AuctionRules.IsValidBid(18501, 18499, true));
+        Assert.False(AuctionRules.IsValidBid(19001, 19000, false));
+    }
 }
