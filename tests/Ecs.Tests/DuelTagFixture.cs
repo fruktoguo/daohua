@@ -54,7 +54,10 @@ internal static class DuelTagFixture
                 Critical = 1_000_000,
                 Effects = new CombatEffectProfile(HpDrainPoints: 20, DamageReflectPoints: 5)
             };
-            return ([Make(1, sturdy with { EquipmentPassives = EquipmentPassives.AllMask })],
+            // 固定原追忆七件的输入，不能因 AllMask 新增野外装备而给金样附加窃影、镇海等被动。
+            const EquipmentPassives remembrance = EquipmentPassives.Elei | EquipmentPassives.Jianjue | EquipmentPassives.Xingyun
+                | EquipmentPassives.QingmingJianyi | EquipmentPassives.XuanshuYanfa | EquipmentPassives.Guichao | EquipmentPassives.Mingmie;
+            return ([Make(1, sturdy with { EquipmentPassives = remembrance })],
                 [Make(3, sturdy with { EquipmentPassives = EquipmentPassives.Jianjue | EquipmentPassives.Xingyun })],
                 scenario == "remembrance-odd" ? 303 : 302);
         }

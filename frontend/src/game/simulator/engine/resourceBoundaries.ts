@@ -5,8 +5,8 @@ import { deterministicRollNext } from './deterministicRoll.ts'
 import { regenerateMana } from './fabaoMana.ts'
 import { usesWallClock, type PreparationRegen } from './consumableClock.ts'
 import { playerAttributesToCombatantStats } from './attributeResolver.ts'
-import { resolveDungeonMonster, type GameDataCatalog } from './catalog.ts'
-import { resolveSoloWaveSkills, tryGetCombatSustainedSlot } from './combatActionRules.ts'
+import { resolveEncounterOrDungeon, resolveDungeonMonster, type GameDataCatalog } from './catalog.ts'
+import { restoreCombatBattle, resolveSoloWaveSkills, tryGetCombatSustainedSlot } from './combatActionRules.ts'
 import {
   addRanhunStacks,
   addShengjiZhanfangStacks,
@@ -26,6 +26,7 @@ import {
   resolveConsumableRanhunStacks,
   resolveConsumableStrikePower,
   resolveStrikeDamage,
+  onTalismanUsed,
   rollTalismanCrit,
   rollTalismanHit,
   settleWaveEndShields,
@@ -55,6 +56,7 @@ import {
   BuffIds,
   CombatElement,
   PercentCurveMode,
+  EquipmentPassives,
   TECHNIQUE_SUBCATEGORY_TALISMAN,
   TraitIds,
   canEquipTalismanInAbilitySlot,
@@ -1534,6 +1536,13 @@ export function activateInstantConsumables(
     type ActiveCaster = NonNullable<typeof liveBattle>['player']
     const currentEvalCaster = evalCaster as ActiveCaster | null
     const stats = currentEvalCaster?.stats ?? player.resolveAttributes(catalog)
+    const invokeFormations = item.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN &&
+      ((liveBattle?.player.stats.equipmentPassives ?? currentEvalCaster?.stats.equipmentPassives ?? 0) & EquipmentPassives.FuyinZhuzhen) !== 0
+    if (invokeFormations && !liveBattle && head.expedition?.phase === CombatExpeditionPhase.Combat) {
+      const encounter = resolveEncounterOrDungeon(catalog, head.expedition.encounterId)
+      if (!encounter) throw new Error(`远征状态引用的遭遇或追忆副本 ${head.expedition.encounterId} 不存在。`)
+      liveBattle = restoreCombatBattle(player, head, encounter, catalog)
+    }
     const scale = 1 + (stats.consumableEffectPoints ?? 0) / 100
     const cooldown = resolveConsumableCooldownSeconds(item, definition, currentEvalCaster?.stats.traits,
       currentEvalCaster?.stats.traitLevels, stats.consumableCooldownReductionPoints)
@@ -1728,6 +1737,10 @@ export function activateInstantConsumables(
         }
       }
       if (liveBattle) {
+        if (invokeFormations) {
+          const targets = isAoE ? liveBattle.enemies : [liveBattle.enemies[evalEnemies!.indexOf(evalTarget!)]]
+          onTalismanUsed(liveBattle, liveBattle.player, targets)
+        }
         interruptDeadUnits(liveBattle)
         syncLiveBattleToEvalDocs(player, liveBattle)
       }
@@ -2001,6 +2014,10 @@ export function activateInstantConsumables(
           }
         }
       }
+    }
+    if (invokeFormations && liveBattle) {
+      onTalismanUsed(liveBattle, liveBattle.player)
+      syncLiveBattleToEvalDocs(player, liveBattle)
     }
     commitSlotCooldown()
     player.markDirty(PlayerSectionKind.Buffs)

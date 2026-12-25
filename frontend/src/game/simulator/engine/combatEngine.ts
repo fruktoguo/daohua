@@ -56,6 +56,7 @@ import {
   canTalismanCrit,
   containsTrait,
   isAttackConversionBuff,
+  isBattleEquipmentBuff,
   resolveBattleActionSpeed,
   isQingtianBuff,
   mergeBuffExpiry,
@@ -813,7 +814,7 @@ export function applyCombatDamage(
   const before = target.hitpoints
   target.hitpoints = Math.max(0, before - hpDamage)
   const actual = before - target.hitpoints
-  if (directBasic && actual > 0) attacker.lightMingmie()
+  if (!healthCost) target.settleEquipmentDamage(attacker, actual, directBasic)
   if (!target.isAlive) target.shield = 0
   target.syncDerivedStacks()
   if (encounter && !healthCost) onFabaoDamage(encounter, attacker, target, actual, elemental && !basicHit?.rage)
@@ -1171,9 +1172,37 @@ export function applyEquipmentBattleStart(unit: CombatantState): void {
   })
 }
 
+/** 先统计双方人数，防止先结算的一方覆盖另一方的资格。净行速为零也保留开场标记。 */
+function applyQieying(encounter: CombatEncounterState): void {
+  const canSteal = (u: CombatantState) => ((u.stats.equipmentPassives ?? 0) & EquipmentPassives.Qieying) && !u.buffStacks(BuffIds.Qieying)
+  function count(units: readonly CombatantState[]) {
+    let alive = 0, wearers = 0
+    for (const u of units) if (u.isAlive) {
+      alive++
+      if (canSteal(u)) wearers++
+    }
+    return { alive, wearers }
+  }
+  function apply(units: readonly CombatantState[], opponents: ReturnType<typeof count>) {
+    for (const unit of units) {
+      if (!unit.isAlive) continue
+      const steals = canSteal(unit)
+      if (!steals && !opponents.wearers) continue
+      const value = 10 * ((steals ? opponents.alive : 0) - opponents.wearers)
+      unit.setBuff({ ...trialBuff(BuffIds.Qieying, '窃影', 1,
+        [{ channel: BuffEffectChannel.ActionSpeedPoints, value }], BATTLE_LIFETIME_SECONDS), resetOnWave: false })
+    }
+  }
+  const a = count(encounter.playerAllies), b = count(encounter.enemies)
+  if (!a.wearers && !b.wearers) return
+  apply(encounter.playerAllies, b)
+  apply(encounter.enemies, a)
+}
+
 export function applyBattleStartReactions(encounter: CombatEncounterState): void {
   if (encounter.battleStartReactionsApplied || encounter.elapsedSeconds > 1e-12) return
   encounter.battleStartReactionsApplied = true
+  applyQieying(encounter)
   for (let i = 0; i < encounter.playerAllies.length; i++) {
     applyXueqihuadun(encounter, encounter.playerAllies[i])
     applyEquipmentBattleStart(encounter.playerAllies[i])
@@ -1230,9 +1259,8 @@ export function settleWaveEndShields(
   const settleSide = (units: readonly CombatantState[]) => {
     for (let i = 0; i < units.length; i++) {
       const unit = units[i]
-      if ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie) unit.clearMingmie()
       unit.removeBuffsWhere((buff) => isQingtianBuff(buff.buffId) ||
-        (encounter.isSymmetric && isAttackConversionBuff(buff.buffId)))
+        (encounter.isSymmetric && (isAttackConversionBuff(buff.buffId) || isBattleEquipmentBuff(buff.buffId))))
       const remainingShield = unit.shield
       unit.shield = 0
       if (
@@ -1633,6 +1661,186 @@ function triggerThreatOnTaken(context: CombatHitContext, points: number): void {
   else context.target.threat += gained
 }
 
+/** 天雷与血煞共用伤害、吸血与统计。只有自然命中反应才抽样、扣灵并写冷却。 */
+function executeReactiveFormations(encounter: CombatEncounterState, ally: CombatantState, target: CombatantState,
+  at: number, derivedEvents: CombatEvent[], naturalRoll?: () => boolean, reselect?: () => CombatantState | null): void {
+  const wave = getActiveWave(encounter)
+  if (ally.buffStacks('formation.tianlei') > 0) {
+    const canTrigger =
+      ally.lastTianleiTriggerAtSeconds < 0 ||
+      at - ally.lastTianleiTriggerAtSeconds >= 1.0 - 1e-9
+    const manaCost = ally.stats.maxManapoints * 0.01
+    const availMana = wave ? wave.getEffectiveMana(ally) : ally.manapoints
+    if (!naturalRoll || (canTrigger && availMana >= manaCost && naturalRoll())) {
+      if (naturalRoll) {
+        if (wave) wave.addManaDelta(ally, -manaCost)
+        else ally.manapoints = Math.max(0, ally.manapoints - manaCost)
+        onManaSpent(ally, manaCost, wave)
+        ally.lastTianleiTriggerAtSeconds = at
+      }
+      // 阵法伤害增幅在抗性穿甲前并入第一层原始威力（阵法技艺每级 +1 点）；不放大耗蓝代价。
+      const rawDamage =
+        (ally.effectiveStats.spellAttack * 0.5 + 10) *
+        formationEffect(ally, 'formation.tianlei') * percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+      const strikeElement = resolveUnitElement(ally, CombatElement.Wood)
+      const damageBonusPoints =
+        ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints)
+      const strikeStats: CombatantStats = {
+        ...ally.effectiveStats,
+        attackPower: rawDamage,
+        damageKind: CombatDamageKind.Spell,
+        element: strikeElement,
+        totalDamageBonusPoints: damageBonusPoints,
+      }
+      const unmitigatedTianlei =
+        rawDamage * percentMultiplier(damageBonusPoints, PercentCurveMode.Linear)
+      const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, target, false, true))
+      if (rawDmg > 0) {
+        const settled = applyCombatDamage(encounter, ally, target, rawDmg)
+        const actualDamage = settled.actual
+        applyRanhun(ally, target, strikeElement, actualDamage, at, encounter)
+        if (wave) wave.addThreatDelta(ally, settled.damage)
+        else ally.threat += settled.damage
+        const damageKind = target.incomingDamageKind(CombatDamageKind.Spell)
+        encounter.statsBook?.recordHitUnit(
+          ally,
+          target,
+          damageKind,
+          settled.damage,
+          Math.max(0, unmitigatedTianlei - settled.damage),
+          strikeElement,
+          'item.tianlei-formation-disk',
+        )
+        derivedEvents.push({
+          atSeconds: at,
+          attackerId: ally.id,
+          targetId: target.id,
+          damage: settled.damage,
+          hit: true,
+          damageKind,
+          targetHitpointsAfter: target.hitpoints,
+          critical: false,
+          break: false,
+          parried: false,
+          abilityId: 'item.tianlei-formation-disk',
+          healing: 0,
+          attackerManapointsAfter: ally.manapoints,
+          targetManapointsAfter: target.manapoints,
+          attackerShieldAfter: ally.shield,
+          targetShieldAfter: target.shield,
+        })
+      }
+    }
+  }
+
+  if (!isTargetAlive(encounter, target)) {
+    const next = reselect?.()
+    if (!next) return
+    target = next
+  }
+
+  if (ally.buffStacks('formation.xuesha') > 0) {
+    const canTrigger =
+      ally.lastXueshaTriggerAtSeconds < 0 ||
+      at - ally.lastXueshaTriggerAtSeconds >= 1.0 - 1e-9
+    if (!naturalRoll || (canTrigger && naturalRoll())) {
+      if (naturalRoll) ally.lastXueshaTriggerAtSeconds = at
+      // 阵法伤害增幅在抗性穿甲前并入第一层原始威力（阵法技艺每级 +1 点）；不放大自损代价，吸血随实伤自然联动。
+      const rawDamage =
+        ally.stats.maxHitpoints *
+        0.1 *
+        formationEffect(ally, 'formation.xuesha') * percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+      const strikeElement = resolveUnitElement(ally, CombatElement.None)
+      const strikeStats: CombatantStats = {
+        ...ally.effectiveStats,
+        attackPower: rawDamage,
+        damageKind: CombatDamageKind.Physical,
+        element: strikeElement,
+        totalDamageBonusPoints:
+          ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints),
+      }
+      const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, target, false, true))
+      if (rawDmg > 0) {
+        const settled = applyCombatDamage(encounter, ally, target, rawDmg)
+        const actualDamage = settled.actual
+        applyRanhun(ally, target, strikeElement, actualDamage, at, encounter)
+        const rawHeal =
+          actualDamage *
+          percentMultiplier(
+            ally.effectiveStats.effects.healingBonusPoints,
+            PercentCurveMode.Linear,
+          ) *
+          healingReceivedMultiplier(ally)
+        let heal: number
+        if (wave) {
+          heal = rawHeal
+          wave.recordHeal(ally, ally, rawHeal, 'item.xuesha-formation-disk', -1, 'hpDrain')
+        } else {
+          heal = Math.min(ally.stats.maxHitpoints - ally.hitpoints, rawHeal)
+          if (heal > 0) {
+            ally.hitpoints += heal
+            ally.syncDerivedStacks()
+            encounter.statsBook?.recordHealingUnit(ally, false, heal, 'item.xuesha-formation-disk')
+          }
+        }
+        if (wave) wave.addThreatDelta(ally, settled.damage)
+        else ally.threat += settled.damage
+        const unmitigatedXuesha =
+          rawDamage *
+          percentMultiplier(strikeStats.totalDamageBonusPoints, PercentCurveMode.Linear)
+        encounter.statsBook?.recordHitUnit(
+          ally,
+          target,
+          CombatDamageKind.Physical,
+          settled.damage,
+          Math.max(0, unmitigatedXuesha - settled.damage),
+          strikeElement,
+          'item.xuesha-formation-disk',
+        )
+        // 伤害与自疗分帧发出（与后端 CombatTriggerMath 同口径）：避免战报把自疗归到敌方名下。
+        derivedEvents.push({
+          atSeconds: at,
+          attackerId: ally.id,
+          targetId: target.id,
+          damage: settled.damage,
+          hit: true,
+          damageKind: CombatDamageKind.Physical,
+          targetHitpointsAfter: target.hitpoints,
+          critical: false,
+          break: false,
+          parried: false,
+          abilityId: 'item.xuesha-formation-disk',
+          healing: 0,
+          attackerManapointsAfter: ally.manapoints,
+          targetManapointsAfter: target.manapoints,
+          attackerShieldAfter: ally.shield,
+          targetShieldAfter: target.shield,
+        })
+        if (heal > 0) {
+          derivedEvents.push({
+            atSeconds: at,
+            attackerId: ally.id,
+            targetId: ally.id,
+            damage: 0,
+            hit: true,
+            damageKind: CombatDamageKind.Physical,
+            targetHitpointsAfter: ally.hitpoints,
+            critical: false,
+            break: false,
+            parried: false,
+            abilityId: 'item.xuesha-formation-disk',
+            healing: heal,
+            attackerManapointsAfter: ally.manapoints,
+            targetManapointsAfter: ally.manapoints,
+            attackerShieldAfter: ally.shield,
+            targetShieldAfter: ally.shield,
+          })
+        }
+      }
+    }
+  }
+}
+
 function triggerFormationReactiveStrike(
   context: CombatHitContext,
   derivedEvents: CombatEvent[],
@@ -1646,178 +1854,8 @@ function triggerFormationReactiveStrike(
     const ally = allies[i]
     if (!isTargetAlive(encounter, ally) || !isTargetAlive(encounter, context.target)) continue
 
-    if (ally.buffStacks('formation.tianlei') > 0) {
-      const canTrigger =
-        ally.lastTianleiTriggerAtSeconds < 0 ||
-        context.atSeconds - ally.lastTianleiTriggerAtSeconds >= 1.0 - 1e-9
-      const manaCost = ally.stats.maxManapoints * 0.01
-      const availMana = wave ? wave.getEffectiveMana(ally) : ally.manapoints
-      if (
-        canTrigger &&
-        availMana >= manaCost &&
-        roll(encounter.seed, context.side, context.count, rollState.ch++) < 0.2
-      ) {
-        if (wave) wave.addManaDelta(ally, -manaCost)
-        else ally.manapoints = Math.max(0, ally.manapoints - manaCost)
-        onManaSpent(ally, manaCost, wave)
-        ally.lastTianleiTriggerAtSeconds = context.atSeconds
-        // 阵法伤害增幅在抗性穿甲前并入第一层原始威力（阵法技艺每级 +1 点）；不放大耗蓝代价。
-        const rawDamage =
-          (ally.effectiveStats.spellAttack * 0.5 + 10) *
-          formationEffect(ally, 'formation.tianlei') * percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
-        const strikeElement = resolveUnitElement(ally, CombatElement.Wood)
-        const damageBonusPoints =
-          ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints)
-        const strikeStats: CombatantStats = {
-          ...ally.effectiveStats,
-          attackPower: rawDamage,
-          damageKind: CombatDamageKind.Spell,
-          element: strikeElement,
-          totalDamageBonusPoints: damageBonusPoints,
-        }
-        const unmitigatedTianlei =
-          rawDamage * percentMultiplier(damageBonusPoints, PercentCurveMode.Linear)
-        const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, context.target, false, true))
-        if (rawDmg > 0) {
-          const settled = applyCombatDamage(encounter, ally, context.target, rawDmg)
-          const actualDamage = settled.actual
-          applyRanhun(ally, context.target, strikeElement, actualDamage, context.atSeconds, encounter)
-          if (wave) wave.addThreatDelta(ally, settled.damage)
-          else ally.threat += settled.damage
-          const damageKind = context.target.incomingDamageKind(CombatDamageKind.Spell)
-          encounter.statsBook?.recordHitUnit(
-            ally,
-            context.target,
-            damageKind,
-            settled.damage,
-            Math.max(0, unmitigatedTianlei - settled.damage),
-            strikeElement,
-            'item.tianlei-formation-disk',
-          )
-          derivedEvents.push({
-            atSeconds: context.atSeconds,
-            attackerId: ally.id,
-            targetId: context.target.id,
-            damage: settled.damage,
-            hit: true,
-            damageKind,
-            targetHitpointsAfter: context.target.hitpoints,
-            critical: false,
-            break: false,
-            parried: false,
-            abilityId: 'item.tianlei-formation-disk',
-            healing: 0,
-            attackerManapointsAfter: ally.manapoints,
-            targetManapointsAfter: context.target.manapoints,
-            attackerShieldAfter: ally.shield,
-            targetShieldAfter: context.target.shield,
-          })
-        }
-      }
-    }
-
-    if (!isTargetAlive(encounter, context.target)) break
-
-    if (ally.buffStacks('formation.xuesha') > 0) {
-      const canTrigger =
-        ally.lastXueshaTriggerAtSeconds < 0 ||
-        context.atSeconds - ally.lastXueshaTriggerAtSeconds >= 1.0 - 1e-9
-      if (canTrigger && roll(encounter.seed, context.side, context.count, rollState.ch++) < 0.2) {
-        ally.lastXueshaTriggerAtSeconds = context.atSeconds
-        // 阵法伤害增幅在抗性穿甲前并入第一层原始威力（阵法技艺每级 +1 点）；不放大自损代价，吸血随实伤自然联动。
-        const rawDamage =
-          ally.stats.maxHitpoints *
-          0.1 *
-          formationEffect(ally, 'formation.xuesha') * percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
-        const strikeElement = resolveUnitElement(ally, CombatElement.None)
-        const strikeStats: CombatantStats = {
-          ...ally.effectiveStats,
-          attackPower: rawDamage,
-          damageKind: CombatDamageKind.Physical,
-          element: strikeElement,
-          totalDamageBonusPoints:
-            ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints),
-        }
-        const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, context.target, false, true))
-        if (rawDmg > 0) {
-          const settled = applyCombatDamage(encounter, ally, context.target, rawDmg)
-          const actualDamage = settled.actual
-          applyRanhun(ally, context.target, strikeElement, actualDamage, context.atSeconds, encounter)
-          const rawHeal =
-            actualDamage *
-            percentMultiplier(
-              ally.effectiveStats.effects.healingBonusPoints,
-              PercentCurveMode.Linear,
-            ) *
-            healingReceivedMultiplier(ally)
-          let heal: number
-          if (wave) {
-            heal = rawHeal
-            wave.recordHeal(ally, ally, rawHeal, 'item.xuesha-formation-disk', -1, 'hpDrain')
-          } else {
-            heal = Math.min(ally.stats.maxHitpoints - ally.hitpoints, rawHeal)
-            if (heal > 0) {
-              ally.hitpoints += heal
-              ally.syncDerivedStacks()
-              encounter.statsBook?.recordHealingUnit(ally, false, heal, 'item.xuesha-formation-disk')
-            }
-          }
-          if (wave) wave.addThreatDelta(ally, settled.damage)
-          else ally.threat += settled.damage
-          const unmitigatedXuesha =
-            rawDamage *
-            percentMultiplier(strikeStats.totalDamageBonusPoints, PercentCurveMode.Linear)
-          encounter.statsBook?.recordHitUnit(
-            ally,
-            context.target,
-            CombatDamageKind.Physical,
-            settled.damage,
-            Math.max(0, unmitigatedXuesha - settled.damage),
-            strikeElement,
-            'item.xuesha-formation-disk',
-          )
-          // 伤害与自疗分帧发出（与后端 CombatTriggerMath 同口径）：避免战报把自疗归到敌方名下。
-          derivedEvents.push({
-            atSeconds: context.atSeconds,
-            attackerId: ally.id,
-            targetId: context.target.id,
-            damage: settled.damage,
-            hit: true,
-            damageKind: CombatDamageKind.Physical,
-            targetHitpointsAfter: context.target.hitpoints,
-            critical: false,
-            break: false,
-            parried: false,
-            abilityId: 'item.xuesha-formation-disk',
-            healing: 0,
-            attackerManapointsAfter: ally.manapoints,
-            targetManapointsAfter: context.target.manapoints,
-            attackerShieldAfter: ally.shield,
-            targetShieldAfter: context.target.shield,
-          })
-          if (heal > 0) {
-            derivedEvents.push({
-              atSeconds: context.atSeconds,
-              attackerId: ally.id,
-              targetId: ally.id,
-              damage: 0,
-              hit: true,
-              damageKind: CombatDamageKind.Physical,
-              targetHitpointsAfter: ally.hitpoints,
-              critical: false,
-              break: false,
-              parried: false,
-              abilityId: 'item.xuesha-formation-disk',
-              healing: heal,
-              attackerManapointsAfter: ally.manapoints,
-              targetManapointsAfter: ally.manapoints,
-              attackerShieldAfter: ally.shield,
-              targetShieldAfter: ally.shield,
-            })
-          }
-        }
-      }
-    }
+    executeReactiveFormations(encounter, ally, context.target, context.atSeconds, derivedEvents,
+      () => roll(encounter.seed, context.side, context.count, rollState.ch++) < 0.2)
   }
 
   // 3. 镇岳玄阵盘：自身存活受击时（1s 内置 CD），对攻击方触发土系物理阵法反震 (60% Armor + 40% MagicResistance) × 阵法增伤
@@ -1923,6 +1961,7 @@ function executePeriodicFormationsForUnit(
   caster: CombatantState,
   at: number,
   events: CombatEvent[],
+  free = false,
 ): void {
   if (!caster.isAlive) return
   const wave = getActiveWave(encounter)
@@ -1931,7 +1970,7 @@ function executePeriodicFormationsForUnit(
 
   // 1. 庚金剑阵盘：每 5s 耗 2% MaxMP，对最高威胁存活敌方斩出 (180% AD + 25) × 阵法增伤 金系物理重击
   if (caster.buffStacks('formation.gengjin') > 0) {
-    const manaCost = caster.stats.maxManapoints * 0.02
+    const manaCost = free ? 0 : caster.stats.maxManapoints * 0.02
     const availMana = wave ? wave.getEffectiveMana(caster) : caster.manapoints
     const target = pickHighestThreatAlive(encounter, opponents)
     if (target !== null && availMana >= manaCost - 1e-9) {
@@ -1989,7 +2028,7 @@ function executePeriodicFormationsForUnit(
 
   // 2. 焚天炎阵盘：每 5s 耗 4% MaxMP，对全体存活敌方降下 (120% AP + 10% MaxMP) × 阵法增伤 火系术法轰击
   if (caster.buffStacks('formation.fentian') > 0) {
-    const manaCost = caster.stats.maxManapoints * 0.04
+    const manaCost = free ? 0 : caster.stats.maxManapoints * 0.04
     const availMana = wave ? wave.getEffectiveMana(caster) : caster.manapoints
     let hasAliveOpponent = false
     for (let i = 0; i < opponents.length; i++) {
@@ -2057,7 +2096,7 @@ function executePeriodicFormationsForUnit(
 
   // 3. 镇岳玄阵盘：每 5s 耗 2% MaxMP，为自身凝结 5% MaxHP 永久战内护盾
   if (caster.buffStacks('formation.zhenyue') > 0) {
-    const manaCost = caster.stats.maxManapoints * 0.02
+    const manaCost = free ? 0 : caster.stats.maxManapoints * 0.02
     const availMana = wave ? wave.getEffectiveMana(caster) : caster.manapoints
     const shieldGain = caster.stats.maxHitpoints * 0.05
     if (shieldGain > 0 && availMana >= manaCost - 1e-9) {
@@ -2067,6 +2106,27 @@ function executePeriodicFormationsForUnit(
       if (wave) wave.addShieldGain(caster, shieldGain)
       else caster.shield += shieldGain
     }
+  }
+}
+
+/** 只引动布阵者自己的主动事件，不推进自然周期，也不触发镇岳反震或血祭。 */
+export function triggerActiveFormations(encounter: CombatEncounterState, caster: CombatantState,
+  targets: readonly CombatantState[], events: CombatEvent[]): void {
+  if (!caster.isAlive || caster.isTimeFrozen) return
+  const opponents = encounter.opponentsOf(caster)
+  const select = () => targets.find(u => opponents.includes(u) && isTargetAlive(encounter, u)) ?? pickHighestThreatAlive(encounter, opponents)
+  const target = select()
+  if (target) executeReactiveFormations(encounter, caster, target, encounter.elapsedSeconds, events, undefined, select)
+  executePeriodicFormationsForUnit(encounter, caster, encounter.elapsedSeconds, events, true)
+}
+
+export function onTalismanUsed(encounter: CombatEncounterState, caster: CombatantState, targets: readonly CombatantState[] = []): void {
+  if (!((caster.stats.equipmentPassives ?? 0) & EquipmentPassives.FuyinZhuzhen)) return
+  const events = encounter.derivedEvents ??= []
+  triggerActiveFormations(encounter, caster, targets, events)
+  if (!encounter.activeWave) {
+    interruptDeadUnits(encounter)
+    if (encounter.outcome === CombatOutcome.Running) applyOutcomePhase(encounter, events)
   }
 }
 
@@ -2130,43 +2190,49 @@ function emitEquipmentOnHit(
   const power = eff.attackPower * ELEI_AD_RATIO + eff.spellAttack * ELEI_AP_RATIO
   if (power <= 0) return
 
-  const wave = getActiveWave(encounter)
   const strikeElement = resolveUnitElement(attacker, CombatElement.Wood)
   const strikeStats = buildStrikeStats(attacker, power, CombatDamageKind.Spell, strikeElement)
-  const rawDamage = Math.max(0, resolveStrikeDamage(strikeStats, context.target))
-  const settled = applyCombatDamage(encounter, attacker, context.target, rawDamage)
-  applyRanhun(attacker, context.target, strikeElement, settled.actual, context.atSeconds, encounter)
-  if (!context.friendlyFire) {
+  const damage = resolveStrikeDamage(strikeStats, context.target)
+  equipmentStrike(encounter, attacker, context.target, power, damage, context.target.incomingDamageKind(strikeStats.damageKind),
+    strikeElement, EquipmentIds.ChanghuPendant, context.atSeconds, derivedEvents, context.friendlyFire)
+}
+
+function equipmentStrike(encounter: CombatEncounterState, attacker: CombatantState, target: CombatantState,
+  power: number, rawDamage: number, damageKind: CombatDamageKind, strikeElement: CombatElement, itemId: string,
+  at: number, derivedEvents: CombatEvent[], friendlyFire = false): void {
+  const wave = getActiveWave(encounter)
+  const settled = applyCombatDamage(encounter, attacker, target, rawDamage)
+  if (strikeElement !== CombatElement.None) applyRanhun(attacker, target, strikeElement, settled.actual, at, encounter)
+  if (!friendlyFire) {
     if (wave) wave.addThreatDelta(attacker, settled.damage)
     else attacker.threat += settled.damage
   }
-  const damageKind = context.target.incomingDamageKind(strikeStats.damageKind)
   encounter.statsBook?.recordHitUnit(
     attacker,
-    context.target,
+    target,
     damageKind,
     settled.damage,
     Math.max(0, power - settled.damage),
     strikeElement,
-    EquipmentIds.ChanghuPendant,
+    itemId,
   )
   derivedEvents.push({
-    atSeconds: context.atSeconds,
+    atSeconds: at,
     attackerId: attacker.id,
-    targetId: context.target.id,
+    targetId: target.id,
     damage: settled.damage,
     hit: true,
     damageKind,
-    targetHitpointsAfter: context.target.hitpoints,
+    targetHitpointsAfter: target.hitpoints,
     critical: false,
     break: false,
     parried: false,
-    abilityId: EquipmentIds.ChanghuPendant,
+    abilityId: itemId,
     healing: 0,
     attackerManapointsAfter: attacker.manapoints,
-    targetManapointsAfter: context.target.manapoints,
+    targetManapointsAfter: target.manapoints,
     attackerShieldAfter: attacker.shield,
-    targetShieldAfter: context.target.shield,
+    targetShieldAfter: target.shield,
   })
 }
 
@@ -2364,7 +2430,7 @@ function qingtianRagePower(attacker: CombatantState, stacks: number): number {
   return (defense + magicResistance) * 0.1 * stacks
 }
 
-function calculateQingtianRageDamage(power: number, resistanceBase: number, target: CombatantState): number {
+function calculateExtraPhysicalDamage(power: number, resistanceBase: number, target: CombatantState): number {
   const stats = target.effectiveStats
   const damage = applyCategoryResistance(power, stats.defense, resistanceBase) *
     percentMultiplier(stats.physicalDamageReductionPoints, PercentCurveMode.NonLinear) *
@@ -2402,14 +2468,12 @@ function resolveAttack(
   friendlyFire = false,
   ability?: AbilityJson,
   followup = false,
-  mingmie = false,
 ): boolean {
   if (!attacker.isAlive || !isTargetAlive(encounter, target)) return false
   const wave = getActiveWave(encounter)
   let rawAttackStats = statsOverride ?? attacker.stats
   const burnStacks = abilityId === 'ability.weihaijue' ? target.buffStacks(BuffIds.Ranhun) : 0
   if (burnStacks) rawAttackStats = { ...rawAttackStats, attackPower: rawAttackStats.attackPower + burnStacks * 3 }
-  if (mingmie) rawAttackStats = { ...rawAttackStats, attackPower: rawAttackStats.attackPower * 1.18 }
   const resolvedElement = resolveUnitElement(attacker, rawAttackStats.element)
   const attackStats =
     resolvedElement === rawAttackStats.element
@@ -2444,7 +2508,7 @@ function resolveAttack(
   const oldRage = abilityId === null ? attacker.buffStacks(BuffIds.QingtianRage) : 0
   // 主段伤害可以改变双抗叠层。附伤的两方数值必须在主段落账前读取。
   const ragePower = oldRage > 0 && context.hit ? qingtianRagePower(attacker, oldRage) : 0
-  const rageDamage = ragePower > 0 ? calculateQingtianRageDamage(ragePower, attackStats.resistanceBase, target) : 0
+  const rageDamage = ragePower > 0 ? calculateExtraPhysicalDamage(ragePower, attackStats.resistanceBase, target) : 0
   const linkedHit = rageDamage > 0 ? { counted: false } : null
   // 同刻互击要等统一落账，虚拟扣血不代表最终扣血。
   const basic = abilityId === null && context.hit && attacker.side !== target.side
@@ -2601,8 +2665,7 @@ function resolveAttack(
 
 /** 吞噬状态：统计并移除己方与对方全部存活单位身上指定状态的层数，返回吞噬总层数（总纲 §7.8.5）。 */
 function devourBuff(encounter: CombatEncounterState, caster: CombatantState, buffId: string): number {
-  if (isAttackConversionBuff(buffId) || buffId === BuffIds.Guichao ||
-      buffId === BuffIds.GuichaoCooldown || buffId === BuffIds.Mingmie) return 0
+  if (isAttackConversionBuff(buffId) || isBattleEquipmentBuff(buffId)) return 0
   const wave = getActiveWave(encounter)
   let total = 0
   const collect = (units: readonly CombatantState[]) => {
@@ -2947,10 +3010,6 @@ function castSkill(
   const attackedTargets: CombatantState[] = []
   const friendlyDamageRatio = abilityNumber(ability, 'friendlyDamageRatio')
   const strike = (foe: CombatantState, rollCountOverride: number | null, friendly = false) => {
-    const mingmie = !friendly && !attackedTargets.length && hasDamage &&
-      ((caster.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie) !== 0 &&
-      caster.buffStacks(BuffIds.Mingmie) === 3
-    if (mingmie) caster.clearMingmie()
     // 友伤不是敌对攻击行为：不计入吟唱受袭通知。
     if (!friendly && !attackedTargets.includes(foe)) attackedTargets.push(foe)
     const wasAlive = isTargetAlive(encounter, foe)
@@ -2975,8 +3034,6 @@ function castSkill(
         (foe.buffStacks(BuffIds.Mabi) + foe.buffStacks(BuffIds.Yehuo) + foe.buffStacks(BuffIds.Leiyin)) : 1),
       friendly,
       ability,
-      false,
-      mingmie,
     )
     if (dealt) dealtAnyDirectDamage = true
     if (wasAlive && !isTargetAlive(encounter, foe)) killedAnyTarget = true
@@ -3169,6 +3226,25 @@ function applyXuanshuYanfa(
   else grant()
 }
 
+function releaseMingmie(encounter: CombatEncounterState, unit: CombatantState,
+  opponents: readonly CombatantState[], events: CombatEvent[], firstEvent: number, skillId: string): void {
+  const power = unit.buffStacks(BuffIds.Mingmie)
+  if (!power) return
+  unit.clearMingmie()
+  // 只取本技能命中的首个敌方主目标，排除友方治疗和衍生事件，主目标已死不转移。
+  let target: CombatantState | undefined
+  for (let i = firstEvent; i < events.length && !target; i++) {
+    const event = events[i]
+    if (event.attackerId === unit.id && event.abilityId === skillId) target = opponents.find(u => u.id === event.targetId)
+  }
+  target ??= opponents.find(u => isTargetAlive(encounter, u))
+  if (target && isTargetAlive(encounter, target)) {
+    const damage = calculateExtraPhysicalDamage(power, unit.effectiveStats.resistanceBase, target)
+    equipmentStrike(encounter, unit, target, power, damage, CombatDamageKind.Physical, CombatElement.None,
+      EquipmentIds.BuyeXiandengJie, encounter.elapsedSeconds, events)
+  }
+}
+
 function resolvePending(
   encounter: CombatEncounterState,
   unit: CombatantState,
@@ -3185,7 +3261,7 @@ function resolvePending(
   if (pending >= 0 && pending < unit.skills.length) {
     const slot = unit.skills[pending]
     const firstEvent = events.length
-    const paid = slot.ability.id === 'ability.tunri' ? unit.tunriMana : abilityNumber(slot.ability, 'manaCost')
+    const channel = abilityChannel(slot.ability)
     castSkill(
       encounter,
       unit,
@@ -3197,10 +3273,13 @@ function resolvePending(
       side + SKILL_SIDE_OFFSET,
       events,
     )
+    if (events.length > firstEvent && ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie) &&
+        (!channel || unit.buffStacks(channel.buffId) === channel.ticks)) {
+      releaseMingmie(encounter, unit, opponents, events, firstEvent, abilityText(slot.ability, 'id') ?? '')
+    }
     // 引导技能每跳扣 1 层引导状态；仅最后一跳视为「术法完成」。
     // 对称同刻波次内先基于波初层数判定是否末跳，再延迟至波末扣层，防止同拍受击丢失引导期状态。
     let castCompleted = true
-    const channel = abilityChannel(slot.ability)
     if (channel) {
       const remaining = unit.buffStacks(channel.buffId)
       if (remaining > 0) {
@@ -3211,17 +3290,6 @@ function resolvePending(
       }
     }
     unit.skillCastCount += 1
-    if (castCompleted && paid > 0 && events.length > firstEvent &&
-        ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Guichao) !== 0) {
-      const wave = getActiveWave(encounter)
-      if (wave) wave.recordGuichao(unit, paid)
-      else {
-        unit.completeGuichao(paid, encounter.elapsedSeconds)
-        const tail = events[events.length - 1]
-        if (tail.attackerId === unit.id) tail.attackerManapointsAfter = unit.manapoints
-        if (tail.targetId === unit.id) tail.targetManapointsAfter = unit.manapoints
-      }
-    }
     triggerCantianJueyi(encounter, unit, opponents, events)
     if (castCompleted && abilityText(slot.ability, 'category') === 'spell') {
       applyXuanshuYanfa(encounter, unit)
@@ -3287,6 +3355,27 @@ function startChannel(unit: CombatantState, channel: { ticks: number; buffId: st
     statRatios: null,
     sourceUnitId: unit.id,
   })
+}
+
+/** 仅技能首次扣灵时结算；法宝供灵、符箓、阵法等仍只走通用耗灵反应。 */
+function spendSkillMana(encounter: CombatEncounterState, unit: CombatantState, cost: number): void {
+  if (cost <= 0) return
+  const before = unit.manapoints
+  unit.manapoints -= cost
+  const paid = before - unit.manapoints
+  const mask = unit.isSummon ? 0 : unit.stats.equipmentPassives ?? 0
+  const fabao = unit.fabao
+  if ((mask & EquipmentPassives.Guichao) && fabao?.fabaoItemId) {
+    fabao.fabaoMana = Math.min(fabao.maxFabaoMana, fabao.fabaoMana + paid)
+  }
+  if (mask & EquipmentPassives.Tongxin) {
+    const stacks = Math.floor(paid * 2 / 100)
+    const target = stacks && lowestHitpointsRatioAlly(encounter.alliesOf(unit))
+    if (target) grantAbilityBuff({ buffId: 'buff.ganlu', name: '甘露', durationSeconds: 10,
+      hpRegenPerSecond: 1, stackPolicy: 'maxKeep' }, unit, target, encounter.elapsedSeconds,
+      1, EquipmentIds.JiaoleiTongxinPei, encounter, false, stacks)
+  }
+  onManaSpent(unit, cost)
 }
 
 function actionSpeedFor(unit: CombatantState, baseCooldownMilliseconds = 0): number {
@@ -3399,11 +3488,10 @@ export function decideNextAction(
       const tunri = slot.ability.id === 'ability.tunri'
       const manaCost = tunri ? unit.manapoints * 0.3 : abilityNumber(slot.ability, 'manaCost')
       if (unit.manapoints < manaCost || (tunri && manaCost <= 0)) continue
-      unit.manapoints -= manaCost
-      if (!dryRun) {
+      if (dryRun) unit.manapoints -= manaCost
+      else {
         unit.tunriMana = tunri ? manaCost : 0
-        if (manaCost > 0) unit.markGuichao(manaCost)
-        onManaSpent(unit, manaCost)
+        spendSkillMana(encounter, unit, manaCost)
       }
       if (hpCost > 0) {
         const hpBefore = unit.hitpoints
@@ -3538,10 +3626,8 @@ function decideNextActionsSimultaneously(
     const p = plans[i]
     p.unit.pendingActionDurationSeconds = p.duration
     if (p.skillIndex >= 0) {
-      p.unit.manapoints -= p.manaCost
       p.unit.tunriMana = p.unit.skills[p.skillIndex].ability.id === 'ability.tunri' ? p.manaCost : 0
-      if (p.manaCost > 0) p.unit.markGuichao(p.manaCost)
-      onManaSpent(p.unit, p.manaCost)
+      spendSkillMana(encounter, p.unit, p.manaCost)
       if (p.hpCost > 0) {
         const hpBefore = p.unit.hitpoints
         p.unit.hitpoints = Math.max(1e-9, p.unit.hitpoints - p.hpCost)
@@ -4186,7 +4272,6 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
 }
 
 function interruptUnitCast(unit: CombatantState): void {
-  unit.markGuichao(0)
   const pending = unit.pendingSkillIndex
   unit.pendingSkillIndex = -1
   if (pending >= 0) unit.pendingActionDurationSeconds = 0
@@ -4811,6 +4896,7 @@ export function advanceCombatTo(
     applyOutcomePhase(encounter, events)
     hook?.onOutcome(encounter, false)
   }
+  encounter.drainDerivedEvents(events)
 
   const cappedTarget = Math.min(targetSeconds, encounter.maxBattleSeconds)
   let eventCount = 0

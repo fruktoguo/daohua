@@ -229,6 +229,8 @@ public static class StaticGameCatalogMapper
                 quality,
                 level,
                 sellPrice,
+                universalFlatStat = eq.TryGetProperty("universalFlatStat", out var universalFlat) ? universalFlat : (JsonElement?)null,
+                universalBaseStatRatio = eq.TryGetProperty("universalBaseStatRatio", out var universalRatio) ? universalRatio : (JsonElement?)null,
                 rankedFlatStats = eq.TryGetProperty("rankedFlatStats", out var rankedFlat) ? rankedFlat : (JsonElement?)null,
                 rankedBaseStatRatios = eq.TryGetProperty("rankedBaseStatRatios", out var rankedRatios) ? rankedRatios : (JsonElement?)null,
                 baseStatRatios,

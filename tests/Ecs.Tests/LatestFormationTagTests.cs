@@ -19,6 +19,7 @@ public sealed class LatestFormationTagTests
     [InlineData("item.zhenyue-formation-disk", typeof(CombatZhenyueCounterstrikeSystem), "战斗效果 Tag ICombatZhenyueCounterstrike 未被消费。")]
     [InlineData("item.xuandun-talisman", typeof(CombatGrantItemShieldSystem), "战斗用品 Tag ICombatGrantItemShield 未被消费。")]
     [InlineData("item.jian-talisman", typeof(CombatPayTalismanSystem), "战斗用品 Tag ICombatPayTalisman 未被消费。")]
+    [InlineData("item.shenxing-talisman", typeof(CombatTriggerActiveFormationsSystem), "战斗相位 ICombatTriggerActiveFormations 未被消费。")]
     public async Task SelectedDuelRequiresEachNewEffectConsumer(string itemId, Type systemType, string error)
     {
         // 从真实配表装槽并启动选定斗法；缺消费者时在首次受击或五秒网格处直接失败。
@@ -26,6 +27,8 @@ public sealed class LatestFormationTagTests
         var from = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
         var stats = CombatantStats.Create(50_000, 300, 30, 1, accuracy: 1_000_000) with
         { SpellAttack = 300, MaxManapoints = 1_000 };
+        if (systemType == typeof(CombatTriggerActiveFormationsSystem))
+            stats = stats with { EquipmentPassives = EquipmentPassives.FuyinZhuzhen };
         var left = new DuelCombatant(PlayerId.New(), "甲", 100, stats, [], [], [],
             ConsumableSlots: [new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupGeneral, itemId, 0, 0)],
             ItemBalances: new Dictionary<string, double> { [itemId] = 1 });

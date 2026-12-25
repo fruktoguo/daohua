@@ -12,6 +12,58 @@ internal interface ICombatFentianTickPhase : ISystemTag;
 /// <summary>镇岳阵 5 秒周期自盾相位。</summary>
 internal interface ICombatZhenyueShieldTickPhase : ISystemTag;
 
+/// <summary>单个布阵者的额外引动，不推进五秒时钟，也不模拟受击。</summary>
+internal interface ICombatTriggerActiveFormations : ISystemTag;
+
+internal sealed class CombatTriggerActiveFormationsSystem : YuoSystem<CombatEncounterComponent>, ICombatTriggerActiveFormations
+{
+    internal static void TriggerActiveFormations(CombatEncounterState encounter, CombatantState caster,
+        IReadOnlyList<CombatantState>? targets, ref List<CombatEvent>? events)
+    {
+        if (!caster.IsAlive || caster.IsTimeFrozen) return;
+        var context = new CombatPhaseContext
+        {
+            Encounter = encounter, EffectAt = encounter.ElapsedSeconds, Events = events,
+            BuffTick = new(caster) { FormationTargets = targets }
+        };
+        void Dispatch(CombatEncounterComponent host)
+            => EcsCombatPhaseDispatcher.Instance.Dispatch<ICombatTriggerActiveFormations>(host, context);
+        if (encounter.TriggerSink is EcsCombatTriggerSink sink) Dispatch(sink.RequireHost(encounter));
+        else CombatEventAdvanceSystem.RunInIsolatedHost(encounter, Dispatch);
+        events = context.Events;
+    }
+
+    public override void Run(CombatEncounterComponent host)
+    {
+        var context = host.PhaseContext!;
+        var encounter = context.Encounter;
+        var caster = context.BuffTick.Unit;
+        var opponents = encounter.OpponentsOf(caster);
+        CombatantState? SelectTarget()
+        {
+            if (context.BuffTick.FormationTargets is { } targets)
+                foreach (var target in targets)
+                    if (opponents.Contains(target) && CombatDamageSettlement.IsTargetAlive(encounter, target)) return target;
+            return CombatGengjinTickSystem.PickHighestThreatAlive(encounter, opponents);
+        }
+
+        if (caster.BuffStacks("formation.tianlei") > 0 && SelectTarget() is { } lightning)
+        {
+            encounter.ActionRecorder?.BeginAction(context.EffectAt, caster, DuelRecordActionKind.Formation, "item.tianlei-formation-disk");
+            try { CombatTriggerMath.StrikeTianlei(encounter, caster, lightning, context.EffectAt, ref context.Events); }
+            finally { encounter.ActionRecorder?.EndAction(); }
+        }
+        if (caster.BuffStacks("formation.xuesha") > 0 && SelectTarget() is { } blood)
+        {
+            encounter.ActionRecorder?.BeginAction(context.EffectAt, caster, DuelRecordActionKind.Formation, "item.xuesha-formation-disk");
+            try { CombatTriggerMath.StrikeXuesha(encounter, caster, blood, context.EffectAt, ref context.Events); }
+            finally { encounter.ActionRecorder?.EndAction(); }
+        }
+        CombatPeriodicFormations.DispatchForUnit(caster, host, context, EcsCombatPhaseDispatcher.Instance, externallyTriggered: true);
+        context.PhaseConsumed = true;
+    }
+}
+
 /// <summary>5 秒周期阵法调度器：按种子奇偶决定阵营先后序收集施放者；对称斗法多施放者并入同刻波次，不在途中裁决胜负。</summary>
 internal static class CombatPeriodicFormations
 {
@@ -49,12 +101,13 @@ internal static class CombatPeriodicFormations
             DispatchForUnit(casters[i], host, context, dispatcher);
     }
 
-    private static void DispatchForUnit(CombatantState caster, CombatEncounterComponent? host,
-        CombatPhaseContext context, ICombatPhaseDispatcher dispatcher)
+    internal static void DispatchForUnit(CombatantState caster, CombatEncounterComponent? host,
+        CombatPhaseContext context, ICombatPhaseDispatcher dispatcher, bool externallyTriggered = false)
     {
         if (!caster.IsAlive) return;
         context.BuffTick = new(caster)
         {
+            ExternallyTriggered = externallyTriggered,
             FormationMultiplier = PercentValue.Multiplier(caster.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
         };
         if (caster.BuffStacks("formation.gengjin") > 0)
@@ -96,14 +149,17 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
         var opponents = encounter.OpponentsOf(caster);
         var formationMult = context.BuffTick.FormationMultiplier;
 
-        var manaCost = caster.Stats.MaxManapoints * 0.02;
+        var manaCost = context.BuffTick.ExternallyTriggered ? 0 : caster.Stats.MaxManapoints * 0.02;
         var availMana = wave is not null ? wave.GetEffectiveMana(caster) : caster.Manapoints;
         var target = PickHighestThreatAlive(encounter, opponents);
         if (target is not null && availMana >= manaCost - 1e-9)
         {
-            if (wave is not null) wave.AddManaDelta(caster, -manaCost);
-            else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
-            FabaoCombat.OnManaSpent(caster, manaCost, wave);
+            if (manaCost > 0)
+            {
+                if (wave is not null) wave.AddManaDelta(caster, -manaCost);
+                else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
+                FabaoCombat.OnManaSpent(caster, manaCost, wave);
+            }
 
             var eff = caster.EffectiveStats;
             var rawDamage = (eff.AttackPower * 1.80 + 25.0) * formationMult
@@ -153,7 +209,7 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
         }
     }
 
-    private static CombatantState? PickHighestThreatAlive(CombatEncounterState encounter, IReadOnlyList<CombatantState> units)
+    internal static CombatantState? PickHighestThreatAlive(CombatEncounterState encounter, IReadOnlyList<CombatantState> units)
     {
         CombatantState? best = null;
         for (var i = 0; i < units.Count; i++)
@@ -182,16 +238,19 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
         var opponents = encounter.OpponentsOf(caster);
         var formationMult = context.BuffTick.FormationMultiplier;
 
-        var manaCost = caster.Stats.MaxManapoints * 0.04;
+        var manaCost = context.BuffTick.ExternallyTriggered ? 0 : caster.Stats.MaxManapoints * 0.04;
         var availMana = wave is not null ? wave.GetEffectiveMana(caster) : caster.Manapoints;
         var hasAliveOpponent = false;
         for (var i = 0; i < opponents.Count; i++)
             if (CombatDamageSettlement.IsTargetAlive(encounter, opponents[i])) { hasAliveOpponent = true; break; }
         if (hasAliveOpponent && availMana >= manaCost - 1e-9)
         {
-            if (wave is not null) wave.AddManaDelta(caster, -manaCost);
-            else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
-            FabaoCombat.OnManaSpent(caster, manaCost, wave);
+            if (manaCost > 0)
+            {
+                if (wave is not null) wave.AddManaDelta(caster, -manaCost);
+                else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
+                FabaoCombat.OnManaSpent(caster, manaCost, wave);
+            }
 
             var eff = caster.EffectiveStats;
             var rawDamage = (eff.SpellAttack * 1.20 + caster.Stats.MaxManapoints * 0.10) * formationMult
@@ -259,14 +318,17 @@ internal sealed class CombatZhenyueShieldTickSystem : CombatBuffEffectSystem, IC
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
         var recorder = encounter.ActionRecorder;
 
-        var manaCost = caster.Stats.MaxManapoints * 0.02;
+        var manaCost = context.BuffTick.ExternallyTriggered ? 0 : caster.Stats.MaxManapoints * 0.02;
         var availMana = wave is not null ? wave.GetEffectiveMana(caster) : caster.Manapoints;
         var shieldGain = caster.Stats.MaxHitpoints * 0.05 * CombatConsumables.FormationMultiplier(caster, "formation.zhenyue");
         if (shieldGain > 0 && availMana >= manaCost - 1e-9)
         {
-            if (wave is not null) wave.AddManaDelta(caster, -manaCost);
-            else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
-            FabaoCombat.OnManaSpent(caster, manaCost, wave);
+            if (manaCost > 0)
+            {
+                if (wave is not null) wave.AddManaDelta(caster, -manaCost);
+                else caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
+                FabaoCombat.OnManaSpent(caster, manaCost, wave);
+            }
             if (wave is not null) wave.AddShieldGain(caster, shieldGain);
             else caster.Shield += shieldGain;
             recorder?.BeginAction(at, caster, DuelRecordActionKind.Periodic, "item.zhenyue-formation-disk");

@@ -178,45 +178,54 @@ public static class CombatTriggerMath
             FabaoCombat.OnManaSpent(ally, manaCost, wave);
             ally.LastTianleiTriggerAtSeconds = context.AtSeconds;
 
-            // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大耗蓝代价。
-            var rawDamage = (ally.EffectiveStats.SpellAttack * 0.5 + 10)
-                * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
-                * CombatConsumables.FormationMultiplier(ally, "formation.tianlei");
-            var strikeElement = FabaoCombat.ResolveElement(ally, CombatElement.Wood);
-            var strikeStats = ally.EffectiveStats with
+            var events = context.DerivedEvents;
+            StrikeTianlei(encounter, ally, context.Target, context.AtSeconds, ref events);
+            context.DerivedEvents = events;
+        }
+    }
+
+    internal static void StrikeTianlei(CombatEncounterState encounter, CombatantState ally,
+        CombatantState target, double at, ref List<CombatEvent>? events)
+    {
+        var wave = encounter.ActiveWave as SimultaneousCombatWave;
+        // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大耗蓝代价。
+        var rawDamage = (ally.EffectiveStats.SpellAttack * 0.5 + 10)
+            * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
+            * CombatConsumables.FormationMultiplier(ally, "formation.tianlei");
+        var strikeElement = FabaoCombat.ResolveElement(ally, CombatElement.Wood);
+        var strikeStats = ally.EffectiveStats with
+        {
+            AttackPower = rawDamage,
+            DamageKind = CombatDamageKind.Spell,
+            Element = strikeElement
+        };
+        var damageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints);
+        strikeStats = strikeStats with { TotalDamageBonusPoints = damageBonusPoints };
+        var unmitigatedTianlei = rawDamage * PercentValue.Multiplier(damageBonusPoints, PercentCurveMode.Linear);
+        var damage = DeterministicCombatEngine.ResolveStrikeDamage(
+            strikeStats, target, out var incomingKind, isTalismanOrFormation: true, encounter: encounter);
+        if (damage > 0)
+        {
+            var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
+            var arena = ArenaBattle.Detail(encounter, "passive");
+            var settled = CombatDamageSettlement.Apply(encounter, ally, target, damage, arena: arena);
+            CombatTraitReactions.ApplyRanhun(ally, target, strikeElement, settled.Actual, at, encounter);
+            if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
+            else ally.Threat += settled.Damage;
+            encounter.StatsBook?.RecordHit(ally, target, incomingKind,
+                settled.Damage, Math.Max(0, unmitigatedTianlei - settled.Damage), "item.tianlei-formation-disk");
+            encounter.ActionRecorder?.RecordDamage(ally, target, DuelRecordEffectKind.FormationStrike,
+                incomingKind, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
+                "item.tianlei-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, target));
+            (events ??= []).Add(new CombatEvent(at, ally.Id, target.Id,
+                settled.Damage, true, incomingKind, target.Hitpoints)
             {
-                AttackPower = rawDamage,
-                DamageKind = CombatDamageKind.Spell,
-                Element = strikeElement
-            };
-            var damageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints);
-            strikeStats = strikeStats with { TotalDamageBonusPoints = damageBonusPoints };
-            var unmitigatedTianlei = rawDamage * PercentValue.Multiplier(damageBonusPoints, PercentCurveMode.Linear);
-            var damage = DeterministicCombatEngine.ResolveStrikeDamage(
-                strikeStats, context.Target, out var incomingKind, isTalismanOrFormation: true, encounter: encounter);
-            if (damage > 0)
-            {
-                var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
-                var arena = ArenaBattle.Detail(encounter, "passive");
-                var settled = CombatDamageSettlement.Apply(encounter, ally, context.Target, damage, arena: arena);
-                CombatTraitReactions.ApplyRanhun(ally, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
-                if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
-                else ally.Threat += settled.Damage;
-                encounter.StatsBook?.RecordHit(ally, context.Target, incomingKind,
-                    settled.Damage, Math.Max(0, unmitigatedTianlei - settled.Damage), "item.tianlei-formation-disk");
-                encounter.ActionRecorder?.RecordDamage(ally, context.Target, DuelRecordEffectKind.FormationStrike,
-                    incomingKind, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
-                    "item.tianlei-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
-                context.Emit(new CombatEvent(context.AtSeconds, ally.Id, context.Target.Id,
-                    settled.Damage, true, incomingKind, context.Target.Hitpoints)
-                {
-                    Arena = arena, AbilityId = "item.tianlei-formation-disk",
-                    AttackerManapointsAfter = ally.Manapoints,
-                    TargetManapointsAfter = context.Target.Manapoints,
-                    AttackerShieldAfter = ally.Shield,
-                    TargetShieldAfter = context.Target.Shield
-                });
-            }
+                Arena = arena, AbilityId = "item.tianlei-formation-disk",
+                AttackerManapointsAfter = ally.Manapoints,
+                TargetManapointsAfter = target.Manapoints,
+                AttackerShieldAfter = ally.Shield,
+                TargetShieldAfter = target.Shield
+            });
         }
     }
 
@@ -227,88 +236,96 @@ public static class CombatTriggerMath
     internal static void ApplyXueshaCounterstrike(CombatHitContext context, CombatantState ally)
     {
         var encounter = context.Encounter;
-        var wave = encounter.ActiveWave as SimultaneousCombatWave;
         var canTrigger = ally.LastXueshaTriggerAtSeconds < 0
             || (context.AtSeconds - ally.LastXueshaTriggerAtSeconds) >= 1.0 - 1e-9;
         if (canTrigger && context.NextRoll() < 0.20)
         {
             ally.LastXueshaTriggerAtSeconds = context.AtSeconds;
 
-            // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大自损气血代价，吸血按最终实伤自然联动。
-            var rawDamage = (ally.Stats.MaxHitpoints * 0.10)
-                * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
-                * CombatConsumables.FormationMultiplier(ally, "formation.xuesha");
-            var strikeElement = FabaoCombat.ResolveElement(ally, CombatElement.None);
-            var strikeStats = ally.EffectiveStats with
-            {
-                AttackPower = rawDamage,
-                DamageKind = CombatDamageKind.Physical,
-                Element = strikeElement
-            };
-            strikeStats = strikeStats with { TotalDamageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints) };
-            var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true, encounter: encounter));
-            if (damage > 0)
-            {
-                var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
-                var arena = ArenaBattle.Detail(encounter, "passive");
-                var settled = CombatDamageSettlement.Apply(encounter, ally, context.Target, damage, arena: arena);
-                var actualDamage = settled.Actual;
-                CombatTraitReactions.ApplyRanhun(ally, context.Target, strikeElement, actualDamage, context.AtSeconds, encounter);
+            var events = context.DerivedEvents;
+            StrikeXuesha(encounter, ally, context.Target, context.AtSeconds, ref events);
+            context.DerivedEvents = events;
+        }
+    }
 
-                var rawHeal = actualDamage * PercentValue.Multiplier(ally.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
-                    * DeterministicCombatEngine.HealingReceivedMultiplier(ally);
-                rawHeal = PvpSettlement.FinalAmount(encounter, rawHeal);
-                double heal;
-                if (wave is not null)
-                {
-                    heal = rawHeal;
-                    wave.RecordHeal(encounter, ally, ally, DuelRecordEffectKind.HpDrain, rawHeal, "item.xuesha-formation-disk");
-                }
-                else
-                {
-                    heal = Math.Min(ally.Stats.MaxHitpoints - ally.Hitpoints, rawHeal);
-                    if (heal > 0)
-                    {
-                        ally.Hitpoints = Math.Min(ally.Stats.MaxHitpoints, ally.Hitpoints + heal);
-                        ally.SyncDerivedStacks();
-                        encounter.StatsBook?.RecordHealing(ally, autoRegen: false, heal, "item.xuesha-formation-disk");
-                    }
-                }
+    internal static void StrikeXuesha(CombatEncounterState encounter, CombatantState ally,
+        CombatantState target, double at, ref List<CombatEvent>? events)
+    {
+        var wave = encounter.ActiveWave as SimultaneousCombatWave;
+        // 阵法伤害增幅在抗性减伤前并入第一层原始威力（总纲 §7.7.1 / §20.1.3，阵法技艺每级 +1 点）；不放大自损气血代价，吸血按最终实伤自然联动。
+        var rawDamage = (ally.Stats.MaxHitpoints * 0.10)
+            * PercentValue.Multiplier(ally.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
+            * CombatConsumables.FormationMultiplier(ally, "formation.xuesha");
+        var strikeElement = FabaoCombat.ResolveElement(ally, CombatElement.None);
+        var strikeStats = ally.EffectiveStats with
+        {
+            AttackPower = rawDamage,
+            DamageKind = CombatDamageKind.Physical,
+            Element = strikeElement
+        };
+        strikeStats = strikeStats with { TotalDamageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints) };
+        var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, target, isTalismanOrFormation: true, encounter: encounter));
+        if (damage > 0)
+        {
+            var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
+            var arena = ArenaBattle.Detail(encounter, "passive");
+            var settled = CombatDamageSettlement.Apply(encounter, ally, target, damage, arena: arena);
+            var actualDamage = settled.Actual;
+            CombatTraitReactions.ApplyRanhun(ally, target, strikeElement, actualDamage, at, encounter);
 
-                if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
-                else ally.Threat += settled.Damage;
-                var unmitigatedXuesha = rawDamage * PercentValue.Multiplier(strikeStats.TotalDamageBonusPoints, PercentCurveMode.Linear);
-                encounter.StatsBook?.RecordHit(ally, context.Target, CombatDamageKind.Physical,
-                    settled.Damage, Math.Max(0, unmitigatedXuesha - settled.Damage), "item.xuesha-formation-disk");
-                encounter.ActionRecorder?.RecordDamage(ally, context.Target, DuelRecordEffectKind.FormationStrike,
-                    CombatDamageKind.Physical, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
-                    "item.xuesha-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
-                if (wave is null && heal > 0)
-                    encounter.ActionRecorder?.RecordHeal(ally, ally, DuelRecordEffectKind.HpDrain, heal, "item.xuesha-formation-disk");
-                // 伤害与自疗分帧发出（与气血汲取同口径）：避免战报合行时将回血套用到受击目标名，
-                // 并让波次延迟治疗与斗法回放都能直接锚定施放者自身血量。
-                context.Emit(new CombatEvent(context.AtSeconds, ally.Id, context.Target.Id,
-                    settled.Damage, true, CombatDamageKind.Physical, context.Target.Hitpoints)
-                {
-                    Arena = arena, AbilityId = "item.xuesha-formation-disk",
-                    AttackerManapointsAfter = ally.Manapoints,
-                    TargetManapointsAfter = context.Target.Manapoints,
-                    AttackerShieldAfter = ally.Shield,
-                    TargetShieldAfter = context.Target.Shield
-                });
+            var rawHeal = actualDamage * PercentValue.Multiplier(ally.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
+                * DeterministicCombatEngine.HealingReceivedMultiplier(ally);
+            rawHeal = PvpSettlement.FinalAmount(encounter, rawHeal);
+            double heal;
+            if (wave is not null)
+            {
+                heal = rawHeal;
+                wave.RecordHeal(encounter, ally, ally, DuelRecordEffectKind.HpDrain, rawHeal, "item.xuesha-formation-disk");
+            }
+            else
+            {
+                heal = Math.Min(ally.Stats.MaxHitpoints - ally.Hitpoints, rawHeal);
                 if (heal > 0)
                 {
-                    context.Emit(new CombatEvent(context.AtSeconds, ally.Id, ally.Id,
-                        0, true, CombatDamageKind.Physical, ally.Hitpoints)
-                    {
-                        Arena = ArenaBattle.Detail(encounter, "hpDrain"), AbilityId = "item.xuesha-formation-disk",
-                        Healing = heal,
-                        AttackerManapointsAfter = ally.Manapoints,
-                        TargetManapointsAfter = ally.Manapoints,
-                        AttackerShieldAfter = ally.Shield,
-                        TargetShieldAfter = ally.Shield
-                    });
+                    ally.Hitpoints = Math.Min(ally.Stats.MaxHitpoints, ally.Hitpoints + heal);
+                    ally.SyncDerivedStacks();
+                    encounter.StatsBook?.RecordHealing(ally, autoRegen: false, heal, "item.xuesha-formation-disk");
                 }
+            }
+
+            if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
+            else ally.Threat += settled.Damage;
+            var unmitigatedXuesha = rawDamage * PercentValue.Multiplier(strikeStats.TotalDamageBonusPoints, PercentCurveMode.Linear);
+            encounter.StatsBook?.RecordHit(ally, target, CombatDamageKind.Physical,
+                settled.Damage, Math.Max(0, unmitigatedXuesha - settled.Damage), "item.xuesha-formation-disk");
+            encounter.ActionRecorder?.RecordDamage(ally, target, DuelRecordEffectKind.FormationStrike,
+                CombatDamageKind.Physical, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
+                "item.xuesha-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, target));
+            if (wave is null && heal > 0)
+                encounter.ActionRecorder?.RecordHeal(ally, ally, DuelRecordEffectKind.HpDrain, heal, "item.xuesha-formation-disk");
+            // 伤害与自疗分帧发出（与气血汲取同口径）：避免战报合行时将回血套用到受击目标名，
+            // 并让波次延迟治疗与斗法回放都能直接锚定施放者自身血量。
+            (events ??= []).Add(new CombatEvent(at, ally.Id, target.Id,
+                settled.Damage, true, CombatDamageKind.Physical, target.Hitpoints)
+            {
+                Arena = arena, AbilityId = "item.xuesha-formation-disk",
+                AttackerManapointsAfter = ally.Manapoints,
+                TargetManapointsAfter = target.Manapoints,
+                AttackerShieldAfter = ally.Shield,
+                TargetShieldAfter = target.Shield
+            });
+            if (heal > 0)
+            {
+                (events ??= []).Add(new CombatEvent(at, ally.Id, ally.Id,
+                    0, true, CombatDamageKind.Physical, ally.Hitpoints)
+                {
+                    Arena = ArenaBattle.Detail(encounter, "hpDrain"), AbilityId = "item.xuesha-formation-disk",
+                    Healing = heal,
+                    AttackerManapointsAfter = ally.Manapoints,
+                    TargetManapointsAfter = ally.Manapoints,
+                    AttackerShieldAfter = ally.Shield,
+                    TargetShieldAfter = ally.Shield
+                });
             }
         }
     }

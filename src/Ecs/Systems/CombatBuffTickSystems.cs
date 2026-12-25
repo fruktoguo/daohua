@@ -41,6 +41,8 @@ internal struct CombatBuffTickWork(CombatantState unit)
     internal double TianleiUpkeep;
     internal double XueshaUpkeep;
     internal double FormationMultiplier;
+    internal bool ExternallyTriggered;
+    internal IReadOnlyList<CombatantState>? FormationTargets;
 }
 
 /// <summary>只编排战内效果的自然边界；具体效果由专用 Tag 消费。</summary>

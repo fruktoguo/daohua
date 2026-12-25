@@ -237,7 +237,7 @@
 
 核心设计意图：
 
-- **ECS + System Tag 全局唯一执行架构**：所有角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 上（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 97 种强类型 `ISystemTag` 精确派发的业务 System）。同一玩家按 `PlayerId` 哈希路由到唯一 `EcsWorldShard` 分片 Fiber 串行执行，`EcsPlayerRuntimeAdapter` 的玩家级 `SemaphoreSlim` 保证跨边界串行；命令边界经 `PlayerAggregate` 八分段视图操作组件状态，跨边界不得直接持有聚合或 `YuoEntity` 引用。
+- **ECS + System Tag 全局唯一执行架构**：所有角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 上（124 个独立 System：13 个 `IUpdate` 帧主骨架 + 111 个经 99 种强类型 `ISystemTag` 精确派发的业务 System）。同一玩家按 `PlayerId` 哈希路由到唯一 `EcsWorldShard` 分片 Fiber 串行执行，`EcsPlayerRuntimeAdapter` 的玩家级 `SemaphoreSlim` 保证跨边界串行；命令边界经 `PlayerAggregate` 八分段视图操作组件状态，跨边界不得直接持有聚合或 `YuoEntity` 引用。
 - **零旁路唯一推进**：在线实时推进、组队会话与离线冷挂机补算共用同一套 ECS System 与 System Tag 管线，禁止新增过程式非-ECS 旁路或第二套执行器。
 - **latest-only 落盘**：高频变化只更新内存与 WebSocket，按合并后的 section 定时写回，不记逐 Tick 历史；写回失败必须保留可恢复证据。
 - **明确禁止的三种形态**：每玩家一物理表（禁）、一行巨型 Blob 全量重写（禁）、Redis 作关键数据真源（禁）；可重建投影永不当权威。

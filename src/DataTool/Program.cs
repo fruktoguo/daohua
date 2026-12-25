@@ -303,6 +303,14 @@ static void ValidateReferences(string directory)
                     && ranks.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var n) && double.IsFinite(n)),
                     $"{Rel(directory, file)} 装备 {eqId} 的 {key} 仅允许金丹起使用 1～12 项有限数值。");
             }
+            foreach (var key in new[] { "universalFlatStat", "universalBaseStatRatio" })
+            {
+                var value = Property(equipment, key);
+                if (value.ValueKind == JsonValueKind.Undefined) continue;
+                Require(Number(equipment, "level", 0) >= 43 && value.ValueKind == JsonValueKind.Number
+                    && value.TryGetDouble(out var n) && double.IsFinite(n) && n >= 0,
+                    $"{Rel(directory, file)} 装备 {eqId} 的 {key} 仅允许金丹起使用非负有限数值。");
+            }
             var techniqueBonus = Property(equipment, "techniqueBonus");
             if (techniqueBonus.ValueKind == JsonValueKind.Object)
             {

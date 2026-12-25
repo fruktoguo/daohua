@@ -2082,6 +2082,9 @@ export interface CombatEquipmentDefinition {
   /** 从第一顺位起的固定值（按属性权重换算）与原样百分比。 */
   rankedFlatStats?: number[]
   rankedBaseStatRatios?: number[]
+  /** 本件没有任何专属值的每个顺位均获得此固定点数和小数比例。 */
+  universalFlatStat?: number
+  universalBaseStatRatio?: number
   /** 配表原始固定值段（*Points 键为百分比点数，与固定值同受强化缩放） */
   flatStats?: Record<string, number>
   /** 强化保护材料白名单：配置后可用列表内任一材料代护；缺省时以同装备无强化基础件代护 */

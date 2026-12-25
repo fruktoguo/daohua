@@ -1,6 +1,6 @@
 # 道化太初 · 服务端领域数据架构规约（聚合单写者模型）
 
-本文档定义《道化太初》服务端的领域模型设计、数据类型规范与并发所有权架构。当前全局唯一运行时为 **YuoCore 单内核 ECS + System Tag 运行时（`EcsGameRuntime`/`EcsWorldShard`/`YuoFiber`，122 个独立 System、13 个 `IUpdate` 主骨架 + 97 种 `ISystemTag` 段内派发）+ `EcsPlayerRuntimeAdapter` 玩家级单写者 + 命令边界 `PlayerAggregate` 分段视图**模型：玩家状态常驻 ECS 组件，业务命令经 `EcsWorldShard.MutatePlayer` 包装为聚合视图执行领域操作后原地回写。当前处于本地开发/内测阶段，数据模型、快照、Protocol 和部署拓扑采用一次性切换，不设计历史兼容层。
+本文档定义《道化太初》服务端的领域模型设计、数据类型规范与并发所有权架构。当前全局唯一运行时为 **YuoCore 单内核 ECS + System Tag 运行时（`EcsGameRuntime`/`EcsWorldShard`/`YuoFiber`，124 个独立 System、13 个 `IUpdate` 主骨架 + 99 种 `ISystemTag` 段内派发）+ `EcsPlayerRuntimeAdapter` 玩家级单写者 + 命令边界 `PlayerAggregate` 分段视图**模型：玩家状态常驻 ECS 组件，业务命令经 `EcsWorldShard.MutatePlayer` 包装为聚合视图执行领域操作后原地回写。当前处于本地开发/内测阶段，数据模型、快照、Protocol 和部署拓扑采用一次性切换，不设计历史兼容层。
 
 ---
 
@@ -13,7 +13,7 @@
 │ 1. 聚合非线程安全：PlayerAggregate 只在命令边界内独占重建与回写，跨边界不常驻 │
 │ 2. 并发粒度是玩家：每个在线玩家路由到唯一 ECS 分片 Fiber，玩家级 gate 兜底串行 │
 │ 3. 跨边界不持引用：命令以 (command, payload) 数据形式进入 MutatePlayer 通道执行 │
-│ 4. 逻辑由唯一 ECS 管线驱动：src/Ecs 的 122 个 System + 97 种 Tag 是唯一确定性真源 │
+│ 4. 逻辑由唯一 ECS 管线驱动：src/Ecs 的 124 个 System + 99 种 Tag 是唯一确定性真源 │
 │ 5. 状态同步与持久化解耦：MarkDirty 标记分段，latest-only 队列异步落盘    │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -63,7 +63,7 @@
 ### 3. 第三层：ECS 执行与纯算法引擎（`src/Ecs/`；`src/Domain/` 保留 POCO/公式/契约/`Market/`）
 - **职责**：驱动离散时间推进、战斗结算、反应触发与市场撮合。全部行动推进、战斗相位、队列变更、三账本统计与命中反应规则均由 `src/Ecs` 承载；Domain 只保留纯 POCO、无状态公式、结算契约、配表与市场订单簿。
 - **规范**：
-  - **ECS + System Tag 唯一真源铁律**：在线实时推进、组队会话、PVP 斗法与 `ComputeNode` 冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 之上（122 个独立 System：13 个 `IUpdate` 主骨架 + 109 个经 97 种 `ISystemTag` 派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应），禁止新增过程式非-ECS 旁路。
+  - **ECS + System Tag 唯一真源铁律**：在线实时推进、组队会话、PVP 斗法与 `ComputeNode` 冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 之上（124 个独立 System：13 个 `IUpdate` 主骨架 + 111 个经 99 种 `ISystemTag` 派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应），禁止新增过程式非-ECS 旁路。
   - `CombatSkillEngine` 负责技能施放/冷却/耗蓝计算，`EncounterWaveSelector` 按遭遇预算确定性抽选波次，`PlayerAttributeResolver` 解算面板属性。
   - `OrderBook`/`MarketPartitioner` 提供纯函数撮合与分片路由；市场写者边界在宿主 `MarketRuntime`。
 

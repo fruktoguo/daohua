@@ -215,7 +215,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     /// </summary>
     internal static void InterruptCast(CombatantState unit)
     {
-        CombatEquipmentReactions.MarkGuichao(unit, 0);
         var pending = unit.PendingSkillIndex;
         unit.PendingSkillIndex = -1;
         if (pending >= 0) unit.PendingActionDurationSeconds = 0;
@@ -279,7 +278,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var pending = preclearedPendingSkillIndex ?? unit.PendingSkillIndex;
         if (IsNursing(encounter) && (pending < 0 || !IsSupport(unit.Skills[pending].Ability)))
         {
-            CombatEquipmentReactions.MarkGuichao(unit, 0);
             unit.PendingSkillIndex = -1;
             return;
         }
@@ -289,8 +287,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         {
             var slot = unit.Skills[pending];
             var abilityId = AbilityText(slot.Ability, "id") ?? string.Empty;
-            // 常规功法全额预扣且引导续跳不再扣款；吞日按起手余额实付，打击时会清空该值。
-            var tunriMana = unit.TunriMana;
             var hasYixing = unit.BuffStacks(CombatTraitRules.YixingBuffId) > 0;
             var morphOverride = hasYixing ? AbilityText(slot.Ability, "yixingMorphName") : null;
             encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, unit, DuelRecordActionKind.Skill, abilityId, morphOverride);
@@ -316,24 +312,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 }
             }
             unit.SkillCastCount += 1;
-            if (castCompleted && (unit.Stats.EquipmentPassives & EquipmentPassives.Guichao) != 0
-                && unit.BuffStacks(CombatEquipmentRules.GuichaoId) > 0)
-            {
-                var paid = abilityId == "ability.tunri" ? tunriMana : AbilityNumber(slot.Ability, "manaCost");
-                // 三个成功分支都产生主事件（包括未命中和零治疗）；无目标取消不产生。
-                if (events is null || events.Count == firstEvent) CombatEquipmentReactions.MarkGuichao(unit, 0);
-                else if (encounter.ActiveWave is SimultaneousCombatWave wave) wave.RecordGuichao(unit, paid);
-                else
-                {
-                    CombatEquipmentReactions.CompleteGuichao(unit, paid, encounter.ElapsedSeconds);
-                    var tail = events[^1];
-                    events[^1] = tail with
-                    {
-                        AttackerManapointsAfter = tail.AttackerId == unit.Id ? unit.Manapoints : tail.AttackerManapointsAfter,
-                        TargetManapointsAfter = tail.TargetId == unit.Id ? unit.Manapoints : tail.TargetManapointsAfter
-                    };
-                }
-            }
             CombatPostActionTags.CantianJueyiCompleted(encounter, unit, opponents, ref events);
             if (castCompleted && AbilityText(slot.Ability, "category") == "spell")
                 CombatBuffTags.StackXuanshu(encounter, unit);
@@ -576,7 +554,15 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         unit.TunriMana = AbilityText(unit.Skills[plan.SkillIndex].Ability, "id") == "ability.tunri" ? plan.ManaCost : 0;
         var manaBefore = unit.Manapoints;
         unit.Manapoints = Math.Max(0, manaBefore - plan.ManaCost);
-        if (plan.ManaCost > 0) CombatEquipmentReactions.MarkGuichao(unit, manaBefore - unit.Manapoints);
+        // 只认主动技能起手实扣；供灵、抽灵、阵法和符箓不经过此处。
+        var paid = manaBefore - unit.Manapoints;
+        if (paid > 0 && !unit.IsSummon)
+        {
+            if ((unit.Stats.EquipmentPassives & EquipmentPassives.Guichao) != 0 && unit.FabaoItemId.Length > 0)
+                unit.FabaoMana = Math.Min(unit.MaxFabaoMana, unit.FabaoMana + paid);
+            if (encounter is not null && (unit.Stats.EquipmentPassives & EquipmentPassives.Tongxin) != 0)
+                JindanReactions.Tongxin(encounter, unit, paid);
+        }
         if (plan.ManaCost > 0) FabaoCombat.OnManaSpent(unit, plan.ManaCost);
         if (plan.HpCost > 0)
         {
@@ -681,6 +667,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         // 身化五岳也必须使用归零后的攻击，不能在技能命中时补回固定物攻。
         var conversionActive = CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.ShenhuaWuyueTraitId)
             || caster.Buffs.Count > 0 && AttackConversionRules.IsActive(caster);
+        var firstEvent = events?.Count ?? 0;
         var work = new CombatSkillCast(encounter, caster, allies, opponents, target, ability, slotIndex, side, events)
         {
             Id = AbilityText(ability, "id") ?? string.Empty,
@@ -720,6 +707,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 CombatSkillTags.Cast<ICombatSkillStrike>(ref work);
         }
         events = work.Events;
+        if ((caster.Stats.EquipmentPassives & EquipmentPassives.Mingmie) != 0 && events?.Count > firstEvent
+            && (CombatBuffSpec.ReadChannel(ability) is not { } channel || caster.BuffStacks(channel.BuffId) == channel.Ticks))
+            CombatEquipmentReactions.ReleaseMingmie(encounter, caster, opponents, events, firstEvent, work.Id);
     }
 
     /// <summary>直接威胁和后续威胁点数在治疗、支援或攻击之前入原通道。</summary>
@@ -898,8 +888,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     /// </summary>
     private static double DevourBuff(CombatEncounterState encounter, CombatantState caster, string buffId)
     {
-        if (AttackConversionRules.IsConversionBuff(buffId) || buffId is CombatEquipmentRules.GuichaoId
-            or CombatEquipmentRules.GuichaoCooldownId or CombatEquipmentRules.MingmieId) return 0;
+        if (AttackConversionRules.IsConversionBuff(buffId) || CombatEquipmentRules.IsBattleCarryBuff(buffId)) return 0;
         var total = 0d;
         Collect(encounter.AlliesOf(caster));
         Collect(encounter.OpponentsOf(caster));
@@ -1021,7 +1010,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         List<CombatantState>? attackedTargets = null;
         void Strike(CombatantState foe, double? rollCountOverride, ref List<CombatEvent>? ev, bool friendly = false)
         {
-            var firstStrike = attackedTargets is null;
             // 友伤不是敌对攻击行为：不计入吟唱受袭通知。
             if (!friendly)
             {
@@ -1039,10 +1027,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 if (tribStacks > 0)
                     strikePostMult *= 1.0 + extraDamagePerTribulationStack * tribStacks;
             }
-            var mingmie = firstStrike && !friendly && hasDamage
-                && (caster.Stats.EquipmentPassives & EquipmentPassives.Mingmie) != 0
-                && caster.BuffStacks(CombatEquipmentRules.MingmieId) == CombatEquipmentRules.MingmieMaxStacks;
-            if (mingmie) caster.ClearMingmie();
             ResolveAttack(encounter, caster, foe, side, encounter.ElapsedSeconds, ref ev,
                 out var dealtThisStrike, stats, rollCountOverride, id,
                 doubleAccuracy: hasYixing, abilityNameOverride: abilityNameOverride,
@@ -1051,7 +1035,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 postFinalDamageMultiplier: strikePostMult,
                 friendlyFire: friendly, finalSkillPower: finalSkillPower,
                 cannotEvade: cannotEvade, shieldDamageMultiplier: shieldDamageMultiplier,
-                burnCurrentManaRatio: burnCurrentManaRatio, extendAllDebuffs: extendAllDebuffs, mingmie: mingmie);
+                burnCurrentManaRatio: burnCurrentManaRatio, extendAllDebuffs: extendAllDebuffs);
             if (dealtThisStrike) dealtAnyDirectDamage = true;
             if (wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, foe)) killedAnyTarget = true;
         }
@@ -1153,7 +1137,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         bool zeroDirectDamage = false, IReadOnlyList<JsonElement>? onHitBuffs = null, double levelGrowth = 1,
         double postFinalDamageMultiplier = 1.0, bool friendlyFire = false, bool finalSkillPower = false,
         bool cannotEvade = false, double shieldDamageMultiplier = 1.0,
-        double burnCurrentManaRatio = 0, bool extendAllDebuffs = false, bool followup = false, bool mingmie = false)
+        double burnCurrentManaRatio = 0, bool extendAllDebuffs = false, bool followup = false)
     {
         dealtDirectDamage = false;
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
@@ -1163,7 +1147,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         // 先读取旧燃烧，命中后才消费；本击触发的燃魂留给下一次引爆。
         var burn = abilityId == "ability.weihaijue" ? target.BuffStacks(CombatTraitRules.RanhunBuffId) : 0;
         if (burn > 0) rawAttackStats = rawAttackStats with { AttackPower = rawAttackStats.AttackPower + 3 * burn };
-        if (mingmie) rawAttackStats = rawAttackStats with { AttackPower = rawAttackStats.AttackPower * 1.18 };
         var attackStats = resolvedElement == rawAttackStats.Element
             ? rawAttackStats
             : rawAttackStats with { Element = resolvedElement };

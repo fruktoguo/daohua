@@ -49,7 +49,6 @@ import {
   CombatMonsterRank,
   CombatRespawnPolicy,
   DUNGEON_IN_BATTLE_RESPAWN_SECONDS,
-  BuffIds,
   DUNGEON_INITIAL_SEARCH_SECONDS,
   DUNGEON_WAVE_TIMEOUT_SECONDS,
   PartyWipeRule,
@@ -67,6 +66,7 @@ import {
   dungeonRareDropRateMultiplier,
   dungeonTotalRewardMultiplier,
   isSoloActionCarry,
+  isBattleEquipmentBuff,
   mergeBuffExpiry,
   parseConsumableEffects,
   percentMultiplier,
@@ -2024,11 +2024,11 @@ export function completeCombatAdvanceCore(
     battleState.player,
     battleState.elapsedSeconds,
   )
-  // 追忆连刷共用同一行动，通关或团灭后新一场不能带入上一场的归潮冷却。
+  // 追忆连刷共用同一行动，通关或团灭后新一场不能带入上一场的装备状态。
   if (combatResult.outcome !== CombatOutcome.Running && expedition.dungeonTotalWaves != null &&
       (combatResult.outcome !== CombatOutcome.PlayerWon || expedition.waveNumber >= expedition.dungeonTotalWaves)) {
     for (const member of battleState.playerAllies) {
-      member.removeBuffsWhere(b => b.buffId === BuffIds.GuichaoCooldown)
+      member.removeBuffsWhere(b => isBattleEquipmentBuff(b.buffId))
     }
   }
   const carriedBuffs = combatBuffsFromCombatant(

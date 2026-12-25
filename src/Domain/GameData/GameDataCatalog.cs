@@ -1821,6 +1821,20 @@ public sealed class GameDataCatalog
             {
                 var flat = ReadRankedStats(id, element, "rankedFlatStats");
                 var ratios = ReadRankedStats(id, element, "rankedBaseStatRatios");
+                var universalFlat = ReadUniversalStat(id, element, "universalFlatStat");
+                var universalRatio = ReadUniversalStat(id, element, "universalBaseStatRatio");
+                if (universalFlat != 0 || universalRatio != 0)
+                {
+                    // 仅展开结算缓存。任何一列有专属时，整项均不叠加本件通用。
+                    Array.Resize(ref flat, 12);
+                    Array.Resize(ref ratios, 12);
+                    for (var i = 0; i < flat.Length; i++)
+                    {
+                        if (flat[i] != 0 || ratios[i] != 0) continue;
+                        flat[i] = universalFlat;
+                        ratios[i] = universalRatio;
+                    }
+                }
                 if (flat.Length + ratios.Length != 0)
                 {
                     if (!element.TryGetProperty("level", out var level) || level.ValueKind != JsonValueKind.Number
@@ -1832,6 +1846,14 @@ public sealed class GameDataCatalog
             normalized[id] = ScaleEquipmentDefenseStats(element);
         }
         return normalized;
+    }
+
+    private static double ReadUniversalStat(string id, JsonElement item, string key)
+    {
+        if (!item.TryGetProperty(key, out var value)) return 0;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var number) || !double.IsFinite(number) || number < 0)
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"装备 {id} 的 {key} 必须为非负有限数值。");
+        return number;
     }
 
     private static double[] ReadRankedStats(string id, JsonElement item, string key)

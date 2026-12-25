@@ -99,7 +99,7 @@ export function matchesManual(
  * （护甲、减伤、回复与辅助型装备）。
  */
 export function resolveEquipmentKind(item: MarketInstrument, order?: readonly string[]): Exclude<EquipmentKindFilter, 'any'> {
-  const { baseStatRatios: ratios = {}, flatStats: flat = {} } = resolveEquipmentStats(item.equipmentDefinition ?? {}, order)
+  const { baseStatRatios: ratios = {}, flatStats: flat = {} } = resolveEquipmentStats(item.equipmentDefinition ?? {}, order, 'specialized')
   if ((ratios.spellAttack ?? 0) > 0) return 'spell'
   if ((ratios.physicalAttack ?? 0) > 0) return 'physical'
 

@@ -12,6 +12,18 @@ internal static class PvpSettlement
 /// <summary>各类战斗伤害共用的最终扣血裁决，统一留一、实际损失、蓄意与存活人数变化。</summary>
 internal static class CombatDamageSettlement
 {
+    /// <summary>已定额的物理附伤只走物理减免，不再叠乘攻方增伤或暴击。</summary>
+    internal static double ExtraPhysicalDamage(double raw, double resistanceBase, CombatantState target)
+    {
+        var defense = target.EffectiveStats;
+        var mitigated = DeterministicCombatEngine.ApplyCategoryResistance(raw, defense.Defense, resistanceBase)
+            * PercentValue.Multiplier(defense.PhysicalDamageReductionPoints, PercentCurveMode.NonLinear)
+            * PercentValue.Multiplier(defense.DamageAbsorptionPoints + target.BonusAbsorptionPoints
+                + target.BuffTotal(BuffEffectChannel.DamageAbsorptionPoints), PercentCurveMode.NonLinear);
+        var fixedReduction = defense.FixedDamageReduction + defense.FixedPhysicalDamageReduction;
+        return Math.Max(0, mitigated - fixedReduction);
+    }
+
     /// <summary>按来源特质限制致死伤害；不改变其他伤害乘区。</summary>
     internal static double Limit(CombatantState attacker, double hitpoints, double damage)
         => hitpoints > 1 && damage >= hitpoints
@@ -86,7 +98,8 @@ internal static class CombatDamageSettlement
         var before = target.Hitpoints;
         target.Hitpoints = Math.Max(0, before - hpDamage);
         var actual = before - target.Hitpoints;
-        if (basicHit && actual > 0) CombatEquipmentReactions.LightMingmie(attacker);
+        if (!isHealthCost) JindanReactions.Zhenhai(attacker, target, actual);
+        if (basicHit && actual > 0) CombatEquipmentReactions.LightMingmie(attacker, actual);
         // 转嫁段只派发一次命中。丹体扣血不进护盾、吸血、反伤或新的命中链。
         if (dan is not null) dan.Hitpoints = Math.Max(0, dan.Hitpoints - actual);
         ArenaBattle.Record(encounter, attacker, target, actual, shieldAbsorbed, arena);

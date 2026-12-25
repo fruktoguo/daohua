@@ -155,6 +155,7 @@ internal static class CombatTraitReactions
     {
         if (encounter.BattleStartReactionsApplied || encounter.ElapsedSeconds > 1e-12) return;
         encounter.BattleStartReactionsApplied = true;
+        JindanReactions.Qieying(encounter);
         for (var i = 0; i < encounter.PlayerAllies.Count; i++) CombatMomentTags.Opening(encounter, encounter.PlayerAllies[i]);
         for (var i = 0; i < encounter.Enemies.Count; i++) CombatMomentTags.Opening(encounter, encounter.Enemies[i]);
     }
@@ -204,12 +205,11 @@ internal static class CombatTraitReactions
             {
                 var unit = units[i];
                 CombatQingtianRules.ClearStacks(enc, unit);
-                if ((unit.Stats.EquipmentPassives & EquipmentPassives.Mingmie) != 0) unit.ClearMingmie();
                 if (enc.IsSymmetric)
                     for (var j = unit.Buffs.Count - 1; j >= 0; j--)
                     {
                         var id = unit.Buffs[j].BuffId;
-                        if (AttackConversionRules.IsConversionBuff(id) || id == CombatEquipmentRules.GuichaoCooldownId)
+                        if (AttackConversionRules.IsConversionBuff(id) || CombatEquipmentRules.IsBattleCarryBuff(id))
                             CombatBuffTags.Commit(enc, new(CombatBuffWriteKind.Remove, unit, id));
                     }
                 var remainingShield = unit.Shield;

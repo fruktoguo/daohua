@@ -171,11 +171,12 @@ public sealed class JindanServerIntegrationTests
     }
 
     [Fact]
-    public void SchemaVersions_AlignAtDbV93AndSectionV65()
+    public void SchemaVersions_RequireReaderV76ForJindanPassiveChannels()
     {
-        Assert.True(PostgresSchema.Version >= 93);
-        Assert.True(SectionCodec.CurrentSchemaVersion >= 65);
-        Assert.True(SectionCodec.MinReadableSchemaVersion >= 65);
+        Assert.True(PostgresSchema.Version >= 111);
+        Assert.True(SectionCodec.CurrentSchemaVersion >= 76);
+        Assert.True(SectionCodec.MinReadableSchemaVersion >= 76);
+        Assert.Contains("(111, now())", PostgresSchema.Sql, StringComparison.Ordinal);
         Assert.Contains("(93, now())", PostgresSchema.Sql, StringComparison.Ordinal);
         Assert.Contains($"({PostgresSchema.Version}, now())", PostgresSchema.Sql, StringComparison.Ordinal);
     }

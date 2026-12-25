@@ -175,6 +175,7 @@ export const BuffEffectChannel = {
   FireDamageReductionPoints: 45,
   PauseAction: 46,
   FormationEffectPoints: 47,
+  PhysicalSpellDamageReductionPoints: 48,
 } as const
 export type BuffEffectChannel = (typeof BuffEffectChannel)[keyof typeof BuffEffectChannel]
 
@@ -243,6 +244,7 @@ export const BUFF_CHANNELS: readonly BuffEffectChannelInfo[] = [
   { channel: BuffEffectChannel.FireDamageReductionPoints, configKey: 'fireDamageReductionPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.PauseAction, configKey: 'pauseAction', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.FormationEffectPoints, configKey: 'formationEffectPoints', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.PhysicalSpellDamageReductionPoints, configKey: 'physicalSpellDamageReductionPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
 ]
 
 export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(
@@ -794,8 +796,8 @@ export function xueqihuadunConversionRatio(
 }
 
 export const BuffIds = {
-  Guichao: 'equipment.guichao',
-  GuichaoCooldown: 'equipment.guichao-cooldown',
+  Zhenhai: 'equipment.zhenhai',
+  Qieying: 'equipment.qieying',
   Mingmie: 'equipment.mingmie',
   Xuyi: 'buff.xuyi',
   Shengjizhanfang: 'buff.shengjizhanfang',
@@ -842,7 +844,11 @@ export function isAttackConversionBuff(buffId: string): boolean {
 
 /** 仅随当前行动跨波，不能经玩家通用状态带入另一场。 */
 export function isSoloActionCarry(buffId: string): boolean {
-  return isAttackConversionBuff(buffId) || buffId === BuffIds.GuichaoCooldown
+  return isAttackConversionBuff(buffId) || isBattleEquipmentBuff(buffId)
+}
+
+export function isBattleEquipmentBuff(buffId: string): boolean {
+  return buffId === BuffIds.Zhenhai || buffId === BuffIds.Qieying || buffId === BuffIds.Mingmie
 }
 
 export function isQingtianBuff(buffId: string): boolean {
@@ -857,6 +863,10 @@ export const EquipmentIds = {
   StarfallCrown: 'equipment.starfall-crown',
   WuyinSpiritSword: 'equipment.wuyin-spirit-sword',
   CangwuTianshuStaff: 'equipment.cangwu-tianshu-staff',
+  JingjiZhenhaiDun: 'equipment.jindan-39',
+  JiaoleiTongxinPei: 'equipment.jindan-40',
+  QieyingYexingJin: 'equipment.jindan-41',
+  DanyuLiangyiNang: 'equipment.jindan-42',
   XuanhaiGuixuZhu: 'equipment.jindan-43',
   BuyeXiandengJie: 'equipment.jindan-44',
 } as const
@@ -870,6 +880,10 @@ export const EquipmentPassives = {
   XuanshuYanfa: 1 << 4,
   Guichao: 1 << 5,
   Mingmie: 1 << 6,
+  Zhenhai: 1 << 7,
+  Tongxin: 1 << 8,
+  Qieying: 1 << 9,
+  FuyinZhuzhen: 1 << 10,
 } as const
 
 export const ELEI_COOLDOWN_SECONDS = 5.0
@@ -900,6 +914,14 @@ export function passiveOfEquipment(itemId: string | null | undefined): number {
       return EquipmentPassives.QingmingJianyi
     case EquipmentIds.CangwuTianshuStaff:
       return EquipmentPassives.XuanshuYanfa
+    case EquipmentIds.JingjiZhenhaiDun:
+      return EquipmentPassives.Zhenhai
+    case EquipmentIds.JiaoleiTongxinPei:
+      return EquipmentPassives.Tongxin
+    case EquipmentIds.QieyingYexingJin:
+      return EquipmentPassives.Qieying
+    case EquipmentIds.DanyuLiangyiNang:
+      return EquipmentPassives.FuyinZhuzhen
     case EquipmentIds.XuanhaiGuixuZhu:
       return EquipmentPassives.Guichao
     case EquipmentIds.BuyeXiandengJie:

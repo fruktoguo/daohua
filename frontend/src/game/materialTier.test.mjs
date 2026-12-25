@@ -188,7 +188,17 @@ test('金丹：32 张配方都有新料，四珍与追忆的锻材、代护、�
   }
 })
 
-test('金丹升阶：基础属性只走顺位，特殊词条保留，白板预算符合品质与部位权重', () => {
+test('金丹升阶：专属与通用互斥，逐件核对白板，升阶不降低任一顺位和特殊点数', () => {
+  // 按装备编号核对定稿白板，分散型与专精型不再共用部位定额。
+  const budgets = {
+    1: 140.5, 2: 152, 3: 84.5, 4: 80, 5: 134, 6: 145.5, 7: 78, 8: 88, 9: 78,
+    10: 143.5, 11: 154, 12: 86.5, 13: 86.5, 16: 88, 21: 80, 22: 141, 23: 151,
+    24: 83.5, 25: 82, 27: 102, 28: 143, 29: 78, 32: 77, 33: 145.5, 34: 151,
+    38: 81.5, 39: 103, 40: 92, 41: 99.5, 42: 97, 43: 116, 44: 111,
+  }
+  const atRank = (e, index) => index < Math.max(e.rankedFlatStats.length, e.rankedBaseStatRatios.length)
+    ? [e.rankedFlatStats[index] ?? 0, e.rankedBaseStatRatios[index] ?? 0]
+    : [e.universalFlatStat ?? 0, e.universalBaseStatRatio ?? 0]
   const byId = new Map(readDir('equipment').flatMap(f => readJson(`equipment/${f}`)).map(e => [e.id, e]))
   const gear = [...byId.values()].filter(e => e.id.startsWith('equipment.jindan-'))
   assert.equal(gear.length, 32)
@@ -196,6 +206,8 @@ test('金丹升阶：基础属性只走顺位，特殊词条保留，白板预�
     if (!e.id.startsWith('equipment.jindan-')) {
       assert.equal(e.rankedFlatStats, undefined, e.id)
       assert.equal(e.rankedBaseStatRatios, undefined, e.id)
+      assert.equal(e.universalFlatStat, undefined, e.id)
+      assert.equal(e.universalBaseStatRatio, undefined, e.id)
     }
   }
   for (const e of gear) {
@@ -216,21 +228,27 @@ test('金丹升阶：基础属性只走顺位，特殊词条保留，白板预�
     }
     for (const part of ['rankedFlatStats', 'rankedBaseStatRatios']) {
       assert.ok(e[part].length > 0 && e[part].length <= 12, e.name)
-      for (const [index, value] of e[part].entries()) {
-        assert.ok(value > 0 && Number.isFinite(value), e.name)
-        assert.ok(value >= (base[part]?.[index] ?? 0), e.name)
-      }
+      assert.ok(e[part].every(v => Number.isFinite(v) && v >= 0), e.name)
     }
-    const ratios = e.rankedBaseStatRatios.reduce((sum, v) => sum + v * 100, 0)
+    for (const key of ['universalFlatStat', 'universalBaseStatRatio']) {
+      if (key in e) assert.ok(Number.isFinite(e[key]) && e[key] > 0, e.name)
+    }
     const regen = Object.entries(e.flatStats).reduce((sum, [k, v]) => {
       assert.ok(k.endsWith('Points') || k === 'hitpointRegen' || k === 'manapointRegen', e.name)
       return sum + (k.endsWith('Regen') ? 4 * v : 0)
     }, 0)
-    const flat = e.rankedFlatStats.reduce((sum, v) => sum + v, regen)
-    const weight = e.slot === 'armor' || e.slot === 'weapon' ? 1.4 : 0.8
-    const quality = { 4: 1.6, 5: 1.9, 6: 2.3 }[e.quality]
-    const expected = Math.round(60 * weight * quality * (baseId.endsWith('-zither') ? 0.75 : 1))
-    assert.ok(Math.abs(ratios + flat - expected) < 1e-6, `${e.name} 预算应为 ${expected}`)
+    let budget = regen
+    for (let i = 0; i < 12; i++) {
+      const [flat, ratio] = atRank(e, i)
+      assert.ok(flat > 0 || ratio > 0, `${e.name} 第 ${i + 1} 顺位无收益`)
+      budget += flat + ratio * 100
+      if (base.quality === 4) {
+        const [baseFlat, baseRatio] = atRank(base, i)
+        assert.ok(flat >= baseFlat && ratio >= baseRatio, `${e.name} 第 ${i + 1} 顺位低于原型`)
+      }
+    }
+    const expected = budgets[Number(e.id.slice(-2))]
+    assert.ok(Math.abs(budget - expected) < 1e-6, `${e.name} 白板 ${budget} 应为 ${expected}`)
   }
 })
 

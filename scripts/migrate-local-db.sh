@@ -168,8 +168,9 @@ EOSQL
     if [[ "$next_file" == "migrations/0095_v94_to_v95.sql" ||
           "$next_file" == "migrations/0098_v97_to_v98.sql" ||
           "$next_file" == "migrations/0103_v102_to_v103.sql" ||
-          "$next_file" == "migrations/0110_v109_to_v110.sql" ]]; then
-      # 双极、法宝持续态与装备标识可能在 Brotli 分段内；同一事务转换载荷、提交头和标签，不可只跑 SQL。
+          "$next_file" == "migrations/0110_v109_to_v110.sql" ||
+          "$next_file" == "migrations/0111_v110_to_v111.sql" ]]; then
+      # 双极、法宝持续态、装备标识与战内被动可能在 Brotli 分段内；同一事务转换载荷、提交头和标签，不可只跑 SQL。
       if (( use_container )); then
         DB_CONTAINER="$DB_CONTAINER" DB_USER="$DB_USER" DB_NAME="$DB_NAME" node "${next_file%.sql}.mjs"
       else

@@ -456,11 +456,13 @@ public static class PlayerAttributeResolver
                 var order = loadout.EquipmentStatOrder;
                 for (var i = 0; i < ranked.Flat.Length; i++)
                 {
+                    if (ranked.Flat[i] == 0) continue;
                     var key = order[i];
                     flat[key] = flat.GetValueOrDefault(key) + ranked.Flat[i] * PlayerLoadoutState.RankedFlatWeight(key) * enhancementScale;
                 }
                 for (var i = 0; i < ranked.Ratios.Length; i++)
                 {
+                    if (ranked.Ratios[i] == 0) continue;
                     var key = order[i];
                     ratios[key] = ratios.GetValueOrDefault(key) + ranked.Ratios[i] * enhancementScale;
                 }

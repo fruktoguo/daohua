@@ -13,9 +13,6 @@ internal sealed class SimultaneousCombatWave
 {
     internal List<(CombatantState Owner, string Id, CombatantStats Stats, double MirrorMana)>? Summons { get; set; }
     private List<(CombatantState Target, double Seconds)>? _stuns;
-    private List<(CombatantState Unit, double Paid)>? _guichao;
-
-    internal void RecordGuichao(CombatantState unit, double paid) => (_guichao ??= []).Add((unit, paid));
 
     internal void RecordStun(CombatantState target, double seconds) => (_stuns ??= []).Add((target, seconds));
 
@@ -325,7 +322,8 @@ internal sealed class SimultaneousCombatWave
             var before = entry.Target.Hitpoints;
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
-            if (entry.BasicHit && actual > 0) CombatEquipmentReactions.LightMingmie(entry.Attacker);
+            if (!entry.IsHealthCost) JindanReactions.Zhenhai(entry.Attacker, entry.Target, actual);
+            if (entry.BasicHit && actual > 0) CombatEquipmentReactions.LightMingmie(entry.Attacker, actual);
             ArenaBattle.Record(encounter, entry.Attacker, entry.Target, actual, absorbed, entry.Arena);
             if (!entry.IsHealthCost)
                 FabaoCombat.OnDamage(encounter, entry.Attacker, entry.Target, actual, entry.Elemental && !entry.RageFollowup, this, entry.RecorderActionHandle);
@@ -474,9 +472,6 @@ internal sealed class SimultaneousCombatWave
                 overflow -= excess;
             }
         }
-        if (_guichao is not null)
-            foreach (var (unit, paid) in _guichao)
-                CombatEquipmentReactions.CompleteGuichao(unit, paid, encounter.ElapsedSeconds);
         foreach (var (unit, delta) in _threatDeltas)
             unit.Threat = Math.Max(0, unit.Threat + delta);
         foreach (var (unit, delta) in _threatBonusDeltas)

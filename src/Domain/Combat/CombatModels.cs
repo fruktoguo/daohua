@@ -369,11 +369,6 @@ public sealed class CombatantState
         // 每场战斗开始时全体单位基础威胁重置为常量值（总纲 §7.8.1）。
         Threat = BaseThreat;
         Skills = skills ?? [];
-        // 零层保留本波入场资格。恢复时由战内快照整体替换，刷新面板不能凭空取得资格。
-        if (!IsSummon && (stats.EquipmentPassives & EquipmentPassives.Guichao) != 0)
-            SetBuff(new(CombatEquipmentRules.GuichaoId, CombatTraitRules.BattleLifetimeSeconds, 0, "归潮", true));
-        if (!IsSummon && (stats.EquipmentPassives & EquipmentPassives.Mingmie) != 0)
-            SetBuff(new(CombatEquipmentRules.MingmieId, CombatTraitRules.BattleLifetimeSeconds, 0, "明灭", true));
     }
 
     /// <summary>单位进入战斗的基础威胁值：每场战斗开始时重置为该值（总纲 §7.8.1）。</summary>
@@ -439,16 +434,8 @@ public sealed class CombatantState
         }
     }
 
-    /// <summary>死亡、卸下与出手消费只熄灯，不取消入场资格。</summary>
-    internal void ClearMingmie()
-    {
-        foreach (var buff in _buffs)
-            if (buff.BuffId == CombatEquipmentRules.MingmieId && buff.Stacks > 0)
-            {
-                SetBuff(buff with { Stacks = 0 });
-                return;
-            }
-    }
+    internal void ClearMingmie() => RemoveBuffsWhere(static b => b.BuffId == CombatEquipmentRules.MingmieId);
+
     /// <summary>当前剩余灵力值</summary>
     public double Manapoints { get; internal set; }
     // 金丹与法宝按参战单位独立结算；吞日记录起手实付，不能在命中时按余额重算。
@@ -797,6 +784,8 @@ public sealed class CombatantState
         bool armor, bool mountain, double phaseSpeed)
     {
         var resistanceTotal = totals[(int)BuffEffectChannel.ResistancePoints];
+        var dualReduction = totals[(int)BuffEffectChannel.PhysicalSpellDamageReductionPoints];
+        var spellReduction = baseStats.SpellDamageReductionPoints + dualReduction;
         var resistance = resistanceTotal == 0
             ? 1.0
             : PercentValue.Multiplier(resistanceTotal, PercentCurveMode.Linear);
@@ -832,8 +821,8 @@ public sealed class CombatantState
             SpellAttack = spell.Resolve(extraSpell, yang || mountain),
             Defense = defense.Resolve(extraArmor),
             MagicResistance = magic.Resolve(0, armor),
-            PhysicalDamageReductionPoints = baseStats.PhysicalDamageReductionPoints + baseStats.SpellDamageReductionPoints * armorScale,
-            SpellDamageReductionPoints = armor ? 0 : baseStats.SpellDamageReductionPoints,
+            PhysicalDamageReductionPoints = baseStats.PhysicalDamageReductionPoints + dualReduction + spellReduction * armorScale,
+            SpellDamageReductionPoints = armor ? 0 : spellReduction,
             FixedPhysicalDamageReduction = baseStats.FixedPhysicalDamageReduction + baseStats.FixedSpellDamageReduction * armorScale,
             FixedSpellDamageReduction = armor ? 0 : baseStats.FixedSpellDamageReduction,
             Accuracy = Math.Max(0, baseStats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),

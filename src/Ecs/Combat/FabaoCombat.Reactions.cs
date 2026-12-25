@@ -20,7 +20,6 @@ internal static partial class FabaoCombat
         target.PendingSkillIndex = -1;
         target.PendingActionDurationSeconds = 0;
         target.TunriMana = 0;
-        CombatEquipmentReactions.MarkGuichao(target, 0);
         target.RemoveBuffsWhere(b => IsChannel(target, b.BuffId));
         RequireDecision(encounter, target);
         Pause(target, "buff.xuanyun", "眩晕", encounter.ElapsedSeconds + seconds);

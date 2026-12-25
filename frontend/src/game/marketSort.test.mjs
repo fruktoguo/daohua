@@ -61,7 +61,7 @@ test('法宝成品归装备，标签为法宝，不混入材料或普通防具',
 
 test('坊市按当前顺位筛选金丹装备，不污染下一次筛选的静态目录', async () => {
   const { DEFAULT_EQUIPMENT_STAT_ORDER } = await import('./equipmentStatOrder.ts')
-  const item = { itemId: 'equipment.jindan-01', equipmentDefinition: { slot: 'weapon', rankedBaseStatRatios: [0.44] } }
+  const item = { itemId: 'equipment.jindan-01', equipmentDefinition: { slot: 'weapon', rankedBaseStatRatios: [0.36], universalFlatStat: 1, universalBaseStatRatio: 0.005 } }
   const order = [...DEFAULT_EQUIPMENT_STAT_ORDER]
   ;[order[0], order[4]] = [order[4], order[0]]
   assert.equal(matchesEquipment(item, 'spell', 'any', order), true)

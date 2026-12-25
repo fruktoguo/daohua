@@ -8,15 +8,15 @@
 - **零旁路 / 零双轨**：不存在内联非-ECS 战斗路径、过程式备用分支或第二套运行时内核；后续全部玩法、战斗与行动改动必须在现行 ECS 组件与 System Tag 上落地。
 - **单内核直引**：`vendor/YuoCore` 作为唯一 submodule 经普通 `ProjectReference` 直接引用，严格保留其生命周期语义、`YuoFiber` 单写者模型与零成本观测编译开关（`YUOCORE_TRACE_OFF` / `DAOHUA_OBSERVE_OFF`）。
 
-## 2. 122 个独立 System 与统一 System Tag 调度
+## 2. 124 个独立 System 与统一 System Tag 调度
 
-全仓 `src/Ecs` 共包含 **122 个独立具象 System**，按调度层严格分离为帧主骨架与段内精确派发两层：
+全仓 `src/Ecs` 共包含 **124 个独立具象 System**，按调度层严格分离为帧主骨架与段内精确派发两层：
 
 1. **13 个 `IUpdate` 帧主骨架 System**：
    - 行动推进管线 10 个：`ActionClockSystem`、`ActionQueueSystem`、`GatheringActionSystem`、`CraftingActionSystem`、`ActionBoundarySystem`、`TravelActionSystem`、`TimedActionYieldSystem`、`CombatActionBoundarySystem`、`CombatActionYieldSystem`、`PlayerClockCommitSystem`；
    - 战斗推进主骨架 3 个：`CombatEventAdvanceSystem`、`CombatTargetSystem`、`CombatEventSystem`。
    - 仅这 13 个骨架 System 参与每拍 `IUpdate` 调度，且一律遵守活动实体过滤与自然边界跳转，不退化为固定帧轮询。
-2. **109 个细粒度业务 System（97 种强类型 `ISystemTag`）**：
+2. **111 个细粒度业务 System（99 种强类型 `ISystemTag`）**：
    - 全部在对应自然边界或命令安全点内通过 `YuoWorld.RunSystem<T>(entity)` 同步精确派发，不进入 `IUpdate` 序列；
    - **`IOnHitTrigger`（7 个 `YuoHybridSystem`）**：配合无引用值标记组件处理热路径命中反应（气血汲取、灵力汲取、双抗反伤、受击威胁、阵盘反应打击、特质反应、装备反应）；
    - **`IPlayerActionQueueMutation`（5 个 System）**：按固定顺序扇出队列变更（`Prepare` → `Recovery` → `ReportArchive` → `Apply` → `CombatRelease`）；

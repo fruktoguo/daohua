@@ -70,6 +70,7 @@ export type BuffEffectChannel =
   | 'basicAttackBonusPoints'
   | 'breakPower'
   | 'damageReflectPoints'
+  | 'physicalSpellDamageReductionPoints'
   | 'talismanFormationDamageReductionPoints'
   | 'skillBonusPoints'
   | 'spellAttackPower'
@@ -157,6 +158,7 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   basicAttackBonusPoints: { labelKey: 'market.effect.badgeBasicAttackBonus', glyph: 'phys-atk', positiveTone: 'gold', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   breakPower: { labelKey: 'market.effect.badgeBreakPower', glyph: 'parry-break', positiveTone: 'amber', negativeTone: 'crimson', format: 'flat', perStack: true },
   damageReflectPoints: { labelKey: 'market.effect.badgeDamageReflect', glyph: 'armor', positiveTone: 'amber', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
+  physicalSpellDamageReductionPoints: { labelKey: 'market.stat.physicalSpellDamageReduction', glyph: 'total-damage', positiveTone: 'cyan', negativeTone: 'crimson', format: 'absorption', perStack: true },
   talismanFormationDamageReductionPoints: { labelKey: 'market.effect.badgeTalismanFormationReduction', glyph: 'total-damage', positiveTone: 'cyan', negativeTone: 'crimson', format: 'absorption', perStack: true },
   skillBonusPoints: { labelKey: 'market.effect.badgeSkillBonus', glyph: 'skill-bonus', positiveTone: 'indigo', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   spellAttackPower: { labelKey: 'market.effect.badgeSpellAttack', glyph: 'spell-atk', positiveTone: 'violet', negativeTone: 'crimson', format: 'flat', perStack: true },
@@ -284,6 +286,7 @@ export function specToBuffEffects(
       key === 'basicAttackBonusPoints' ||
       key === 'breakPower' ||
       key === 'damageReflectPoints' ||
+      key === 'physicalSpellDamageReductionPoints' ||
       key === 'talismanFormationDamageReductionPoints' ||
       key === 'skillBonusPoints' ||
       key === 'spellAttackPower' ||

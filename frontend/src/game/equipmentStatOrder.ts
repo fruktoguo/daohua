@@ -18,22 +18,40 @@ export function equipmentStatWeight(key: string): number {
   }
 }
 
-/** 未配置顺位的装备保留原对象；不能把某一角色的映射写回全局静态目录。 */
+interface RankedStats {
+  rankedFlatStats?: readonly number[]
+  rankedBaseStatRatios?: readonly number[]
+  universalFlatStat?: number
+  universalBaseStatRatio?: number
+}
+
+/** 固定或比例任一列非零即独占该顺位。返回未换权重、未强化的单件点数。 */
+export function rankedStatAt(item: RankedStats, index: number) {
+  const flat = item.rankedFlatStats?.[index] ?? 0
+  const ratio = item.rankedBaseStatRatios?.[index] ?? 0
+  return flat || ratio ? { flat, ratio, universal: false }
+    : { flat: item.universalFlatStat ?? 0, ratio: item.universalBaseStatRatio ?? 0, universal: true }
+}
+
+export function formatRankedBonus(flat: number, ratio: number) {
+  const signed = (n: number) => `${n > 0 ? '+' : ''}${+n.toFixed(2)}`
+  return [flat && signed(flat), ratio && `${signed(ratio * 100)}%`].filter(Boolean).join('、')
+}
+
+/** 坊市按专属方向筛选，不因通用全覆盖误判为术攻。 */
 export function resolveEquipmentStats(
-  equipment: { flatStats?: Record<string, number>; baseStatRatios?: Record<string, number>;
-    rankedFlatStats?: readonly number[]; rankedBaseStatRatios?: readonly number[] },
+  equipment: RankedStats & { flatStats?: Record<string, number>; baseStatRatios?: Record<string, number> },
   order: readonly string[] = DEFAULT_EQUIPMENT_STAT_ORDER,
+  scope: 'all' | 'specialized' = 'all',
 ) {
-  if (!equipment.rankedFlatStats && !equipment.rankedBaseStatRatios) return equipment
+  if (!equipment.rankedFlatStats && !equipment.rankedBaseStatRatios && !equipment.universalFlatStat && !equipment.universalBaseStatRatio) return equipment
   const flatStats = { ...equipment.flatStats }
   const baseStatRatios = { ...equipment.baseStatRatios }
-  equipment.rankedFlatStats?.forEach((value, i) => {
-    const key = order[i]
-    flatStats[key] = (flatStats[key] ?? 0) + value * equipmentStatWeight(key)
-  })
-  equipment.rankedBaseStatRatios?.forEach((value, i) => {
-    const key = order[i]
-    baseStatRatios[key] = (baseStatRatios[key] ?? 0) + value
+  order.forEach((key, i) => {
+    const { flat, ratio, universal } = rankedStatAt(equipment, i)
+    if (universal && scope === 'specialized') return
+    if (flat) flatStats[key] = (flatStats[key] ?? 0) + flat * equipmentStatWeight(key)
+    if (ratio) baseStatRatios[key] = (baseStatRatios[key] ?? 0) + ratio
   })
   return { flatStats, baseStatRatios }
 }

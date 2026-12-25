@@ -1,6 +1,6 @@
 # 18 · 服务端 ECS 执行架构与触发器规约
 
-> **全局唯一架构真源**：《道化太初》的全部角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 的 **ECS + System Tag** 架构之上（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 97 种 `ISystemTag` 段内派发的业务 System，含 7 个 `YuoHybridSystem` 值列命中反应）。不存在非-ECS 过程式旁路或内联备用路径。
+> **全局唯一架构真源**：《道化太初》的全部角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 的 **ECS + System Tag** 架构之上（124 个独立 System：13 个 `IUpdate` 帧主骨架 + 111 个经 99 种 `ISystemTag` 段内派发的业务 System，含 7 个 `YuoHybridSystem` 值列命中反应）。不存在非-ECS 过程式旁路或内联备用路径。
 
 ## 0. 核心定位与不可动红线
 
@@ -19,7 +19,7 @@
 ## 1. 分层边界
 
 ```text
-System（规则本体，122 个独立 System）→ Component（常驻权威状态）
+System（规则本体，124 个独立 System）→ Component（常驻权威状态）
 Domain = 纯领域库：配表类型 / POCO 状态 / 无状态公式 / 市场模型 / 触发器契约
 ComputeNode = 复用同一 EcsWorldShard + System Tag 执行环境
 ```
@@ -27,7 +27,7 @@ ComputeNode = 复用同一 EcsWorldShard + System Tag 执行环境
 | 层 | 职责 | 禁止 |
 |---|---|---|
 | `src/Domain`（纯库） | `GameDataCatalog`、`ActionDefinition`、`ActiveBuff`/`CombatantState` 等 POCO、属性乘区与伤害等无状态公式、市场订单簿、契约 | 推进引擎、状态机调度、运行时实体引用 |
-| `src/Ecs`（唯一执行层） | 实体、组件、分片、122 个独立 System（13 个 `IUpdate` 主骨架 + 109 个经 97 种 `ISystemTag` 派发的业务 System）、`EcsActionPipeline` 请求上下文 | 宿主、协议、存储、非-ECS 过程式旁路 |
+| `src/Ecs`（唯一执行层） | 实体、组件、分片、124 个独立 System（13 个 `IUpdate` 主骨架 + 111 个经 99 种 `ISystemTag` 派发的业务 System）、`EcsActionPipeline` 请求上下文 | 宿主、协议、存储、非-ECS 过程式旁路 |
 | `src/Server` | ASP.NET Core 宿主、WebSocket、持久化适配（`SectionCodec`、`ProtocolSnapshotMapper`、`Postgres*Repository`） | 持有 `YuoEntity`/聚合引用、写游戏规则 |
 | `src/ComputeNode` | 复用同一 `EcsWorldShard` 执行环境推进冷挂机补算（§8） | 权威状态、生产数据库权限 |
 
@@ -65,7 +65,7 @@ ComputeNode = 复用同一 EcsWorldShard + System Tag 执行环境
 
 `CombatEncounterComponent`（状态+事件缓冲+触发队列）、`CombatLogComponent`；`MapNodeComponent`/`NodeBuildingComponent`/`EncounterProfileComponent`/`NodePopulationComponent`；`EcsClockComponent`（`World.Main`）。
 
-## 3. System 拓扑（122 个独立 System）
+## 3. System 拓扑（124 个独立 System）
 
 ### 3.1 `IUpdate` 帧主骨架（13 个 System）
 
@@ -87,15 +87,16 @@ ComputeNode = 复用同一 EcsWorldShard + System Tag 执行环境
 | 700 | `CombatActionYieldSystem` | 战斗段结算：预算折算、死亡/掉落/胜负、终局释放实体 |
 | 800 | `PlayerClockCommitSystem` | 窗口末提交：游标/版本/脏标记/资源回复落账 |
 
-### 3.2 `ISystemTag` 段内精确派发域（109 个 System / 97 种 Tag）
+### 3.2 `ISystemTag` 段内精确派发域（111 个 System / 99 种 Tag）
 
-其余 109 个细粒度业务 System 全部通过 97 种强类型 `ISystemTag` 在段内经 `YuoWorld.RunSystem<T>(entity)` 同步精确派发，不进入 `IUpdate` 每拍扫描：
+其余 111 个细粒度业务 System 全部通过 99 种强类型 `ISystemTag` 在段内经 `YuoWorld.RunSystem<T>(entity)` 同步精确派发，不进入 `IUpdate` 每拍扫描：
 
 - **`IOnHitTrigger`（7 个 `YuoHybridSystem`）**：`OnHitLeechSystem`、`ManaLeechSystem`、`ThornsSystem`、`ThreatOnTakenSystem`、`FormationReactiveStrikeSystem`、`TraitReactionSystem`、`EquipmentReactionSystem`，在值标记列上按实体与能力交集直接匹配；
 - **`IPlayerActionQueueMutation`（5 个 System）**：`Prepare(100)` → `Recovery(110)` → `ReportArchive(120)` → `Apply(130)` → `CombatRelease(140)`，统一承担入队、插队、取消、调序、轮转与轮完成；
 - **`IRecordPlayerStats`（3 个 System）**：`ActionStatsSystem(100)` → `OfflineStatsSystem(200)` → `DailyStatsSystem(300)`，统一落账三本统计账本；
 - **`IExpirePlayerBuffs`**：资源边界同步裁决玩家常驻 Buff 到期与脏段标记；
-- **其余 93 种业务 Tag 家族**：精确拆分战斗相位、周期 Buff、持续消耗品、阵盘/技能/反应写入、行动阶段、组队参与会话及斗法同刻波次与回放等离散时点。
+- **`ICombatTriggerActiveFormations`**：单个布阵者额外引动触发式事件，复用阵盘结算，不推进全场周期；
+- **其余 94 种业务 Tag 家族**：精确拆分战斗相位、周期 Buff、持续消耗品、阵盘/技能/反应写入、行动阶段、组队参与会话及斗法同刻波次与回放等离散时点。
 
 内核机制：`YuoWorld.RunSystem<T>(entity)` 通过稠密 `tagId` 紧凑索引直查并同步调用 `system.m_Run(entity)`，零反射、零 tick 延迟。
 

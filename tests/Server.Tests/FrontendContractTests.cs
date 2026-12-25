@@ -351,6 +351,18 @@ public sealed class FrontendContractTests
         Assert.True(duelElem.GetProperty("forfeited").GetBoolean());
     }
 
+    [Fact]
+    public void EquipmentsMapperKeepsRankedAndUniversalBonusesSeparate()
+    {
+        var items = StaticGameCatalogMapper.Equipments(GameDataCatalog.LoadEmbedded());
+        var json = JsonSerializer.SerializeToElement(items, ProtocolJson.Options);
+        var armor = json.EnumerateArray().Single(e => e.GetProperty("equipmentId").GetString() == "equipment.jindan-11");
+        Assert.Equal(4, armor.GetProperty("rankedFlatStats").GetArrayLength());
+        Assert.Equal(4, armor.GetProperty("rankedBaseStatRatios").GetArrayLength());
+        Assert.Equal(1, armor.GetProperty("universalFlatStat").GetDouble());
+        Assert.Equal(0.01, armor.GetProperty("universalBaseStatRatio").GetDouble());
+    }
+
     /// <summary>装备静态目录投影必须透传三档强化技艺工具的 speedRatio 与固定 enhancementSuccessBonus，防止前端无法预览加成。</summary>
     [Fact]
     public void EquipmentsMapperIncludesTechniqueToolSuccessBonuses()

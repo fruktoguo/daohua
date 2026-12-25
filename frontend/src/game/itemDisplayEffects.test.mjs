@@ -137,7 +137,7 @@ await build({
   ],
 })
 
-const { describeItemEffects, describeEquipmentEffects, resolveItemAsideCards, extractBuffBonusItems, ItemTile } = await import(pathToFileURL(tempOut).href)
+const { extractEquipmentBonusItems, resolveEquipmentPassiveAsideCards, describeItemEffects, describeEquipmentEffects, resolveItemAsideCards, extractBuffBonusItems, ItemTile } = await import(pathToFileURL(tempOut).href)
 
 test('ItemTile: 只有强化满级的战斗装备和生活工具渲染流光层', () => {
   const sword = { category: 'weapon', itemId: 'equipment.qingfeng-sword', name: '青锋剑' }
@@ -524,4 +524,12 @@ test('describeItemEffects: 瞬间回复丹药展示自动回血倍率与治疗�
     assert.equal(hpLine.props.value, c.expected)
     assert.ok(String(hpLine.props.tooltip).includes('治疗加成'), `${c.name} 提示应说明受治疗加成增幅`)
   }
+})
+
+test('装备详情仅展示专属原点数与一条通用，六件金丹装备被动均可见', () => {
+  const items = extractEquipmentBonusItems({ rankedFlatStats: [5, 0, 0], rankedBaseStatRatios: [0, 0.09],
+    universalFlatStat: 1, universalBaseStatRatio: 0.005 })
+  assert.deepEqual(items.map(i => [i.label, i.value]), [['第1顺位', '+5'], ['第2顺位', '+9%'], ['通用（其余每项）', '+1、+0.5%']])
+  assert.deepEqual([39, 40, 41, 42, 43, 44].map(n => resolveEquipmentPassiveAsideCards(`equipment.jindan-${n}`)[0].title),
+    ['镇海', '同心', '窃影', '符引诸阵', '归潮', '明灭'])
 })

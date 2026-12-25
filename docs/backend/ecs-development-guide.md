@@ -2,14 +2,14 @@
 
 本文档是**在《道化太初》全局唯一执行架构（ECS + System Tag）上开发业务逻辑的权威规约**。架构总览见 `docs/backend/logic-development-guide.md`、`docs/backend/domain-data-architecture.md` 与 [正式运行时 ECS System Tag 架构规约](../decisions/production-system-tag-port.md)；本文只管"怎么在 ECS 上正确写业务"。
 
-> **全局唯一实现硬规则**：`src/Ecs` 的 ECS + System Tag 架构（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 97 种 `ISystemTag` 段内精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应）是《道化太初》全部玩法、行动、组队、PVE/PVP 战斗与冷挂机补算的唯一实现。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**禁止新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
+> **全局唯一实现硬规则**：`src/Ecs` 的 ECS + System Tag 架构（124 个独立 System：13 个 `IUpdate` 帧主骨架 + 111 个经 99 种 `ISystemTag` 段内精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应）是《道化太初》全部玩法、行动、组队、PVE/PVP 战斗与冷挂机补算的唯一实现。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**禁止新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
 
 ## 0. 分层定位速查
 
 | 层 | 位置 | 职责 | 禁止 |
 | --- | --- | --- | --- |
 | 领域原语 | `src/Domain` | POCO 状态、配表、公式、编解码、聚合、持久化 DTO、触发器契约（`PendingCombatTrigger`/`ICombatTriggerSink` 接口） | ASP.NET/DB/宿主/`YuoEntity` 等运行时对象 |
-| ECS 执行 | `src/Ecs` | 全局唯一执行层：组件、分片、行动管线与 122 个独立 System（13 个 `IUpdate` 主骨架 + 109 个经 97 种 `ISystemTag` 派发的业务 System，含 7 个 `YuoHybridSystem` 命中反应）；行动与战斗规则本体全部驻留于此 | DB/网络/宿主引用、非-ECS 过程式旁路 |
+| ECS 执行 | `src/Ecs` | 全局唯一执行层：组件、分片、行动管线与 124 个独立 System（13 个 `IUpdate` 主骨架 + 111 个经 99 种 `ISystemTag` 派发的业务 System，含 7 个 `YuoHybridSystem` 命中反应）；行动与战斗规则本体全部驻留于此 | DB/网络/宿主引用、非-ECS 过程式旁路 |
 | 宿主适配 | `src/Server`（`EcsPlayerRuntimeAdapter`、`Program`）| 命令路由、会话、持久化边界 | 直接持有 `PlayerAggregate`/`YuoEntity` |
 | 共享边界 | `src/Server.Clean`（编译 `src/Server/Clean/**`）| 仓储、DTO 映射、Worker | 领域规则 |
 | 内核 | `vendor/YuoCore`（唯一生产运行时内核 submodule）| ECS/Fiber/HybridSystem/Tag 框架原语 | 本仓任务默认不改 |

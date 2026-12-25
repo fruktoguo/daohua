@@ -7,7 +7,7 @@ namespace Domain.Combat;
 /// 特效比率、冷却与叠层上限均为固定规则常量，不随装备强化等级二次乘算。
 /// </summary>
 [Flags]
-public enum EquipmentPassives : byte
+public enum EquipmentPassives : ushort
 {
     /// <summary>无装备机制被动。</summary>
     None = 0,
@@ -25,11 +25,15 @@ public enum EquipmentPassives : byte
     Guichao = 1 << 5,
     /// <summary>不夜衔灯戒 · 明灭。</summary>
     Mingmie = 1 << 6,
+    Zhenhai = 1 << 7,
+    Tongxin = 1 << 8,
+    Qieying = 1 << 9,
+    FuyinZhuzhen = 1 << 10,
     /// <summary>全部合法标记位掩码。</summary>
-    AllMask = Elei | Jianjue | Xingyun | QingmingJianyi | XuanshuYanfa | Guichao | Mingmie
+    AllMask = Elei | Jianjue | Xingyun | QingmingJianyi | XuanshuYanfa | Guichao | Mingmie | Zhenhai | Tongxin | Qieying | FuyinZhuzhen
 }
 
-/// <summary>追忆副本专属核心装备被动常量与解析规则（总纲 §4.3.1 / §30.6）。</summary>
+/// <summary>战斗装备被动常量与解析规则（总纲 §4.3.1 / §30.6）。</summary>
 public static class CombatEquipmentRules
 {
     /// <summary>伥虎镇魂佩（恶雷）。</summary>
@@ -44,10 +48,10 @@ public static class CombatEquipmentRules
     public const string CangwuTianshuStaffId = "equipment.cangwu-tianshu-staff";
     public const string XuanhaiGuixuPearlId = "equipment.jindan-43";
     public const string BuyeXiandengRingId = "equipment.jindan-44";
-    internal const string GuichaoCooldownId = "equipment.guichao-cooldown";
-    internal const string GuichaoId = "equipment.guichao";
+    internal const string ZhenhaiId = "equipment.zhenhai";
+    internal const string QieyingId = "equipment.qieying";
     internal const string MingmieId = "equipment.mingmie";
-    internal const int MingmieMaxStacks = 3;
+    internal static bool IsBattleCarryBuff(string id) => id is ZhenhaiId or QieyingId or MingmieId;
 
     /// <summary>金背撼岳甲受击叠层状态「坚决」标识。</summary>
     public const string JianjueBuffId = "buff.jianjue";
@@ -109,6 +113,10 @@ public static class CombatEquipmentRules
         StarfallCrownId => EquipmentPassives.Xingyun,
         WuyinSpiritSwordId => EquipmentPassives.QingmingJianyi,
         CangwuTianshuStaffId => EquipmentPassives.XuanshuYanfa,
+        "equipment.jindan-39" => EquipmentPassives.Zhenhai,
+        "equipment.jindan-40" => EquipmentPassives.Tongxin,
+        "equipment.jindan-41" => EquipmentPassives.Qieying,
+        "equipment.jindan-42" => EquipmentPassives.FuyinZhuzhen,
         XuanhaiGuixuPearlId => EquipmentPassives.Guichao,
         BuyeXiandengRingId => EquipmentPassives.Mingmie,
         _ => EquipmentPassives.None

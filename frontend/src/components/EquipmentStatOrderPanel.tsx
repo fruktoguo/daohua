@@ -1,8 +1,10 @@
-import { useReducer, useRef, useState } from 'react'
+import { useMemo, useReducer, useRef, useState } from 'react'
+import { formatRankedBonus } from '../game/equipmentStatOrder'
+import { ItemReference } from './ItemDisplay'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
-import { editStatOrder } from './equipmentStatOrderDraft'
+import { editStatOrder, previewStatOrder } from './equipmentStatOrderDraft'
 import { PartyLoadoutLock } from './PartyLoadoutLock'
 import { StatGlyph } from './StatGlyph'
 import '../styles/equipment-stat-order.css'
@@ -32,6 +34,10 @@ export function EquipmentStatOrderPanel({ locked }: { locked: boolean }) {
 function OrderEditor({ saved, locked }: { saved: string[]; locked: boolean }) {
   const t = useT()
   const [{ order, selected }, edit] = useReducer(editStatOrder, { order: saved, selected: null })
+  const catalog = useGameStore(s => s.equipment)
+  const worn = useGameStore(s => s.combat?.equipment)
+  const preview = useMemo(() => previewStatOrder(order, worn ?? [], catalog), [order, worn, catalog])
+  const hasPreview = preview.some(row => row.sources.length)
   const dragging = useRef<number | null>(null)
   const [saving, setSaving] = useState(false)
   const disabled = saving || locked
@@ -76,10 +82,28 @@ function OrderEditor({ saved, locked }: { saved: string[]; locked: boolean }) {
               <b>{String(index + 1).padStart(2, '0')}</b>
               <StatGlyph glyph={glyph} />
               {t(label)}
+              {hasPreview && <small>{formatRankedBonus(preview[index].flat, preview[index].ratio) || '—'}</small>}
             </button>
           )
         })}
       </div>
+      {!hasPreview ? <p>{t('insight.statOrder.empty')}</p> : (
+        <details className="equipment-stat-preview">
+          <summary>{t('insight.statOrder.preview')}</summary>
+          {preview.map((row, index) => row.sources.length > 0 && (
+            <details key={index}>
+              <summary>{t('market.stat.ranked', { n: index + 1 })} · {t(stats[order[index]][1])} {formatRankedBonus(row.flat, row.ratio)}</summary>
+              {row.sources.map(source => (
+                <div key={source.itemId}>
+                  <ItemReference itemId={source.itemId} enhancementLevel={source.enhancementLevel} disableActionMenu />
+                  <span>{source.universal ? t('market.stat.universal') : t('market.stat.ranked', { n: index + 1 })}</span>
+                  <strong>{formatRankedBonus(source.flat, source.ratio)}</strong>
+                </div>
+              ))}
+            </details>
+          ))}
+        </details>
+      )}
     </section>
   )
 }

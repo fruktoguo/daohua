@@ -17,7 +17,7 @@ Lv.43 起使用金丹储灵与一个独立法宝位。WebSocket `fabao.configure
   └─ 同源 HTTPS / DHW1 WebSocket
        └─ daohua API（ASP.NET Core 10）
             ├─ YuoCore 单内核 ECS 运行时（EcsGameRuntime / EcsWorldShard）
-            │    └─ 122 个独立 System（13 个 IUpdate 主骨架 + 97 种 ISystemTag 段内派发）
+            │    └─ 124 个独立 System（13 个 IUpdate 主骨架 + 99 种 ISystemTag 段内派发）
             ├─ WebSocket 状态投影
             ├─ 资产与市场 PostgreSQL 事务
             ├─ latest-only section 刷盘 Worker
@@ -27,7 +27,7 @@ Lv.43 起使用金丹储灵与一个独立法宝位。WebSocket `fabao.configure
 
 核心原则：
 
-- **ECS + System Tag 是全局唯一执行架构**：所有角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 之上。顶层仅保留 13 个 `IUpdate` 帧主骨架 System（行动管线 10 个 + 战斗推进/目标/日志 3 个），其余 109 个细粒度业务 System 通过 97 种强类型 `ISystemTag` 在段内精确派发（其中 `IOnHitTrigger` 由 7 个 `YuoHybridSystem` + 无引用值标记组件处理命中反应、`IPlayerActionQueueMutation` 扇出 5 个队列变更 System、`IRecordPlayerStats` 扇出 3 个账本统计 System）。
+- **ECS + System Tag 是全局唯一执行架构**：所有角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 之上。顶层仅保留 13 个 `IUpdate` 帧主骨架 System（行动管线 10 个 + 战斗推进/目标/日志 3 个），其余 111 个细粒度业务 System 通过 99 种强类型 `ISystemTag` 在段内精确派发（其中 `IOnHitTrigger` 由 7 个 `YuoHybridSystem` + 无引用值标记组件处理命中反应、`IPlayerActionQueueMutation` 扇出 5 个队列变更 System、`IRecordPlayerStats` 扇出 3 个账本统计 System）。
 - Lv.54 与 Lv.66 满修后通过 `progression.breakthrough` 挑战破境，开关扣当级修为 50%，失败不退。元婴起 `world.yuanshen` 下发第二行动位，行动、队列、旅行和功法配置命令通过 `yuanshen: true` 定向；组队就绪用 `bringYuanshen`，竞技场自动带元神。详见[双境规则](docs/design/总纲/03-修仙境界与四乘区数值底座.md#327-金丹化婴与元婴化神)。
 - 玩家在线时由所属 ECS 分片单写者持有权威组件状态，命令边界经 `MutatePlayer` 视图操作后原地回写；数据库不是每个字段一次一行，而是共享表中的少量稳定 section。
 - 玩家状态分为 `progression`、`world`、`combat`、`buffs`、`loadout`、`settings`、`action_queue`、`duel` 八个 section。每个玩家对应共享表中的八行最新值，不建立“每个玩家一张表”。`action_queue` 中的讨伐行动保存搜寻/战斗阶段和确定性战斗标量，`durationSeconds=0` 仅表示由战斗状态机推进，不会被普通计时器丢弃。
@@ -41,7 +41,7 @@ Lv.43 起使用金丹储灵与一个独立法宝位。WebSocket `fabao.configure
 ## 目录边界
 
 - `src/Domain`：纯领域库——POCO 状态、配表、公式、编解码、市场订单簿与触发器契约；不依赖 ASP.NET Core、数据库、浏览器或 `YuoEntity` 运行时对象。
-- `src/Ecs`：全局唯一游戏执行层——组件、分片、行动管线与 122 个独立 System（13 个 `IUpdate` 主骨架 + 109 个经 97 种 `ISystemTag` 精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应），统一承载行动推进、组队会话、PVE/PVP 战斗与冷挂机补算。
+- `src/Ecs`：全局唯一游戏执行层——组件、分片、行动管线与 124 个独立 System（13 个 `IUpdate` 主骨架 + 111 个经 99 种 `ISystemTag` 精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应），统一承载行动推进、组队会话、PVE/PVP 战斗与冷挂机补算。
 - `src/Protocol`：HTTP/WebSocket/ComputeNode 共用的纯数据协议；不暴露领域聚合、运行时所有权或数据库对象。
 - `src/Server`：ASP.NET Core 宿主、Cookie 会话、WebSocket、PostgreSQL 适配、市场写者和后台 Worker。
 - `src/ComputeNode`：无状态的高延迟冷挂机批处理节点，复用 `DaoHua.Ecs` 同一套 ECS 执行环境推进确定性补算；没有生产数据库权限。
@@ -85,7 +85,7 @@ Storage__EnableSchemaBootstrap=true \
 dotnet run --project src/Server/Server.csproj
 ```
 
-默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v110**，八分段载荷标签为 **v75**，客户端最低读者为 **v73**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
+默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v111**，八分段载荷标签为 **v76**，客户端最低读者为 **v76**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
 
 玩家快照 `stats` 新增 `jindanHasStarted`（是否已开过金丹渡劫）和 `jindanFailureStacks`（金丹各道途共享的累计失败层数）。
 

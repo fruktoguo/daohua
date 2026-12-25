@@ -241,8 +241,9 @@
     "slot": "trinket",
     "tier": 4,
     "quality": 4,
-    "rankedBaseStatRatios": [0.12],
-    "rankedFlatStats": [13, 12],
+    "rankedBaseStatRatios": [0.03, 0.08],
+    "rankedFlatStats": [5, 12],
+    "universalFlatStat": 1,
     "flatStats": {
       "hitpointRegen": 5,
       "manapointRegen": 5
@@ -256,8 +257,9 @@
     "slot": "trinket",
     "tier": 4,
     "quality": 4,
-    "rankedBaseStatRatios": [0.12],
-    "rankedFlatStats": [13, 12],
+    "rankedBaseStatRatios": [0.03, 0.09],
+    "rankedFlatStats": [5, 11],
+    "universalFlatStat": 1,
     "flatStats": {
       "hitpointRegen": 4,
       "manapointRegen": 6,
@@ -272,8 +274,10 @@
     "slot": "trinket",
     "tier": 4,
     "quality": 4,
-    "rankedBaseStatRatios": [0.12, 0.12],
-    "rankedFlatStats": [9],
+    "rankedBaseStatRatios": [0.02, 0.02, 0.02],
+    "rankedFlatStats": [5, 7, 6],
+    "universalFlatStat": 1,
+    "universalBaseStatRatio": 0.005,
     "flatStats": {
       "hitpointRegen": 5,
       "manapointRegen": 6,
@@ -286,12 +290,13 @@
   {
     "id": "equipment.jindan-40",
     "name": "鲛泪同心佩",
-    "description": "两行细纹在鲛泪珠心相合，隔海也能听见彼此心跳。",
+    "description": "【同心】释放技能时，每消耗50点灵力，为生命比例最低的友方（含自己）施加1层甘露，持续10秒。层数取较高值并刷新时长。",
     "slot": "trinket",
     "tier": 5,
     "quality": 5,
-    "rankedBaseStatRatios": [0.14],
-    "rankedFlatStats": [15, 14],
+    "rankedBaseStatRatios": [0.04, 0.11],
+    "rankedFlatStats": [6, 13],
+    "universalFlatStat": 1,
     "flatStats": {
       "hitpointRegen": 5,
       "manapointRegen": 7,
@@ -306,12 +311,14 @@
   {
     "id": "equipment.jindan-44",
     "name": "不夜衔灯戒",
-    "description": "【明灭】普攻命中并扣除敌方生命时点亮一盏灯。集齐三盏后，下次主动攻击功法消耗全部灯火，首段对首个主目标的攻击威力提高18%。",
+    "description": "【明灭】普攻按敌方实际损失生命的30%累积明灭层数。释放技能时消耗全部层数，对一名敌人造成等量额外物理伤害。战斗结束时清空。",
     "slot": "trinket",
     "tier": 6,
     "quality": 6,
-    "rankedBaseStatRatios": [0.18],
-    "rankedFlatStats": [18, 18],
+    "rankedBaseStatRatios": [0.06, 0.11],
+    "rankedFlatStats": [8, 15],
+    "universalFlatStat": 1,
+    "universalBaseStatRatio": 0.005,
     "flatStats": {
       "hitpointRegen": 8,
       "manapointRegen": 6

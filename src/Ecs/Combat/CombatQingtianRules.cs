@@ -65,14 +65,8 @@ internal static class CombatQingtianRules
     internal static (double Raw, double Mitigated) RageDamage(CombatantState attacker, CombatantState target, double rage)
     {
         var source = attacker.EffectiveStats;
-        var defense = target.EffectiveStats;
         var raw = (source.Defense + source.MagicResistance) * 0.10 * rage;
-        var mitigated = DeterministicCombatEngine.ApplyCategoryResistance(raw, defense.Defense, source.ResistanceBase)
-            * PercentValue.Multiplier(defense.PhysicalDamageReductionPoints, PercentCurveMode.NonLinear)
-            * PercentValue.Multiplier(defense.DamageAbsorptionPoints + target.BonusAbsorptionPoints
-                + target.BuffTotal(BuffEffectChannel.DamageAbsorptionPoints), PercentCurveMode.NonLinear);
-        var fixedReduction = defense.FixedDamageReduction + defense.FixedPhysicalDamageReduction;
-        return (raw, Math.Max(0, mitigated - fixedReduction));
+        return (raw, CombatDamageSettlement.ExtraPhysicalDamage(raw, source.ResistanceBase, target));
     }
 
     /// <summary>附伤落账与战报：不再进入吸血、反伤或其他命中钩子。</summary>

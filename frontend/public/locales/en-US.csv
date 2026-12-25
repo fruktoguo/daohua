@@ -4426,17 +4426,17 @@ game.item.equipment.jindan-34.description,内衬缀满小符，抬袖便能取�
 game.item.equipment.jindan-34.label,天机百符衣,Celestial Sigil Robe
 game.item.equipment.jindan-38.description,方玉四角各藏两门，在掌中一转便换了阵势。,Each corner hides two gates. A turn of the wrist changes the formation.
 game.item.equipment.jindan-38.label,天机阵玉,Celestial Formation Jade
-game.item.equipment.jindan-39.description,鲸骨玉作脊，浪涛撞上盾面便循原路反卷。,A spine of whalebone jade turns each wave back upon itself.
+game.item.equipment.jindan-39.description,【镇海】单次受敌方伤害损失超过生命上限1%时，每损失上限的1%获得1层镇海。每层物理减伤、法术减伤各加1点，持续至战斗结束。,[Sea Ward] Lose over 1% of max HP to one enemy hit. Gain 1 stack per full 1% lost. Each grants 1 point of physical and spell mitigation until battle ends.
 game.item.equipment.jindan-39.label,鲸脊镇海盾,Whalebone Sea Shield
-game.item.equipment.jindan-40.description,两行细纹在鲛泪珠心相合，隔海也能听见彼此心跳。,"Two veins meet inside the pearl, carrying a heartbeat across the sea."
+game.item.equipment.jindan-40.description,【同心】释放技能时，每消耗50点灵力，为生命比例最低的友方（含自己）施加1层甘露，持续10秒。层数取较高值并刷新时长。,"[One Heart] For every 50 mana spent casting a skill. Grant 1 Dew stack to the ally with the lowest HP percentage, including yourself. Keep the higher count and refresh to 10s."
 game.item.equipment.jindan-40.label,鲛泪同心佩,Siren Tear Pendant
-game.item.equipment.jindan-41.description,白尾窃影君遗下的一缕尾毫，能将额前的月光也偷走。,A strand of white tail fur steals even the moonlight from your brow.
+game.item.equipment.jindan-41.description,【窃影】战斗开始时，从每名敌人各偷取10点行动速度，持续至战斗结束。,[Shadow Theft] At battle start. Steal 10 action speed from each enemy until battle ends.
 game.item.equipment.jindan-41.label,窃影夜行巾,Shadowstealer Headband
-game.item.equipment.jindan-42.description,祭日朱砂分藏阴阳两格，一面书符，一面布阵。,Twin chambers hold cinnabar for talismans and formations.
+game.item.equipment.jindan-42.description,【符引诸阵】每次使用符箓，立即额外引动自身所有可触发的阵法各一次。引动不消耗灵力，不影响阵法原有冷却。,"[Talisman Resonance] On each talisman use. Trigger each of your active formations once for free, ignoring chance and cooldown without starting a cooldown."
 game.item.equipment.jindan-42.label,丹羽两仪囊,Sunfeather Duality Pouch
-game.item.equipment.jindan-43.description,【归潮】主动功法实扣灵力后，若剩余灵力不高于30%，返还本次实耗的20%，最多返还灵力上限的5%。冷却10秒。,"Returning Tide: After spending mana on an active art at 30% mana or less remaining, restore 20% of the cost, capped at 5% of maximum mana. Cooldown: 10s."
+game.item.equipment.jindan-43.description,【归潮】仅在释放主动技能消耗自身灵力时，为已装备的法宝补充等量灵力，最多补满。,"[Returning Tide] When casting an active skill costs mana. Restore the same amount to your equipped artifact, up to capacity."
 game.item.equipment.jindan-43.label,悬海归墟珠,Hanging Sea Abyss Pearl
-game.item.equipment.jindan-44.description,【明灭】普攻命中并扣除敌方生命时点亮一盏灯。集齐三盏后，下次主动攻击功法消耗全部灯火，首段对首个主目标的攻击威力提高18%。,"Flicker: Basic attacks that take enemy HP light a lamp. At three lamps, the next attack art consumes them to boost its first hit on the primary target by 18%."
+game.item.equipment.jindan-44.description,【明灭】普攻按敌方实际损失生命的30%累积明灭层数。释放技能时消耗全部层数，对一名敌人造成等量额外物理伤害。战斗结束时清空。,"[Flicker] Store 30% of HP lost to basic attacks as stacks. On skill use, spend all stacks to deal that much extra physical damage to one enemy. Cleared at battle end."
 game.item.equipment.jindan-44.label,不夜衔灯戒,Evernight Lantern Ring
 game.item.equipment.jinfeng-scarf.description,"劲风束发，目朗神清。
 细密皮革混织的武行束发带，束发齐整，目视精明。","Brisk winds bind the hair; eyes clear, spirit keen.
@@ -7189,7 +7189,9 @@ insight.root.strength.desc,"力可拔山，势能断岳。
 Each point grants +1% +1 Physical ATK, +1% +1 Crit, +1% +1 Break."
 insight.root.strength.name,力道,Strength
 insight.root.strength.pinyin,lì dào,lì dào
+insight.statOrder.empty,未穿戴炼化装备,No refinable gear equipped
 insight.statOrder.hint,拖放或点选两项交换顺位，全身金丹装备共用。,Drag or select two stats to swap them. All Golden Core gear shares this order.
+insight.statOrder.preview,炼化预览,Refinement Preview
 insight.statOrder.save,确认炼化,Confirm Refinement
 insight.statOrder.title,炼化,Refinement
 insight.subTab.base,基础,Base
@@ -7602,21 +7604,30 @@ market.effect.passiveEleiCooldown,固定冷却 5 秒,Fixed CD: 5s
 market.effect.passiveEleiDamage,100%物攻 + 50%术攻（木·术法）,100% AD + 50% AP (Wood · Spell)
 market.effect.passiveEleiTitle,恶雷,Bane-Thunder
 market.effect.passiveEleiTrigger,造成暴击时,On Critical Hit
-market.effect.passiveGuichaoCooldown,固定冷却 10 秒，跨波保留,Fixed 10s cooldown across waves
-market.effect.passiveGuichaoGrant,返还本次实耗的 20%，最多回复灵力上限的 5%，不补充储灵,"Recover 20% of the cost, up to 5% of max mana. Does not refill reserves."
+market.effect.passiveFuyinZhuzhenGrant,额外引动自身所有触发式阵法各一次，免耗灵，无视概率和冷却，不占用原冷却,"Trigger each of your active formations once for free, ignoring chance and cooldown without starting a cooldown."
+market.effect.passiveFuyinZhuzhenTitle,符引诸阵,Talisman Resonance
+market.effect.passiveFuyinZhuzhenTrigger,每次使用符箓,On each talisman use
+market.effect.passiveGuichaoCooldown,无冷却,No cooldown
+market.effect.passiveGuichaoGrant,为已装备的法宝补充等量灵力，最多补满,"Restore the same amount to your equipped artifact, up to capacity."
 market.effect.passiveGuichaoTitle,归潮,Returning Tide
-market.effect.passiveGuichaoTrigger,施放耗灵功法后灵力不超过 30%,After an art costs mana and leaves 30% mana or less
+market.effect.passiveGuichaoTrigger,释放主动技能消耗自身灵力,When casting an active skill costs mana
 market.effect.passiveJianjueAwaken,30 层获得参天决意,Grants Sky-Reaching Resolve at 30 stacks
 market.effect.passiveJianjueTitle,坚决,Resolute
 market.effect.passiveJianjueTrigger,受击获得 1 层坚决,Gain 1 stack of Resolute when hit
-market.effect.passiveMingmieDuration,最多 3 盏，每波重置,Up to 3 lamps. Resets each wave.
-market.effect.passiveMingmieGrant,满灯后下次攻击功法耗尽灯火，主目标首段威力提高 18%，落空也消耗,"At 3 lamps, the next attack art consumes all lamps even on a miss. Its first hit on the primary target gains 18% power."
+market.effect.passiveMingmieDuration,战斗结束清空,Cleared at battle end
+market.effect.passiveMingmieGrant,释放技能时消耗全部层数，对一名敌人造成等量额外物理伤害,"On skill use, spend all stacks to deal that much extra physical damage to one enemy."
 market.effect.passiveMingmieTitle,明灭,Flicker
-market.effect.passiveMingmieTrigger,普攻扣敌气血点亮 1 盏，每次最多 1 盏,Basic attacks that take enemy HP light one lamp per attack.
+market.effect.passiveMingmieTrigger,普攻按敌方实际损失生命的 30% 累积层数,Store 30% of HP lost to basic attacks as stacks
 market.effect.passiveOncePerBattle,每场战斗触发 1 次,Once per Battle
+market.effect.passiveQieyingGrant,从每名敌人各偷取 10 点行动速度，持续至战斗结束,Steal 10 action speed from each enemy until battle ends.
+market.effect.passiveQieyingTitle,窃影,Shadow Theft
+market.effect.passiveQieyingTrigger,战斗开始时,At battle start
 market.effect.passiveQingmingGrant,剑意 ×2 层（持续 10 秒）,Sword Intent ×2 (10s)
 market.effect.passiveQingmingTitle,青冥剑意,Azure-Abyss Sword Intent
 market.effect.passiveQingmingTrigger,战斗开始时,At Battle Start
+market.effect.passiveTongxinGrant,为生命比例最低的友方（含自己）施加 1 层甘露，保留较高层数，刷新至 10 秒,"Grant 1 Dew stack to the ally with the lowest HP percentage, including yourself. Keep the higher count and refresh to 10s."
+market.effect.passiveTongxinTitle,同心,One Heart
+market.effect.passiveTongxinTrigger,释放技能每消耗 50 灵力,For every 50 mana spent casting a skill
 market.effect.passiveXingyunBurn,20%物攻 + 10%术攻 层,20% AD + 10% AP stacks
 market.effect.passiveXingyunDamage,200%物攻 + 100%术攻（火·物理）,200% AD + 100% AP (Fire · Phys)
 market.effect.passiveXingyunTitle,星陨,Starfall
@@ -7624,6 +7635,9 @@ market.effect.passiveXingyunTrigger,开战 10 秒后轰击全体敌方,Strikes a
 market.effect.passiveXuanshuGrant,获得 1 层天枢（最高 10 层）,Gain 1 stack of Celestial Pivot (max 10)
 market.effect.passiveXuanshuTitle,玄枢衍法,Arcane Pivot
 market.effect.passiveXuanshuTrigger,完成主动术法神通施放后,After casting an active spell
+market.effect.passiveZhenhaiGrant,每损失 1% 叠 1 层，每层物理与法术减伤各 +1 点，持续至战斗结束,Gain 1 stack per full 1% lost. Each grants 1 point of physical and spell mitigation until battle ends.
+market.effect.passiveZhenhaiTitle,镇海,Sea Ward
+market.effect.passiveZhenhaiTrigger,单次受敌方伤害损失超过生命上限 1%,Lose over 1% of max HP to one enemy hit
 market.effect.perStackSuffix,/层,/stack
 market.effect.qiGainBonus,修炼收益 {value},Cultivation Gain {value}
 market.effect.qingtianRageDamageFormula,双抗之和 {pct}%（无·物理）,{pct}% Armor + Spell Res (Neutral · Physical)
@@ -7868,10 +7882,12 @@ market.stat.physicalArmor,物理护甲,Physical Armor
 market.stat.physicalAttack,物理攻击,Physical ATK
 market.stat.physicalDamageBonus,物理增伤,Physical DMG Bonus
 market.stat.physicalDamageReduction,物理减伤,Physical DMG Reduction
+market.stat.physicalSpellDamageReduction,物理与法术减伤,Physical and spell mitigation
 market.stat.qiwuCooldown,消耗品冷却再乘 100 ÷（100 + 点数），已开始的冷却不变。,Multiply consumable cooldown by 100 / (100 + points). Active cooldowns are unchanged.
 market.stat.qiwuEffect,提高回复、伤害、护盾和增益幅度，不改变持续时间、目标数或概率。,"Boosts healing, damage, shields and buffs, not duration, target count or chance."
 market.stat.qiwuSave,须持有足量物品，成功使用后逐件判定免耗，仍消耗灵力并进入冷却。,Requires enough items. Each unit may be saved on successful use. Mana costs and cooldowns still apply.
 market.stat.qiwuSpeed,移速与境界加算。寻怪仅影响波次之间，组队取在场成员平均值。,Map speed adds to realm bonuses. Search speed only affects time between waves and is averaged across present allies.
+market.stat.ranked,第{n}顺位,Priority {n}
 market.stat.resilience,韧性,Resilience
 market.stat.searchSpeed,波间寻怪速度,Between-wave Search Speed
 market.stat.skillBonus,技能增幅,Skill Bonus
@@ -7886,6 +7902,7 @@ market.stat.threatBonus,威胁增幅,Threat Bonus
 market.stat.threatOnTaken,受击威胁,Threat on Hit
 market.stat.totalDamageBonus,总增伤,Total DMG Bonus
 market.stat.travelSpeed,大地图移速,Map Speed
+market.stat.universal,通用（其余每项）,Universal (each remaining stat)
 market.stat.waterDamageBonus,水系增伤,Water DMG Bonus
 market.stat.waterDamageReduction,水系减伤,Water DMG Reduction
 market.stat.woodDamageBonus,木系增伤,Wood DMG Bonus

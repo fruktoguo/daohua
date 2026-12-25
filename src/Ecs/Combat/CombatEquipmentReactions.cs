@@ -9,44 +9,38 @@ namespace DaoHua.Ecs;
 /// </summary>
 internal static class CombatEquipmentReactions
 {
-    /// <summary>只在实付当刻记录低灵资格，不把吟唱期间的供灵、抽取或回复算入门槛。</summary>
-    internal static void MarkGuichao(CombatantState unit, double paid)
+    /// <summary>只计算普攻直接扣除的生命值，护盾和附伤不蓄层。</summary>
+    internal static void LightMingmie(CombatantState unit, double actual)
     {
-        if ((unit.Stats.EquipmentPassives & EquipmentPassives.Guichao) == 0) return;
-        foreach (var buff in unit.Buffs)
-            if (buff.BuffId == CombatEquipmentRules.GuichaoId)
-            {
-                var ready = paid > 0 && unit.Manapoints <= unit.Stats.MaxManapoints * 0.30 ? 1 : 0;
-                if (buff.Stacks != ready) unit.SetBuff(buff with { Stacks = ready });
-                return;
-            }
+        if (!unit.IsAlive || unit.IsSummon || (unit.Stats.EquipmentPassives & EquipmentPassives.Mingmie) == 0) return;
+        var gained = CombatBuffState.NormalizeStacks(actual * 0.30);
+        if (gained > 0)
+            unit.SetBuff(new(CombatEquipmentRules.MingmieId, CombatTraitRules.BattleLifetimeSeconds,
+                unit.BuffStacks(CombatEquipmentRules.MingmieId) + gained, "明灭"));
     }
 
-    /// <summary>仅成功完成一整次功法时结算；同刻互击先统一扣血，阵亡者不能回灵。</summary>
-    internal static void CompleteGuichao(CombatantState unit, double paid, double at)
+    /// <summary>技能出手后只结算一次。辅助技能取首名活敌，攻击主目标已死则不转移。</summary>
+    internal static void ReleaseMingmie(CombatEncounterState encounter, CombatantState caster,
+        IReadOnlyList<CombatantState> opponents, List<CombatEvent> events, int firstEvent, string skillId)
     {
-        if (!unit.IsAlive || (unit.Stats.EquipmentPassives & EquipmentPassives.Guichao) == 0
-            || unit.BuffStacks(CombatEquipmentRules.GuichaoId) <= 0) return;
-        MarkGuichao(unit, 0);
-        foreach (var buff in unit.Buffs)
-            if (buff.BuffId == CombatEquipmentRules.GuichaoCooldownId && buff.ExpiresAtSeconds > at + 1e-9) return;
-        var max = unit.Stats.MaxManapoints;
-        var after = Math.Min(max, unit.Manapoints + Math.Min(paid * 0.20, max * 0.05));
-        if (after <= unit.Manapoints) return;
-        unit.Manapoints = after;
-        unit.SetBuff(new(CombatEquipmentRules.GuichaoCooldownId, at + 10, Name: "归潮冷却"));
-    }
-
-    /// <summary>只由直接普攻的实际扣血落账点调用，护盾与任何附伤不计。</summary>
-    internal static void LightMingmie(CombatantState unit)
-    {
-        if (!unit.IsAlive || (unit.Stats.EquipmentPassives & EquipmentPassives.Mingmie) == 0) return;
-        foreach (var buff in unit.Buffs)
-            if (buff.BuffId == CombatEquipmentRules.MingmieId && buff.Stacks < CombatEquipmentRules.MingmieMaxStacks)
-            {
-                unit.SetBuff(buff with { Stacks = buff.Stacks + 1 });
-                return;
-            }
+        var power = caster.BuffStacks(CombatEquipmentRules.MingmieId);
+        if (power <= 0) return;
+        caster.ClearMingmie();
+        CombatantState? target = null;
+        for (var i = firstEvent; i < events.Count && target is null; i++)
+        {
+            var hit = events[i];
+            if (hit.AttackerId != caster.Id || hit.AbilityId != skillId) continue;
+            foreach (var foe in opponents)
+                if (foe.Id == hit.TargetId) { target = foe; break; }
+        }
+        if (target is null)
+            foreach (var foe in opponents)
+                if (CombatDamageSettlement.IsTargetAlive(encounter, foe)) { target = foe; break; }
+        if (target is null || !CombatDamageSettlement.IsTargetAlive(encounter, target)) return;
+        events.Add(EquipmentStrike(encounter, caster, target, power,
+            CombatDamageSettlement.ExtraPhysicalDamage(power, caster.EffectiveStats.ResistanceBase, target), CombatDamageKind.Physical,
+            CombatElement.None, CombatEquipmentRules.BuyeXiandengRingId, encounter.ElapsedSeconds, false));
     }
 
     /// <summary>开战第 0 秒反应：雾隐青冥剑【青冥剑意】直接授予 2 层剑意（持续 10s，造成直伤后散去）。</summary>
@@ -89,35 +83,43 @@ internal static class CombatEquipmentReactions
             + eff.SpellAttack * CombatEquipmentRules.EleiApRatio;
         if (power <= 0) return;
 
-        var wave = encounter.ActiveWave as SimultaneousCombatWave;
         var strikeElement = FabaoCombat.ResolveElement(attacker, CombatElement.Wood);
         var strikeStats = CombatDamageSettlement.StrikeStats(attacker, power, CombatDamageKind.Spell, strikeElement);
         var damage = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, out var incomingKind, encounter: encounter);
-        var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
+        context.Emit(EquipmentStrike(encounter, attacker, context.Target, power, damage, incomingKind,
+            strikeElement, CombatEquipmentRules.ChanghuPendantId, context.AtSeconds, context.FriendlyFire));
+    }
+
+    private static CombatEvent EquipmentStrike(CombatEncounterState encounter, CombatantState attacker,
+        CombatantState target, double power, double damage, CombatDamageKind incomingKind, CombatElement strikeElement,
+        string itemId, double at, bool friendlyFire)
+    {
+        var wave = encounter.ActiveWave as SimultaneousCombatWave;
+        var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
         var arena = ArenaBattle.Detail(encounter, "passive");
-        var settled = CombatDamageSettlement.Apply(encounter, attacker, context.Target, damage, arena: arena);
-        CombatTraitReactions.ApplyRanhun(attacker, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
+        var settled = CombatDamageSettlement.Apply(encounter, attacker, target, damage, arena: arena);
+        if (strikeElement != CombatElement.None) CombatTraitReactions.ApplyRanhun(attacker, target, strikeElement, settled.Actual, at, encounter);
         // 友伤衍生伤害同样不计威胁（总纲 §7.8.1）。
-        if (!context.FriendlyFire)
+        if (!friendlyFire)
         {
             if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
             else attacker.Threat += settled.Damage;
         }
-        encounter.StatsBook?.RecordHit(attacker, context.Target, incomingKind,
-            settled.Damage, Math.Max(0, power - settled.Damage), CombatEquipmentRules.ChanghuPendantId);
-        encounter.ActionRecorder?.RecordDamage(attacker, context.Target, DuelRecordEffectKind.Damage,
+        encounter.StatsBook?.RecordHit(attacker, target, incomingKind,
+            settled.Damage, Math.Max(0, power - settled.Damage), itemId);
+        encounter.ActionRecorder?.RecordDamage(attacker, target, DuelRecordEffectKind.Damage,
             incomingKind, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
-            CombatEquipmentRules.ChanghuPendantId,
-            targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
-        context.Emit(new CombatEvent(context.AtSeconds, attacker.Id, context.Target.Id,
-            settled.Damage, true, incomingKind, context.Target.Hitpoints)
+            itemId,
+            targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, target));
+        return new CombatEvent(at, attacker.Id, target.Id,
+            settled.Damage, true, incomingKind, target.Hitpoints)
         {
-            Arena = arena, AbilityId = CombatEquipmentRules.ChanghuPendantId,
+            Arena = arena, AbilityId = itemId,
             AttackerManapointsAfter = attacker.Manapoints,
-            TargetManapointsAfter = context.Target.Manapoints,
+            TargetManapointsAfter = target.Manapoints,
             AttackerShieldAfter = attacker.Shield,
-            TargetShieldAfter = context.Target.Shield
-        });
+            TargetShieldAfter = target.Shield
+        };
     }
 
     /// <summary>

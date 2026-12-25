@@ -144,6 +144,7 @@ public static partial class DuelScriptEngine
         /// </summary>
         internal void CommitInstant()
         {
+            List<(CombatantState Caster, IReadOnlyList<CombatantState>? Targets)>? formations = null;
             encounter.DeferAliveCountNotifications = true;
             try
             {
@@ -380,6 +381,13 @@ public static partial class DuelScriptEngine
                         if (!saved) strike.Runtime.Balances[itemId]--;
                         ApplySharedInstantCooldown(strike.Runtime, strike.Slot, encounter.ElapsedSeconds + strike.CooldownSeconds);
                         strike.Runtime.StrikeUseCount += 1;
+                        if (CombatConsumables.TriggersFormations(strike.Caster.Stats, strike.Slot.Item))
+                            (formations ??= []).Add((strike.Caster, strike.Targets));
+                    }
+                    if (formations is not null)
+                    {
+                        CommitFormations(formations);
+                        formations = null;
                     }
                     if (encounter.DerivedEvents is { Count: > 0 })
                     {
@@ -480,7 +488,10 @@ public static partial class DuelScriptEngine
                             ConsumableCooldownSeconds = CooldownOverride(potion.Slot, potion.CooldownSeconds),
                             ArenaKind = encounter.ArenaEffectiveDamage is null ? null : "item"
                         });
+                        if (CombatConsumables.TriggersFormations(potion.Caster.Stats, potion.Slot.Item))
+                            (formations ??= []).Add((potion.Caster, null));
                     }
+                    if (formations is not null) CommitFormations(formations);
                 }
             }
             finally
@@ -501,6 +512,32 @@ public static partial class DuelScriptEngine
                 EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
                     trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
             }
+        }
+
+        /// <summary>同刻用符双方先完成同一类用品落账，再据同一战态引阵，避免先结算的一方压掉对方引动。</summary>
+        private void CommitFormations(List<(CombatantState Caster, IReadOnlyList<CombatantState>? Targets)> formations)
+        {
+            List<CombatEvent>? frames = null;
+            encounter.DrainDerivedEvents(ref frames);
+            var wave = new SimultaneousCombatWave(frames?.Count ?? 0);
+            encounter.ActiveWave = wave;
+            try
+            {
+                foreach (var (caster, targets) in formations)
+                {
+                    wave.BeginActor();
+                    CombatTriggerActiveFormationsSystem.TriggerActiveFormations(encounter, caster, targets, ref frames);
+                }
+            }
+            finally { encounter.ActiveWave = null; }
+            wave.Commit(encounter, ref frames);
+            encounter.DrainDerivedEvents(ref frames);
+            if (frames is { Count: > 0 })
+                AppendCombatEvents(encounter, initiatorCombatSide, frames, events,
+                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+            Systems.CombatActSystem.InterruptDeadUnits(encounter);
+            EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
         }
 
         private static bool HasAnyAliveTarget(IReadOnlyList<CombatantState> targets)

@@ -118,6 +118,7 @@ export function isDebuff(buff: CombatBuffState | null | undefined): boolean {
     baseId === BuffIds.KurongJieqi ||
     baseId === BuffIds.ShilingLeiyu ||
     baseId === BuffIds.ChangshengReturn ||
+    baseId === BuffIds.Qieying ||
     isAttackConversionBuff(baseId) ||
     baseId === BuffIds.Xueji ||
     baseId === BuffIds.Haste
@@ -353,48 +354,28 @@ export class CombatantState {
     this.manapoints = stats.maxManapoints
     this.nextAttackAtSeconds = stats.attackIntervalSeconds
     this.skills = skills ? [...skills] : []
-    if (!this.isSummon) {
-      const mask = stats.equipmentPassives ?? 0
-      if (mask & EquipmentPassives.Guichao) this.initEquipmentBuff(BuffIds.Guichao, '归潮')
-      if (mask & EquipmentPassives.Mingmie) this.initEquipmentBuff(BuffIds.Mingmie, '明灭')
+  }
+
+  /** 按逐段实扣而非面板威力结算，护盾与过量伤害均不计入。 */
+  settleEquipmentDamage(attacker: CombatantState, actual: number, directBasic: boolean): void {
+    if (actual <= 0 || attacker.side === this.side) return
+    if (directBasic && attacker.isAlive && !attacker.isSummon && ((attacker.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie)) {
+      const gain = normalizeBuffStacks(actual * 0.3)
+      if (gain > 0) attacker.setBuff({ buffId: BuffIds.Mingmie, name: '明灭', resetOnWave: false,
+        stacks: attacker.buffStacks(BuffIds.Mingmie) + gain, expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+        missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null })
+    }
+    if (((this.stats.equipmentPassives ?? 0) & EquipmentPassives.Zhenhai) && actual * 100 > this.stats.maxHitpoints) {
+      const stacks = this.buffStacks(BuffIds.Zhenhai) + Math.floor(actual * 100 / this.stats.maxHitpoints)
+      this.setBuff({ buffId: BuffIds.Zhenhai, name: '镇海', stacks, resetOnWave: false,
+        expiresAtSeconds: BATTLE_LIFETIME_SECONDS, missingHitpointsPerStack: 0,
+        effects: [{ channel: BuffEffectChannel.PhysicalSpellDamageReductionPoints, value: 1 }],
+        statRatios: null, sourceUnitId: null })
     }
   }
 
-  private initEquipmentBuff(buffId: string, name: string): void {
-    this.setBuff({ buffId, name, stacks: 0, resetOnWave: true, expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
-      missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null })
-  }
-
-  /** 只有入场装备才有常驻标记；用实付后的余灵判定，不计吟唱期间的供灵和抽取。 */
-  markGuichao(paid: number): void {
-    if (!((this.stats.equipmentPassives ?? 0) & EquipmentPassives.Guichao)) return
-    const mark = this.buffs.find(b => b.buffId === BuffIds.Guichao)
-    const stacks = paid > 0 && this.manapoints <= this.stats.maxManapoints * 0.3 ? 1 : 0
-    if (mark && mark.stacks !== stacks) this.setBuff({ ...mark, stacks })
-  }
-
-  completeGuichao(paid: number, at: number): void {
-    if (!this.isAlive || !((this.stats.equipmentPassives ?? 0) & EquipmentPassives.Guichao) ||
-        !this.buffStacks(BuffIds.Guichao)) return
-    this.markGuichao(0)
-    if (this.buffs.some(b => b.buffId === BuffIds.GuichaoCooldown && b.expiresAtSeconds > at + 1e-9)) return
-    const max = this.stats.maxManapoints
-    const after = Math.min(max, this.manapoints + Math.min(paid * 0.2, max * 0.05))
-    if (after <= this.manapoints) return
-    this.manapoints = after
-    this.setBuff({ buffId: BuffIds.GuichaoCooldown, name: '归潮冷却', stacks: 1, expiresAtSeconds: at + 10,
-      resetOnWave: false, missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null })
-  }
-
-  lightMingmie(): void {
-    if (!this.isAlive || !((this.stats.equipmentPassives ?? 0) & EquipmentPassives.Mingmie)) return
-    const mark = this.buffs.find(b => b.buffId === BuffIds.Mingmie)
-    if (mark && mark.stacks < 3) this.setBuff({ ...mark, stacks: mark.stacks + 1 })
-  }
-
   clearMingmie(): void {
-    const mark = this.buffs.find(b => b.buffId === BuffIds.Mingmie)
-    if (mark && mark.stacks > 0) this.setBuff({ ...mark, stacks: 0 })
+    this.removeBuffsWhere(b => b.buffId === BuffIds.Mingmie)
   }
 
   get isPlayer(): boolean {
@@ -586,6 +567,7 @@ export class CombatantState {
     if (this._buffs.length === 0 && !armor && !wuyue) return this.stats
     const armorScale = armor ? traitLevelScale(this.stats.traitLevels, TraitIds.Shiyingzhuangjia) : 0
     const totals = this.ensureBuffTotals()
+    const dualReduction = totals[BuffEffectChannel.PhysicalSpellDamageReductionPoints]
     const resistanceTotal = totals[BuffEffectChannel.ResistancePoints]
     const resistance =
       resistanceTotal === 0 ? 1 : percentMultiplier(resistanceTotal, PercentCurveMode.Linear)
@@ -642,8 +624,8 @@ export class CombatantState {
         (this.stats.defense + (magic * armorScale + wuyueArmor)) * resistance * postSoftRatio(totals[BuffEffectChannel.DefensePostRatio]),
       ),
       magicResistance: armor ? 0 : magic,
-      physicalDamageReductionPoints: this.stats.physicalDamageReductionPoints + this.stats.spellDamageReductionPoints * armorScale,
-      spellDamageReductionPoints: armor ? 0 : this.stats.spellDamageReductionPoints,
+      physicalDamageReductionPoints: this.stats.physicalDamageReductionPoints + dualReduction + (this.stats.spellDamageReductionPoints + dualReduction) * armorScale,
+      spellDamageReductionPoints: armor ? 0 : this.stats.spellDamageReductionPoints + dualReduction,
       fixedPhysicalDamageReduction: this.stats.fixedPhysicalDamageReduction + this.stats.fixedSpellDamageReduction * armorScale,
       fixedSpellDamageReduction: armor ? 0 : this.stats.fixedSpellDamageReduction,
       evasion: Math.max(

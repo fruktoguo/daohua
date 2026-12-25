@@ -55,6 +55,18 @@ public sealed class EquipmentStatOrderTests
     }
 
     [Fact]
+    public void 单列专属排除整项通用且各件独立强化()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var player = CreatePlayer(data, 43);
+        var bare = PlayerAttributeResolver.Resolve(player, data);
+        player.ReplaceCombatSlots([], [new("equipment.jindan-24", 1), new("equipment.jindan-01", 0)]);
+        var stats = PlayerAttributeResolver.Resolve(player, data);
+        Assert.Equal((bare.PhysicalAttack + 5 * 1.05 + 44) * 1.36, stats.PhysicalAttack, 1e-9);
+        Assert.Equal((bare.MaxManapoints + 7 * 2.05) * (1 + 0.005 * 2.05), stats.MaxManapoints, 1e-9);
+    }
+
+    [Fact]
     public void Reorder_ChangesAllRankedItemsButNotNamedStatsOrFrozenParticipants()
     {
         var embedded = GameDataCatalog.LoadEmbedded();

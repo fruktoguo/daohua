@@ -860,6 +860,8 @@ internal static partial class ActionExecutionRules
                 EnsureLiveSynced();
             }
             var stats = evalCaster?.Stats;
+            var triggerFormations = stats is not null && CombatConsumables.TriggersFormations(liveBattle?.Player.Stats ?? stats, item)
+                && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running };
             var qiwu = stats is null ? QiwuRules.Resolve(player, catalog) : default;
             var effectPoints = stats?.ConsumableEffectPoints ?? qiwu.ConsumableEffectPoints;
             var effectScale = 1 + effectPoints / 100;
@@ -902,6 +904,19 @@ internal static partial class ActionExecutionRules
                     player.MarkDirty(PlayerSectionKind.Combat);
                 }
                 RuntimeInstrumentation.Count("consumable.activations");
+                if (triggerFormations)
+                {
+                    var current = player.Actions[0].Expedition!;
+                    var battle = liveBattle ?? CombatActionRules.RestoreCombatBattle(player, player.Actions[0],
+                        CombatActionRules.ResolveEncounter(catalog, current.EncounterId), catalog);
+                    // 求值单位不是战斗实体；按符箓实际目标下标映射回当前遭遇。
+                    IReadOnlyList<CombatantState>? targets = definition.Strike is null ? null
+                        : definition.Strike.TargetType == "allEnemies" ? battle.Enemies
+                        : [battle.Enemies[evalEnemies!.IndexOf(evalTarget!)]];
+                    CombatConsumables.TriggerPveFormations(battle, battle.Player, targets);
+                    SyncLiveBattleToEvalDocs(player, battle);
+                    player.MarkDirty(PlayerSectionKind.ActionQueue);
+                }
                 if (SavesConsumable(player.Actions[0].Id, id, isAbilityTalismanSlot ? abilitySlotIdx : slot.SlotIndex,
                     now, stats?.ConsumableSavePoints ?? qiwu.ConsumableSavePoints)) return null;
                 (deltas ??= []).Add(new AssetDelta(player.PlayerId, new AssetKey(id), -1, "auto-use"));
@@ -935,7 +950,7 @@ internal static partial class ActionExecutionRules
                 {
                     CombatFormationReactions.OnUnitHpLost(liveBattle, liveBattle.Player, hpSpent, liveBattle.ElapsedSeconds, allowXuejiAccumulate: true);
                     CombatActSystem.InterruptDeadUnits(liveBattle);
-                    CombatOutcomeSystem.ResolveConsumableClear(liveBattle);
+                    if (!triggerFormations) CombatOutcomeSystem.ResolveConsumableClear(liveBattle);
                 }
                 if (hpCost > 0)
                 {
@@ -984,7 +999,8 @@ internal static partial class ActionExecutionRules
                             if (isCrit) anyCrit = true;
                             var isTalisman = string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal);
                             var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, liveTargetForFormula, out var incomingKind, isCrit, isTalisman, liveBattle);
-                            dmg = ApplyStrikeDamage(player, player.Actions[0], eIdx, dmg, liveBattle, evalCaster, evalFoe, strikeElement);
+                            dmg = ApplyStrikeDamage(player, player.Actions[0], eIdx, dmg, liveBattle, evalCaster, evalFoe, strikeElement,
+                                deferOutcome: triggerFormations);
                             totalDamage += dmg;
                             if (evalFoe.DefinitionId is { } strikeMonsterId
                                 && player.Duel.ReportFor(player.Actions[0].Id) is { } strikeReport)
@@ -1641,7 +1657,8 @@ internal static partial class ActionExecutionRules
     /// 波次快照；全灭时同步 PlayerWon 结局，保证恢复校验（玩家赢且满血）一致。
     /// </summary>
     internal static double ApplyStrikeDamage(IPlayerResourceContext player, IPlayerActionState action,
-        int targetIndex, double damage, CombatEncounterState? liveBattle, CombatantState attacker, CombatantState target, CombatElement element)
+        int targetIndex, double damage, CombatEncounterState? liveBattle, CombatantState attacker, CombatantState target, CombatElement element,
+        bool deferOutcome)
     {
         if (liveBattle is { } live && targetIndex < live.Enemies.Count)
         {
@@ -1649,7 +1666,7 @@ internal static partial class ActionExecutionRules
             var settled = CombatItemTags.LandTalisman(live, live.Player, unit, damage);
             CombatTraitReactions.ApplyRanhun(live.Player, unit, element, settled.Actual, live.ElapsedSeconds, live);
             CombatActSystem.InterruptDeadUnits(live);
-            if (CombatOutcomeSystem.ResolveConsumableClear(live))
+            if (!deferOutcome && CombatOutcomeSystem.ResolveConsumableClear(live))
             {
                 player.Resources.Hitpoints = Math.Clamp(live.Player.Hitpoints, 0, player.Resources.MaxHitpoints);
                 SyncLiveBattleToEvalDocs(player, live);
@@ -1667,7 +1684,7 @@ internal static partial class ActionExecutionRules
         {
             State = enemy.State with { Hitpoints = target.Hitpoints, Shield = target.Shield, Buffs = target.Buffs.ToArray() }
         };
-        var allDead = true;
+        var allDead = !deferOutcome;
         for (var i = 0; i < updated.Length; i++)
             if (updated[i].State.Hitpoints > 0) { allDead = false; break; }
         var nextPlayerHitpoints = snap.PlayerHitpoints;

@@ -9,7 +9,7 @@ import {
   resolveEquipmentTechnique,
 } from '../game/equipmentRequirement'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
-import { resolveEquipmentStats } from '../game/equipmentStatOrder'
+import { rankedStatAt, formatRankedBonus } from '../game/equipmentStatOrder'
 import { useGameStore } from '../game/gameStore'
 import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEnhancedAssetDisplayLabel, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
@@ -1815,32 +1815,36 @@ export function extractBuffBonusItems(buff: {
  */
 export function resolveEquipmentPassiveAsideCards(equipmentId: string): FloatingAsideCard[] {
   const t = getT()
+  function passive(id: string, title: string, trigger: string, grant: string, glyph: string, subtitle?: string) {
+    return [createBonusAsideCard({
+      id: `aside-eq-passive-${id}`,
+      mark: t('market.aside.equipmentPassive'),
+      title, subtitle, tone: id === 'mingmie' ? 'purple' : 'cyan',
+      items: [
+        { glyph, label: t('market.effect.badgeTriggerCondition'), tone: 'indigo', value: trigger },
+        { glyph, label: t('market.effect.badgeGeneral'), tone: 'gold', value: grant },
+      ],
+    })]
+  }
   switch (equipmentId) {
+    case 'equipment.jindan-39':
+      return passive('zhenhai', t('market.effect.passiveZhenhaiTitle'), t('market.effect.passiveZhenhaiTrigger'),
+        t('market.effect.passiveZhenhaiGrant'), 'armor')
+    case 'equipment.jindan-40':
+      return passive('tongxin', t('market.effect.passiveTongxinTitle'), t('market.effect.passiveTongxinTrigger'),
+        t('market.effect.passiveTongxinGrant'), 'hp')
+    case 'equipment.jindan-41':
+      return passive('qieying', t('market.effect.passiveQieyingTitle'), t('market.effect.passiveQieyingTrigger'),
+        t('market.effect.passiveQieyingGrant'), 'evasion')
+    case 'equipment.jindan-42':
+      return passive('fuyinzhuzhen', t('market.effect.passiveFuyinZhuzhenTitle'), t('market.effect.passiveFuyinZhuzhenTrigger'),
+        t('market.effect.passiveFuyinZhuzhenGrant'), 'spell-atk')
     case 'equipment.jindan-43':
-    case 'equipment.jindan-44': {
-      const guichao = equipmentId === 'equipment.jindan-43'
-      return [createBonusAsideCard({
-        id: guichao ? 'aside-eq-passive-guichao' : 'aside-eq-passive-mingmie',
-        mark: t('market.aside.equipmentPassive'),
-        title: guichao ? t('market.effect.passiveGuichaoTitle') : t('market.effect.passiveMingmieTitle'),
-        subtitle: guichao ? t('market.effect.passiveGuichaoCooldown') : t('market.effect.passiveMingmieDuration'),
-        tone: guichao ? 'cyan' : 'purple',
-        items: [
-          {
-            glyph: guichao ? 'spell-atk' : 'phys-damage',
-            label: t('market.effect.badgeTriggerCondition'),
-            tone: 'indigo',
-            value: guichao ? t('market.effect.passiveGuichaoTrigger') : t('market.effect.passiveMingmieTrigger'),
-          },
-          {
-            glyph: guichao ? 'mp-regen' : 'skill-bonus',
-            label: t('market.effect.badgeGeneral'),
-            tone: 'gold',
-            value: guichao ? t('market.effect.passiveGuichaoGrant') : t('market.effect.passiveMingmieGrant'),
-          },
-        ],
-      })]
-    }
+      return passive('guichao', t('market.effect.passiveGuichaoTitle'), t('market.effect.passiveGuichaoTrigger'),
+        t('market.effect.passiveGuichaoGrant'), 'mp-regen', t('market.effect.passiveGuichaoCooldown'))
+    case 'equipment.jindan-44':
+      return passive('mingmie', t('market.effect.passiveMingmieTitle'), t('market.effect.passiveMingmieTrigger'),
+        t('market.effect.passiveMingmieGrant'), 'phys-damage', t('market.effect.passiveMingmieDuration'))
     case 'equipment.changhu-pendant':
       return [
         createBonusAsideCard({
@@ -2784,7 +2788,17 @@ export function extractEquipmentBonusItems(
     : 0
   const enhanceScale = Math.pow(1.05, clampedLvl)
 
-  const { baseStatRatios, flatStats } = resolveEquipmentStats(equipment, useGameStore.getState().equipmentStatOrder)
+  const { baseStatRatios, flatStats, rankedFlatStats, rankedBaseStatRatios, universalFlatStat = 0, universalBaseStatRatio = 0 } = equipment
+  const count = Math.max(rankedFlatStats?.length ?? 0, rankedBaseStatRatios?.length ?? 0)
+  for (let i = 0; i < count; i++) {
+    const { flat, ratio, universal } = rankedStatAt(equipment, i)
+    if (!universal) items.push({ label: t('market.stat.ranked', { n: i + 1 }), tone: 'gold',
+      value: formatRankedBonus(flat * enhanceScale, ratio * enhanceScale) })
+  }
+  if (universalFlatStat || universalBaseStatRatio) {
+    items.push({ label: t('market.stat.universal'), tone: 'cyan',
+      value: formatRankedBonus(universalFlatStat * enhanceScale, universalBaseStatRatio * enhanceScale) })
+  }
   if (baseStatRatios) {
     for (const [key, val] of Object.entries(baseStatRatios)) {
       if (val !== 0) {

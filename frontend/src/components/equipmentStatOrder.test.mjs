@@ -45,3 +45,22 @@ test('角色顺位由装配分段独立更新，重复推送复用引用，拒�
   state().resetGameStore()
   assert.deepEqual(state().equipmentStatOrder, DEFAULT_EQUIPMENT_STAT_ORDER)
 })
+
+test('炼化预览按草稿与穿戴逐件折算，专属任一列占位都排除本件通用', async () => {
+  const { previewStatOrder } = await import('./equipmentStatOrderDraft.ts')
+  const order = [...DEFAULT_EQUIPMENT_STAT_ORDER]
+  ;[order[0], order[7]] = [order[7], order[0]]
+  const catalog = [
+    { equipmentId: 'a', rankedFlatStats: [5, 0], rankedBaseStatRatios: [0, 0.09], universalFlatStat: 1, universalBaseStatRatio: 0.005 },
+    { equipmentId: 'b', rankedFlatStats: [0, 3], universalFlatStat: 2, universalBaseStatRatio: 0.01 },
+  ]
+  const rows = previewStatOrder(order, [{ itemId: 'a', enhancementLevel: 1 }, { itemId: 'b', enhancementLevel: 0 }], catalog)
+  assert.equal(rows.length, 12)
+  assert.deepEqual(rows[0].sources.map(s => s.universal), [false, true])
+  assert.equal(rows[0].flat, 87)
+  assert.equal(rows[0].ratio, 0.01)
+  assert.equal(rows[1].flat, 3)
+  assert.equal(rows[1].ratio, 0.09 * 1.05)
+  assert.equal(rows[8].flat, 7 * 1.05 + 14)
+  assert.equal(rows[8].ratio, 0.005 * 1.05 + 0.01)
+})

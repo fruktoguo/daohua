@@ -31,6 +31,7 @@ import {
   resolveConsumableRanhunStacks,
   resolveConsumableStrikePower,
   resolveStrikeDamage,
+  onTalismanUsed,
   rollTalismanCrit,
   rollTalismanHit,
   settleWaveEndShields,
@@ -1346,6 +1347,9 @@ export class ActionParticipationSessionEngine {
         }
         notifyUnitAttacked(this._battle, caster, foe, this._battle.elapsedSeconds)
       }
+      if (itemDef.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN) {
+        onTalismanUsed(this._battle, caster, isAoE ? this._battle.enemies : [target!])
+      }
       interruptDeadUnits(this._battle)
       if (!this._battle.enemies.some((e) => e.isAlive)) {
         this._battle.outcome = CombatOutcome.PlayerWon
@@ -1477,6 +1481,9 @@ export class ActionParticipationSessionEngine {
       consumable.uniqueEffectType,
       now + cooldown,
     )
+    if (this._battle && caster && itemDef.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN) {
+      onTalismanUsed(this._battle, caster)
+    }
     const potionLog =
       hpRegenRatio > 0 && healed > 0
         ? `自动使用 ${itemName}，恢复 ${formatTrimmedFixed(healed, 2)} 点气血。`

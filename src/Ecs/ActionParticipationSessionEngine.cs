@@ -1155,8 +1155,12 @@ public sealed partial class ActionParticipationSessionEngine
                 }
                 CombatActSystem.NotifyUnitAttacked(_battle, caster, foe, _battle.ElapsedSeconds);
             }
-            CombatActSystem.InterruptDeadUnits(_battle);
-            CombatOutcomeSystem.ResolveConsumableClear(_battle);
+            var triggerFormations = CombatConsumables.TriggersFormations(caster.Stats, item);
+            if (!triggerFormations)
+            {
+                CombatActSystem.InterruptDeadUnits(_battle);
+                CombatOutcomeSystem.ResolveConsumableClear(_battle);
+            }
             CommitSessionInstantCooldown(memberIndex, item, consumable, now + cooldown);
             var strikeLog = hasDirectDamage
                 ? anyHit
@@ -1166,6 +1170,8 @@ public sealed partial class ActionParticipationSessionEngine
                     ? $"自动使用 {item.Name}，施加 {ranhunStacks:0.##} 层燃烧。"
                     : $"自动使用 {item.Name}。";
             SpendConsumable(index, baseCasterStats, item, at, now, strikeLog);
+            if (triggerFormations)
+                CombatConsumables.TriggerPveFormations(_battle, caster, isAoE ? _battle.Enemies : [target!]);
             return true;
         }
         if (consumable.ManaCostRatio > 0 || consumable.CurrentManaCostRatio > 0)
@@ -1247,6 +1253,8 @@ public sealed partial class ActionParticipationSessionEngine
                     ? $"自动使用 {item.Name}，解除 {string.Join("、", cleansedNames)}。"
                     : $"自动使用 {item.Name}。";
         SpendConsumable(index, baseCasterStats, item, at, now, potionLog);
+        if (caster is not null && CombatConsumables.TriggersFormations(caster.Stats, item))
+            CombatConsumables.TriggerPveFormations(_battle!, caster, null);
         return true;
     }
 

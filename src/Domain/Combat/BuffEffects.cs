@@ -153,7 +153,9 @@ public enum BuffEffectChannel : byte
     /// <summary>仅阻止出手和起手；冷却与周期照常推进。</summary>
     PauseAction = 46,
     /// <summary>反应与周期阵盘激活时的增效，按阵盘独立读取，不跨阵盘汇总。</summary>
-    FormationEffectPoints = 47
+    FormationEffectPoints = 47,
+    /// <summary>每层同时增加物理与术法减伤点数，先于适应装甲折算。</summary>
+    PhysicalSpellDamageReductionPoints = 48
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -282,6 +284,8 @@ public static class BuffEffectRegistry
             BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.FormationEffectPoints, "formationEffectPoints",
             BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.PhysicalSpellDamageReductionPoints, "physicalSpellDamageReductionPoints",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 
     private static readonly BuffEffectChannelInfo[] ChannelIndex = BuildChannelIndex();

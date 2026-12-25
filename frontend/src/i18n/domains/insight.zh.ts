@@ -33,6 +33,8 @@ export const insightZh = {
       tribulationTitle: '择道渡劫',
     },
     statOrder: {
+      preview: '炼化预览',
+      empty: '未穿戴炼化装备',
       title: '炼化',
       hint: '拖放或点选两项交换顺位，全身金丹装备共用。',
       save: '确认炼化',
