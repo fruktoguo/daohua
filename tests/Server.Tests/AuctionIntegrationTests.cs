@@ -84,11 +84,13 @@ public sealed class AuctionIntegrationTests
         var (first, second) = bids[0] ? (a, b) : (b, a);
         await Balance(first, coins, 34000);
         await Balance(second, coins, 50000);
-        await Assert.ThrowsAsync<EconomyInsufficientBalanceException>(() => service.BidAsync(second, lot.LotId, 50001, default).AsTask());
-        await service.BidAsync(second, lot.LotId, 16001, default);
+        await Assert.ThrowsAsync<EconomyInsufficientBalanceException>(() => service.BidAsync(second, lot.LotId, 52000, default).AsTask());
+        foreach (var invalid in new[] { 16001, 16501 })
+            await Assert.ThrowsAsync<DomainException>(() => service.BidAsync(second, lot.LotId, invalid, default).AsTask());
+        await service.BidAsync(second, lot.LotId, 16500, default);
         await service.BidAsync(first, lot.LotId, 16000, default);
         await Balance(first, coins, 50000);
-        await Balance(second, coins, 33999);
+        await Balance(second, coins, 33500);
         var requestId = Guid.NewGuid();
         Task<AuctionLotRecord> ListAsync(int hours) => service.CreateAsync(first, requestId, stone, "", 1, 100, hours, default).AsTask();
         var receipts = await Task.WhenAll(ListAsync(1), ListAsync(1));
@@ -99,14 +101,14 @@ public sealed class AuctionIntegrationTests
         await Balance(first, coins, 49000);
         await service.BidAsync(second, listed.LotId, 100, default);
         clock.Advance(TimeSpan.FromHours(21));
-        await Assert.ThrowsAsync<DomainException>(() => service.BidAsync(first, lot.LotId, 16002, default).AsTask());
+        await Assert.ThrowsAsync<DomainException>(() => service.BidAsync(first, lot.LotId, 17000, default).AsTask());
         Assert.Empty(await service.GetActiveLotsAsync(default));
         await Task.WhenAll(service.SettleExpiredAsync(default).AsTask(), Service().SettleExpiredAsync(default).AsTask());
         Assert.Equal(0, await service.SettleExpiredAsync(default));
         Assert.Equal("failed", (await repository.LoadLotAsync(offers[1].LotId, default))!.Status);
         Assert.Equal(listed, await ListAsync(1));
         await Balance(first, coins, 49097);
-        await Balance(second, coins, 33899);
+        await Balance(second, coins, 33400);
         await Balance(second, stone, 23);
         clock.Advance(TimeSpan.FromHours(3));
         // 玩家拍品先于商会到期且超过列表上限，仍须完整展示商会。

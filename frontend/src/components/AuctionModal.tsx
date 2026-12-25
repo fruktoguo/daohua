@@ -4,7 +4,7 @@ import { useUiStore } from '../uiStore'
 import { useGameStore } from '../game/gameStore'
 import { fabaoKey } from '../game/fabaoAssets'
 import { getOccupiedEquipmentCounts, parseEnhancementVariant, resolveCatalogItemMetadata } from '../game/ids'
-import { canBid, countdown, minimumBid, validAmount } from '../game/auction'
+import { bidSteps, canBid, countdown, minimumBid, validAmount } from '../game/auction'
 import type { AuctionLot, CombatEquipmentDefinition, ItemDefinition } from '../game/types'
 import { bidAuctionLot, createAuctionLot, fetchAuctionLots, resolveApiErrorMessage } from '../network/apiClient'
 import { createRequestId } from '../network/protocol'
@@ -56,7 +56,15 @@ function BidPanel({ lot, playerId, busy, now, onBid }: {
   const t = useT()
   const minimum = minimumBid(lot)
   // 报价只在选中拍品时初始化，行情更新不能替玩家抬价。
-  const [amount, setAmount] = useState(String(minimum))
+  const [amount, setAmount] = useState(minimum)
+  const steps = bidSteps(amount, minimum)
+  const adjust = (label: keyof typeof steps) => {
+    const target = steps[label]
+    const down = label === '÷2' || label === '−'
+    return <button type="button" className="market-order-price-step-btn"
+      disabled={busy || !validAmount(target) || (down ? target >= amount : target <= amount)}
+      onClick={() => setAmount(target)}>{label}</button>
+  }
   const remaining = countdown(lot.endsAt, now)
   const blocked = !remaining ? t('app.auction.ended') : lot.sellerPlayerId === playerId ? t('app.auction.own')
     : lot.highestBidderId === playerId ? t('app.auction.leading') : null
@@ -65,13 +73,15 @@ function BidPanel({ lot, playerId, busy, now, onBid }: {
     <div className="auction-line">{t('app.auction.startingPrice')}<Coins value={lot.startingPrice} /></div>
     <div className="auction-line">{t('app.auction.currentPrice')}{lot.highestBidderId ? <Coins value={lot.currentPrice} /> : <span>{t('app.auction.first')}</span>}</div>
     {blocked ? <strong className="auction-state">{blocked}</strong> : <>
-      <div className="auction-line">{t('app.auction.minimum')}<button type="button" onClick={() => setAmount(String(minimum))}>
+      <div className="auction-line">{t('app.auction.minimum')}<button type="button" onClick={() => setAmount(minimum)}>
         <ItemIcon itemId="currency.spirit-stone" />{minimum}
       </button></div>
-      <label>{t('app.auction.bid')}<input type="number" inputMode="numeric" min={minimum} step={1} value={amount}
-        onChange={event => setAmount(event.target.value)} /></label>
-      <button type="button" className="auction-submit" disabled={busy || !canBid(lot, playerId, Number(amount), now)}
-        onClick={() => { if (canBid(lot, playerId, Number(amount), serverNow())) onBid(Number(amount)) }}>
+      <div className="auction-line">{t('app.auction.bid')}<strong aria-live="polite">{amount}</strong></div>
+      <div className="market-order-price-stepper" role="group" aria-label={t('app.auction.bid')}>
+        {adjust('÷2')}{adjust('−')}{adjust('+')}{adjust('×2')}
+      </div>
+      <button type="button" className="auction-submit" disabled={busy || !canBid(lot, playerId, amount, now)}
+        onClick={() => { if (canBid(lot, playerId, amount, serverNow())) onBid(amount) }}>
         {t('app.auction.submitBid')}
       </button>
     </>}
