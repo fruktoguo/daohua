@@ -238,51 +238,6 @@
   gap: 3px;
   margin-top: 2px;
 }
-.lingtian-crop-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 8px;
-  max-height: 360px;
-  overflow-y: auto;
-}
-.lingtian-crop-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border-color);
-  background: var(--surface-card);
-  text-align: left;
-  cursor: pointer;
-}
-.lingtian-crop-option:hover:not(:disabled) {
-  border-color: var(--gold-dim);
-  background: var(--surface-soft);
-}
-.lingtian-crop-option:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-.lingtian-crop-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.lingtian-crop-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.lingtian-crop-tech {
-  color: var(--text-dim);
-}
-.lingtian-crop-info .is-warning {
-  color: var(--danger);
-}
 .lingtian-detail-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
