@@ -18,7 +18,7 @@ internal static class JindanReactions
     /// <summary>扣灵时选取血量比例最低的存活友方，沿用甘露的保高、到期合并与同刻延后提交。</summary>
     internal static void Tongxin(CombatEncounterState encounter, CombatantState caster, double paid)
     {
-        var stacks = Math.Floor(paid * 2 / 100);
+        var stacks = Math.Floor(paid * 30 / 100);
         if (stacks < 1) return;
         var target = DeterministicCombatEngine.LowestHitpointsRatioAlly(encounter.AlliesOf(caster));
         if (target is null) return;

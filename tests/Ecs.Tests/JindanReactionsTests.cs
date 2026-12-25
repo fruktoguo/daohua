@@ -38,7 +38,7 @@ public sealed class JindanReactionsTests
         CombatActSystem.DecideInitialActions(battle);
         var unit = battle.Player;
         Assert.Equal(451, unit.Manapoints);
-        Assert.Equal(10, unit.BuffStacks("buff.ganlu"));
+        Assert.Equal(164, unit.BuffStacks("buff.ganlu"));
         Assert.Equal(30, unit.EffectiveStats.ActionSpeedPoints);
         Assert.All(battle.Enemies, foe => Assert.Equal(-10, foe.EffectiveStats.ActionSpeedPoints));
         var attacker = battle.Enemies[0];
@@ -77,16 +77,16 @@ public sealed class JindanReactionsTests
         var ally = battle.PlayerAllies[1];
         ally.Hitpoints = 200;
         battle.PlayerAllies[2].Hitpoints = 0;
-        JindanReactions.Tongxin(battle, battle.Player, 49);
+        JindanReactions.Tongxin(battle, battle.Player, 3);
         Assert.Empty(battle.Player.Buffs);
-        JindanReactions.Tongxin(battle, battle.Player, 50);
+        JindanReactions.Tongxin(battle, battle.Player, 4);
         Assert.Equal(1, battle.Player.BuffStacks("buff.ganlu"));
         ally.Hitpoints = 100;
         JindanReactions.Tongxin(battle, battle.Player, 500);
         battle.ElapsedSeconds = 3;
         JindanReactions.Tongxin(battle, battle.Player, 200);
         Assert.Equal(13, Assert.Single(ally.Buffs).ExpiresAtSeconds);
-        Assert.Equal(10, ally.BuffTotal(BuffEffectChannel.HpRegenPerSecond));
+        Assert.Equal(150, ally.BuffTotal(BuffEffectChannel.HpRegenPerSecond));
     }
 
     [Fact]

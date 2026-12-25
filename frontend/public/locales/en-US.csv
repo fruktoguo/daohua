@@ -4428,7 +4428,7 @@ game.item.equipment.jindan-38.description,方玉四角各藏两门，在掌中�
 game.item.equipment.jindan-38.label,天机阵玉,Celestial Formation Jade
 game.item.equipment.jindan-39.description,【镇海】单次受敌方伤害损失超过生命上限1%时，每损失上限的1%获得1层镇海。每层物理减伤、法术减伤各加1点，持续至战斗结束。,[Sea Ward] Lose over 1% of max HP to one enemy hit. Gain 1 stack per full 1% lost. Each grants 1 point of physical and spell mitigation until battle ends.
 game.item.equipment.jindan-39.label,鲸脊镇海盾,Whalebone Sea Shield
-game.item.equipment.jindan-40.description,【同心】释放技能时，每消耗50点灵力，为生命比例最低的友方（含自己）施加1层甘露，持续10秒。层数取较高值并刷新时长。,"[One Heart] For every 50 mana spent casting a skill. Grant 1 Dew stack to the ally with the lowest HP percentage, including yourself. Keep the higher count and refresh to 10s."
+game.item.equipment.jindan-40.description,【同心】释放技能时，按实际消耗灵力的30%向下取整，为生命比例最低的友方（含自己）施加对应层数的甘露。保留较高层数，刷新至10秒。,"[One Heart] Convert 30% of mana spent casting a skill to Dew stacks (round down). Grant those stacks to the ally with the lowest HP percentage, including yourself. Keep the higher count and refresh to 10s."
 game.item.equipment.jindan-40.label,鲛泪同心佩,Siren Tear Pendant
 game.item.equipment.jindan-41.description,【窃影】战斗开始时，从每名敌人各偷取10点行动速度，持续至战斗结束。,[Shadow Theft] At battle start. Steal 10 action speed from each enemy until battle ends.
 game.item.equipment.jindan-41.label,窃影夜行巾,Shadowstealer Headband
@@ -7625,9 +7625,9 @@ market.effect.passiveQieyingTrigger,战斗开始时,At battle start
 market.effect.passiveQingmingGrant,剑意 ×2 层（持续 10 秒）,Sword Intent ×2 (10s)
 market.effect.passiveQingmingTitle,青冥剑意,Azure-Abyss Sword Intent
 market.effect.passiveQingmingTrigger,战斗开始时,At Battle Start
-market.effect.passiveTongxinGrant,为生命比例最低的友方（含自己）施加 1 层甘露，保留较高层数，刷新至 10 秒,"Grant 1 Dew stack to the ally with the lowest HP percentage, including yourself. Keep the higher count and refresh to 10s."
+market.effect.passiveTongxinGrant,为生命比例最低的友方（含自己）施加对应层数的甘露，保留较高层数，刷新至 10 秒,"Grant those stacks to the ally with the lowest HP percentage, including yourself. Keep the higher count and refresh to 10s."
 market.effect.passiveTongxinTitle,同心,One Heart
-market.effect.passiveTongxinTrigger,释放技能每消耗 50 灵力,For every 50 mana spent casting a skill
+market.effect.passiveTongxinTrigger,释放技能时，按实耗灵力的 30% 向下取整,Convert 30% of mana spent casting a skill to Dew stacks (round down)
 market.effect.passiveXingyunBurn,20%物攻 + 10%术攻 层,20% AD + 10% AP stacks
 market.effect.passiveXingyunDamage,200%物攻 + 100%术攻（火·物理）,200% AD + 100% AP (Fire · Phys)
 market.effect.passiveXingyunTitle,星陨,Starfall

@@ -30,13 +30,13 @@ test('归潮、同心：吞日按起手实付充能和保高甘露，打断不�
     const b = Battle.createAllied('tunri', 1n, [caster, enemy], 0, [enemy])
     const ally = b.playerAllies[1]
     ally.hitpoints = 2000
-    if (initial) ally.setBuff(trialBuff('buff.ganlu', '甘露', 9, [], 1))
+    if (initial) ally.setBuff(trialBuff('buff.ganlu', '甘露', 100, [], 1))
     b.player.manapoints = 990
     equipFabao(b.player, initial)
     decideInitialActions(b)
     assert.equal(b.player.manapoints, 693)
     assert.equal(b.player.fabao.fabaoMana, expected)
-    assert.equal(ally.buffStacks('buff.ganlu'), initial ? 9 : 5)
+    assert.equal(ally.buffStacks('buff.ganlu'), initial ? 100 : 89)
     assert.equal(ally.buffs.find(b => b.buffId === 'buff.ganlu').expiresAtSeconds, 10)
     assert.equal(b.player.buffStacks('buff.ganlu'), 0)
     stun(b, b.player)
@@ -138,7 +138,7 @@ test('同刻引导：双方各自实扣蓄层，首次扣灵仅补一次，明�
   advanceCombatTo(b, 2)
   for (const unit of units) {
     assert.equal(unit.buffStacks(BuffIds.Mingmie), 60)
-    assert.equal(unit.buffStacks('buff.ganlu'), 2)
+    assert.equal(unit.buffStacks('buff.ganlu'), 30)
   }
   const hits = advanceCombatTo(b, 3.5).events.filter(e => e.abilityId === 'equipment.jindan-44')
   assert.deepEqual(hits.map(e => [e.atSeconds, e.damage]), [[2.5, 60], [2.5, 60]])

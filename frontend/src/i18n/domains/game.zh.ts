@@ -851,7 +851,7 @@ export const gameZh = {
       'equipment.jindan-34': { label: '天机百符衣', description: '内衬缀满小符，抬袖便能取到所需那张。' },
       'equipment.jindan-38': { label: '天机阵玉', description: '方玉四角各藏两门，在掌中一转便换了阵势。' },
       'equipment.jindan-39': { label: '鲸脊镇海盾', description: '【镇海】单次受敌方伤害损失超过生命上限1%时，每损失上限的1%获得1层镇海。每层物理减伤、法术减伤各加1点，持续至战斗结束。' },
-      'equipment.jindan-40': { label: '鲛泪同心佩', description: '【同心】释放技能时，每消耗50点灵力，为生命比例最低的友方（含自己）施加1层甘露，持续10秒。层数取较高值并刷新时长。' },
+      'equipment.jindan-40': { label: '鲛泪同心佩', description: '【同心】释放技能时，按实际消耗灵力的30%向下取整，为生命比例最低的友方（含自己）施加对应层数的甘露。保留较高层数，刷新至10秒。' },
       'equipment.jindan-41': { label: '窃影夜行巾', description: '【窃影】战斗开始时，从每名敌人各偷取10点行动速度，持续至战斗结束。' },
       'equipment.jindan-42': { label: '丹羽两仪囊', description: '【符引诸阵】每次使用符箓，立即额外引动自身所有可触发的阵法各一次。引动不消耗灵力，不影响阵法原有冷却。' },
       'equipment.jindan-43': { label: '悬海归墟珠', description: '【归潮】仅在释放主动技能消耗自身灵力时，为已装备的法宝补充等量灵力，最多补满。' },

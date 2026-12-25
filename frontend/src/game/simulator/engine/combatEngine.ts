@@ -3369,7 +3369,7 @@ function spendSkillMana(encounter: CombatEncounterState, unit: CombatantState, c
     fabao.fabaoMana = Math.min(fabao.maxFabaoMana, fabao.fabaoMana + paid)
   }
   if (mask & EquipmentPassives.Tongxin) {
-    const stacks = Math.floor(paid * 2 / 100)
+    const stacks = Math.floor(paid * 30 / 100)
     const target = stacks && lowestHitpointsRatioAlly(encounter.alliesOf(unit))
     if (target) grantAbilityBuff({ buffId: 'buff.ganlu', name: '甘露', durationSeconds: 10,
       hpRegenPerSecond: 1, stackPolicy: 'maxKeep' }, unit, target, encounter.elapsedSeconds,
