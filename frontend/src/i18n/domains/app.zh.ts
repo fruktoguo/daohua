@@ -176,12 +176,19 @@ export const appZh = {
       sidebarAria: '行动导航',
       mobileNavAria: '移动端导航',
     },
-    // 觉醒抽卡结果弹窗
+    // 拍卖行
     auction: {
       title: '拍卖行',
       guild: '商会',
       players: '玩家拍卖',
       list: '上架',
+      conditions: '拍卖条件',
+      fee: '预计手续费（3%）',
+      instructions: '上架须知',
+      package: '起拍价为整包总价，成交后扣除手续费。',
+      target: '选择拍品',
+      held: '可上架',
+      refund: '上架即扣费，流拍退回物品，不退上架费。',
       refresh: '刷新',
       balance: '可用',
       loading: '读取拍品中…',
@@ -208,7 +215,6 @@ export const appZh = {
       duration: '时长（1～48 小时）',
       listingFee: '上架费（不退）',
       proceeds: '按起拍价预计到账',
-      commission: '成交手续费 3% · 流拍返还物品',
       createSuccess: '拍品已上架',
       bidSuccess: '出价成功',
       loadFailed: '读取拍品失败，请刷新',

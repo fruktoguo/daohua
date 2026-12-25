@@ -2,13 +2,16 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
 import { useGameStore } from '../game/gameStore'
-import { parseEnhancementVariant, resolveCatalogItemMetadata } from '../game/ids'
+import { fabaoKey } from '../game/fabaoAssets'
+import { getOccupiedEquipmentCounts, parseEnhancementVariant, resolveCatalogItemMetadata } from '../game/ids'
 import { canBid, countdown, minimumBid, validAmount } from '../game/auction'
 import type { AuctionLot, CombatEquipmentDefinition, ItemDefinition } from '../game/types'
 import { bidAuctionLot, createAuctionLot, fetchAuctionLots, resolveApiErrorMessage } from '../network/apiClient'
 import { createRequestId } from '../network/protocol'
 import { Icon } from './Icon'
 import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
+import { ItemGridPicker, ItemUseSlot, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
+import { QuantitySelector } from './QuantitySelector'
 import { Modal } from './Modal'
 import { UnitNumber } from './UnitNumber'
 import '../styles/auction.css'
@@ -24,7 +27,7 @@ function serverNow() {
 }
 
 function Coins({ value }: { value: number }) {
-  return <span className="auction-coins"><ItemIcon itemId="currency.spirit-stone" /><UnitNumber value={value} showDecimals={false} /></span>
+  return <span className="auction-coins"><ItemIcon itemId="currency.spirit-stone" /><UnitNumber value={value} maxDecimals={4} showDecimals={false} /></span>
 }
 
 function describe(itemId: string, variant: string, quantity: number, definition: ItemDefinition | undefined,
@@ -76,27 +79,69 @@ function BidPanel({ lot, playerId, busy, now, onBid }: {
   </>
 }
 
-function ListingPanel({ asset, busy, onCreate }: {
-  asset: Asset; busy: boolean; onCreate: (input: Listing) => void
+function ListingPanel({ candidates, busy, onCreate }: {
+  candidates: ItemPickerEntry[]; busy: boolean; onCreate: (input: Listing) => void
 }) {
   const t = useT()
-  const [count, setCount] = useState('1')
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const [key, setKey] = useState<string | null>(null)
+  const [quantity, setQuantity] = useState(1)
   const [price, setPrice] = useState('')
-  const [hours, setHours] = useState('12')
-  const quantity = Number(count), startingPrice = Number(price), durationHours = Number(hours)
-  const valid = validAmount(quantity, Math.min(asset.quantity, 2147483647)) && validAmount(startingPrice) && validAmount(durationHours, 48)
-  return <>
-    <label>{t('app.auction.quantity')}<input type="number" inputMode="numeric" min={1} max={asset.quantity} value={count} onChange={e => setCount(e.target.value)} /></label>
-    <label>{t('app.auction.startingPrice')}<input type="number" inputMode="numeric" min={1} value={price} onChange={e => setPrice(e.target.value)} /></label>
-    <label>{t('app.auction.duration')}<input type="number" inputMode="numeric" min={1} max={48} value={hours} onChange={e => setHours(e.target.value)} /></label>
-    <div className="auction-line">{t('app.auction.listingFee')}<Coins value={listingFee} /></div>
-    <div className="auction-line">{t('app.auction.proceeds')}{validAmount(startingPrice) ? <Coins value={Math.floor(startingPrice * 0.97)} /> : <span>—</span>}</div>
-    <button type="button" className="auction-submit" disabled={busy || !valid}
-      onClick={() => onCreate({ assetId: asset.itemId, variant: asset.variant, quantity, startingPrice, durationHours })}>
-      {t('app.auction.create')}
-    </button>
-    <small>{t('app.auction.commission')}</small>
-  </>
+  const [durationHours, setHours] = useState(12)
+  const item = candidates.find(entry => itemPickerEntryKey(entry.itemId, entry.variant) === key) ?? null
+  const maximum = item ? Math.min(Math.floor(item.amount), 2147483647) : 1
+  const startingPrice = Number(price)
+  const proceeds = validAmount(startingPrice) ? Math.floor(startingPrice * 0.97) : null
+  const valid = !!item && validAmount(quantity, maximum) && proceeds !== null && validAmount(durationHours, 48)
+  return <div className="auction-listing">
+    <section className="settings-group auction-target">
+      <h3 className="settings-group-title">{t('app.auction.target')}</h3>
+      <div className="enhancement-target">
+        <ItemUseSlot item={item} disabled={busy || !candidates.length} onClick={event => setAnchor(anchor ? null : event.currentTarget)} />
+        <div className="auction-target-name">
+          <strong>{item?.name ?? t(candidates.length ? 'app.auction.select' : 'app.auction.noItems')}</strong>
+          {item && <span>{item.category} · {t('app.auction.held')} <UnitNumber value={item.amount} showDecimals={false} /></span>}
+        </div>
+      </div>
+      <ItemGridPicker open={!!anchor} anchor={anchor} value={key} items={candidates} allowEmpty={false}
+        title={t('app.auction.target')} onClose={() => setAnchor(null)} onSelect={(id, entry) => {
+          const next = id && itemPickerEntryKey(id, entry?.variant)
+          if (next !== key) {
+            setKey(next)
+            setQuantity(1)
+            setPrice('')
+          }
+          setAnchor(null)
+        }} />
+    </section>
+    <section className="settings-group auction-terms">
+      <h3 className="settings-group-title">{t('app.auction.conditions')}</h3>
+      <div className="setting-row"><span className="setting-label">{t('app.auction.quantity')}</span>
+        <QuantitySelector compact preserveInput maxShortcut ariaLabel={t('app.auction.quantity')} disabled={busy || !item}
+          max={maximum} presets={[1, 10, 100].filter(n => n < maximum)} value={quantity} onChange={setQuantity} />
+      </div>
+      <label className="setting-row"><span className="setting-label">{t('app.auction.startingPrice')}</span>
+        <span className="auction-price"><ItemIcon itemId="currency.spirit-stone" />
+          <input type="number" inputMode="numeric" min={1} disabled={busy || !item} value={price} onChange={e => setPrice(e.target.value)} />
+        </span>
+      </label>
+      <div className="setting-row"><span className="setting-label">{t('app.auction.duration')}</span>
+        <QuantitySelector compact preserveInput ariaLabel={t('app.auction.duration')} disabled={busy} max={48}
+          presets={[1, 12, 24, 48]} value={durationHours} onChange={setHours} />
+      </div>
+    </section>
+    <section className="settings-group auction-notes">
+      <h3 className="settings-group-title">{t('app.auction.instructions')}</h3>
+      <div className="setting-row">{t('app.auction.listingFee')}<Coins value={listingFee} /></div>
+      <div className="setting-row">{t('app.auction.fee')}{proceeds === null ? <span>—</span> : <Coins value={startingPrice - proceeds} />}</div>
+      <div className="setting-row">{t('app.auction.proceeds')}{proceeds === null ? <span>—</span> : <Coins value={proceeds} />}</div>
+      <p>{t('app.auction.package')}</p><p>{t('app.auction.refund')}</p>
+      <button type="button" className="auction-submit" disabled={busy || !valid}
+        onClick={() => item && onCreate({ assetId: item.itemId, variant: item.variant ?? '', quantity, startingPrice, durationHours })}>
+        {t('app.auction.create')}
+      </button>
+    </section>
+  </div>
 }
 
 export function AuctionModal() {
@@ -167,21 +212,32 @@ export function AuctionModal() {
     equipment: new Map(equipment.map(item => [item.equipmentId, item])),
   }), [items, equipment])
   const listingInventory = tab === 'list' ? inventory : null
-  const rows = useMemo(() => {
-    const asset = (id: string, variant: string, count: number) => describe(id, variant, count, catalog.items.get(id), catalog.equipment.get(id), t)
-    if (listingInventory) return listingInventory.filter(entry => entry.amount >= 1 &&
-      (catalog.items.get(entry.itemId)?.isTradable ?? catalog.equipment.has(entry.itemId)))
-      .map(entry => ({ id: `${entry.itemId}|${entry.variant ?? ''}`, lot: null, asset: asset(entry.itemId, entry.variant ?? '', entry.amount) }))
-    return (lots ?? []).filter(lot => (lot.sellerPlayerId == null) === (tab === 'guild'))
-      .map(lot => ({ id: lot.lotId, lot, asset: asset(lot.assetId, lot.variant, lot.quantity) }))
-  }, [catalog, listingInventory, lots, tab, t])
+  const occupied = useGameStore(state => tab === 'list'
+    ? getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries, fabaoKey(state.fabao)) : null)
+  const candidates = useMemo(() => {
+    const entries: ItemPickerEntry[] = []
+    for (const entry of listingInventory ?? []) {
+      const definition = catalog.items.get(entry.itemId)
+      const equipmentDefinition = catalog.equipment.get(entry.itemId)
+      if (entry.amount < 1 || !(definition?.isTradable ?? equipmentDefinition)) continue
+      const { name, metadata, enhancementLevel } = describe(entry.itemId, entry.variant ?? '', entry.amount, definition, equipmentDefinition, t)
+      const amount = entry.amount - (occupied?.get(`${entry.itemId}#${enhancementLevel}`) ?? 0)
+      if (amount < 1) continue
+      entries.push({ itemId: entry.itemId, variant: entry.variant, amount, name, enhancementLevel,
+        tier: definition?.tier ?? equipmentDefinition!.tier, category: metadata.category, description: metadata.description ?? '', definition, equipmentDefinition })
+    }
+    return entries
+  }, [catalog, listingInventory, occupied, t])
+  const rows = useMemo(() => (lots ?? []).filter(lot => (lot.sellerPlayerId == null) === (tab === 'guild'))
+    .map(lot => ({ id: lot.lotId, lot, asset: describe(lot.assetId, lot.variant, lot.quantity,
+      catalog.items.get(lot.assetId), catalog.equipment.get(lot.assetId), t) })), [catalog, lots, tab, t])
   const visible = useMemo(() => rows.filter(row => row.asset.name.toLowerCase().includes(search.trim().toLowerCase())), [rows, search])
   const selected = selection === null ? visible[0] : visible.find(row => row.id === selection)
 
   // 首次自动选中后锁定 ID，防止刷新重排把报价目标换成另一件拍品。
   useEffect(() => {
-    if (selection === null && selected) setSelection(selected.id)
-  }, [selection, selected])
+    if (tab !== 'list' && selection === null && selected) setSelection(selected.id)
+  }, [selection, selected, tab])
 
   async function submit(action: () => Promise<AuctionLot>) {
     setBusy(true)
@@ -204,7 +260,7 @@ export function AuctionModal() {
     }
   }
 
-  return <Modal open size="large" className="auction-modal" labelledBy="auction-title" dismissible={!busy} onClose={() => close(false)}>
+  return <Modal open size="large" className={tab === 'list' ? 'auction-modal is-listing' : 'auction-modal'} labelledBy="auction-title" dismissible={!busy} onClose={() => close(false)}>
     <header className="auction-header">
       <h2 id="auction-title"><Icon name="auction" size={24} />{t('app.auction.title')}</h2>
       <span>{t('app.auction.balance')} <Coins value={balance} /></span>
@@ -214,39 +270,37 @@ export function AuctionModal() {
       {tabs.map(key => <button key={key} type="button" aria-pressed={tab === key} disabled={busy} onClick={() => {
         setTab(key); setSelection(null); setSearch(''); setNotice('')
       }}>{t(`app.auction.${key}`)}</button>)}
-      <input type="search" disabled={busy} aria-label={t('app.auction.search')} placeholder={t('app.auction.search')} value={search}
-        onChange={e => { setSearch(e.target.value); setSelection(null); setNotice('') }} />
+      {tab !== 'list' && <input type="search" disabled={busy} aria-label={t('app.auction.search')} placeholder={t('app.auction.search')} value={search}
+        onChange={e => { setSearch(e.target.value); setSelection(null); setNotice('') }} />}
     </nav>
     {tab === 'guild' && <div className="auction-schedule"><Icon name="hourglass" size={15} />{t('app.auction.schedule')}</div>}
     {tab !== 'list' && loadFailed && <div role="alert">{t('app.auction.loadFailed')}</div>}
     {notice && <div role="status">{notice}</div>}
-    <div className="auction-body">
-      <div className="auction-catalog" key={tab}>
-        {!visible.length && <p>{rows.length ? t('app.auction.noMatch') : tab === 'list' ? t('app.auction.noItems')
-          : !lots && !loadFailed ? t('app.auction.loading') : t('app.auction.empty')}</p>}
-        {visible.map(({ id, lot, asset }) => <button key={id} type="button" className="auction-card" disabled={busy}
-          aria-pressed={id === selected?.id} onClick={() => { setSelection(id); setNotice('') }}>
-          <AssetTile asset={asset} />
-          <span className="auction-info">
-            <strong>{asset.name}</strong>
-            {lot ? <>
+    {tab === 'list' ? <ListingPanel candidates={candidates} busy={busy} onCreate={input => void submit(() => list(input))} />
+      : <div className="auction-body">
+        <div className="auction-catalog" key={tab}>
+          {!visible.length && <p>{rows.length ? t('app.auction.noMatch')
+            : !lots && !loadFailed ? t('app.auction.loading') : t('app.auction.empty')}</p>}
+          {visible.map(({ id, lot, asset }) => <button key={id} type="button" className="auction-card" disabled={busy}
+            aria-pressed={id === selected?.id} onClick={() => { setSelection(id); setNotice('') }}>
+            <AssetTile asset={asset} />
+            <span className="auction-info">
+              <strong>{asset.name}</strong>
               <span>{lot.highestBidderId ? t('app.auction.currentPrice') : t('app.auction.startingPrice')}
                 <Coins value={lot.highestBidderId ? lot.currentPrice : lot.startingPrice} /></span>
               <span><Icon name="hourglass" size={13} />{countdown(lot.endsAt, now) || t('app.auction.ended')}
                 {lot.sellerPlayerId === playerId ? t('app.auction.own') : lot.highestBidderId === playerId ? t('app.auction.leading') : ''}</span>
-            </> : <span>{asset.metadata.category} · {asset.metadata.rarityLabel}</span>}
-          </span>
-        </button>)}
-      </div>
-      {selected && <section className="auction-detail" key={selected.id}>
-        <div className="auction-item"><AssetTile asset={selected.asset} />
-          <div><strong>{selected.asset.name}</strong><div>{selected.asset.metadata.rarityLabel} · ×{selected.asset.quantity}</div></div>
+            </span>
+          </button>)}
         </div>
-        {selected.lot ? <BidPanel lot={selected.lot} busy={busy} now={now} playerId={playerId}
-          onBid={amount => void submit(() => bidAuctionLot(selected.id, amount))} />
-          : <ListingPanel asset={selected.asset} busy={busy} onCreate={input => void submit(() => list(input))} />}
-      </section>}
-      {!selected && visible.length > 0 && <p>{t('app.auction.select')}</p>}
-    </div>
+        {selected && <section className="auction-detail" key={selected.id}>
+          <div className="auction-item"><AssetTile asset={selected.asset} />
+            <div><strong>{selected.asset.name}</strong><div>{selected.asset.metadata.rarityLabel} · ×{selected.asset.quantity}</div></div>
+          </div>
+          <BidPanel lot={selected.lot} busy={busy} now={now} playerId={playerId}
+            onBid={amount => void submit(() => bidAuctionLot(selected.id, amount))} />
+        </section>}
+        {!selected && visible.length > 0 && <p>{t('app.auction.select')}</p>}
+      </div>}
   </Modal>
 }
