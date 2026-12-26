@@ -155,6 +155,8 @@ AdvanceTo(state, windowTarget):
 
 ## 6. 持久化：分段不动，映射层扩展
 
+进行中战报按行动实例保存，读取上限与行动队列总容量一致（个人队列加一个组队或天劫专用位）。满队列也必须能完整恢复和离线补算，不得截断战报；历史战报另计。
+
 - 8 个 `PlayerSectionKind` 落库格式主体保持稳定；`ExportSnapshot`/`SectionCodec` 契约不变。
 - 组件 ↔ 分段映射由 `ApplyAggregateState`/`ExportSnapshotCore` 维护（如 `PlayerResourcesComponent` → `Combat`）。
 - 无引用值标记命中反应组件不入存档，入战或面板刷新时由 `CombatTriggerSurface` 从 `CombatantStats.Effects`/战态重建。

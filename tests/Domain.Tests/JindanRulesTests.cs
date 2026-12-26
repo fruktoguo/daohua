@@ -434,7 +434,7 @@ public sealed class JindanRulesTests
         Assert.Equal(9, restored.Progression.Jindan.PendingWaveOf(JindanRules.PathQisha));
         Assert.False(restored.Progression.Jindan.HasAnyGrade);
 
-        // 4. 满 10 项队列仍允许置顶加入金丹天劫且保留原队列全部行动
+        // 4. 满队列仍允许置顶加入金丹天劫，恢复时保留全部行动及其实例战报。
         var cultivationActionId = PlayerAggregate.ResolveHighestAvailableCultivation(Catalog.Actions, 42)!.Id;
         for (var i = 0; i < PlayerAggregate.MaxActionQueueLength; i++)
         {
@@ -444,8 +444,11 @@ public sealed class JindanRulesTests
         restored.EnqueuePriority(
             new ActionIntent(new ActionId(JindanTribulationRules.TribulationActionId), RepeatCount: 1, TargetItemId: JindanRules.PathTianzhu),
             BaseTime, Catalog.Actions);
+        foreach (var action in restored.Actions)
+            restored.EnsureActionReport(action.Id, action.Intent.ActionId, "修炼", BaseTime);
         restored = PlayerAggregate.Restore(restored.ExportState());
         Assert.Equal(PlayerAggregate.MaxActionQueueLength + 1, restored.Actions.Count);
+        Assert.All(restored.Actions, action => Assert.NotNull(restored.Duel.ReportFor(action.Id)));
         Assert.Equal(JindanTribulationRules.TribulationActionId, restored.Actions[0].Intent.ActionId.Value);
 
         // 5. 手动点击「突破」凝丹：当前选定道途（七杀 9 重）正式成丹、触发首九品、清空 SelectedPathId，原天诛 3 重仍保留在 PendingWaves 供后续续渡或凝丹

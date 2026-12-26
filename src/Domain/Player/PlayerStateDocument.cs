@@ -755,7 +755,7 @@ public sealed partial class PlayerAggregate
                 && (slot.Group != AutoUseSlotState.SlotGroupPotion || slot.ActionType == Domain.GameData.AutoUseBar.Combat))
                 aggregate.Settings.AutoUseSlots.Add(slot);
         // 组队参与引用或单人天劫可临时多占一格；天劫入队后仍可重排行动。
-        if (state.Actions.Count > MaxActionQueueLength + 1)
+        if (state.Actions.Count > MaxActionInstances)
             throw new DomainException(DomainErrorCode.InvalidArgument, "行动队列超出上限。");
         var hasTribulation = false;
         var actionIds = new HashSet<Guid>();
@@ -1011,6 +1011,9 @@ public sealed partial class PlayerAggregate
             && (report.DuelRecords is null || (report.DuelRecords.Count <= DuelBattleRecordLimits.MaxRecordsPerAction
                 && report.DuelRecords.All(record => record is not null && record.IsValid))));
 
+    // 个人队列之外，组队或天劫还可占用一个实例位；每个实例都有独立战报。
+    private const int MaxActionInstances = MaxActionQueueLength + 1;
+
     private static bool IsValidDuelDocument(PlayerDuelStateDocument document)
         => double.IsFinite(document.EncounterCharges) && document.EncounterCharges >= 0
             && double.IsFinite(document.CooldownUntilUnixSeconds) && document.CooldownUntilUnixSeconds >= 0
@@ -1020,7 +1023,7 @@ public sealed partial class PlayerAggregate
             && IsValidReportDocument(document.CurrentReport)
             && document.Reports is not null && document.Reports.Count <= 100
             && document.Reports.All(report => report is not null && IsValidReportDocument(report))
-            && (document.ActiveReports is null || (document.ActiveReports.Count <= 64
+            && (document.ActiveReports is null || (document.ActiveReports.Count <= MaxActionInstances
                 && document.ActiveReports.All(report => report is not null && IsValidReportDocument(report))))
             && IsValidReportDocument(document.OfflineReport)
             && IsValidReportDocument(document.DailyReport);
