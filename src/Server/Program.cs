@@ -402,6 +402,7 @@ if (processRole == ServerProcessRole.Api)
     // 由下一次玩家门内推进经推送带给客户端（DisposeAsync 中解绑）。
     var marketRuntime = app.Services.GetRequiredService<MarketRuntime>();
     var playerRuntimeAdapter = app.Services.GetRequiredService<EcsPlayerRuntimeAdapter>();
+    if (opsPanelEnabled) WalletEditEndpoints.Map(app, builder.Configuration["Ops:WalletEditToken"], opsOptions.Token);
     marketRuntime.WalletCredited += playerRuntimeAdapter.NotifyMarketWalletCredited;
     playerRuntimeAdapter.MarketBailout = app.Services.GetRequiredService<MarketBailoutService>();
     app.Services.GetRequiredService<Server.Clean.Social.IActionParticipationRuntime>().WalletChanged +=

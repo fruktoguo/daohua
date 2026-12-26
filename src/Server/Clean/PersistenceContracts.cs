@@ -260,6 +260,9 @@ public sealed record EconomyTransactionRequest(
 {
     /// <summary>玩家运行时要求调用方仍持有 ActorId 租约；仅用于写入守卫，不参与业务幂等指纹。</summary>
     public Guid? RequiredRuntimeOwner { get; init; }
+
+    /// <summary>在线运维修正的预览余额；在同一事务内核对原值，不符则整笔回滚。</summary>
+    public IReadOnlyDictionary<string, double>? WalletExpected { get; init; }
 }
 
 /// <summary>资产事务提交结局。</summary>

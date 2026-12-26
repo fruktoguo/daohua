@@ -335,6 +335,23 @@ public sealed class PostgresEconomyRepository(
             }
         }
 
+        // 幂等命中已在上方返回。只对运维修正核对原始 double，不用「落地值减增量」反推，避免舍入掩盖小额收益。
+        // Serializable 保护缺行并发插入；冲突重试会重新校验预览值。
+        if (request.WalletExpected is { } expected)
+        {
+            await using var check = new NpgsqlCommand("""
+                SELECT 1 FROM unnest($2::text[], $3::double precision[]) AS e(asset_id, quantity)
+                LEFT JOIN economy.player_asset_balances b
+                  ON b.player_id = $1 AND b.asset_id = e.asset_id AND b.variant = ''
+                WHERE coalesce(b.quantity, 0) <> e.quantity LIMIT 1
+                """, connection, transaction);
+            check.Parameters.AddWithValue(request.ActorId);
+            check.Parameters.AddWithValue(expected.Keys.ToArray());
+            check.Parameters.AddWithValue(expected.Values.ToArray());
+            if (await check.ExecuteScalarAsync(cancellationToken) is not null)
+                throw new DomainException(DomainErrorCode.Conflict, "钱包余额已变化，请重新预览。");
+        }
+
         if (request.ParticipationReceipt is { } participationReceipt)
             await LockParticipationInboxAsync(connection, transaction, participationReceipt, cancellationToken);
 

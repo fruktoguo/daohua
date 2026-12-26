@@ -314,3 +314,19 @@ schema v61 将身份/命令回执、租约、账本等留存集中在 API；独�
      - 自动复用上游 `DAOHUA_COMPUTE_UPSTREAM_URLS` 推导主服 443 HTTPS 安全凭据通道（`https://.../internal/backups/`）；
      - 每小时静默流式下载增量备份，自动执行 SHA-256 全量对账；
      - 状态在 `/healthz` 端点自动暴露（`backupArchive.verifiedCount`、`backupArchive.lastSyncCompletedAt` 等）。
+
+## 单角色在线钱包修正
+
+**默认关闭**。仅 API 实例在启用 Ops 且配置独立的 `Ops__WalletEditToken` 时注册 `POST /internal/wallet/{playerId}/preview`、`POST /internal/wallet/{playerId}/apply`。生产 Compose 从 `WALLET_EDIT_TOKEN` 注入；在受控密钥环境生成 32 字节随机数的 64 位十六进制编码，不得与 `OPS_TOKEN` 共用。配置或轮换后需受控重建 app；移除并重建即可关闭。只接受容器内直接回环连接和 `X-Wallet-Token`，拒绝代理、浏览器 Origin。不要配置公网转发。只向可信运维人员授予主机 SSH、Docker 权限，Docker 权限等价于主机管理员权限。
+
+使用 Node.js 22.13+，在仓库根目录执行。脚本通过 SSH 别名 `yuohira` 与 `sudo -n docker exec` 调用 `daohua-app`，不需要本地保存密钥。**预览访问目标服务器并强制保存当前进度，但不发放资产。** 确认目标、原因、数量后再执行输出中的完整 apply 命令。
+
+```bash
+node scripts/online-wallet.mjs preview <角色UUID> scripts/fill-missing-consumables.sql '补发缺失消耗品'
+node scripts/online-wallet.mjs apply <请求UUID> <预览摘要>
+```
+
+- 仅处理在线角色、空变体的配表材料、消耗品与货币，单批最多 512 项、请求和审计载荷各不超过 64 KiB。数量为 0 至 10¹⁵ 的整数。不会修改装备实例、其他存档分段、账号或其他角色。角色不在线时拒绝，不会代为登录。
+- SQL 在本地 SQLite 内存副本 `wallet(asset_id, kind, quantity)` 执行，缺失按零处理。仅运行自行核实的可信脚本，不是 SQL 沙箱。只更新 quantity，例如 `UPDATE wallet SET quantity = quantity + 100 WHERE asset_id = 'currency.spirit-stone';`。不要直接改 PostgreSQL 余额表，普通 SQL 写入不会自动触发刷新。
+- 预览把正余额备份、修改前后值、原因和请求号保存到 `data/private-ops/audits/wallet-<请求UUID>.json`，限授权人员访问，不入库。摘要用于防误选/误改，不替代身份认证。提交时再次刷盘，在同一 Serializable 事务核对所有待改项原值。10 分钟过期、余额冲突或下线时停止，确认未入账后重新预览。成功后在线推送资产差量。纠错时以备份为参考重新预览反向修正，切勿整包覆盖后续收益。
+- 连接断开或 `CHECK_LEDGER`：先查 `economy.transactions`，`transaction_type='ops.wallet'`、`idempotency_key='ops.wallet:'` 拼接去掉连字符的小写请求 UUID；`result_payload` 为 UTF-8 JSON 审计，明细在 `economy.transaction_lines`，按现行 30 天账本留存。只允许在有效期内重试同一份原请求，禁止换号盲补。`refreshed=false` 表示已经提交、热刷新待补偿，后续门内推进补读，禁止重新发放。
