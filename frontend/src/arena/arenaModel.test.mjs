@@ -1,15 +1,24 @@
 import '../../test-loader.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-const { canEnter, schedule, standings, startTime, watchable, liveStream, entryMode, spotlight } = await import('./arenaModel.ts')
+const { entryRequest, schedule, standings, startTime, watchable, liveStream, profileQuery, spotlight } = await import('./arenaModel.ts')
 const { buildDraw, swissTable } = await import('./arenaBracket.ts')
 
-test('成长冻结不限制换装，本场锁定和淘汰后不允许更换', () => {
-  const e = { cutoffMs: 100, enrolled: true, growthLocked: true, canChange: true }
-  assert.equal(entryMode(e, 99), 'register')
-  assert.equal(entryMode(e, 100), 'change')
-  assert.equal(entryMode({ ...e, locked: true }, 101), 'locked')
-  assert.equal(entryMode({ ...e, canChange: false }, 101), 'closed')
+test('关闭自动参赛不撤销本届，更新备份不覆盖长期设置', () => {
+  const entry = { realm: true, date: '2026-12-19', auto: true, presetId: 'a', enrolled: true }
+  const settings = entryRequest(entry, { kind: 'entry', auto: false, presetId: 'b' })
+  assert.equal(settings.path, '/api/v1/arena/entry')
+  assert.deepEqual(JSON.parse(settings.body), { realm: true, date: entry.date, auto: false, presetId: 'b' })
+  const backup = entryRequest(entry, { kind: 'backup', presetId: '' })
+  assert.equal(backup.path, '/api/v1/arena/backup')
+  assert.deepEqual(JSON.parse(backup.body), { realm: true, date: entry.date, presetId: '' })
+})
+
+test('角色卡区分本届备份、当前配装、指定预设和历史对阵', () => {
+  assert.equal(profileQuery({ realm: false }), 'realm=false')
+  assert.equal(profileQuery({ realm: false, presetId: '' }), 'realm=false&presetId=')
+  assert.equal(profileQuery({ realm: true, presetId: 'a&b' }), 'realm=true&presetId=a%26b')
+  assert.equal(profileQuery({ cup: 'a', match: 'b' }), 'cup=a&match=b')
 })
 
 test('焦点优先本人待赛而非旁人直播或本人回放，轮空不入选', () => {
@@ -48,17 +57,8 @@ test('直播跨局增量保留上一局所有事件，游标包含已完赛小�
   assert.deepEqual(next.games, [{ events: [1, 2, 3], winner: 'a' }, { events: [4] }])
 })
 
-test('报名按北京时间周一或比赛当日开放，18 点整截止', () => {
-  for (const [realm, date] of [[true, '2026-12-19'], [false, '2026-12-20']]) {
-    const cutoffMs = Date.parse(`${date}T18:00:00+08:00`)
-    const open = Date.parse(`${realm ? date : '2026-12-14'}T00:00:00+08:00`)
-    const entry = { realm, cutoffMs }
-    assert.equal(canEnter(entry, open - 1), false)
-    assert.equal(canEnter(entry, open), true)
-    assert.equal(canEnter(entry, cutoffMs - 1), true)
-    assert.equal(canEnter(entry, cutoffMs), false)
-    assert.equal(startTime(cutoffMs), '18:00')
-  }
+test('备份时间按北京时间显示', () => {
+  assert.equal(startTime(Date.parse('2026-12-19T10:00:00Z')), '18:00')
 })
 
 test('双报名的个人赛程涵盖双方签位，切场仅可进入已开赛的真实对阵', () => {

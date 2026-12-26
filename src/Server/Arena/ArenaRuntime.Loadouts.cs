@@ -1,8 +1,4 @@
-using System.Collections.Concurrent;
-using Domain.Common;
-using Domain.Market;
 using Protocol;
-using Server.Clean;
 
 namespace Server;
 
@@ -17,78 +13,90 @@ internal sealed partial class ArenaRuntime
         signups[(item.Owner, item.Entry.Realm)] = item;
     }
 
-    // 自动报名按届冻结。写入当届日期，重启或部分失败重试时不得重新抽取已固定的成长。
-    private async Task<ArenaSignup[]> LockGrowthAsync(ArenaDay day, IEnumerable<ArenaSignup> entries, CancellationToken ct)
+    private ArenaDay Validate(bool realm, string date, string preset)
     {
-        var result = entries.ToArray();
-        var online = result.Select(item => item.Entry.Date != day.Date || item.Growth is null ? battles.Snapshot(item.Owner) : null).ToArray();
-        await Parallel.ForEachAsync(Enumerable.Range(0, result.Length), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (i, token) =>
-        {
-            var item = result[i];
-            if (item.Entry.Date == day.Date && item.Growth is not null) return;
-            var growth = online[i] is { } snapshot ? ArenaGrowth.From(snapshot.State) : await battles.GrowthAsync(item.Owner, token);
-            result[i] = item with { Entry = item.Entry with { Date = day.Date, Enrolled = true }, Growth = growth };
-            await SaveSignupAsync(result[i], token);
-        });
-        return result;
+        var day = ArenaDay.Upcoming(clock.GetUtcNow(), realm);
+        if (day.Date != date) throw new ArenaError("赛事日期已更新，请刷新");
+        if (preset is null || preset.Length > 36 || preset.Length > 0 && !Guid.TryParse(preset, out _))
+            throw new ArenaError("请选择有效配装");
+        return day;
     }
 
-    private void CheckRealm(ArenaDay day, Guid id, ArenaGrowth? growth)
-    {
-        if (growth is not null && Active(day, id) is { } cup &&
-            MarketBailoutRules.MajorRealmNameOf(MarketBailoutRules.MajorRealmIndexOf(growth.RealmLevel)) != cup.Mirrors[id.ToString()].Fighter.Realm)
-            throw new ArenaError("已跨境界，本届保留原配装");
-    }
-
-    public async Task<ArenaMirror> PreviewAsync(Guid id, bool realm, string preset, CancellationToken ct)
+    public async Task RegisterAsync(Guid id, ArenaRegistrationDto entry, CancellationToken ct)
     {
         RequireReady();
-        var day = ArenaDay.Upcoming(clock.GetUtcNow(), realm);
-        signups.TryGetValue((id, realm), out var item);
-        var growth = item?.Entry.Date == day.Date ? item.Growth : null;
-        CheckRealm(day, id, growth);
-        return await battles.CaptureAsync(id, preset, ct, growth: growth);
+        await writes.WaitAsync(ct);
+        try
+        {
+            var day = Validate(entry.Realm, entry.Date, entry.PresetId);
+            if (clock.GetUtcNow().ToUnixTimeMilliseconds() >= day.Cutoff && !closed.ContainsKey(day.Date))
+                throw new ArenaError("正在分组，请稍后再试");
+            var old = signups.GetValueOrDefault((id, entry.Realm));
+            var skip = old?.Entry.Auto == entry.Auto ? old.SkipDate : null;
+            await SaveSignupAsync(new(id, entry, skip, old?.Uploads), ct);
+        }
+        finally { writes.Release(); }
     }
 
-    private async Task<ArenaSeason> SealAsync(ArenaSeason season, ArenaFixture[] scheduled, ArenaFixture[] due,
-        Dictionary<string,PlayerRuntimeSnapshot?> snapshots, CancellationToken ct)
+    public async Task SaveBackupAsync(Guid id, ArenaBackupDto entry, CancellationToken ct)
     {
-        var pending = due.Where(f => !f.Sealed).SelectMany(f => new[] { f.Pair.A, f.Pair.B }).ToArray();
-        var mirrors = new ConcurrentDictionary<string, ArenaMirror>(season.Mirrors);
-        var warnings = new ConcurrentDictionary<string, string>();
-        // 重启时可能直接补算尚未发布签表的场次。
-        foreach (var key in pending)
-            if (!snapshots.ContainsKey(key)) snapshots[key] = battles.Snapshot(Guid.Parse(key));
+        RequireReady();
+        Validate(entry.Realm, entry.Date, entry.PresetId);
+        var mirror = await battles.CaptureAsync(id, entry.PresetId, ct);
         await writes.WaitAsync(ct);
-        Dictionary<string, ArenaSignup> choices;
-        try { choices = pending.ToDictionary(key => key, key => signups[(Guid.Parse(key), season.Day.Realm)]); }
-        finally { writes.Release(); }
-        await Parallel.ForEachAsync(choices, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (entry, token) =>
+        try
         {
-            var (key, signup) = entry;
-            // 跨日恢复只用旧届最后的镜像，不得回写或读取下一届的配装和成长。
-            if (signup.Entry.Date != season.Day.Date || season.Day != ArenaDay.Upcoming(clock.GetUtcNow(), season.Day.Realm))
+            var day = Validate(entry.Realm, entry.Date, entry.PresetId);
+            var season = Active(day, id);
+            var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+            if (season is null || !season.CanChange(id.ToString(), now)) throw new ArenaError("当前没有可更新的比赛");
+            if (entry.Realm && mirror.Fighter.Realm != season.Group) throw new ArenaError("境界不符，已保留原备份");
+            var item = signups[(id, entry.Realm)];
+            // 按实际封场进度压缩版本。重启追赶时，下一轮的计划时间可能早于调度唤醒时间。
+            var uploads = new List<ArenaUpload>();
+            if (item.Uploads is { Length: > 0 } saved && season.AdvanceAt <= now)
             {
-                warnings[key] = "跨日补赛，已沿用上次有效配装";
-                return;
+                var sealedAt = season.Fixtures.Where(f => f.Sealed && f.Includes(id.ToString()))
+                    .Select(f => f.Pair.StartMs).DefaultIfEmpty(day.Cutoff).Max();
+                // 所有赛程按整分钟开场，同一分钟内只需最后一份。已封场前的版本在 Mirrors 中。
+                uploads.AddRange(saved.Where(u => u.SavedAtMs >= sealedAt && u.SavedAtMs / 60000 < now / 60000));
             }
-            try
-            {
-                CheckRealm(season.Day, signup.Owner, signup.Growth);
-                mirrors[key] = await battles.FreezeAtStartAsync(signup, snapshots[key], token);
-            }
-            catch (Exception ex) when (ex is ArenaError or DomainException)
-            {
-                warnings[key] = $"{ex.Message}，已沿用上次有效配装";
-            }
-        });
-        for (var i = 0; i < scheduled.Length; i++)
-        {
-            var f = scheduled[i];
-            if (!f.Sealed && f.Scores.Length == 0 && choices.ContainsKey(f.Pair.A) && choices.ContainsKey(f.Pair.B))
-                scheduled[i] = f with { Sealed = true, WarningA = warnings.GetValueOrDefault(f.Pair.A, ""), WarningB = warnings.GetValueOrDefault(f.Pair.B, "") };
+            uploads.Add(new(now, mirror));
+            await SaveSignupAsync(item with { Uploads = [.. uploads] }, ct);
         }
-        return season with { Mirrors = new(mirrors), Fixtures = scheduled };
+        finally { writes.Release(); }
+    }
+
+    private async Task<ArenaSeason> SealAsync(ArenaSeason season, ArenaFixture[] scheduled, CancellationToken ct)
+    {
+        await writes.WaitAsync(ct);
+        try
+        {
+            var mirrors = new Dictionary<string,ArenaMirror>(season.Mirrors);
+            var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+            for (var i = 0; i < scheduled.Length; i++)
+            {
+                var f = scheduled[i];
+                if (f.Sealed || f.Scores.Length > 0 || f.Pair.StartMs > now) continue;
+                foreach (var key in new[] { f.Pair.A, f.Pair.B })
+                {
+                    var item = signups[(Guid.Parse(key), season.Day.Realm)];
+                    if (item.Uploads?.LastOrDefault(u => u.SavedAtMs >= season.Day.Cutoff && u.SavedAtMs < f.Pair.StartMs) is { } upload)
+                        mirrors[key] = upload.Mirror;
+                }
+                scheduled[i] = f with { Sealed = true };
+            }
+            var result = season with { Mirrors = mirrors, Fixtures = scheduled };
+            await SaveSeasonAsync(result, ct);
+            return result;
+        }
+        finally { writes.Release(); }
+    }
+
+    public Task<ArenaMirror> PreviewAsync(Guid id, bool realm, string preset, CancellationToken ct)
+    {
+        RequireReady();
+        return battles.CaptureAsync(id, preset, ct);
     }
 
     public async Task<ArenaProfileViewDto> ProfileAsync(Guid id, bool? realm, string? presetId, string? cup, string? match, CancellationToken ct)
@@ -102,19 +110,14 @@ internal sealed partial class ArenaRuntime
                 season.Fixtures.FirstOrDefault(f => f.Pair.Key == match && f.Includes(key) && f.Pair.StartMs <= now.ToUnixTimeMilliseconds()) is not { } fixture)
                 throw new ArenaError("仅可查看本人已开赛场次");
             var json = await store.ProfileAsync($"{cup}:{match}", id, ct) ?? throw new ArenaError("本场暂无角色卡或已过期");
-            return new(Parse<ArenaProfileDto>(json), true, fixture.Warning(key));
+            return new(Parse<ArenaProfileDto>(json), fixture.Warning(key));
         }
-        if (!realm.HasValue || presetId is null || presetId.Length > 36) throw new ArenaError("请选择赛事与配装");
+        if (!realm.HasValue || presetId?.Length > 36) throw new ArenaError("请选择赛事与配装");
+        if (presetId is not null) return new((await PreviewAsync(id, realm.Value, presetId, ct)).Profile!, "");
         var day = ArenaDay.Upcoming(now, realm.Value);
-        var active = Active(day, id);
-        if (active?.Locked(key, now.ToUnixTimeMilliseconds()) is { } locked)
-        {
-            if (!locked.Sealed && locked.Scores.Length == 0) throw new ArenaError("开赛锁定中，请稍后查看");
-            return new(active.Mirrors[key].Profile ?? throw new ArenaError("本场暂无角色卡"), true, locked.Warning(key));
-        }
-        if (now.ToUnixTimeMilliseconds() >= day.Cutoff && active?.CanChange(key, now.ToUnixTimeMilliseconds()) != true)
-            throw new ArenaError("请在我的比赛中查看已开赛场次");
-        var preview = await PreviewAsync(id, realm.Value, presetId, ct);
-        return new(preview.Profile!, false, "");
+        var item = signups.GetValueOrDefault((id, realm.Value));
+        var upload = item?.Uploads?.LastOrDefault(u => u.SavedAtMs >= day.Cutoff);
+        var mirror = upload?.Mirror ?? Active(day, id)?.Mirrors[key];
+        return new(mirror?.Profile ?? throw new ArenaError("暂无参赛备份"), "");
     }
 }

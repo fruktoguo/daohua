@@ -11,17 +11,20 @@ export const liveStream = {
 const beijingClock = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 export const startTime = (ms: number) => beijingClock.format(ms)
 
-/** 境界赛只在比赛当天、天下大会只在本周开放。 */
-export function canEnter(entry: ArenaEntry, nowMs: number) {
-  const openHours = (entry.realm ? 0 : 6 * 24) + 18
-  return entry.cutoffMs - openHours * 3600000 <= nowMs && nowMs < entry.cutoffMs
+export type EntryAction = { kind: 'entry'; auto: boolean; presetId: string } | { kind: 'backup'; presetId: string }
+
+export function entryRequest({ realm, date }: ArenaEntry, { kind, ...settings }: EntryAction) {
+  return { path: '/api/v1/arena/' + kind, body: JSON.stringify({ realm, date, ...settings }) }
 }
 
-export function entryMode(entry: ArenaEntry, now: number) {
-  if (canEnter(entry, now)) return 'register'
-  if (now < entry.cutoffMs || !entry.enrolled) return 'closed'
-  if (entry.locked) return 'locked'
-  return entry.canChange ? 'change' : 'closed'
+export type ProfileSource = { realm: boolean; presetId?: string } | { cup: string; match: string }
+
+/** 不传预设时读取本届备份，空串则预览当前配装。 */
+export function profileQuery(source: ProfileSource) {
+  if ('cup' in source) return new URLSearchParams({ cup: source.cup, match: source.match }).toString()
+  const query = new URLSearchParams({ realm: String(source.realm) })
+  if (source.presetId !== undefined) query.set('presetId', source.presetId)
+  return query.toString()
 }
 
 /** 轮空和未开赛都不能进入观战，也不能通过上下场按钮跳入。 */

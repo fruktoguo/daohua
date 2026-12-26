@@ -33,8 +33,9 @@ public sealed record ArenaMatchDto(string Key, string Round, long StartMs, int B
 public sealed record ArenaCupDto(string Key, string Date, string Group, bool Realm, bool Finished, ArenaFighterDto[] Players,
     ArenaMatchDto[] Matches, Dictionary<string,int> Places);
 public sealed record ArenaEntryDto(bool Realm, string Date, long CutoffMs, int Count, bool Enrolled, bool Auto,
-    string PresetId, string Error, ArenaFighterDto? Preview, bool CanChange, bool Locked, bool GrowthLocked);
-public sealed record ArenaProfileViewDto(ArenaProfileDto Profile, bool Locked, string Warning);
+    string PresetId, string Error, ArenaFighterDto? Preview, bool CanChange, long SavedAtMs);
+public sealed record ArenaProfileViewDto(ArenaProfileDto Profile, string Warning);
 public sealed record ArenaHomeDto(long NowMs, ArenaEntryDto[] Entries, ArenaCupDto[] Cups, Dictionary<string,string[]> Titles);
-public sealed record ArenaRegistrationDto(bool Realm, string Date, bool Auto, bool Enrolled, string PresetId);
+public sealed record ArenaRegistrationDto(bool Realm, string Date, bool Auto, string PresetId);
+public sealed record ArenaBackupDto(bool Realm, string Date, string PresetId);
 public sealed record ArenaSimulationDto(Guid TargetId, string PresetId);

@@ -38,20 +38,34 @@ internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepositor
 
     public async Task<bool> AllowedAsync(Guid id, CancellationToken ct) => (await ReadAsync(id, ct)).Settings.PublicLoadoutVisible;
 
-    public async Task<ArenaGrowth> GrowthAsync(Guid id, CancellationToken ct) => ArenaGrowth.From(await ReadAsync(id, ct));
-
     public PlayerRuntimeSnapshot? Snapshot(Guid id) => runtime.TryGetLoaded(id);
 
-    // 开赛时不再切到后来上线的角色；只用当批在线快照或离线存档。
-    public async Task<ArenaMirror> FreezeAtStartAsync(ArenaSignup entry, PlayerRuntimeSnapshot? snapshot, CancellationToken ct)
+    public async Task<(ArenaMirror Mirror, string Notice)> EnrollAsync(Guid id, string preset, PlayerRuntimeSnapshot? snapshot, CancellationToken ct)
     {
-        var state = snapshot?.State ?? await ReadStoredAsync(entry.Owner, ct);
-        var assets = snapshot?.Assets ?? await balances.LoadBalancesAsync(entry.Owner, ct);
-        return Freeze(state, entry.Entry.PresetId, assets, catalog, entry.Growth);
+        var state = snapshot?.State ?? await ReadStoredAsync(id, ct);
+        var assets = snapshot?.Assets ?? await balances.LoadBalancesAsync(id, ct);
+        if (preset.Length > 0)
+        {
+            try { return (Freeze(state, preset, assets, catalog), ""); }
+            catch (Exception ex) when (ex is ArenaError or DomainException)
+            {
+                // 仅自动参赛回到同一时刻的当前配装；手动保存和模拟仍整份校验。
+                var fallback = FreezeCurrent(state, assets, catalog);
+                return (fallback.Mirror, "预设失效，已用当前配装参赛" + (fallback.Notice.Length == 0 ? "" : "；" + fallback.Notice));
+            }
+        }
+        return FreezeCurrent(state, assets, catalog);
     }
 
-    public async Task<ArenaMirror> CaptureAsync(Guid id, string preset, CancellationToken ct, bool requirePublic = false,
-        ArenaGrowth? growth = null)
+    private static (ArenaMirror Mirror, string Notice) FreezeCurrent(PlayerAggregateState state,
+        IReadOnlyList<AssetBalanceRecord> assets, GameDataCatalog data)
+    {
+        var skipped = new List<string>();
+        var mirror = Freeze(state, "", assets, data, skipped);
+        return (mirror, skipped.Count == 0 ? "" : "已跳过失效项：" + string.Join('、', skipped));
+    }
+
+    public async Task<ArenaMirror> CaptureAsync(Guid id, string preset, CancellationToken ct, bool requirePublic = false)
     {
         var loaded = runtime.TryGetLoaded(id);
         var state = loaded?.State ?? await ReadAsync(id, ct);
@@ -59,30 +73,42 @@ internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepositor
         // 离线读库期间上线时，以同一份在线快照替换配装和资产。
         if (loaded is null && runtime.TryGetLoaded(id) is { } online) (state, assets) = (online.State, online.Assets);
         if (requirePublic && !state.Settings.PublicLoadoutVisible) throw new ArenaError("对方已隐藏配装，无法模拟切磋");
-        return Freeze(state, preset, assets, catalog, growth);
+        return Freeze(state, preset, assets, catalog);
     }
 
     internal static ArenaMirror Freeze(PlayerAggregateState state, string preset, IReadOnlyList<AssetBalanceRecord> assets,
-        GameDataCatalog data, ArenaGrowth? growth = null)
+        GameDataCatalog data) => Freeze(state, preset, assets, data, null);
+
+    private static ArenaMirror Freeze(PlayerAggregateState state, string preset, IReadOnlyList<AssetBalanceRecord> assets,
+        GameDataCatalog data, List<string>? skipped)
     {
         var current = PlayerAggregate.Restore(state);
         PlayerLoadoutPresetConfig config;
         if (preset == "")
         {
             config = PlayerLoadoutPresets.Capture(current, data);
-            if (config.Equipment.Count != state.Loadout.Equipment.Count) throw new ArenaError("配装失效：装备不存在");
+            if (config.Equipment.Count != state.Loadout.Equipment.Count)
+            {
+                if (skipped is null) throw new ArenaError("配装失效：装备不存在");
+                skipped.Add("不可用装备");
+            }
         }
         else
         {
             if (!Guid.TryParse(preset, out var presetId)) throw new ArenaError("请选择有效配装");
             config = PlayerLoadoutPresets.Find(current.Loadout, presetId)!;
         }
-        var player = (growth ?? ArenaGrowth.From(state)).CreateMirror(state);
+        var player = ArenaGrowth.From(state).CreateMirror(state);
         config = config with { JindanPathId = config.JindanPathId ?? state.Progression.JindanActivePathId,
             AutoUseSlots = config.AutoUseSlots.Where(s => s.ActionType == AutoUseBar.Combat).ToArray() };
         var wallet = assets.ToDictionary(x => new AssetKey(new ItemId(x.AssetId), x.Variant), x => x.Quantity);
         var resolved = PlayerLoadoutPresets.Resolve(player, config, data, k => wallet.GetValueOrDefault(k));
-        if (resolved.Skipped.Count > 0) throw new ArenaError("配装失效：" + string.Join('、', PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data)));
+        if (resolved.Skipped.Count > 0)
+        {
+            var names = PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data);
+            if (skipped is null) throw new ArenaError("配装失效：" + string.Join('、', names));
+            skipped.AddRange(names);
+        }
         PlayerLoadoutPresets.Apply(player, resolved, data);
         var frozen = player.ExportState();
         var score = ValuationMath.ComputeDaohang(frozen.Progression.RealmLevel, frozen.Progression, frozen.Loadout, data).Total;
@@ -97,7 +123,7 @@ internal sealed class ArenaBattles(IPlayerRuntime runtime, IPlayerStateRepositor
             {
                 if (slot.AbilityId is not { } id) return slot;
                 var ability = new AbilityId(id);
-                if (!player.Loadout.LearnedAbilities.Contains(ability)) throw new ArenaError("元神功法未在报名时习得");
+                if (!player.Loadout.LearnedAbilities.Contains(ability)) throw new ArenaError("尚未习得元神功法");
                 return slot with { Level = AbilityExpCurve.LevelFor(player.Loadout.AbilityExperiences.GetValueOrDefault(ability)) };
             }).ToArray();
             yuanshen = PlayerAggregate.Restore(projection with

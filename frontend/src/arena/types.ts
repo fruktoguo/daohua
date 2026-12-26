@@ -17,9 +17,9 @@ export interface ArenaMatch { key:string; round:string; startMs:number; bestOf:n
 export interface ArenaCup { key:string; date:string; group:string; realm:boolean; finished:boolean; players:Fighter[]; matches:ArenaMatch[]; places:Record<string,number> }
 export interface ArenaEntry {
   realm:boolean; date:string; cutoffMs:number; count:number; enrolled:boolean; auto:boolean; presetId:string
-  canChange:boolean; locked:boolean; growthLocked:boolean; error:string; preview?:Fighter|null
+  canChange:boolean; savedAtMs:number; error:string; preview?:Fighter|null
 }
 export interface ArenaHome { nowMs:number; entries:ArenaEntry[]; cups:ArenaCup[]; titles:Record<string,string[]> }
-// GET /api/v1/arena 返回 ArenaHome；POST /api/v1/arena/entry {realm:boolean,presetId:string(当前配装传空串),auto:boolean,enrolled:boolean,date:string} 返回 ArenaHome
+// GET /api/v1/arena、POST /entry（自动参赛）和 /backup（本届备份）均返回 ArenaHome。
 // GET /api/v1/arena/watch?cup=...&match=... 返回 ArenaReplay；POST /api/v1/arena/simulate {targetId:string,presetId:string} 返回 ArenaReplay
 // GET /api/v1/arena/access?targetId=... 返回 {allowed:boolean,titles:string[]}。失败响应 {message:string}

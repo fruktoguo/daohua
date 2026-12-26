@@ -7,7 +7,6 @@ internal sealed record ArenaDay(string Date, long Midnight, bool Realm)
 {
     public static readonly TimeSpan Zone = TimeSpan.FromHours(8);
     public long Cutoff => Midnight + 18 * 3600_000L;
-    public long Open => Realm ? Midnight : Midnight - 6 * 86400_000L;
     public static ArenaDay Upcoming(DateTimeOffset now, bool realm)
     {
         var day = now.ToOffset(Zone).Date;
@@ -17,10 +16,14 @@ internal sealed record ArenaDay(string Date, long Midnight, bool Realm)
     }
 }
 
-internal sealed record ArenaSignup(Guid Owner, ArenaRegistrationDto Entry, ArenaGrowth? Growth = null)
+internal sealed record ArenaUpload(long SavedAtMs, ArenaMirror Mirror);
+internal sealed record ArenaSignup(Guid Owner, ArenaRegistrationDto Entry, string? SkipDate = null,
+    ArenaUpload[]? Uploads = null)
 {
-    public bool Enters(string date) => Entry.Date == date ? Entry.Enrolled : Entry.Auto && string.CompareOrdinal(Entry.Date, date) < 0;
+    public bool Enters(string date) => Entry.Auto && SkipDate != date;
 }
+
+internal sealed record ArenaClose(Dictionary<Guid,string> Errors, Dictionary<Guid,string> Notices, Guid[]? Pending = null);
 
 internal sealed record ArenaScore(long EndMs, string Winner);
 internal sealed record ArenaFixture(Domain.Arena.ArenaPair Pair, ArenaScore[] Scores, bool Sealed = false,
@@ -44,15 +47,14 @@ internal sealed record ArenaSeason(ArenaDay Day, string Group, long Seed, ArenaF
     long AdvanceAt)
 {
     public string Key => $"{Day.Date}:{Group}";
-    public ArenaFixture? Locked(string id, long now) => Fixtures.FirstOrDefault(f => f.Includes(id) && f.Pair.StartMs <= now && now < f.End);
     public bool CanChange(string id, long now)
     {
-        if (Finished || !Mirrors.ContainsKey(id) || Places.ContainsKey(id) || Locked(id, now) is not null) return false;
-        // 重启追赶时下一场可能已经到点但尚未生成签表，不能借此窗口改装。
+        if (Finished || !Mirrors.ContainsKey(id) || Places.ContainsKey(id)) return false;
+        if (!Fixtures.Any(f => f.Includes(id) && f.End <= now)) return true;
         var plan = Plan(now);
-        return !plan.Finished && !plan.Places.ContainsKey(id) && !plan.Matches.Any(p => p.StartMs <= now
-            && (p.A == id || p.B == id) && !Fixtures.Any(f => f.Pair.Key == p.Key));
+        return !plan.Finished && !plan.Places.ContainsKey(id);
     }
+
     public ArenaCupDto Public(long now) => new(Key, Day.Date, Group, Day.Realm, Finished, Players,
         Fixtures.Select(x => x.Public(now)).ToArray(), Places);
 
@@ -60,10 +62,10 @@ internal sealed record ArenaSeason(ArenaDay Day, string Group, long Seed, ArenaF
         Players.Select(p => new ArenaSeed(p.Id, p.Score)).ToArray(),
         Fixtures.Where(f => f.End <= now).ToDictionary(f => f.Pair.Key, f => new ArenaResult(f.Scores[^1].Winner)), Seed);
 
-    public static ArenaSeason Create(ArenaDay day, string group, IEnumerable<ArenaMirror> entries)
+    public static ArenaSeason Create(ArenaDay day, string group, IEnumerable<ArenaMirror> entries, long? drawSeed = null)
     {
         var roster = entries.ToDictionary(x => x.Fighter.Id);
-        var seed = Random.Shared.NextInt64();
+        var seed = drawSeed ?? Random.Shared.NextInt64();
         var draw = roster.Values.Select(x => x.Fighter).OrderBy(x => x.Id, StringComparer.Ordinal).ToArray();
         new Random(seed.GetHashCode()).Shuffle(draw);
         return new(day, group, seed, draw.OrderByDescending(x => x.Score).ToArray(), roster, [], [], false, day.Cutoff);
