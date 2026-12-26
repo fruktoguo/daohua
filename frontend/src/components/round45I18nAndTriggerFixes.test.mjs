@@ -51,6 +51,8 @@ await build({
         localizeLoadoutPresetSkippedEntry,
         resolveCommandResultNotice,
       } from '../network/gameClient.ts'
+      export { SimulatorProfileEditor } from './simulator/SimulatorProfileEditor.tsx'
+      export { createDefaultProfile } from '../game/simulator/engine/attributeResolver.ts'
       export { formatSimulatorWorkerError } from './simulator/CombatSimulatorModal.tsx'
       export { CombatAttributePanel } from './CombatAttributePanel.tsx'
       export { CombatTriggerEditor } from './CombatTriggerEditor.tsx'
@@ -217,6 +219,23 @@ test('配表真源对齐：5 门天劫雷技、金丹天劫行动及 15 道途�
   } finally {
     await useI18nStore.getState().setLocale('zh-CN')
   }
+})
+
+test('模拟器境界数值按成员境界开放道途与顺位，不提供正式角色保存入口', () => {
+  function render(realmLevel) {
+    const member = { ...mod.createDefaultProfile({ fingerprint: 'test' }), realmLevel }
+    return renderToStaticMarkup(React.createElement(mod.SimulatorProfileEditor, {
+      member, allMembers: [member], index: 0, subTab: 'realm',
+    }))
+  }
+  const half = render(42)
+  assert.match(half, /根基点数/)
+  assert.match(half, /灵根属性/)
+  assert.match(half, /金丹道途/)
+  assert.doesNotMatch(half, /属性顺位/)
+  const full = render(43)
+  assert.match(full, /属性顺位/)
+  assert.ok(!full.includes(getT()('insight.statOrder.save')))
 })
 
 test('CombatAttributePanel 基础属性只展示最终数值，不显示独立乘区明细', async () => {

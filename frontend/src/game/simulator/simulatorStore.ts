@@ -17,6 +17,7 @@ export type SimulatorMobileConfigPane = 'party' | 'run'
 /** 成员配置二级页签（基础与特质 / 详细属性 / 装备 / 功法 / 消耗品） */
 export type SimulatorProfileSubTab =
   | 'profile'
+  | 'realm'
   | 'attributes'
   | 'equipment'
   | 'abilities'

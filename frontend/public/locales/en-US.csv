@@ -2447,6 +2447,7 @@ combat.simulator.importTeammateOffline,连接不可用，稍后重试,"Connectio
 combat.simulator.initializingKernel,正在准备推演内核…,Initializing simulation kernel…
 combat.simulator.internalSlot,内功,Internal Art
 combat.simulator.inventory,库存,Stock
+combat.simulator.jindanGrade,金丹品级,Jindan Grade
 combat.simulator.linggen.earth,土,Earth
 combat.simulator.linggen.fire,火,Fire
 combat.simulator.linggen.metal,金,Metal
@@ -2599,6 +2600,7 @@ combat.simulator.statHpRegen,气血回复,HP Regen
 combat.simulator.statMagicRes,法抗,Magic RES
 combat.simulator.statMp,灵力,MP
 combat.simulator.statMpRegen,灵力回复,MP Regen
+combat.simulator.statOrder,属性顺位,Stat Order
 combat.simulator.statParry,化解,Parry
 combat.simulator.statPhysAtk,物攻,Physical ATK
 combat.simulator.statSpellAtk,法攻,Spell ATK
@@ -2607,6 +2609,7 @@ combat.simulator.subTabAttributes,详细属性,Detailed Stats
 combat.simulator.subTabConsumables,消耗品,Consumables
 combat.simulator.subTabEquipment,装备,Equipment
 combat.simulator.subTabProfile,基础与特质,Basics & Traits
+combat.simulator.subTabRealm,境界数值,Realm Stats
 combat.simulator.suggestionsTitle,建议,Suggestions
 combat.simulator.tabConfig,配置,Config
 combat.simulator.tabResults,结果,Results

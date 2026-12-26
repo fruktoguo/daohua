@@ -1,3 +1,7 @@
+import { EquipmentStatOrderEditor } from '../EquipmentStatOrderEditor'
+import { DropdownSelect } from '../DropdownSelect'
+import { DEFAULT_EQUIPMENT_STAT_ORDER } from '../../game/equipmentStatOrder'
+import { calculateGenjiCap } from '../../game/genjiCalculations'
 import { FabaoEditor } from '../FabaoPanel'
 import { fabaoConfig } from '../../game/loadoutPresets'
 import { memo, useCallback, useMemo, useState } from 'react'
@@ -53,7 +57,6 @@ interface Props {
   onChange: (next: SimulatorProfileDto) => void
 }
 
-type SubTabKey = 'profile' | 'attributes' | 'equipment' | 'abilities' | 'consumables'
 type TriggerTarget = { kind: 'ability' | 'consumable'; key: string } | null
 type PickerTarget =
   | { kind: 'equipment'; match: readonly EquipmentSlot[]; replaceSlot?: EquipmentSlot; currentItemId?: string | null }
@@ -113,9 +116,9 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const abilities = useGameStore(state => state.abilities)
   const triggerBuffs = useGameStore(state => state.triggerBuffs)
 
-  const [internalSubTab, setInternalSubTab] = useState<SubTabKey>('profile')
+  const [internalSubTab, setInternalSubTab] = useState<SimulatorProfileSubTab>('profile')
   const subTab = controlledSubTab ?? internalSubTab
-  const setSubTab = useCallback((next: SubTabKey) => {
+  const setSubTab = useCallback((next: SimulatorProfileSubTab) => {
     setInternalSubTab(next)
     onSubTabChange?.(next)
   }, [onSubTabChange])
@@ -137,6 +140,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
           : resolveLocalizedEntityName(t, 'ability', id, abilities.find(a => a.abilityId === id)?.name))
       : t('combat.simulator.emptySlot'), [abilities, items, t])
 
+  const genjiCap = calculateGenjiCap(member.realmLevel)
   const activePath = member.jindanActivePathId
   const patch = useCallback((partial: Partial<SimulatorProfileDto>) => onChange({ ...member, ...partial }), [member, onChange])
 
@@ -436,11 +440,11 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const enabledConsumablesCount = consumableSlots.filter(s => s.enabled && s.itemId !== null).length
 
   const realmOptions = useMemo(() => {
-    const list: { level: number; label: string }[] = []
+    const list: { id: string; label: string }[] = []
     for (let lv = 1; lv <= MAX_REALM_LEVEL; lv += 1) {
       const info = calculateRealmInfo(0, lv)
       const label = lv <= 18 ? `${info.stageName}·${info.minorName}` : info.minorName
-      list.push({ level: lv, label: `Lv.${lv} ${label}` })
+      list.push({ id: String(lv), label: `Lv.${lv} ${label}` })
     }
     return list
   }, [t])
@@ -452,11 +456,14 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
 
   return (
     <div className="wasm-sim-editor">
-      {/* 子 Tab 导航：基础与特质 / 详细属性 / 装备 / 功法 / 消耗品 */}
       <div className="sim-sub-tabs">
         <button type="button" className={`sim-sub-tab-btn ${subTab === 'profile' ? 'is-active' : ''}`}
           onClick={() => setSubTab('profile')}>
           {t('combat.simulator.subTabProfile')}
+        </button>
+        <button type="button" className={`sim-sub-tab-btn ${subTab === 'realm' ? 'is-active' : ''}`}
+          onClick={() => setSubTab('realm')}>
+          {t('combat.simulator.subTabRealm')}
         </button>
         <button type="button" className={`sim-sub-tab-btn ${subTab === 'attributes' ? 'is-active' : ''}`}
           onClick={() => setSubTab('attributes')}>
@@ -476,7 +483,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
         </button>
       </div>
 
-      {/* 1. 基础信息、境界下拉与战斗经验、六维点数、已装配特质 */}
+      {/* 1. 基础信息与战斗经验、六维点数、已装配特质 */}
       {subTab === 'profile' && (
         <div className="sim-stats-grid-container">
           <div className="sim-stats-category-block">
@@ -486,24 +493,6 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                 <span className="sim-stat-name">{t('combat.simulator.fieldName')}</span>
                 <input className="sim-input" disabled={disabled} value={member.displayName}
                   onChange={e => patch({ displayName: e.target.value })} />
-              </label>
-              <label className="sim-stat-field">
-                <span className="sim-stat-name">
-                  <StatGlyph glyph="realm" /> {t('combat.simulator.realmLevel')}
-                </span>
-                <select
-                  className="sim-select"
-                  disabled={disabled}
-                  value={Math.min(MAX_REALM_LEVEL, Math.max(1, Math.round(member.realmLevel)))}
-                  onChange={e => {
-                    const realmLevel = integerOr(e.target.value, member.realmLevel)
-                    patch({ realmLevel, ...(realmLevel < 43 && { fabao: { ...fabaoConfig(member.fabao), fabaoItemId: '', fabaoEnhancementLevel: 0 } }) })
-                  }}
-                >
-                  {realmOptions.map(opt => (
-                    <option key={opt.level} value={opt.level}>{opt.label}</option>
-                  ))}
-                </select>
               </label>
               <label className="sim-stat-field">
                 <span className="sim-stat-name">
@@ -536,55 +525,10 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
               )}
             </div>
 
-            <details className="wasm-sim-advanced">
-              <summary>{t('combat.simulator.advancedState')}</summary>
-              <div className="wasm-sim-advanced-body">
-                <div className="sim-stats-grid">
-                  <label className="sim-stat-field">
-                    <span className="sim-stat-name">{t('combat.simulator.genjiPoints')}</span>
-                    <input
-                      type="number"
-                      step={1}
-                      min={0}
-                      max={999}
-                      className="sim-input"
-                      disabled={disabled}
-                      value={member.genjiPoints ?? 0}
-                      onChange={e => patch({ genjiPoints: Math.max(0, Math.floor(num(e.target.value, member.genjiPoints ?? 0))) })}
-                    />
-                  </label>
-                  <label className="sim-stat-field">
-                    <span className="sim-stat-name">{t('combat.simulator.linggenTitle')}</span>
-                    <label className="sim-consumable-toggle">
-                      <input type="checkbox" disabled={disabled} checked={member.confirmedLinggen !== null}
-                        onChange={e => patch({
-                          confirmedLinggen: e.target.checked ? { ...DEFAULT_LINGGEN } : null,
-                          heavenGateEntered: e.target.checked,
-                        })} />
-                      <span>{t('combat.simulator.linggenEnable')}</span>
-                    </label>
-                  </label>
-                </div>
-                {member.confirmedLinggen && (
-                  <div className="sim-stats-grid">
-                    {LINGGEN_KEYS.map(elem => (
-                      <label key={elem} className="sim-stat-field">
-                        <span className="sim-stat-name">
-                          <StatGlyph glyph={`element-${elem}`} /> {t(`combat.simulator.linggen.${elem}`)}
-                        </span>
-                        <input type="number" step="any" min={0} className="sim-input" disabled={disabled}
-                          value={member.confirmedLinggen![elem]}
-                          onChange={e => patch({
-                            confirmedLinggen: {
-                              ...member.confirmedLinggen!,
-                              [elem]: Math.max(0, num(e.target.value, member.confirmedLinggen![elem])),
-                            },
-                          })} />
-                      </label>
-                    ))}
-                  </div>
-                )}
-                {hasCarryState && (
+            {hasCarryState && (
+              <details className="wasm-sim-advanced">
+                <summary>{t('combat.simulator.advancedState')}</summary>
+                <div className="wasm-sim-advanced-body">
                   <div className="wasm-sim-state">
                     {(member.buffs ?? []).map((b, i) => (
                       <span key={`b${i}`} className="wasm-sim-tag">
@@ -610,9 +554,9 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                       </span>
                     )}
                   </div>
-                )}
-              </div>
-            </details>
+                </div>
+              </details>
+            )}
           </div>
 
           <div className="sim-stats-category-block">
@@ -688,6 +632,93 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
         </div>
       )}
 
+      {subTab === 'realm' && (
+        <div className="sim-stats-grid-container">
+          <div className="sim-stats-category-block">
+            <div className="sim-stats-grid">
+              <div className="sim-stat-field">
+                <span className="sim-stat-name"><StatGlyph glyph="realm" /> {t('combat.simulator.realmLevel')}</span>
+                <DropdownSelect label={t('combat.simulator.realmLevel')} disabled={disabled} value={String(member.realmLevel)}
+                  options={realmOptions} onSelect={id => {
+                    const realmLevel = Number(id)
+                    patch({
+                      realmLevel,
+                      genjiPoints: Math.min(member.genjiPoints ?? 0, calculateGenjiCap(realmLevel)),
+                      ...(realmLevel < JINDAN_REALM_LEVEL && { jindanActivePathId: null }),
+                      ...(realmLevel <= JINDAN_REALM_LEVEL && {
+                        fabao: { ...fabaoConfig(member.fabao), fabaoItemId: '', fabaoEnhancementLevel: 0 },
+                      }),
+                    })
+                  }} />
+              </div>
+              <label className="sim-stat-field">
+                <span className="sim-stat-name">{t('combat.simulator.genjiPoints')} / {genjiCap}</span>
+                <input type="number" className="sim-input" min={0} max={genjiCap} step={1} disabled={disabled || !genjiCap}
+                  value={member.genjiPoints ?? 0} onChange={e => patch({
+                    genjiPoints: Math.min(genjiCap, Math.max(0, Math.floor(num(e.target.value, member.genjiPoints ?? 0)))),
+                  })} />
+              </label>
+              {member.realmLevel >= JINDAN_REALM_LEVEL && (
+                <div className="sim-stat-field">
+                  <span className="sim-stat-name">{t('app.loadout.jindanPathLabel')}</span>
+                  <DropdownSelect label={t('app.loadout.jindanPathLabel')} disabled={disabled} value={activePath ?? ''}
+                    options={[{ id: '', label: t('app.loadout.emptySlot') }, ...JINDAN_PATH_METAS.map(({ id }) => ({ id, label: getJindanPathName(id) }))]}
+                    onSelect={id => patch({
+                      jindanActivePathId: id || null,
+                      jindanPathGrades: id ? { ...member.jindanPathGrades, [id]: member.jindanPathGrades?.[id] || 1 } : member.jindanPathGrades,
+                    })} />
+                </div>
+              )}
+              {activePath && member.realmLevel >= JINDAN_REALM_LEVEL && (
+                <div className="sim-stat-field">
+                  <span className="sim-stat-name">{t('combat.simulator.jindanGrade')}</span>
+                  <DropdownSelect label={t('combat.simulator.jindanGrade')} disabled={disabled} value={String(member.jindanPathGrades?.[activePath])}
+                    options={Array.from({ length: JINDAN_MAX_GRADE }, (_, i) => ({ id: String(i + 1), label: formatJindanTitle(activePath, i + 1) }))}
+                    onSelect={id => patch({ jindanPathGrades: { ...member.jindanPathGrades, [activePath]: Number(id) } })} />
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="sim-stats-category-block">
+            <h5 className="sim-stats-category-title">{t('combat.simulator.linggenTitle')}</h5>
+            <label className="sim-consumable-toggle">
+              <input type="checkbox" disabled={disabled} checked={member.confirmedLinggen !== null}
+                onChange={e => patch({
+                  confirmedLinggen: e.target.checked ? { ...DEFAULT_LINGGEN } : null,
+                  heavenGateEntered: e.target.checked,
+                })} />
+              <span>{t('combat.simulator.linggenEnable')}</span>
+            </label>
+            {member.confirmedLinggen && (
+              <div className="sim-stats-grid">
+                {LINGGEN_KEYS.map(elem => (
+                  <label key={elem} className="sim-stat-field">
+                    <span className="sim-stat-name">
+                      <StatGlyph glyph={`element-${elem}`} /> {t(`combat.simulator.linggen.${elem}`)}
+                    </span>
+                    <input type="number" step="any" min={0} className="sim-input" disabled={disabled}
+                      value={member.confirmedLinggen![elem]}
+                      onChange={e => patch({
+                        confirmedLinggen: {
+                          ...member.confirmedLinggen!,
+                          [elem]: Math.max(0, num(e.target.value, member.confirmedLinggen![elem])),
+                        },
+                      })} />
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+          {member.realmLevel > JINDAN_REALM_LEVEL && (
+            <div className="sim-stats-category-block">
+              <h5 className="sim-stats-category-title">{t('combat.simulator.statOrder')}</h5>
+              <EquipmentStatOrderEditor order={member.equipmentStatOrder ?? [...DEFAULT_EQUIPMENT_STAT_ORDER]}
+                worn={equipment} disabled={disabled} onChange={equipmentStatOrder => patch({ equipmentStatOrder })} />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 1.5. 详细属性（独立页签复用 CombatAttributePanel） */}
       {subTab === 'attributes' && (
         <div className="sim-attributes-panel">
@@ -706,23 +737,6 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
       {/* 2. 穿戴装备（复用角色六部位舞台 + 下方强化微调/多饰品条，无背包与境界限制） */}
       {subTab === 'equipment' && (
         <div className="sim-equipment-editor-panel">
-          {member.realmLevel >= JINDAN_REALM_LEVEL && (
-            <div className="fabao-line">
-              <select className="sim-select" disabled={disabled} aria-label={t('app.loadout.jindanPathLabel')} value={activePath ?? ''}
-                onChange={e => {
-                  const id = e.target.value
-                  patch({ jindanActivePathId: id || null, jindanPathGrades: id
-                    ? { ...member.jindanPathGrades, [id]: member.jindanPathGrades?.[id] || 1 } : member.jindanPathGrades })
-                }}>
-                <option value="">{t('app.loadout.emptySlot')}</option>
-                {JINDAN_PATH_METAS.map(({ id }) => <option key={id} value={id}>{getJindanPathName(id)}</option>)}
-              </select>
-              {activePath && <select className="sim-select" disabled={disabled} aria-label={t('insight.fabao.jindan')}
-                value={member.jindanPathGrades?.[activePath]} onChange={e => patch({ jindanPathGrades: { ...member.jindanPathGrades, [activePath]: Number(e.target.value) } })}>
-                {Array.from({ length: JINDAN_MAX_GRADE }, (_, i) => <option key={i} value={i + 1}>{formatJindanTitle(activePath, i + 1)}</option>)}
-              </select>}
-            </div>
-          )}
           {member.realmLevel >= 43 && (
             <FabaoEditor simulation disabled={disabled} config={fabaoConfig(member.fabao)} onChange={fabao => patch({ fabao })} />
           )}
