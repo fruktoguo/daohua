@@ -235,7 +235,7 @@ export const PillBonusLabel = memo(function PillBonusLabel({
   const content = (
     <div className={`compound-bonus-label pill-tone--${tone} ${className}`} style={style}>
       {icon && <span className="compound-icon">{icon}</span>}
-      <span className="capsule-label">{label}</span>
+      {label && <span className="capsule-label">{label}</span>}
       <span className="underlined-value">{renderPillValue(value, label, Boolean(tooltip) || isNumeric, suffix, showDecimals)}</span>
     </div>
   )

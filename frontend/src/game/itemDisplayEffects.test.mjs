@@ -529,7 +529,11 @@ test('describeItemEffects: 瞬间回复丹药展示自动回血倍率与治疗�
 test('装备详情仅展示专属原点数与一条通用，六件金丹装备被动均可见', () => {
   const items = extractEquipmentBonusItems({ rankedFlatStats: [5, 0, 0], rankedBaseStatRatios: [0, 0.09],
     universalFlatStat: 1, universalBaseStatRatio: 0.005 })
-  assert.deepEqual(items.map(i => [i.label, i.value]), [['第1顺位', '+5'], ['第2顺位', '+9%'], ['通用（其余每项）', '+1、+0.5%']])
+  assert.deepEqual(items.map(i => [i.icon.props.rank, i.label, i.value]), [[0, '', '+5'], [1, '', '9%'], ['universal', '', '<1%+1']])
+  const enhanced = extractEquipmentBonusItems({ rankedFlatStats: [76], rankedBaseStatRatios: [0.48] }, 1)
+  assert.equal(enhanced[0].value, '50%+80')
+  const ranks = extractEquipmentBonusItems({ rankedFlatStats: Array(12).fill(1) })
+  assert.equal(new Set(ranks.map(i => i.tone)).size, 12)
   assert.deepEqual([39, 40, 41, 42, 43, 44].map(n => resolveEquipmentPassiveAsideCards(`equipment.jindan-${n}`)[0].title),
     ['镇海', '同心', '窃影', '符引诸阵', '归潮', '明灭'])
 })

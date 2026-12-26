@@ -1663,6 +1663,14 @@
   color: var(--gold);
 }
 
+/* 浅色主题的金与铜、翠与玉原本同色，顺位仙纹需分别可辨。 */
+:root[data-theme="light"] .pill-tone--bronze:has(.equipment-rank) :is(.compound-icon, .underlined-value) {
+  color: #8b385d;
+}
+:root[data-theme="light"] .pill-tone--jade:has(.equipment-rank) :is(.compound-icon, .underlined-value) {
+  color: #55681a;
+}
+
 :root[data-theme="light"] .pill-tone--amber .compound-icon {
   color: var(--amber);
 }

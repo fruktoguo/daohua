@@ -34,8 +34,9 @@ export function rankedStatAt(item: RankedStats, index: number) {
 }
 
 export function formatRankedBonus(flat: number, ratio: number) {
-  const signed = (n: number) => `${n > 0 ? '+' : ''}${+n.toFixed(2)}`
-  return [flat && signed(flat), ratio && `${signed(ratio * 100)}%`].filter(Boolean).join('、')
+  const integer = (n: number) => Math.abs(n) < 1 ? '<1' : String(Math.round(Math.abs(n)))
+  const percent = ratio ? `${ratio < 0 ? '-' : ''}${integer(ratio * 100)}%` : ''
+  return flat ? `${percent}${flat < 0 ? '-' : '+'}${integer(flat)}` : percent
 }
 
 /** 坊市按专属方向筛选，不因通用全覆盖误判为术攻。 */

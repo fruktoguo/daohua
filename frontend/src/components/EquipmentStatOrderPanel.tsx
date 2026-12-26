@@ -6,22 +6,22 @@ import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
 import { editStatOrder, previewStatOrder } from './equipmentStatOrderDraft'
 import { PartyLoadoutLock } from './PartyLoadoutLock'
-import { StatGlyph } from './StatGlyph'
+import { EquipmentRank, rankTone } from './EquipmentRank'
 import '../styles/equipment-stat-order.css'
 
-const stats: Record<string, [string, string]> = {
-  physicalAttack: ['phys-atk', 'insight.base.physAtk'],
-  spellAttack: ['spell-atk', 'insight.base.spellAtk'],
-  physicalArmor: ['armor', 'insight.base.armor'],
-  spellResistance: ['magic-res', 'insight.base.magicRes'],
-  maxHitpoints: ['hp', 'insight.base.maxHp'],
-  maxManapoints: ['mp', 'insight.base.maxMp'],
-  accuracy: ['accuracy', 'insight.base.accuracy'],
-  evasion: ['evasion', 'insight.base.evasion'],
-  criticalChance: ['crit', 'insight.base.crit'],
-  criticalAvoidance: ['crit-avoid', 'insight.base.critAvoid'],
-  break: ['parry-break', 'insight.base.parryBreak'],
-  parry: ['parry-resolve', 'insight.base.parryResolve'],
+const stats: Record<string, string> = {
+  physicalAttack: 'insight.base.physAtk',
+  spellAttack: 'insight.base.spellAtk',
+  physicalArmor: 'insight.base.armor',
+  spellResistance: 'insight.base.magicRes',
+  maxHitpoints: 'insight.base.maxHp',
+  maxManapoints: 'insight.base.maxMp',
+  accuracy: 'insight.base.accuracy',
+  evasion: 'insight.base.evasion',
+  criticalChance: 'insight.base.crit',
+  criticalAvoidance: 'insight.base.critAvoid',
+  break: 'insight.base.parryBreak',
+  parry: 'insight.base.parryResolve',
 }
 
 /** 仅切换角色或权威顺位变更时重建草稿，换装和经验推送不打断编辑。 */
@@ -59,10 +59,10 @@ function OrderEditor({ saved, locked }: { saved: string[]; locked: boolean }) {
       </div>
       <div className="equipment-stat-grid">
         {order.map((key, index) => {
-          const [glyph, label] = stats[key]
+          const label = stats[key]
           return (
             <button key={index} type="button" disabled={disabled} draggable={!disabled}
-              className={`insight-sub-tab-btn${selected === index ? ' active' : ''}`}
+              className={`insight-sub-tab-btn pill-tone--${rankTone(index)}${selected === index ? ' active' : ''}`}
               aria-pressed={selected === index}
               onClick={() => edit({ target: index })}
               onDragStart={event => {
@@ -79,10 +79,9 @@ function OrderEditor({ saved, locked }: { saved: string[]; locked: boolean }) {
                 if (!disabled && dragging.current !== null) edit({ source: dragging.current, target: index })
                 dragging.current = null
               }}>
-              <b>{String(index + 1).padStart(2, '0')}</b>
-              <StatGlyph glyph={glyph} />
-              {t(label)}
-              {hasPreview && <small>{formatRankedBonus(preview[index].flat, preview[index].ratio) || '—'}</small>}
+              <span className="compound-icon"><EquipmentRank rank={index} /></span>
+              <span className="underlined-value">{t(label)}</span>
+              {hasPreview && <small className="underlined-value">{formatRankedBonus(preview[index].flat, preview[index].ratio) || '—'}</small>}
             </button>
           )
         })}
@@ -92,12 +91,17 @@ function OrderEditor({ saved, locked }: { saved: string[]; locked: boolean }) {
           <summary>{t('insight.statOrder.preview')}</summary>
           {preview.map((row, index) => row.sources.length > 0 && (
             <details key={index}>
-              <summary>{t('market.stat.ranked', { n: index + 1 })} · {t(stats[order[index]][1])} {formatRankedBonus(row.flat, row.ratio)}</summary>
+              <summary className={`pill-tone--${rankTone(index)}`}>
+                <span className="compound-icon"><EquipmentRank rank={index} /></span>
+                <span className="underlined-value">{t(stats[order[index]])} {formatRankedBonus(row.flat, row.ratio)}</span>
+              </summary>
               {row.sources.map(source => (
                 <div key={source.itemId}>
                   <ItemReference itemId={source.itemId} enhancementLevel={source.enhancementLevel} disableActionMenu />
-                  <span>{source.universal ? t('market.stat.universal') : t('market.stat.ranked', { n: index + 1 })}</span>
-                  <strong>{formatRankedBonus(source.flat, source.ratio)}</strong>
+                  <strong className={`pill-tone--${rankTone(source.universal ? 'universal' : index)}`}>
+                    <span className="compound-icon"><EquipmentRank rank={source.universal ? 'universal' : index} /></span>
+                    <span className="underlined-value">{formatRankedBonus(source.flat, source.ratio)}</span>
+                  </strong>
                 </div>
               ))}
             </details>

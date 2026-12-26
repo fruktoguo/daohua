@@ -10,6 +10,7 @@ import {
 } from '../game/equipmentRequirement'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { rankedStatAt, formatRankedBonus } from '../game/equipmentStatOrder'
+import { EquipmentRank, rankTone } from './EquipmentRank'
 import { useGameStore } from '../game/gameStore'
 import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEnhancedAssetDisplayLabel, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
@@ -2792,11 +2793,11 @@ export function extractEquipmentBonusItems(
   const count = Math.max(rankedFlatStats?.length ?? 0, rankedBaseStatRatios?.length ?? 0)
   for (let i = 0; i < count; i++) {
     const { flat, ratio, universal } = rankedStatAt(equipment, i)
-    if (!universal) items.push({ label: t('market.stat.ranked', { n: i + 1 }), tone: 'gold',
+    if (!universal) items.push({ label: '', icon: <EquipmentRank rank={i} />, tone: rankTone(i),
       value: formatRankedBonus(flat * enhanceScale, ratio * enhanceScale) })
   }
   if (universalFlatStat || universalBaseStatRatio) {
-    items.push({ label: t('market.stat.universal'), tone: 'cyan',
+    items.push({ label: '', icon: <EquipmentRank rank="universal" />, tone: rankTone('universal'),
       value: formatRankedBonus(universalFlatStat * enhanceScale, universalBaseStatRatio * enhanceScale) })
   }
   if (baseStatRatios) {
