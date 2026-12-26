@@ -18,6 +18,34 @@ public sealed class LoadoutPresetTests
     private static readonly ActionId B = new("test.preset-b");
 
     [Fact]
+    public void QiwuPairSurvivesReloadAndFallsBackOnlyWithinEachKind()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "御空", At, data.Fingerprint);
+        player.Progression.RealmLevel = 19;
+        var leaf = new PlayerLoadoutPresetEquipment("qiwu", "equipment.qiwu-chengfengzhuye", 2);
+        var pestle = new PlayerLoadoutPresetEquipment("qiwu", "equipment.qiwu-wenyuyaochu", 1);
+        var config = PlayerLoadoutPresets.Capture(player, data) with { Equipment = [pestle, leaf] };
+        player.Loadout.Presets.Add(new(Guid.NewGuid(), "同行", PlayerLoadoutPresets.ValidateForSave(player, config, data, _ => 1)));
+        PlayerLoadoutPresets.Apply(player, PlayerLoadoutPresets.Resolve(player, config, data, _ => 1), data);
+        player = PlayerAggregate.Restore(RoundTrip(player.ExportState()));
+        Assert.Equal(config.Equipment, Assert.Single(player.Loadout.Presets).Config.Equipment);
+        Assert.Equal(config.Equipment, PlayerLoadoutPresets.Capture(player, data).Equipment);
+        Assert.Equal(1.4 + Math.Pow(1.05, 2), Domain.World.WorldTravelRules.SpeedMultiplier(player, data), 12);
+        Assert.Equal(6 * 1.05, PlayerAttributeResolver.Resolve(player, data).ConsumableEffectPoints);
+
+        var shuttle = new PlayerLoadoutPresetEquipment("qiwu", "equipment.qiwu-chiyufeisuo", 0);
+        var clock = new PlayerLoadoutPresetEquipment("qiwu", "equipment.qiwu-dishuitonglou", 0);
+        var next = config with { Equipment = [shuttle, clock] };
+        foreach (var missing in new[] { shuttle, clock })
+        {
+            var resolved = PlayerLoadoutPresets.Resolve(player, next, data, key => key.ItemId.Value == missing.ItemId ? 0 : 1);
+            Assert.Equal(missing.ItemId, Assert.Single(resolved.Skipped));
+            Assert.Equal(missing == shuttle ? new[] { leaf, clock } : new[] { shuttle, pestle }, resolved.Config.Equipment);
+        }
+    }
+
+    [Fact]
     public void LostWeaponOnlyKeepsItsSlotAndWeaponConflictDoesNotAffectArmor()
     {
         var (player, catalog, wallet) = Create();

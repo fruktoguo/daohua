@@ -433,8 +433,8 @@ public static class PlayerAttributeResolver
         foreach (var id in equipment)
         {
             // 奇物已由共享规则按槽位与境界解析，不能再次累加寻怪点数。
-            if (id.Value.StartsWith(QiwuRules.ItemPrefix, StringComparison.Ordinal)
-                || !catalog.RawEquipments.TryGetValue(id.Value, out var item))
+            if (!catalog.RawEquipments.TryGetValue(id.Value, out var item)
+                || item.TryGetProperty("slot", out var equipmentSlot) && equipmentSlot.ValueEquals(QiwuRules.Slot))
                 continue;
             var enhancement = loadout.Equipment.FirstOrDefault(slot => slot.ItemId == id.Value)?.EnhancementLevel ?? 0;
             // 强化总倍率 = 1.05^等级（总纲 §4.2 指数成长，+20 ≈ 2.653×）

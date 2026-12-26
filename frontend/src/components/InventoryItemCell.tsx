@@ -1,3 +1,4 @@
+import { equipmentPosition } from '../game/qiwu'
 import { isFabao } from '../game/fabaoAssets'
 import { fabaoConfig } from '../game/loadoutPresets'
 import { memo, useId, useState } from 'react'
@@ -344,7 +345,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
     }
     const nextEquipment = (combat.equipment ?? []).filter(entry => {
       const equippedDef = findEquipmentInCatalog(equipment, entry.itemId)
-      return !equippedDef || !equipmentSlotConflicts(equippedDef.slot, equipmentDef.slot)
+      return !equippedDef || !equipmentSlotConflicts(equipmentPosition(equippedDef), equipmentPosition(equipmentDef))
     })
     nextEquipment.push({ itemId: item.itemId, enhancementLevel })
     // 经统一入口发送：功法槽位会顺带完成类别互斥与等级归一化。

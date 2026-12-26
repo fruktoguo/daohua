@@ -1,4 +1,5 @@
 import { isEquipmentStatOrder } from '../../equipmentStatOrder.ts';
+import { equipmentPosition } from '../../qiwu.ts';
 import type { GameDataCatalog } from './catalog.ts';
 import {
   CASTING_ABILITY_CONDITION,
@@ -672,10 +673,10 @@ export function validateMember(
         `预演档案第 ${memberIndex + 1} 名成员装备了不存在的装备：${slot.itemId}。`,
       );
     }
-    if ((def.rankedFlatStats || def.rankedBaseStatRatios) && profile.realmLevel < Number(def.level)) {
+    if ((def.slot === 'qiwu' || def.rankedFlatStats || def.rankedBaseStatRatios) && profile.realmLevel < Number(def.level)) {
       throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员未达到装备所需境界。`);
     }
-    const slotId = String(def.slot ?? '');
+    const slotId = equipmentPosition(def as { slot: string; flatStats?: Record<string, number> });
     if (
       eqSlots.has(slotId) ||
       ((slotId === 'two-hand' && (eqSlots.has('weapon') || eqSlots.has('off-hand'))) ||

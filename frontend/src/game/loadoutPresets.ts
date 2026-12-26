@@ -1,3 +1,4 @@
+import { equipmentPosition } from './qiwu'
 import {
   TRAIT_DEFINITIONS,
   calculateAbilityLevelAndProgress,
@@ -323,8 +324,9 @@ export function resolvePresetCandidateEquipment(
   const realmLevel = Math.max(1, Math.floor(options.realmLevel ?? 1))
   const currentWithSlots: Array<{ slot: string; itemId: string; enhancementLevel: number }> = []
   for (const item of options.currentEquipment ?? []) {
-    const slot = eqById.get(item.itemId)?.slot
-    if (!slot) continue
+    const def = eqById.get(item.itemId)
+    if (!def) continue
+    const slot = equipmentPosition(def)
     const enhancementLevel = Number.isFinite(item.enhancementLevel)
       ? Math.max(0, Math.min(20, Math.floor(item.enhancementLevel)))
       : 0
@@ -349,7 +351,8 @@ export function resolvePresetCandidateEquipment(
   const seenSlots = new Set<string>()
   for (const wanted of config.equipment ?? []) {
     const def = eqById.get(wanted.itemId)
-    const slot = wanted.slot || def?.slot || ''
+    const category = wanted.slot || def?.slot
+    const slot = def && def.slot === category ? equipmentPosition(def) : category
     if (!slot || seenSlots.has(slot)) continue
     seenSlots.add(slot)
     const wantedLevel = Number.isFinite(wanted.enhancementLevel)
@@ -366,7 +369,7 @@ export function resolvePresetCandidateEquipment(
       !hasInventoryCheck ||
       (inventoryBalances.get(key) ?? 0) - (enhanceLocked?.get(key) ?? 0) >= 1
     if (
-      def?.slot === slot &&
+      def && def.slot === category &&
       stockAvailable &&
       (alreadyWorn ||
         meetsEquipmentRequirement(

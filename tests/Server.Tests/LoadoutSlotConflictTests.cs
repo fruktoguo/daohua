@@ -48,21 +48,27 @@ public sealed class LoadoutSlotConflictTests
     }
 
     [Fact]
-    public void 奇物练气解锁且不同路线不能叠穿()
+    public void 奇物练气解锁且载具与普通奇物各限一件()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var (player, wallet) = CreateOwner(catalog);
         const string leaf = "equipment.qiwu-chengfengzhuye";
         const string shuttle = "equipment.qiwu-chiyufeisuo";
-        foreach (var id in new[] { leaf, shuttle })
+        const string pestle = "equipment.qiwu-wenyuyaochu";
+        const string clock = "equipment.qiwu-dishuitonglou";
+        foreach (var id in new[] { leaf, shuttle, pestle, clock })
             wallet.Credit(new AssetKey(new ItemId(id)), 1, "奇物穿戴");
         player.Progression.RealmLevel = 18;
         Assert.Throws<DomainException>(() => LoadoutCommand.Apply(Payload(leaf), player, wallet, catalog));
         player.Progression.RealmLevel = 19;
-        LoadoutCommand.Apply(Payload(leaf), player, wallet, catalog);
+        LoadoutCommand.Apply(Payload(pestle, leaf), player, wallet, catalog);
         Assert.Throws<DomainException>(() => LoadoutCommand.Apply(Payload(leaf, shuttle), player, wallet, catalog));
-        Assert.Equal(leaf, Assert.Single(player.Loadout.Equipment).ItemId);
+        Assert.Throws<DomainException>(() => LoadoutCommand.Apply(Payload(clock, pestle), player, wallet, catalog));
+        Assert.Equal(2, player.Loadout.Equipment.Count);
         Assert.Equal(6, player.CaptureActionParticipantSnapshot(catalog).SearchSpeedPoints);
+        Assert.Equal(6, QiwuRules.Resolve(player, catalog).ConsumableEffectPoints);
+        LoadoutCommand.Apply(Payload(pestle), player, wallet, catalog);
+        Assert.Equal(pestle, Assert.Single(player.Loadout.Equipment).ItemId);
     }
 
     /// <summary>单手武器与副手同时装配合法，二者分属不同槽位。</summary>

@@ -1,0 +1,49 @@
+.equipment-extra-rows {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.equipment-extra-row {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+}
+
+.equipment-extra-row > .equipment-tools-title {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.equipment-extra-slots,
+.fabao-slot-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.equipment-extra-slots > .fabao-panel {
+  min-width: 0;
+  padding: 0;
+}
+
+.fabao-slot-editor > .fabao-line {
+  flex: 1 1 9rem;
+}
+
+.equipment-extra-slots .fabao-line > span {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+@media (max-width: 720px) {
+  .equipment-extra-row {
+    grid-template-columns: 2.25em minmax(0, 1fr);
+    gap: 4px;
+  }
+}

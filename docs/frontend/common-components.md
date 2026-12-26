@@ -349,7 +349,8 @@
 ## 17. 角色虚影装备阵列与技艺工具面板 (Equipment & Phantom Stage)
 
 - **适用场景**：
-  - **角色虚影与六部位装备环绕**：中间展示修士角色立绘虚影与灵光法阵，左三（头部/衣服/腿部）右三（武器/饰品/鞋靴）竖排对称排列，支持穿脱交互与网格拾取 -> `EquipmentPanel`
+  - **角色虚影与六部位装备环绕**：中间展示修士角色立绘虚影与灵光法阵，左三（武器/头部/下装）右三（副手/衣服/饰品）竖排对称排列，支持穿脱交互与网格拾取 -> `EquipmentPanel`
+  - **奇物与法宝分行**：装备、配装预设和战斗模拟器共用 [EquipmentExtraRows](../../frontend/src/components/EquipmentExtraRows.tsx) 与 [equipment-extra.css](../../frontend/src/styles/equipment-extra.css)，载具与普通奇物由 [equipmentPosition](../../frontend/src/game/qiwu.ts) 区分。
   - **技艺生活工具扩展槽位**：底部排布 7 个技艺工具专属槽位（采集/挖掘/炼丹/炼器/符箓/阵法/强化，槽位即 `tool-<techniqueId>`），点击呼出 `ItemGridPicker` 按槽位过滤穿脱，经 `loadout.replace` 上行；已装备工具为对应技艺行动提供 `techniqueBonus.speedRatio` 速度加成。
 - **组件源码**：[`frontend/src/components/EquipmentPanel.tsx`](../../frontend/src/components/EquipmentPanel.tsx)
 - **样式文件**：[`frontend/src/styles.css`](../../frontend/src/styles.css) (搜索 `.equipment-view-panel`, `.equipment-stage`, `.equipment-slot-btn`)

@@ -227,11 +227,15 @@ public static class PlayerLoadoutPresets
         if (missingFabao) skipped.Add(fabao);
         var currentEquipment = CurrentEquipment(player, data);
         var equipment = new List<PlayerLoadoutPresetEquipment>();
-        var seenEquipmentSlots = new HashSet<string>(StringComparer.Ordinal);
+        (string Slot, bool Vehicle) SlotKey(PlayerLoadoutPresetEquipment item) =>
+            (item.Slot, item.Slot == QiwuRules.Slot && data.RawEquipments.TryGetValue(item.ItemId, out var definition)
+                && QiwuRules.IsVehicle(definition));
+        var seenEquipmentSlots = new HashSet<(string Slot, bool Vehicle)>();
         foreach (var wanted in config.Equipment)
         {
             var slot = wanted.Slot;
-            if (!seenEquipmentSlots.Add(slot)) { skipped.Add(wanted.ItemId); continue; }
+            var slotKey = SlotKey(wanted);
+            if (!seenEquipmentSlots.Add(slotKey)) { skipped.Add(wanted.ItemId); continue; }
             var alreadyWorn = currentEquipment.Any(item => item == wanted);
             var key = EnhancementRules.KeyFor(new ItemId(wanted.ItemId), (int)wanted.EnhancementLevel);
             if (SlotFor(data, wanted.ItemId) == slot && balance(key)
@@ -245,11 +249,11 @@ public static class PlayerLoadoutPresets
             skipped.Add(wanted.ItemId);
             // 双手显示占主手；只有候选真正冲突时才退回整组。
             foreach (var item in currentEquipment)
-                if ((item.Slot == slot || slot == "two-hand" && item.Slot == "weapon" || IsWeapon(slot) && item.Slot == "two-hand")
+                if ((SlotKey(item) == slotKey || slot == "two-hand" && item.Slot == "weapon" || IsWeapon(slot) && item.Slot == "two-hand")
                     && !equipment.Contains(item)) equipment.Add(item);
         }
         if (equipment.Any(e => e.Slot == "two-hand") && equipment.Any(e => e.Slot is "weapon" or "off-hand")
-            || equipment.Select(e => e.Slot).Distinct(StringComparer.Ordinal).Count() != equipment.Count)
+            || equipment.Select(SlotKey).Distinct().Count() != equipment.Count)
         {
             skipped.Add("武器组合");
             equipment.RemoveAll(e => IsWeapon(e.Slot));

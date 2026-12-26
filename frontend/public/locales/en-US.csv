@@ -528,12 +528,14 @@ app.equipmentPanel.requiredRealm,需求境界,Required Realm
 app.equipmentPanel.requiredRealmOrTechnique,{realm} (Lv. {level}) 或 {technique} Lv. {level},{realm} (Lv. {level}) or {technique} Lv. {level}
 app.equipmentPanel.requiredTool,穿戴要求,Requirement
 app.equipmentPanel.slotArmor,衣服,Armor
+app.equipmentPanel.slotFabao,法宝,Artifact
 app.equipmentPanel.slotHead,头部,Head
 app.equipmentPanel.slotLegs,下装,Legs
 app.equipmentPanel.slotOffHand,副手,Off-Hand
 app.equipmentPanel.slotQiwu,奇物,Curio
 app.equipmentPanel.slotTrinket,饰品,Trinket
 app.equipmentPanel.slotWeapon,武器,Weapon
+app.equipmentPanel.slotZaiju,载具,Mount
 app.equipmentPanel.title,本命装配,Soulbound Gear
 app.equipmentPanel.toolAlchemy,炼丹,Alchemy
 app.equipmentPanel.toolEnhancement,秘法,Secret Art
@@ -2403,7 +2405,7 @@ combat.simulator.envLoading,环境加载中…,Loading environment…
 combat.simulator.equipChangeHint,点击替换,Click to replace
 combat.simulator.equipEmptyHint,点击选择装备,Click to select gear
 combat.simulator.equipment,装备,Equipment
-combat.simulator.equipmentEmptyStageHint,点击左右装备槽位可选全部装备（无背包与境界限制）,Click left/right gear slots to equip any item from the database (no inventory or realm limits)
+combat.simulator.equipmentEmptyStageHint,点击槽位选择装备，无需持有，部分装备有境界要求。,Select a slot to try gear you do not own. Some gear requires a certain realm.
 combat.simulator.equipmentEnhancementStrip,当前穿戴强化微调（+0~+20）,Equipped Enhancement Tuning (+0 to +20)
 combat.simulator.equippedTraits,已装配特质,Equipped Traits
 combat.simulator.error.clipboard,无法访问剪贴板。,Cannot access clipboard.
@@ -7107,7 +7109,7 @@ insight.milestone.capBody,[[半步炼虚]]是当前开放的{{mechanic:benefit|�
 insight.milestone.capTitle,境界上限,Realm Limit
 insight.milestone.conversionBody,在{{mechanic:entry|内视 → 根基}}的{{mechanic:entry|炼化}}中拖动或点选两项交换。全身[[金丹装备]]按排序{{mechanic:benefit|转化基础属性}}，低阶装备不变。,"In {{mechanic:entry|Insight → Root Base}}, open {{mechanic:entry|Refinement}}. Drag or select two stats to swap them. All [[Golden Core gear]] will {{mechanic:benefit|convert base stats}} in this order. Lower tiers stay unchanged."
 insight.milestone.conversionTitle,炼化,Refinement
-insight.milestone.curioBody,在{{mechanic:entry|炼器 → 奇物}}锻造奇物，装入{{mechanic:benefit|独立槽位}}，不占用常规装备位。,Craft a curio in {{mechanic:entry|Forging → Curio}}. Its {{mechanic:benefit|dedicated slot}} leaves regular gear slots free.
+insight.milestone.curioBody,在{{mechanic:entry|炼器 → 奇物}}锻造奇物，可同时装备{{mechanic:benefit|一件载具和一件普通奇物}}。,Craft curios in {{mechanic:entry|Forging → Curio}}. You can equip {{mechanic:benefit|one mount and one regular curio}} at the same time.
 insight.milestone.curioTitle,奇物槽,Curio Slot
 insight.milestone.demonBody,[[修为圆满]]后，在{{mechanic:entry|内视}}挑战心魔。心魔会复制你的开场状态、功法和药量。须在[[300 秒]]内{{mechanic:risk|击败它并存活}}。,"At [[full cultivation]], challenge your inner demon in {{mechanic:entry|Insight}}. It copies your starting state, skills and medicine supply. {{mechanic:risk|Defeat it and survive}} within [[300 seconds]]."
 insight.milestone.demonTitle,心魔化神,Face Your Inner Demon

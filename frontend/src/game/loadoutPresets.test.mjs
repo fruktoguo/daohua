@@ -9,9 +9,22 @@ const {
   captureCurrentLoadoutPresetConfig,
   configForSave,
   previewSustainedSlots,
+  resolvePresetCandidateEquipment,
 } = await import('./loadoutPresets.ts')
 
 describe('loadoutPresets', () => {
+  it('载具与普通奇物共享预设分类，缺货时仅回退对应位置', () => {
+    const ids = ['chengfengzhuye', 'chiyufeisuo', 'wenyuyaochu'].map(name => 'equipment.qiwu-' + name)
+    const [leaf, shuttle, tool] = ids.map(itemId => ({ itemId, enhancementLevel: 0 }))
+    const equipmentCatalog = ids.map((equipmentId, i) => ({ equipmentId, slot: 'qiwu',
+      flatStats: i < 2 ? { travelSpeedPoints: 100 } : { consumableEffectPoints: 6 } }))
+    const preset = { equipment: [shuttle, tool, leaf].map(item => ({ ...item, slot: 'qiwu' })) }
+    const options = { preset, equipmentCatalog, currentEquipment: [leaf], realmLevel: 19 }
+    assert.deepEqual(resolvePresetCandidateEquipment(options), [shuttle, tool])
+    const inventory = [leaf, tool].map(item => ({ ...item, amount: 1 }))
+    assert.deepEqual(resolvePresetCandidateEquipment({ ...options, inventory }), [leaf, tool])
+  })
+
   it('强化预设仅原槽同物继承时长，不继承旧增效，留空即卸下', () => {
     const powder = { itemId: 'item.cuiling-powder', actionType: 'enhancement', slotIndex: 0, enabled: true }
     const current = [{ ...powder, remainingDurationSeconds: 120, consumableEffectPoints: 12 }]

@@ -1221,6 +1221,8 @@ export const appZh = {
       slotWeapon: '武器',
       slotTrinket: '饰品',
       slotQiwu: '奇物',
+      slotZaiju: '载具',
+      slotFabao: '法宝',
       slotOffHand: '副手',
       emptySlot: '空置',
       chooseEquipmentTitle: '选择装备 · {slot}',

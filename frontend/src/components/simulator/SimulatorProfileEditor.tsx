@@ -1,3 +1,5 @@
+import { EquipmentExtraRows, QIWU_SLOTS } from '../EquipmentExtraRows'
+import { equipmentPosition } from '../../game/qiwu'
 import { EquipmentStatOrderEditor } from '../EquipmentStatOrderEditor'
 import { DropdownSelect } from '../DropdownSelect'
 import { DEFAULT_EQUIPMENT_STAT_ORDER } from '../../game/equipmentStatOrder'
@@ -58,8 +60,9 @@ interface Props {
 }
 
 type TriggerTarget = { kind: 'ability' | 'consumable'; key: string } | null
+type EquipmentPosition = EquipmentSlot | 'zaiju'
 type PickerTarget =
-  | { kind: 'equipment'; match: readonly EquipmentSlot[]; replaceSlot?: EquipmentSlot; currentItemId?: string | null }
+  | { kind: 'equipment'; match: readonly EquipmentPosition[]; replaceSlot?: EquipmentPosition; currentItemId?: string | null }
   | { kind: 'consumable'; slotIndex: number; group: 'potion' | 'general'; currentItemId?: string | null }
 
 const MAX_TRAIT_LEVEL = 20
@@ -86,18 +89,18 @@ const CORE_GLYPHS: Record<(typeof CORE_FIELDS)[number], string> = {
   consciousnessExp: 'consciousness',
 }
 
-const EQUIPMENT_SLOTS: readonly { slot: EquipmentSlot; labelKey: string; match: readonly EquipmentSlot[] }[] = [
+const EQUIPMENT_SLOTS: readonly { slot: EquipmentPosition; labelKey: string; match: readonly EquipmentPosition[] }[] = [
   { slot: 'weapon', labelKey: 'app.equipmentPanel.slotWeapon', match: ['weapon', 'two-hand'] },
   { slot: 'off-hand', labelKey: 'app.equipmentPanel.slotOffHand', match: ['off-hand'] },
   { slot: 'head', labelKey: 'app.equipmentPanel.slotHead', match: ['head'] },
   { slot: 'armor', labelKey: 'app.equipmentPanel.slotArmor', match: ['armor'] },
   { slot: 'legs', labelKey: 'app.equipmentPanel.slotLegs', match: ['legs'] },
-  { slot: 'qiwu', labelKey: 'app.equipmentPanel.slotQiwu', match: ['qiwu'] },
+  ...QIWU_SLOTS.map(({ slot, labelKey }) => ({ slot, labelKey: `app.equipmentPanel.${labelKey}`, match: [slot] })),
   { slot: 'trinket', labelKey: 'app.equipmentPanel.slotTrinket', match: ['ring', 'neck', 'trinket', 'talisman'] },
 ]
 
-const LEFT_EQUIP_SLOTS: readonly EquipmentSlot[] = ['weapon', 'head', 'legs']
-const RIGHT_EQUIP_SLOTS: readonly EquipmentSlot[] = ['off-hand', 'armor', 'trinket', 'qiwu']
+const LEFT_EQUIP_SLOTS: readonly EquipmentPosition[] = ['weapon', 'head', 'legs']
+const RIGHT_EQUIP_SLOTS: readonly EquipmentPosition[] = ['off-hand', 'armor', 'trinket']
 
 export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   member,
@@ -186,10 +189,12 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     ),
   [combatEligibleConsumables, slottedTalismanIds])
 
-  // 沙盒不限制持有，顺位装备仅在对应境界开放
-  const equipmentPickerItems = useCallback((match: readonly EquipmentSlot[]): ItemPickerEntry[] =>
+  // 沙盒不限制持有，奇物与顺位装备仅在对应境界开放
+  const equipmentPickerItems = useCallback((match: readonly EquipmentPosition[]): ItemPickerEntry[] =>
     equipmentCatalog
-      .filter(eq => match.includes(eq.slot) && (!(eq.rankedFlatStats || eq.rankedBaseStatRatios) || member.realmLevel >= (eq.level ?? 43)))
+      .filter(eq => match.includes(equipmentPosition(eq)) && (eq.slot === 'qiwu'
+        ? member.realmLevel >= (eq.level ?? 19)
+        : !(eq.rankedFlatStats || eq.rankedBaseStatRatios) || member.realmLevel >= (eq.level ?? 43)))
       .map(eq => {
         const definition = items.find(i => i.itemId === eq.equipmentId)
         const meta = resolveCatalogItemMetadata(eq.equipmentId, { itemDefinition: definition, equipmentDefinition: eq, t })
@@ -311,19 +316,19 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const equipment = member.equipment ?? []
   const equipmentDefOf = useCallback((itemId: string) =>
     equipmentCatalog.find(eq => eq.equipmentId === itemId), [equipmentCatalog])
-  const equippedFor = useCallback((match: readonly EquipmentSlot[]) =>
+  const equippedFor = useCallback((match: readonly EquipmentPosition[]) =>
     equipment.filter(entry => {
       const def = equipmentDefOf(entry.itemId)
-      return def ? match.includes(def.slot) : false
+      return def ? match.includes(equipmentPosition(def)) : false
     }), [equipment, equipmentDefOf])
 
-  const equipItem = useCallback((itemId: string, replaceSlot?: EquipmentSlot) => {
+  const equipItem = useCallback((itemId: string, replaceSlot?: EquipmentPosition) => {
     const def = equipmentDefOf(itemId)
     if (!def) return
-    const slot = replaceSlot ?? def.slot
+    const slot = replaceSlot ?? equipmentPosition(def)
     let next = equipment.filter(entry => {
       const entryDef = equipmentDefOf(entry.itemId)
-      return entryDef && entryDef.slot !== slot
+      return entryDef && equipmentPosition(entryDef) !== slot
     })
     if (def.slot === 'two-hand')
       next = next.filter(entry => {
@@ -448,6 +453,99 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     }
     return list
   }, [t])
+
+  function renderEquipmentSlot(slotKey: EquipmentPosition) {
+    const conf = EQUIPMENT_SLOTS.find(s => s.slot === slotKey)!
+    const entries = equippedFor(conf.match)
+    const primary = entries[0]
+    const slotName = t(conf.labelKey)
+    const isPicking = picker?.target.kind === 'equipment' && picker.target.match === conf.match
+
+    if (primary) {
+      const eqDef = equipmentDefOf(primary.itemId)
+      const itemDef = items.find(i => i.itemId === primary.itemId)
+      const displayMeta = resolveCatalogItemMetadata(primary.itemId, {
+        itemDefinition: itemDef,
+        equipmentDefinition: eqDef,
+        name: itemName(primary.itemId),
+        category: eqDef?.slot ?? slotKey,
+        t,
+      })
+      const displayName = primary.enhancementLevel > 0
+        ? `${itemName(primary.itemId)} +${primary.enhancementLevel}`
+        : itemName(primary.itemId)
+
+      return (
+        <div key={slotKey} className="sim-stage-slot-holder">
+          <ItemTooltipTarget
+            itemId={primary.itemId}
+            className="equipment-slot-anchor"
+            definition={itemDef}
+            disableActionMenu
+            equipmentDefinition={eqDef}
+            enhancementLevel={primary.enhancementLevel}
+            metadata={displayMeta}
+          >
+            <button
+              type="button"
+              className={`equipment-slot-btn is-equipped${isPicking ? ' is-picking' : ''}`}
+              disabled={disabled}
+              aria-label={`${slotName}: ${displayName}`}
+              onClick={e => {
+                const anchor = e.currentTarget
+                setPicker(prev =>
+                  prev?.target.kind === 'equipment' && prev.target.match === conf.match
+                    ? null
+                    : {
+                        anchor,
+                        target: {
+                          kind: 'equipment',
+                          match: conf.match,
+                          replaceSlot: eqDef && equipmentPosition(eqDef),
+                          currentItemId: primary.itemId,
+                        },
+                      },
+                )
+              }}
+            >
+              <ItemTile
+                itemId={primary.itemId}
+                name={displayName}
+                category={resolveItemCategoryLabel(eqDef?.slot ?? slotKey, t)}
+                className="inventory-cell"
+                enhancementLevel={primary.enhancementLevel}
+                level={displayMeta.level}
+                rarity={displayMeta.rarity}
+              />
+            </button>
+          </ItemTooltipTarget>
+          {slotKey === 'trinket' && entries.length > 1 && (
+            <span className="sim-trinket-extra-badge">×{entries.length}</span>
+          )}
+        </div>
+      )
+    }
+
+    return (
+      <button
+        key={slotKey}
+        type="button"
+        className={`equipment-slot-btn is-empty${isPicking ? ' is-picking' : ''}`}
+        disabled={disabled}
+        aria-label={slotName}
+        onClick={e => {
+          const anchor = e.currentTarget
+          setPicker(prev =>
+            prev?.target.kind === 'equipment' && prev.target.match === conf.match
+              ? null
+              : { anchor, target: { kind: 'equipment', match: conf.match, currentItemId: null } },
+          )
+        }}
+      >
+        <span className="equipment-slot-empty-label">{slotName}</span>
+      </button>
+    )
+  }
 
   const hasCarryState = (member.combatBuffCarry?.length ?? 0) > 0
     || (member.buffs?.length ?? 0) > 0
@@ -643,6 +741,10 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                     const realmLevel = Number(id)
                     patch({
                       realmLevel,
+                      equipment: equipment.filter(entry => {
+                        const def = equipmentDefOf(entry.itemId)
+                        return def?.slot !== 'qiwu' || realmLevel >= (def.level ?? 19)
+                      }),
                       genjiPoints: Math.min(member.genjiPoints ?? 0, calculateGenjiCap(realmLevel)),
                       ...(realmLevel < JINDAN_REALM_LEVEL && { jindanActivePathId: null }),
                       ...(realmLevel <= JINDAN_REALM_LEVEL && {
@@ -737,9 +839,6 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
       {/* 2. 穿戴装备（复用角色六部位舞台 + 下方强化微调/多饰品条，无背包与境界限制） */}
       {subTab === 'equipment' && (
         <div className="sim-equipment-editor-panel">
-          {member.realmLevel >= 43 && (
-            <FabaoEditor simulation disabled={disabled} config={fabaoConfig(member.fabao)} onChange={fabao => patch({ fabao })} />
-          )}
           <div className="equipment-stage sim-equipment-stage-wrap">
             {[
               { colClass: 'equipment-slot-col--left', slots: LEFT_EQUIP_SLOTS },
@@ -769,103 +868,19 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
 
               return (
                 <div key={col.colClass + colIdx} className={`equipment-slot-col ${col.colClass}`}>
-                  {col.slots.map(slotKey => {
-                    const conf = EQUIPMENT_SLOTS.find(s => s.slot === slotKey)!
-                    const entries = equippedFor(conf.match)
-                    const primary = entries[0]
-                    const slotName = t(conf.labelKey)
-                    const isPicking = picker?.target.kind === 'equipment' && picker.target.match === conf.match
-
-                    if (primary) {
-                      const eqDef = equipmentDefOf(primary.itemId)
-                      const itemDef = items.find(i => i.itemId === primary.itemId)
-                      const displayMeta = resolveCatalogItemMetadata(primary.itemId, {
-                        itemDefinition: itemDef,
-                        equipmentDefinition: eqDef,
-                        name: itemName(primary.itemId),
-                        category: eqDef?.slot ?? slotKey,
-                        t,
-                      })
-                      const displayName = primary.enhancementLevel > 0
-                        ? `${itemName(primary.itemId)} +${primary.enhancementLevel}`
-                        : itemName(primary.itemId)
-
-                      return (
-                        <div key={slotKey} className="sim-stage-slot-holder">
-                          <ItemTooltipTarget
-                            itemId={primary.itemId}
-                            className="equipment-slot-anchor"
-                            definition={itemDef}
-                            disableActionMenu
-                            equipmentDefinition={eqDef}
-                            enhancementLevel={primary.enhancementLevel}
-                            metadata={displayMeta}
-                          >
-                            <button
-                              type="button"
-                              className={`equipment-slot-btn is-equipped${isPicking ? ' is-picking' : ''}`}
-                              disabled={disabled}
-                              aria-label={`${slotName}: ${displayName}`}
-                              onClick={e => {
-                                const anchor = e.currentTarget
-                                setPicker(prev =>
-                                  prev?.target.kind === 'equipment' && prev.target.match === conf.match
-                                    ? null
-                                    : {
-                                        anchor,
-                                        target: {
-                                          kind: 'equipment',
-                                          match: conf.match,
-                                          replaceSlot: eqDef?.slot,
-                                          currentItemId: primary.itemId,
-                                        },
-                                      },
-                                )
-                              }}
-                            >
-                              <ItemTile
-                                itemId={primary.itemId}
-                                name={displayName}
-                                category={resolveItemCategoryLabel(eqDef?.slot ?? slotKey, t)}
-                                className="inventory-cell"
-                                enhancementLevel={primary.enhancementLevel}
-                                level={displayMeta.level}
-                                rarity={displayMeta.rarity}
-                              />
-                            </button>
-                          </ItemTooltipTarget>
-                          {slotKey === 'trinket' && entries.length > 1 && (
-                            <span className="sim-trinket-extra-badge">×{entries.length}</span>
-                          )}
-                        </div>
-                      )
-                    }
-
-                    return (
-                      <button
-                        key={slotKey}
-                        type="button"
-                        className={`equipment-slot-btn is-empty${isPicking ? ' is-picking' : ''}`}
-                        disabled={disabled}
-                        aria-label={slotName}
-                        onClick={e => {
-                          const anchor = e.currentTarget
-                          setPicker(prev =>
-                            prev?.target.kind === 'equipment' && prev.target.match === conf.match
-                              ? null
-                              : { anchor, target: { kind: 'equipment', match: conf.match, currentItemId: null } },
-                          )
-                        }}
-                      >
-                        <span className="equipment-slot-empty-label">{slotName}</span>
-                      </button>
-                    )
-                  })}
+                  {col.slots.map(renderEquipmentSlot)}
                 </div>
               )
             })}
           </div>
 
+          <EquipmentExtraRows
+            realm={member.realmLevel}
+            renderQiwu={({ slot }) => renderEquipmentSlot(slot)}
+            fabaoSlots={[
+              <FabaoEditor key="fabao" slotMode simulation disabled={disabled} config={fabaoConfig(member.fabao)} onChange={fabao => patch({ fabao })} />,
+            ]}
+          />
           {/* 舞台下方：当前全部穿戴强化微调（含多饰品管理）与增补饰品入口 */}
           <div className="sim-equipment-enhance-panel">
             <div className="sim-equipment-enhance-head">
@@ -889,7 +904,9 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
               <div className="sim-equipment-enhance-grid">
                 {equipment.map((entry, idx) => {
                   const eqDef = equipmentDefOf(entry.itemId)
-                  const slotLabel = resolveItemCategoryLabel(eqDef?.slot ?? 'equipment', t)
+                  const slotLabel = eqDef && equipmentPosition(eqDef) === 'zaiju'
+                    ? t('app.equipmentPanel.slotZaiju')
+                    : resolveItemCategoryLabel(eqDef?.slot ?? 'equipment', t)
                   return (
                     <div key={`${entry.itemId}-${eqDef?.slot ?? idx}`} className="sim-equipment-enhance-card">
                       <button
@@ -898,14 +915,14 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                         disabled={disabled}
                         onClick={e => {
                           const anchor = e.currentTarget
-                          const matchSlot = eqDef?.slot ?? 'weapon'
+                          const matchSlot = eqDef ? equipmentPosition(eqDef) : 'weapon'
                           const matchedConf = EQUIPMENT_SLOTS.find(s => s.match.includes(matchSlot))
                           setPicker({
                             anchor,
                             target: {
                               kind: 'equipment',
                               match: matchedConf?.match ?? [matchSlot],
-                              replaceSlot: eqDef?.slot,
+                              replaceSlot: eqDef && equipmentPosition(eqDef),
                               currentItemId: entry.itemId,
                             },
                           })
@@ -1400,10 +1417,6 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
               equipItem(itemId, target.replaceSlot)
             } else if (target.currentItemId) {
               patch({ equipment: equipment.filter(entry => entry.itemId !== target.currentItemId) })
-            } else if (target.replaceSlot) {
-              patch({
-                equipment: equipment.filter(entry => equipmentDefOf(entry.itemId)?.slot !== target.replaceSlot),
-              })
             }
           }}
         />

@@ -55,6 +55,7 @@ public sealed class QiwuCombatTests
     {
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "守阵", Start, Catalog.Fingerprint);
         player.Progression.RealmLevel = 20;
+        player.Loadout.Equipment.Add(new("equipment.qiwu-chengfengzhuye", 0));
         player.Loadout.Equipment.Add(new("equipment.qiwu-wenyuyaochu", 0));
         player.Settings.AutoUseSlots.Add(new(AutoUseBar.Combat, 0, Juling, 1, true, 30, ConsumableEffectPoints: 12));
         player.Buffs.Active.Add(new("buff.zhixue", Start.ToUnixTimeSeconds() + 30, SourceItemId: "item.zhixue-powder"));
@@ -65,6 +66,7 @@ public sealed class QiwuCombatTests
         double Regen() => Assert.Single(player.Buffs.Active).EffectValue(BuffEffectChannel.HpRegen);
         using (CombatLoadouts.Enter(player, action.FrozenLoadout, Catalog))
         {
+            Assert.Equal(6, PlayerAttributeResolver.Resolve(player, Catalog).SearchSpeedPoints);
             Assert.Equal(5.3, CombatActionRules.ComputeActiveWallClockSustainedRegen(player, Catalog).MpRegenFlat, 8);
             Assert.Equal(38.16, Regen(), 8);
         }

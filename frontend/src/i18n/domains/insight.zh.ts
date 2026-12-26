@@ -10,7 +10,7 @@ export const insightZh = {
       capTitle: '境界上限',
       conversionBody: '在{{mechanic:entry|内视 → 根基}}的{{mechanic:entry|炼化}}中拖动或点选两项交换。全身[[金丹装备]]按排序{{mechanic:benefit|转化基础属性}}，低阶装备不变。',
       conversionTitle: '炼化',
-      curioBody: '在{{mechanic:entry|炼器 → 奇物}}锻造奇物，装入{{mechanic:benefit|独立槽位}}，不占用常规装备位。',
+      curioBody: '在{{mechanic:entry|炼器 → 奇物}}锻造奇物，可同时装备{{mechanic:benefit|一件载具和一件普通奇物}}。',
       curioTitle: '奇物槽',
       demonBody: '[[修为圆满]]后，在{{mechanic:entry|内视}}挑战心魔。心魔会复制你的开场状态、功法和药量。须在[[300 秒]]内{{mechanic:risk|击败它并存活}}。',
       demonTitle: '心魔化神',

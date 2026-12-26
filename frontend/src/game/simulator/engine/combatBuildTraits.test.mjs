@@ -19,6 +19,7 @@ import {
   applyCombatBuffsToCombatant, combatBuffsFromCombatant,
 } from './simulationState.ts'
 import { createDefaultProfile, runSimulation } from './simulatorRunner.ts'
+import { validateMember } from './validator.ts'
 import { buildSkillSlotsFromAbilitySlots } from './triggerEvaluator.ts'
 import { advanceIdleSkillResources, pendingActionDurationOf } from './resourceBoundaries.ts'
 
@@ -301,6 +302,23 @@ test('奇物节用按槽位而非数组下标判定，未启用的组队阵盘�
     results.add(spent)
   }
   assert.deepEqual(results, new Set([0, 1]))
+})
+
+test('奇物模拟：载具与普通奇物分别强化并同时生效，拒绝同位重复和越级穿戴', () => {
+  const nodeId = 'node.yunxi-village'
+  const node = { nodeId, buildings: [], effects: { monsterWeakenRatio: 0 }, usages: [] }
+  const mount = { itemId: 'equipment.qiwu-chengfengzhuye', enhancementLevel: 7 }
+  const qiwu = { itemId: 'equipment.qiwu-wenyuyaochu', enhancementLevel: 11 }
+  const profile = { ...createDefaultProfile(catalog), realmLevel: 19, equipment: [mount, qiwu] }
+  validateMember(profile, 0, catalog)
+  const snapshot = buildActionParticipantSnapshot(restoreToState(profile, 0, nodeId, node, catalog, 0), catalog)
+  close(snapshot.searchSpeedPoints, 6 * 1.05 ** 7)
+  close(snapshot.stats.consumableEffectPoints, 6 * 1.05 ** 11)
+  for (const id of ['chiyufeisuo', 'dishuitonglou']) {
+    const extra = { itemId: `equipment.qiwu-${id}`, enhancementLevel: 0 }
+    assert.throws(() => validateMember({ ...profile, equipment: [mount, qiwu, extra] }, 0, catalog), /装备槽位冲突/)
+  }
+  assert.throws(() => validateMember({ ...profile, realmLevel: 18 }, 0, catalog), /未达到装备所需境界/)
 })
 
 test('奇物模拟：配表和强化写入参战快照，增效不叠乘，剩余阵盘增效按本场定格', () => {

@@ -1,3 +1,6 @@
+import { equipmentPosition } from '../game/qiwu'
+import { EquipmentExtraRows, QIWU_SLOTS } from './EquipmentExtraRows'
+import { FabaoPanel } from './FabaoPanel'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { resolveAssetName } from '../game/entityNames'
@@ -18,15 +21,15 @@ import { RealmBadge } from './RealmBadge'
 import { calculateRealmInfo, serverExpToNextCap } from '../game/combatConstants'
 import { Icon } from './Icon'
 
-/** 槽位标签词条键（app.equipmentPanel 段下）：六部位 + 七技艺工具空槽文案 */
+/** 槽位标签词条键（app.equipmentPanel 段下）：六部位、奇物与七技艺工具空槽文案 */
 type EquipmentSlotLabelKey =
-  | 'slotHead' | 'slotArmor' | 'slotLegs' | 'slotWeapon' | 'slotTrinket' | 'slotQiwu' | 'slotOffHand'
+  | 'slotHead' | 'slotArmor' | 'slotLegs' | 'slotWeapon' | 'slotTrinket' | 'slotQiwu' | 'slotZaiju' | 'slotOffHand'
   | 'toolGathering' | 'toolMining' | 'toolAlchemy' | 'toolForging'
   | 'toolTalisman' | 'toolFormation' | 'toolEnhancement'
 
-/** 面板槽位展示配置：slot 为装备协议槽位，labelKey 对应 app.equipmentPanel.* 词条 */
+/** 面板槽位展示配置：slot 为展示位，labelKey 对应 app.equipmentPanel.* 词条 */
 interface SlotConfig {
-  slot: EquipmentSlot
+  slot: EquipmentSlot | 'zaiju'
   labelKey: EquipmentSlotLabelKey
 }
 
@@ -40,7 +43,6 @@ const RIGHT_SLOTS: readonly SlotConfig[] = [
   { slot: 'off-hand', labelKey: 'slotOffHand' },
   { slot: 'armor', labelKey: 'slotArmor' },
   { slot: 'trinket', labelKey: 'slotTrinket' },
-  { slot: 'qiwu', labelKey: 'slotQiwu' },
 ]
 
 const ALL_SLOTS: readonly SlotConfig[] = [
@@ -50,7 +52,7 @@ const ALL_SLOTS: readonly SlotConfig[] = [
   RIGHT_SLOTS[1], // armor
   LEFT_SLOTS[2], // legs
   RIGHT_SLOTS[2], // trinket
-  RIGHT_SLOTS[3], // qiwu
+  ...QIWU_SLOTS,
 ]
 
 /**
@@ -70,19 +72,14 @@ const TOOL_SLOTS: readonly SlotConfig[] = [
 /**
  * 装备槽位归并匹配：面板六展示位对协议细分槽位做收敛——
  * weapon 位兼容 two-hand 双手武器；trinket 位归并 ring/neck/talisman 三类饰品。
- * 注意：技艺工具槽位不参与此归并，须经 isSlotMatchTarget 走精确比对。
+ * 奇物先按定义拆分，工具按原槽位精确匹配。
  */
-function isSlotMatch(equipmentSlot: EquipmentSlot, targetSlot: EquipmentSlot): boolean {
+function isSlotMatch(def: CombatEquipmentDefinition, targetSlot: SlotConfig['slot']): boolean {
+  const equipmentSlot = equipmentPosition(def)
   if (equipmentSlot === targetSlot) return true
   if (targetSlot === 'weapon' && equipmentSlot === 'two-hand') return true
   if (targetSlot === 'trinket' && (equipmentSlot === 'ring' || equipmentSlot === 'neck' || equipmentSlot === 'talisman')) return true
   return false
-}
-
-/** 目标槽位命中判定：tool-* 工具槽位按协议槽位精确比对，其余走六部位归并 */
-function isSlotMatchTarget(equipmentSlot: EquipmentSlot, targetSlot: EquipmentSlot): boolean {
-  if (targetSlot.startsWith('tool-')) return equipmentSlot === targetSlot
-  return isSlotMatch(equipmentSlot, targetSlot)
 }
 
 interface EquipmentSlotCardProps {
@@ -218,7 +215,7 @@ const EquipmentRealmBadge = memo(function EquipmentRealmBadge(): React.JSX.Eleme
  *
  * 核心特性：
  * 1. 【角色虚影居中】：中间展示角色立绘虚影与灵光法阵；
- * 2. 【装备环绕】：左侧（武器/头部/下装）与右侧（副手/衣服/饰品/练气后奇物）竖排；
+ * 2. 【装备环绕】：左侧（武器/头部/下装）与右侧（副手/衣服/饰品）竖排，奇物和法宝在下方分行展示；
  * 3. 【穿脱与挑选】：点击槽位打开专属物品网格挑选弹窗，支持一键穿戴与卸下；
  * 4. 【技艺工具槽位】：底部排布 7 个技艺工具专属槽位（采集/挖掘/炼丹/炼器/符箓/阵法/强化），
  *    点击同样呼出网格挑选穿脱，已装备工具为对应技艺行动提供速度加成。
@@ -245,7 +242,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
 
   // 构建各槽位当前装备的映射（六部位归并展示位 + tool-* 工具槽位精确落位）
   const slotEquippedMap = useMemo(() => {
-    const map = new Map<EquipmentSlot, { item: EquippedItem; definition?: ItemDefinition; equipmentDef?: CombatEquipmentDefinition }>()
+    const map = new Map<SlotConfig['slot'], { item: EquippedItem; definition?: ItemDefinition; equipmentDef?: CombatEquipmentDefinition }>()
     for (const eq of equippedList) {
       const eqDef = findEquipmentInCatalog(equipmentCatalog, eq.itemId)
       if (!eqDef) continue
@@ -258,7 +255,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
       }
 
       for (const config of ALL_SLOTS) {
-        if (isSlotMatch(eqDef.slot, config.slot)) {
+        if (isSlotMatch(eqDef, config.slot)) {
           map.set(config.slot, { item: eq, definition: itemDef, equipmentDef: eqDef })
           break
         }
@@ -278,7 +275,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
     for (const inv of inventory) {
       if (inv.amount <= 0) continue
       const eqDef = findEquipmentInCatalog(equipmentCatalog, inv.itemId)
-      if (!eqDef || !isSlotMatchTarget(eqDef.slot, targetSlot)) continue
+      if (!eqDef || !isSlotMatch(eqDef, targetSlot)) continue
 
       const itemDef = findItemInCatalog(itemCatalog, inv.itemId)
       const invEnhancementLevel = parseEnhancementVariant(inv.variant)
@@ -341,7 +338,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
     const nextEquipped = equippedList.filter(eq => {
       const eqDef = findEquipmentInCatalog(equipmentCatalog, eq.itemId)
       if (!eqDef) return true
-      return !isSlotMatchTarget(eqDef.slot, targetSlot)
+      return !isSlotMatch(eqDef, targetSlot)
     })
 
     // 若选择了新装备则推入（强化变体行以条目自带等级为准）
@@ -381,30 +378,32 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
     ? t('app.equipmentPanel.chooseEquipmentTitle', { slot: t(`app.equipmentPanel.${activePickingSlot.config.labelKey}`) })
     : ''
 
+  const renderSlot = (config: SlotConfig) => {
+    const data = slotEquippedMap.get(config.slot)
+    return (
+      <EquipmentSlotCard
+        config={config}
+        definition={data?.definition}
+        disabled={locked && !config.slot.startsWith('tool-')}
+        equipmentDef={data?.equipmentDef}
+        equippedItem={data?.item}
+        key={config.slot}
+        onClick={event => {
+          const anchor = event.currentTarget
+          setActivePickingSlot(prev => prev?.config.slot === config.slot ? null : { config, anchor })
+        }}
+        picking={activePickingSlot?.config.slot === config.slot}
+      />
+    )
+  }
+
   return (
     <div className="equipment-view-panel">
       {/* 上部主舞台：装备环绕角色虚影 */}
       <div className="equipment-stage">
         {/* 左侧三槽位：武器、头部、下装 */}
         <div className="equipment-slot-col equipment-slot-col--left">
-          {LEFT_SLOTS.map(config => {
-            const data = slotEquippedMap.get(config.slot)
-            return (
-              <EquipmentSlotCard
-                config={config}
-                definition={data?.definition}
-                disabled={locked}
-                equipmentDef={data?.equipmentDef}
-                equippedItem={data?.item}
-                key={config.slot}
-                onClick={event => {
-                  const anchor = event.currentTarget
-                  setActivePickingSlot(prev => prev?.config.slot === config.slot ? null : { config, anchor })
-                }}
-                picking={activePickingSlot?.config.slot === config.slot}
-              />
-            )
-          })}
+          {LEFT_SLOTS.map(renderSlot)}
         </div>
 
         {/* 中间角色法相虚影与修士名牌 */}
@@ -426,29 +425,14 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
           </div>
         </div>
 
-        {/* 右侧槽位：副手、衣服、饰品、奇物 */}
+        {/* 右侧槽位：副手、衣服、饰品 */}
         <div className="equipment-slot-col equipment-slot-col--right">
-          {RIGHT_SLOTS.map(config => {
-            if (config.slot === 'qiwu' && (realmLevel ?? 1) < 19) return null
-            const data = slotEquippedMap.get(config.slot)
-            return (
-              <EquipmentSlotCard
-                config={config}
-                definition={data?.definition}
-                disabled={locked}
-                equipmentDef={data?.equipmentDef}
-                equippedItem={data?.item}
-                key={config.slot}
-                onClick={event => {
-                  const anchor = event.currentTarget
-                  setActivePickingSlot(prev => prev?.config.slot === config.slot ? null : { config, anchor })
-                }}
-                picking={activePickingSlot?.config.slot === config.slot}
-              />
-            )
-          })}
+          {RIGHT_SLOTS.map(renderSlot)}
         </div>
       </div>
+
+      <EquipmentExtraRows realm={realmLevel ?? 1} renderQiwu={renderSlot}
+        fabaoSlots={[<FabaoPanel key="fabao" slotMode locked={locked} />]} />
 
       {/* 底部技艺工具专属槽位（七技艺各一，点击呼出网格挑选穿脱） */}
       <div className="equipment-tools-section">
@@ -456,23 +440,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
           <span className="equipment-tools-title">{t('app.equipmentPanel.toolsTitle')}</span>
         </div>
         <div className="equipment-tools-grid">
-          {TOOL_SLOTS.map(config => {
-            const data = slotEquippedMap.get(config.slot)
-            return (
-              <EquipmentSlotCard
-                config={config}
-                definition={data?.definition}
-                equipmentDef={data?.equipmentDef}
-                equippedItem={data?.item}
-                key={config.slot}
-                onClick={event => {
-                  const anchor = event.currentTarget
-                  setActivePickingSlot(prev => prev?.config.slot === config.slot ? null : { config, anchor })
-                }}
-                picking={activePickingSlot?.config.slot === config.slot}
-              />
-            )
-          })}
+          {TOOL_SLOTS.map(renderSlot)}
         </div>
       </div>
 

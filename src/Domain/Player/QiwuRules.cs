@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Simulation;
 
 namespace Domain.Player;
@@ -11,7 +12,11 @@ public static class QiwuRules
 {
     public const int UnlockLevel = 19;
     public const string Slot = "qiwu";
-    internal const string ItemPrefix = "equipment.qiwu-";
+
+    /// <summary>载具仅在穿戴判重时独占一位，配表和预设仍使用奇物槽名。</summary>
+    public static bool IsVehicle(JsonElement definition)
+        => definition.TryGetProperty("slot", out var slot) && slot.ValueEquals(Slot)
+            && definition.GetProperty("flatStats").TryGetProperty("travelSpeedPoints", out _);
 
     public static QiwuPoints Resolve(IPlayerResourceContext player, GameDataCatalog gameData)
         => Resolve(player.Progression.RealmLevel, player.Loadout.Equipment, gameData);
@@ -19,22 +24,40 @@ public static class QiwuRules
     internal static QiwuPoints Resolve(int level, IReadOnlyList<PlayerEquipmentSlot> equipment, GameDataCatalog gameData)
     {
         if (level < UnlockLevel) return default;
+        QiwuPoints points = default;
+        bool vehicle = false, ordinary = false;
         for (var i = 0; i < equipment.Count; i++)
         {
             var entry = equipment[i];
-            if (!entry.ItemId.StartsWith(ItemPrefix, StringComparison.Ordinal)
-                || !gameData.RawEquipments.TryGetValue(entry.ItemId, out var item)
-                || !item.GetProperty("slot").ValueEquals(Slot)
+            if (!gameData.RawEquipments.TryGetValue(entry.ItemId, out var item)
+                || !item.TryGetProperty("slot", out var slot) || !slot.ValueEquals(Slot)
                 || level < item.GetProperty("level").GetInt32()) continue;
             var stats = item.GetProperty("flatStats");
             var scale = Math.Pow(1.05, entry.EnhancementLevel);
-            return new(JsonRead.Number(stats, "travelSpeedPoints") * scale,
-                JsonRead.Number(stats, "searchSpeedPoints") * scale,
-                JsonRead.Number(stats, "consumableCooldownReductionPoints") * scale,
-                JsonRead.Number(stats, "consumableEffectPoints") * scale,
-                JsonRead.Number(stats, "consumableSavePoints") * scale);
+            if (IsVehicle(item))
+            {
+                if (vehicle) continue;
+                vehicle = true;
+                points = points with
+                {
+                    TravelSpeedPoints = JsonRead.Number(stats, "travelSpeedPoints") * scale,
+                    SearchSpeedPoints = JsonRead.Number(stats, "searchSpeedPoints") * scale
+                };
+            }
+            else
+            {
+                if (ordinary) continue;
+                ordinary = true;
+                points = points with
+                {
+                    ConsumableCooldownReductionPoints = JsonRead.Number(stats, "consumableCooldownReductionPoints") * scale,
+                    ConsumableEffectPoints = JsonRead.Number(stats, "consumableEffectPoints") * scale,
+                    ConsumableSavePoints = JsonRead.Number(stats, "consumableSavePoints") * scale
+                };
+            }
+            if (vehicle && ordinary) break;
         }
-        return default;
+        return points;
     }
 
     /// <summary>按有效装配从物品原始效果重算墙钟增益。保留层数和到期时刻，不对上次结果重复放大。</summary>

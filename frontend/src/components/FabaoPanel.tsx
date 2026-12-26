@@ -1,5 +1,6 @@
 import { isFabao } from '../game/fabaoAssets'
-import { getOccupiedEquipmentCounts, parseEnhancementVariant } from '../game/ids'
+import { findItemInCatalog, getOccupiedEquipmentCounts, parseEnhancementVariant } from '../game/ids'
+import { resolveAssetName } from '../game/entityNames'
 import { useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { fabaoConfig } from '../game/loadoutPresets'
@@ -9,7 +10,7 @@ import type { ExpeditionProgress, FabaoConfig, FabaoResources } from '../game/ty
 import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
 import { ItemIcon, ItemReference } from './ItemDisplay'
-import { ItemGridPicker, itemPickerEntryKey } from './ItemGridPicker'
+import { ItemGridPicker, itemPickerEntryKey, ItemUseSlot } from './ItemGridPicker'
 import { UnitNumber } from './UnitNumber'
 import '../styles/fabao.css'
 
@@ -50,8 +51,8 @@ export function SummonStrip({ expedition }: { expedition: ExpeditionProgress }) 
   </div>
 }
 
-export function FabaoEditor({ config, disabled, simulation, onChange }: {
-  config: FabaoConfig; disabled?: boolean; simulation?: boolean; onChange: (value: FabaoConfig) => void
+export function FabaoEditor({ config, disabled, simulation, slotMode, onChange }: {
+  config: FabaoConfig; disabled?: boolean; simulation?: boolean; slotMode?: boolean; onChange: (value: FabaoConfig) => void
 }) {
   const t = useT()
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
@@ -69,17 +70,25 @@ export function FabaoEditor({ config, disabled, simulation, onChange }: {
     </label>
   )
   const title = t('insight.fabao.title')
-  return <div className="fabao-line">
-    <button type="button" className="ghost-button" disabled={disabled} onClick={e => setAnchor(e.currentTarget)}>{title}</button>
-    {config.fabaoItemId && <ItemReference itemId={config.fabaoItemId} enhancementLevel={config.fabaoEnhancementLevel} />}
-    {simulation && config.fabaoItemId && <label>{t('app.enhancement.targetLevel')} +
-      <input type="number" min={0} max={20} disabled={disabled} value={config.fabaoEnhancementLevel}
-        onFocus={e => e.target.select()} onChange={e => update({ fabaoEnhancementLevel: Math.min(20, Math.max(0, Math.floor(Number(e.target.value)))) })} />
-    </label>}
+  const selected = slotMode && config.fabaoItemId ? findItemInCatalog(catalog, config.fabaoItemId) : undefined
+  const settings = <>
     <label><input type="checkbox" disabled={disabled} checked={config.fabaoEnabled}
       onChange={e => update({ fabaoEnabled: e.target.checked })} />{t('insight.fabao.auto')}</label>
     {threshold('jindanThreshold', t('insight.fabao.refill'), 50)}
     {threshold('fabaoThreshold', t('insight.fabao.charge'), 60)}
+  </>
+  return <div className={slotMode ? 'fabao-slot-editor' : 'fabao-line'}>
+    {selected ? <ItemUseSlot ignoreQuantity disabled={disabled} onClick={e => setAnchor(e.currentTarget)}
+      item={{ ...selected, definition: selected, amount: 1, enhancementLevel: config.fabaoEnhancementLevel,
+        name: resolveAssetName(t, selected.itemId, selected.name) }} />
+      : <button type="button" className={slotMode ? 'equipment-slot-btn is-empty' : 'ghost-button'} disabled={disabled}
+        onClick={e => setAnchor(e.currentTarget)}>{slotMode ? <span className="equipment-slot-empty-label">{t('app.equipmentPanel.slotFabao')}</span> : title}</button>}
+    {!slotMode && config.fabaoItemId && <ItemReference itemId={config.fabaoItemId} enhancementLevel={config.fabaoEnhancementLevel} />}
+    {simulation && config.fabaoItemId && <label>{t('app.enhancement.targetLevel')} +
+      <input type="number" min={0} max={20} disabled={disabled} value={config.fabaoEnhancementLevel}
+        onFocus={e => e.target.select()} onChange={e => update({ fabaoEnhancementLevel: Math.min(20, Math.max(0, Math.floor(Number(e.target.value)))) })} />
+    </label>}
+    {slotMode ? <div className="fabao-line">{settings}</div> : settings}
     {anchor && !disabled && <ItemGridPicker open anchor={anchor} title={title} allowEmpty ignoreQuantity={simulation}
       items={catalog.filter(item => isFabao(item.itemId)).flatMap(item => {
         const rows = inventory?.filter(row => row.itemId === item.itemId)
@@ -94,12 +103,13 @@ export function FabaoEditor({ config, disabled, simulation, onChange }: {
   </div>
 }
 
-export function FabaoPanel({ locked }: { locked: boolean }) {
+export function FabaoPanel({ locked, slotMode }: { locked: boolean; slotMode?: boolean }) {
   const t = useT()
-  const live = useGameStore(s => s.queue.entries[0]?.expedition?.playerFabao ?? s.fabao)
+  // 装备页编辑角色穿戴，不把本场讨伐的独立配装写回角色。
+  const live = useGameStore(s => slotMode ? s.fabao : s.queue.entries[0]?.expedition?.playerFabao ?? s.fabao)
   const [draft, setDraft] = useState<FabaoConfig | null>(null)
   const [saving, setSaving] = useState(false)
-  if (!live?.maxJindanMana) return null
+  if (!live || (!slotMode && !live.maxJindanMana)) return null
   const save = () => {
     if (!draft) return
     setSaving(true)
@@ -109,13 +119,14 @@ export function FabaoPanel({ locked }: { locked: boolean }) {
     })) setSaving(false)
   }
   return <section className="fabao-panel">
-    <FabaoMeters state={live} />
+    {!slotMode && <FabaoMeters state={live} />}
     <div className="fabao-line">
-      <FabaoEditor config={draft ?? live} disabled={locked || saving} onChange={setDraft} />
+      <FabaoEditor slotMode={slotMode} config={draft ?? live} disabled={locked || saving} onChange={setDraft} />
       {draft && <>
         <button type="button" className="confirm-primary" disabled={locked || saving} onClick={save}>{t('app.loadout.save')}</button>
         <button type="button" className="ghost-button" disabled={saving} onClick={() => setDraft(null)}>{t('insight.fabao.undo')}</button>
       </>}
     </div>
+    {slotMode && <FabaoMeters state={live} />}
   </section>
 }

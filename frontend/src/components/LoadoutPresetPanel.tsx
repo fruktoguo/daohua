@@ -1,3 +1,5 @@
+import { EquipmentExtraRows } from './EquipmentExtraRows'
+import { equipmentPosition } from '../game/qiwu'
 import { FabaoEditor } from './FabaoPanel'
 import { useId, useMemo, useRef, useState } from 'react'
 import { resolveAbilityDefaultTriggers } from '../game/combatAbilityRules'
@@ -36,10 +38,10 @@ const EMPTY_QUEUE_ENTRIES: readonly QueueEntry[] = []
 const EMPTY_INVENTORY: readonly InventoryItem[] = []
 const GEAR_LABELS = {
   weapon: 'slotWeapon', 'off-hand': 'slotOffHand', head: 'slotHead', armor: 'slotArmor', legs: 'slotLegs',
-  qiwu: 'slotQiwu', trinket: 'slotTrinket', ring: 'slotTrinket', neck: 'slotTrinket', talisman: 'slotTrinket',
+  zaiju: 'slotZaiju', qiwu: 'slotQiwu', trinket: 'slotTrinket', ring: 'slotTrinket', neck: 'slotTrinket', talisman: 'slotTrinket',
   'tool-gathering': 'toolGathering', 'tool-mining': 'toolMining', 'tool-alchemy': 'toolAlchemy', 'tool-forging': 'toolForging',
   'tool-talisman': 'toolTalisman', 'tool-formation': 'toolFormation', 'tool-enhancement': 'toolEnhancement',
-} as const satisfies Record<Exclude<EquipmentSlot, 'two-hand'>, string>
+} as const satisfies Record<Exclude<EquipmentSlot, 'two-hand'> | 'zaiju', string>
 type DisplayGearSlot = keyof typeof GEAR_LABELS
 type ItemSlot = Omit<LoadoutPresetAutoUse, 'itemId' | 'quantity' | 'enabled'>
 type Target = ({ kind: 'ability'; index: number } | { kind: 'equipment'; slot: DisplayGearSlot }
@@ -307,9 +309,14 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
   const hasTalismanTrait = draft.traitIds.includes('trait.fufatianming')
   const readLoadout = () => ({ slots, traits: draft.traitIds, conditions: { ...currentAbilityTriggers, ...draft.abilityTriggers } })
   const closePicker = () => setTarget(null)
-  const gearSlots = (Object.keys(GEAR_LABELS) as DisplayGearSlot[]).filter(slot => (slot !== 'qiwu' || (realm ?? 1) >= 19) && equipment.some(item => visibleSlot(item.slot) === slot)
-    || draft.equipment.some(item => visibleSlot(item.slot) === slot))
-  const pickGear = target?.kind === 'equipment' ? draft.equipment.find(item => visibleSlot(item.slot) === target.slot) : undefined
+  const gearPosition = (item: LoadoutPresetConfig['equipment'][number]) => {
+    const def = equipmentById.get(item.itemId)
+    return visibleSlot(def ? equipmentPosition(def) : item.slot)
+  }
+  const gearSlots = (Object.keys(GEAR_LABELS) as DisplayGearSlot[]).filter(slot =>
+    slot !== 'zaiju' && slot !== 'qiwu' && (equipment.some(item => visibleSlot(item.slot) === slot)
+      || draft.equipment.some(item => gearPosition(item) === slot)))
+  const pickGear = target?.kind === 'equipment' ? draft.equipment.find(item => gearPosition(item) === target.slot) : undefined
   const pickItem = target?.kind === 'consumable' ? draft.autoUseSlots.find(slot => sameSlot(slot, target.slot)) : undefined
   const pickAbility = target?.kind === 'ability' ? slots[target.index] : null
   const labelForGear = (slot: DisplayGearSlot) => t(`app.equipmentPanel.${GEAR_LABELS[slot]}`)
@@ -349,7 +356,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
         const amount = entry.amount - (locked.get(`${entry.itemId}#${level}`) ?? 0)
         if (
           !def ||
-          visibleSlot(def.slot) !== target.slot ||
+          visibleSlot(equipmentPosition(def)) !== target.slot ||
           amount <= 0 ||
           (!wearing && !meetsEquipmentRequirement(def, realm ?? 1, techniqueExperiences))
         ) {
@@ -367,6 +374,11 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
       ? [{ itemId: item.itemId, name: resolveAssetName(t, item.itemId, item.name), amount: amountById.get(item.itemId) ?? 0, tier: item.tier,
         description: item.description, category: resolveItemCategoryLabel(resolveItemSubCategory(item.itemId, item), t), definition: item }] : [])
   }, [target, entries, inventory, equipmentById, equippedItems, realm, techniqueExperiences, itemById, items, amountById, t])
+  const renderGear = (slot: DisplayGearSlot) => {
+    const equipped = draft.equipment.find(item => gearPosition(item) === slot)
+    return slotButton(slot, labelForGear(slot), equipped?.itemId ?? null, anchor => setTarget({ kind: 'equipment', slot, anchor }), undefined, equipped?.enhancementLevel)
+  }
+
   const slotButton = (
     key: string,
     label: string,
@@ -430,7 +442,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
     if (!target || target.kind === 'ability') return
     if (target.kind === 'equipment') {
       const actualSlot = entry?.equipmentDefinition?.slot
-      const rest = draft.equipment.filter(item => visibleSlot(item.slot) !== target.slot
+      const rest = draft.equipment.filter(item => gearPosition(item) !== target.slot
         && !(actualSlot === 'two-hand' && item.slot === 'off-hand') && !(actualSlot === 'off-hand' && item.slot === 'two-hand'))
       setDraft({ ...draft, equipment: id && actualSlot ? [...rest, { slot: actualSlot, itemId: id, enhancementLevel: entry?.enhancementLevel ?? 0 }] : rest })
     } else {
@@ -517,12 +529,10 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
       </div>
       <div className="insight-pill-group">
         <h4 className="insight-pill-group-title">{t('insight.combat.loadoutEquipment')}</h4>
-        <div className="abilities-learned-grid">{gearSlots.map(slot => {
-          const equipped = draft.equipment.find(item => visibleSlot(item.slot) === slot)
-          return slotButton(slot, labelForGear(slot), equipped?.itemId ?? null, anchor => setTarget({ kind: 'equipment', slot, anchor }), undefined, equipped?.enhancementLevel)
-        })}</div>
+        <div className="abilities-learned-grid">{gearSlots.map(renderGear)}</div>
       </div>
-      {(realm ?? 0) >= 43 && <FabaoEditor config={draft} disabled={busy} onChange={value => setDraft({ ...draft, ...value })} />}
+      <EquipmentExtraRows realm={realm ?? 1} renderQiwu={({ slot }) => renderGear(slot)}
+        fabaoSlots={[<FabaoEditor key="fabao" slotMode config={draft} disabled={busy} onChange={value => setDraft({ ...draft, ...value })} />]} />
       {provenJindanOptions.length > 1 && (
         <div className="insight-pill-group">
           <div className="loadout-preset-toolbar">

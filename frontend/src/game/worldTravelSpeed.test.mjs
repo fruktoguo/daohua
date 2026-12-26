@@ -6,6 +6,16 @@ import {
   calculateWorldTravelSpeed,
 } from './worldTravelSpeed.ts'
 
+test('奇物双槽独立强化，调换顺序不影响赶路与增效', () => {
+  const gear = ['wenyuyaochu', 'chengfengzhuye'].map((name, i) => ({ itemId: 'equipment.qiwu-' + name, enhancementLevel: i + 1 }))
+  const catalog = gear.map(({ itemId }, i) => ({ equipmentId: itemId, slot: 'qiwu',
+    flatStats: i ? { travelSpeedPoints: 100 } : { consumableEffectPoints: 6 } }))
+  const result = resolveQiwu(gear, catalog, 19)
+  assert.equal(result.travelSpeedPoints, 100 * 1.05 ** 2)
+  assert.equal(result.consumableEffectPoints, 6 * 1.05)
+  assert.deepEqual(resolveQiwu(gear.reverse(), catalog, 19), result)
+})
+
 test('奇物移速与境界加算，强化小数仅在展示时舍入，未达穿戴等级不计入', () => {
   const itemId = 'equipment.qiwu-zhaohaikunyi'
   const catalog = [{ equipmentId: itemId, slot: 'qiwu', level: 54, flatStats: { travelSpeedPoints: 250 } }]

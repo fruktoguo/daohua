@@ -1231,7 +1231,7 @@ export const combatZh = {
       subTabAttributes: '详细属性',
       combatExpField: '战斗经验',
       equipmentEnhancementStrip: '当前穿戴强化微调（+0~+20）',
-      equipmentEmptyStageHint: '点击左右装备槽位可选全部装备（无背包与境界限制）',
+      equipmentEmptyStageHint: '点击槽位选择装备，无需持有，部分装备有境界要求。',
       unequipSlot: '卸下',
       abilityUnlimitedHint: '可选全部功法并自由设定 1~127 级；点击角标配置施法条件',
       consumablesUnlimitedHint: '模拟推演默认消耗品无限供应，与背包持有数量无关；支持自定义物品、启停与触发条件',

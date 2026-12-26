@@ -66,7 +66,7 @@ public static class LoadoutCommand
             || rawEquipment.GetArrayLength() > 24 || rawAbilities.GetArrayLength() > 16)
             throw new DomainException(DomainErrorCode.InvalidArgument, "装配槽位载荷无效。");
         var equipment = new List<PlayerEquipmentSlot>();
-        var slots = new HashSet<string>(StringComparer.Ordinal);
+        var slots = new HashSet<(string Slot, bool Vehicle)>();
         // 仅指定属性装备允许保留已穿戴的低境界变体；顺位装备必须已突破金丹。
         // 必须按 (ItemId, EnhancementLevel) 精确匹配（对齐 PlayerLoadoutPresets），防止借低强已穿戴件免检替换高强同 ID 变体。
         var currentlyEquipped = new HashSet<(string ItemId, int EnhancementLevel)>(
@@ -100,7 +100,8 @@ public static class LoadoutCommand
                         : $"境界与技艺等级均不足，无法穿戴该工具（境界或对应技艺需达到 Lv.{requiredLevel}）。");
             var slot = definition.GetProperty("slot").GetString()!;
             // 双手武器独占武器与副手两个槽位，与任一单手槽共存即冲突。
-            if (!slots.Add(slot) || (slots.Contains("two-hand") && (slots.Contains("weapon") || slots.Contains("off-hand"))))
+            if (!slots.Add((slot, QiwuRules.IsVehicle(definition)))
+                || slots.Contains(("two-hand", false)) && (slots.Contains(("weapon", false)) || slots.Contains(("off-hand", false))))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "装备槽位冲突。");
             equipment.Add(new(id, enhancement));
         }
