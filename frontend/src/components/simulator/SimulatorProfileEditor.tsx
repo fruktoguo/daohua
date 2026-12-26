@@ -878,7 +878,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
             realm={member.realmLevel}
             renderQiwu={({ slot }) => renderEquipmentSlot(slot)}
             fabaoSlots={[
-              <FabaoEditor key="fabao" slotMode simulation disabled={disabled} config={fabaoConfig(member.fabao)} onChange={fabao => patch({ fabao })} />,
+              <FabaoEditor key="fabao" simulation disabled={disabled} config={fabaoConfig(member.fabao)} onChange={fabao => patch({ fabao })} />,
             ]}
           />
           {/* 舞台下方：当前全部穿戴强化微调（含多饰品管理）与增补饰品入口 */}

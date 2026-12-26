@@ -532,7 +532,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
         <div className="abilities-learned-grid">{gearSlots.map(renderGear)}</div>
       </div>
       <EquipmentExtraRows realm={realm ?? 1} renderQiwu={({ slot }) => renderGear(slot)}
-        fabaoSlots={[<FabaoEditor key="fabao" slotMode config={draft} disabled={busy} onChange={value => setDraft({ ...draft, ...value })} />]} />
+        fabaoSlots={[<FabaoEditor key="fabao" config={draft} disabled={busy} onChange={value => setDraft({ ...draft, ...value })} />]} />
       {provenJindanOptions.length > 1 && (
         <div className="insight-pill-group">
           <div className="loadout-preset-toolbar">

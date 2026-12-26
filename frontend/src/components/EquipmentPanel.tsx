@@ -432,7 +432,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
       </div>
 
       <EquipmentExtraRows realm={realmLevel ?? 1} renderQiwu={renderSlot}
-        fabaoSlots={[<FabaoPanel key="fabao" slotMode locked={locked} />]} />
+        fabaoSlots={[<FabaoPanel key="fabao" equipmentOnly locked={locked} />]} />
 
       {/* 底部技艺工具专属槽位（七技艺各一，点击呼出网格挑选穿脱） */}
       <div className="equipment-tools-section">

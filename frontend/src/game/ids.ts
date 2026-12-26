@@ -1093,6 +1093,20 @@ export function parseEnhancementVariant(variant?: string | null): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : 0
 }
 
+/** 实装只从钱包选取可用变体；现穿戴和战斗冻结可复用，只有强化锁需要扣除。 */
+export function availableFabaoEntries(catalog: readonly ItemDefinition[], inventory: readonly InventoryItem[], locked: ReadonlyMap<string, number>) {
+  return inventory.flatMap(({ itemId, amount, variant }) => {
+    if (!isFabao(itemId)) return []
+    const enhancementLevel = parseEnhancementVariant(variant)
+    const available = amount - (locked.get(`${itemId}#${enhancementLevel}`) ?? 0)
+    if (available < 1) return []
+    const definition = findItemInCatalog(catalog, itemId)
+    if (!definition) return []
+    const name = enhancementLevel > 0 ? `${definition.name} +${enhancementLevel}` : definition.name
+    return [{ ...definition, definition, name, amount: available, variant, enhancementLevel }]
+  })
+}
+
 /**
  * 装备强化各等级受保折旧常数表（总纲 §4.6.2，alpha = 0.50）：
  * beta: 累计期望保护消耗件数加成系数（无量纲，须乘单件保护单价 P 折算灵石）；

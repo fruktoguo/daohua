@@ -12,6 +12,7 @@ import { OptionToggle } from './OptionToggle'
 import { filterPickerItems, pickerCategories } from '../game/itemPickerFilters'
 import '../styles/item-picker.css'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
+import type { FloatingAsideCard } from './FloatingPopover'
 
 /**
  * 物品网格选择条目定义
@@ -361,6 +362,7 @@ export function ItemUseSlot({
   bar = 'enhancement',
   cooldownOverlay,
   conditionCount = 0,
+  extraAsideCards,
   disabled = false,
   hidden = false,
   ignoreQuantity = false,
@@ -386,6 +388,8 @@ export function ItemUseSlot({
   cooldownOverlay?: ReactNode
   /** 已配置的战斗触发条件数量 */
   conditionCount?: number
+  /** 当前槽位的附加详情，例如法宝供灵与回补条件。 */
+  extraAsideCards?: readonly FloatingAsideCard[]
   disabled?: boolean
   /** 沙盒/模拟器模式：忽略库存数量限制与角标展示 */
   ignoreQuantity?: boolean
@@ -421,6 +425,7 @@ export function ItemUseSlot({
     <ItemTooltipTarget
       amount={ignoreQuantity ? undefined : item.amount}
       className="item-use-slot-tooltip"
+      extraAsideCards={extraAsideCards}
       sustainedPoints={sustainedPoints}
       definition={item.definition}
       disableActionMenu

@@ -505,6 +505,12 @@ export interface FloatingPopoverHandle {
 const DISMISS_HOVER_POPOVERS_EVENT = 'daohua:dismiss-hover-popovers'
 let lastInteractivePopoverOpenedAt = 0
 
+/** 从悬停操作切到交互浮层或弹窗时，收起当前说明并阻止延时重开。 */
+export function dismissHoverPopovers() {
+  lastInteractivePopoverOpenedAt = Date.now()
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(DISMISS_HOVER_POPOVERS_EVENT))
+}
+
 export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingPopoverProps>(
   function FloatingPopover(
     {
@@ -816,10 +822,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     // 仅在非 hover 浮层真正进入展开态时收起已有悬停气泡，避免父组件高频重渲染反复误关内部子说明卡
     useEffect(() => {
       if (!isOpen || trigger === 'hover') return
-      lastInteractivePopoverOpenedAt = Date.now()
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent(DISMISS_HOVER_POPOVERS_EVENT))
-      }
+      dismissHoverPopovers()
     }, [isOpen, trigger])
 
     // 处理全局点击空白处关闭 (Outside PointerDown / Click) 以及 Escape 键关闭

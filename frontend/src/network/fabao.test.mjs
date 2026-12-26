@@ -48,7 +48,7 @@ test('金丹：搜寻末秒与入战重合先提取再供灵，战内不重复�
 test('法宝：战斗与穿戴复用同一变体，强化独占；重装可用冻结件，处置不可用', async () => {
   const { createHash } = await import('node:crypto')
   const { fabaoKey, resolvePresetFabaoKey } = await import('../game/fabaoAssets.ts')
-  const { getOccupiedEquipmentCounts } = await import('../game/ids.ts')
+  const { getOccupiedEquipmentCounts, availableFabaoEntries } = await import('../game/ids.ts')
   const key = fabaoKey(fabao)
   const itemId = fabao.fabaoItemId
   const baseKey = `${itemId}#0`
@@ -67,8 +67,12 @@ test('法宝：战斗与穿戴复用同一变体，强化独占；重装可用�
   const entries = patch.queue.entries
   const locked = getOccupiedEquipmentCounts(undefined, entries)
   const inventory = [{ itemId, amount: 2 }, { itemId, variant: '+7', amount: 1 }]
+  const catalog = [{ itemId, name: '避火罩' }, { itemId: 'item.fabao-sanshengjing', name: '三生镜' }]
+  const choices = () => availableFabaoEntries(catalog, inventory, locked).map(e => [e.itemId, e.enhancementLevel, e.amount])
+  assert.deepEqual(choices(), [[itemId, 0, 2]])
   assert.equal(resolvePresetFabaoKey(baseKey, fabao, inventory, locked, 43), baseKey)
   inventory[1].amount++
+  assert.deepEqual(choices(), [[itemId, 0, 2], [itemId, 7, 1]])
   assert.equal(resolvePresetFabaoKey(baseKey, fabao, inventory, locked, 43), key)
   const occupied = getOccupiedEquipmentCounts(undefined, entries, key)
   assert.equal(occupied.get(key), 2)

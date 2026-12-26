@@ -18,8 +18,7 @@
   overflow-wrap: anywhere;
 }
 
-.equipment-extra-slots,
-.fabao-slot-editor {
+.equipment-extra-slots {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -30,15 +29,6 @@
 .equipment-extra-slots > .fabao-panel {
   min-width: 0;
   padding: 0;
-}
-
-.fabao-slot-editor > .fabao-line {
-  flex: 1 1 9rem;
-}
-
-.equipment-extra-slots .fabao-line > span {
-  flex-wrap: wrap;
-  white-space: normal;
 }
 
 @media (max-width: 720px) {

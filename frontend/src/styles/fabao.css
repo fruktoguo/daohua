@@ -1,9 +1,18 @@
-.fabao-panel { display: grid; gap: 4px; padding-block: 4px; }
+.fabao-panel, .fabao-slot-editor { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fabao-panel { padding-block: 4px; }
+.fabao-panel > .fabao-line { flex: 1; }
+.fabao-panel > .slot-group-label { position: static; writing-mode: horizontal-tb; }
+.fabao-slot-editor { flex-wrap: wrap; }
+.fabao-slot-stack { display: grid; justify-items: center; gap: 3px; }
+.fabao-mana { display: block; width: var(--item-slot-size, 64px); height: 7px; border: 0; border-radius: 4px; overflow: hidden; background: #162639; accent-color: #5ccaff; }
+.fabao-mana::-webkit-progress-bar { background: #162639; }
+.fabao-mana::-webkit-progress-value { background: linear-gradient(90deg, #3873ce, #66dcff); }
+.fabao-mana::-moz-progress-bar { background: #5ccaff; }
 .fabao-line { display: flex; min-width: 0; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: var(--text-sm); }
 .fabao-line > :is(strong, span, label) { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .fabao-line > strong { color: var(--gold-bright); }
-.fabao-line input[type="number"] { width: 5em; min-width: 0; padding: 2px; font: inherit; }
-.fabao-line input[type="checkbox"] { width: 15px; height: 15px; margin: 0; }
+:is(.fabao-conditions, .fabao-slot-editor) input[type="number"] { width: 5em; min-width: 0; padding: 2px; font: inherit; }
+.fabao-conditions input[type="checkbox"] { width: 15px; height: 15px; margin: 0; }
 @media (max-width: 720px) { .fabao-line { gap: 4px 6px; font-size: var(--text-xs); } }
 .summon-strip { flex: none; flex-wrap: nowrap; overflow-x: auto; padding: 2px 6px; }
 .summon-strip .ally { color: var(--jade); }
