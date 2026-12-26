@@ -60,10 +60,35 @@ public sealed class EquipmentStatOrderTests
         var data = GameDataCatalog.LoadEmbedded();
         var player = CreatePlayer(data, 43);
         var bare = PlayerAttributeResolver.Resolve(player, data);
+        // 水云裳第三顺位仅有固定点数，不能再取通用百分比。
+        var order = player.Loadout.EquipmentStatOrder;
+        (order[0], order[2]) = (order[2], order[0]);
+        player.ConfigureEquipmentStatOrder(order, data);
         player.ReplaceCombatSlots([], [new("equipment.jindan-24", 1), new("equipment.jindan-01", 0)]);
         var stats = PlayerAttributeResolver.Resolve(player, data);
-        Assert.Equal((bare.PhysicalAttack + 5 * 1.05 + 44) * 1.36, stats.PhysicalAttack, 1e-9);
+        Assert.Equal((bare.PhysicalAttack + 6 * 1.05 + 17) * 1.02, stats.PhysicalAttack, 1e-9);
         Assert.Equal((bare.MaxManapoints + 7 * 2.05) * (1 + 0.005 * 2.05), stats.MaxManapoints, 1e-9);
+    }
+
+    [Theory]
+    [InlineData("01 02 03 24 04 09", 140)]
+    [InlineData("05 06 07 24 21 09", 165)]
+    [InlineData("22 23 03 24 25 09", 125)]
+    [InlineData("10 11 12 16 13 09", 120)]
+    [InlineData("27 28 12 16 32 29", 115)]
+    [InlineData("33 34 03 08 21 38", 120)]
+    public void 金丹六槽主攻按第一顺位定值且术攻只翻倍固定点数(string ids, double target)
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var player = CreatePlayer(data, 43);
+        var bare = PlayerAttributeResolver.Resolve(player, data);
+        player.ReplaceCombatSlots([], ids.Split(' ').Select(id => new PlayerEquipmentSlot($"equipment.jindan-{id}", 0)).ToArray());
+        var factor = 1 + target / 100;
+        Assert.Equal((bare.PhysicalAttack + target) * factor, PlayerAttributeResolver.Resolve(player, data).PhysicalAttack, 1e-9);
+        var order = player.Loadout.EquipmentStatOrder;
+        (order[0], order[4]) = (order[4], order[0]);
+        player.ConfigureEquipmentStatOrder(order, data);
+        Assert.Equal((bare.SpellAttack + 2 * target) * factor, PlayerAttributeResolver.Resolve(player, data).SpellAttack, 1e-9);
     }
 
     [Fact]
