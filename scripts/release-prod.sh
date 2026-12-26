@@ -61,7 +61,7 @@ usage() {
     '  --host HOST          主服 SSH 别名（默认 yuohira）' \
     '  --odin-host HOST     odin SSH 别名（默认 odin）' \
     '  --version VER        确认已提交的版本号（如 0.2.1）' \
-    '  --tag TAG            显式覆盖发布标签（默认: v<version>）' \
+    '  --tag TAG            显式覆盖应用版本（默认: v<version>）' \
     '  -h, --help           显示帮助信息'
 }
 
@@ -390,14 +390,14 @@ printf '==> 并发启动镜像构建推送%s...\n' "$([[ "$SKIP_ODIN" != "1" ]] 
 STREAM_A_LOG="$RELEASE_TMP/stream_a_docker.log"
 (
   set -Eeuo pipefail
-  printf '[流 A] 开始构建与并发推送 CCR 镜像 (tag: %s)...\n' "$RELEASE_TAG"
+  printf '[流 A] 开始构建与并发推送 CCR 镜像 (版本: %s)...\n' "$RELEASE_TAG"
   BUILD_ARGS=("--push" "--release-tag" "$RELEASE_TAG")
   if [[ "$PUSH_EXISTING" == "1" ]]; then
     BUILD_ARGS=("--push-existing" "--release-tag" "$RELEASE_TAG")
   elif [[ "$PLAN_DOCKER_NO_PULL" == "1" ]]; then
     BUILD_ARGS+=("--no-pull")
   fi
-  bash "$ROOT_DIR/scripts/docker-build-prod.sh" "${BUILD_ARGS[@]}" > "$STREAM_A_LOG" 2>&1
+  SSH_HOST="$REMOTE_HOST" CCR_BASE_REVISION="$REMOTE_APP_REV" bash "$ROOT_DIR/scripts/docker-build-prod.sh" "${BUILD_ARGS[@]}" > "$STREAM_A_LOG" 2>&1
 ) &
 PID_STREAM_A=$!
 pids+=("$PID_STREAM_A")
@@ -449,20 +449,10 @@ fi
 # ------------------------------------------------------------------------------
 printf '\n==> [阶段 2/4] 解析不可变 sha256 镜像引用...\n'
 
-repo_digest() {
-  local repo="$1" digests digest
-  digests="$(docker image inspect "$repo:$RELEASE_TAG" --format '{{range .RepoDigests}}{{println .}}{{end}}')" || return 1
-  while IFS= read -r digest; do
-    if [[ "$digest" == "$repo@sha256:"* && "${digest##*@}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-      printf '%s\n' "$digest"
-      return 0
-    fi
-  done <<< "$digests"
-  printf '找不到本次镜像仓库对应的已推送 digest: %s\n' "$repo" >&2
-  return 1
-}
-APP_IMAGE_REF="$(repo_digest ccr.ccs.tencentyun.com/yuohira/daohua)"
-COMPUTE_IMAGE_REF="$(repo_digest ccr.ccs.tencentyun.com/yuohira/daohua-compute)"
+source "$ROOT_DIR/scripts/ccr-slots.sh"
+PREFIX="${IMAGE_PREFIX:-${TENCENT_IMAGE_PREFIX:-ccr.ccs.tencentyun.com/yuohira}}"
+APP_IMAGE_REF="$(ccr_verified_ref "${PREFIX%/}/${IMAGE_NAME:-daohua}")"
+COMPUTE_IMAGE_REF="$(ccr_verified_ref "${PREFIX%/}/${COMPUTE_IMAGE_NAME:-daohua-compute}")"
 
 printf '  - Server Image : %s\n' "$APP_IMAGE_REF"
 printf '  - Compute Image: %s\n' "$COMPUTE_IMAGE_REF"

@@ -8,7 +8,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE_PREFIX="${IMAGE_PREFIX:-${TENCENT_IMAGE_PREFIX:-ccr.ccs.tencentyun.com/yuohira}}"
 IMAGE_NAME="${IMAGE_NAME:-daohua}"
 COMPUTE_IMAGE_NAME="${COMPUTE_IMAGE_NAME:-daohua-compute}"
-MOVING_TAG="${MOVING_TAG:-prod}"
+MOVING_TAG=prod
 RELEASE_TAG="${RELEASE_TAG:-}"
 PLATFORM="${DOCKER_PLATFORM:-linux/amd64}"
 NPM_CONFIG_REGISTRY="${NPM_CONFIG_REGISTRY:-https://registry.npmmirror.com}"
@@ -22,11 +22,10 @@ usage() {
     '用法：scripts/docker-build-prod.sh [选项]' \
     '' \
     '选项：' \
-    '  --push                 构建后推送两个不可变镜像和 prod 标签' \
+    '  --push                 保留线上镜像对到 rollback，推送新 prod' \
     '  --push-existing        推送本机已验收的两个镜像，不重新构建' \
-    '  --release-tag TAG      指定不可变版本标签（默认从 version.json 读取 v<MAJOR>.<MINOR>.<PATCH>）' \
+    '  --release-tag TAG      指定本地版本标签（默认从 version.json 读取 v<MAJOR>.<MINOR>.<PATCH>）' \
     '  --image-prefix PREFIX  覆盖镜像仓库前缀' \
-    '  --moving-tag TAG       覆盖移动标签，默认 prod' \
     '  --allow-dirty          本地排障允许主仓 dirty（仍只构建提交）' \
     '  --no-pull              不主动刷新基础镜像' \
     '  -h, --help             显示帮助'
@@ -38,7 +37,6 @@ while (($# > 0)); do
     --push-existing) PUSH=1; BUILD=0; shift ;;
     --release-tag) RELEASE_TAG="${2:?--release-tag 缺少值}"; shift 2 ;;
     --image-prefix) IMAGE_PREFIX="${2:?--image-prefix 缺少值}"; shift 2 ;;
-    --moving-tag) MOVING_TAG="${2:?--moving-tag 缺少值}"; shift 2 ;;
     --allow-dirty) ALLOW_DIRTY=1; shift ;;
     --no-pull) PULL=0; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -73,11 +71,11 @@ DB_SCHEMA="$(git show "${VCS_REF}:src/Server/Clean/PostgresSchema.cs" | sed -nE 
 SECTION_SCHEMA="$(git show "${VCS_REF}:src/Domain/Persistence/SectionCodec.cs" | sed -nE 's/^ *public const int CurrentSchemaVersion = ([0-9]+);.*/\1/p')"
 [[ "$DB_SCHEMA" =~ ^[0-9]+$ && "$SECTION_SCHEMA" =~ ^[0-9]+$ ]] || { printf '无法判定提交的 schema 目标。\n' >&2; exit 1; }
 if [[ -z "$RELEASE_TAG" ]]; then
-  printf '无 Git 提交时必须通过 --release-tag 指定不可变标签。\n' >&2
+  printf '无 Git 提交时必须通过 --release-tag 指定本地版本标签。\n' >&2
   exit 1
 fi
-if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || ! "$MOVING_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
-  printf '非法 Docker 标签。\n' >&2
+if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || "$RELEASE_TAG" == prod || "$RELEASE_TAG" == rollback || "$IMAGE_NAME" == "$COMPUTE_IMAGE_NAME" ]]; then
+  printf '版本名非法、占用固定槽或两仓重名。\n' >&2
   exit 1
 fi
 # 运行期前后端版本串带入 8 位短提交哈希（SemVer build metadata），
@@ -137,7 +135,7 @@ else
     exit 1
   fi
   if [[ "$release_id" != "$moving_id" || "$compute_release_id" != "$compute_moving_id" ]]; then
-    printf '不可变标签与移动标签内容不一致，拒绝推送。\n' >&2
+    printf '本地版本标签与移动标签内容不一致，拒绝推送。\n' >&2
     exit 1
   fi
 fi
@@ -152,21 +150,8 @@ done
 printf '镜像输入: main=%s YuoCore=%s private=%s schema=%s/%s\n' "$VCS_REF" "$yuo_revision" "$private_revision" "$DB_SCHEMA" "$SECTION_SCHEMA"
 
 if [[ "$PUSH" == "1" ]]; then
-  printf '并发推送镜像对: %s ∥ %s\n' "$RELEASE_IMAGE" "$RELEASE_COMPUTE_IMAGE"
-  (
-    set -Eeuo pipefail
-    docker push "$RELEASE_IMAGE"
-    docker push "$MOVING_IMAGE"
-  ) &
-  pid_app_push=$!
-  (
-    set -Eeuo pipefail
-    docker push "$RELEASE_COMPUTE_IMAGE"
-    docker push "$MOVING_COMPUTE_IMAGE"
-  ) &
-  pid_compute_push=$!
-  wait "$pid_app_push"
-  wait "$pid_compute_push"
+  source "$ROOT_DIR/scripts/ccr-slots.sh"
+  ccr_publish_pair
 else
   printf '本地构建完成；未传入 --push，因此没有修改 CCR。\n'
 fi

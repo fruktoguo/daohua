@@ -57,8 +57,8 @@ usage() {
     '' \
     '选项：' \
     '  --host HOST       SSH 主机，默认 yuohira' \
-    '  --image IMAGE     首次部署的 CCR 镜像，默认 prod' \
-    '  --compute-image IMAGE  指定 ComputeNode 镜像（默认按 Server 镜像名推导）' \
+    '  --image IMAGE     必填，Server 仓库@sha256:摘要' \
+    '  --compute-image IMAGE  必填，ComputeNode 仓库@sha256:摘要' \
     '  --skip-caddy      不修改远端 Caddy' \
     '  --smoke-level LVL 烟测强度: full（默认内外网双轮）| public（公网单轮）| light（免登录秒级探活）| none' \
     '  --skip-smoke      不执行发布后的内网/公网烟测（等价于 --smoke-level none）' \

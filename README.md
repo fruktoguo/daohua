@@ -224,7 +224,7 @@ docker compose -f compose.yaml down
 生产发布前必须确认：
 
 - 工作区已提交且通过 Release 构建、领域/服务端测试、前端构建和适用的容量门禁；
-- Server 与 ComputeNode 使用 `linux/amd64`、不可变 digest 固定的镜像引用（构建时可保留 `sha-<commit>` 标签，但生产 Compose 必须解析并固定 `@sha256:...`），`prod` 仅作移动发布指针；
+- Server 与 ComputeNode 使用 `linux/amd64`、不可变 digest 固定的镜像引用（生产 Compose 固定 `@sha256:...`），CCR 仅写 `prod` 与 `rollback` 两个固定标签，详见 [CCR 构建与发布](docs/ops/deployment.md#ccr-构建与发布)；
 - PostgreSQL 卷 `daohua_daohua-postgres` 未被替换，备份归档和 SHA-256 校验可恢复；
 - Caddy 配置已 `caddy validate`，公网只暴露 HTTPS、HTTP API 和 WebSocket；
 - 应用日志、WAL、队列和备份均有硬上限，禁止把 WebSocket 帧或单人战斗 Tick 变成持久化日志。

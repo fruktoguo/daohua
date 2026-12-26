@@ -143,7 +143,9 @@ scripts/verify.sh --full
 scripts/docker-build-prod.sh --push
 ```
 
-脚本推送不可变 `sha-<commit前12位>` 与移动 `prod` 标签。完成容器验收后可使用：
+为避免 CCR 标签额度耗尽，两仓每次发布只写 `rollback` 和 `prod`。`--release-tag` 只标识本地镜像和应用版本，不再推送版本标签，也不自动删除历史标签。发布需串行执行。通过 `SSH_HOST`（默认 `yuohira`）读取当前两个健康容器的固定摘要；两仓 `rollback` 都与运行基线一致后才并发推送 `prod`。若目标已是运行版本，不轮换 `rollback`。任一仓失败或摘要不符都中止部署，修复后按同一输入重试，不能将未经部署的 `prod` 当成回滚基线。
+
+本地使用支持 `.Descriptor.Digest` 的 Docker 镜像存储和 Buildx。首次空环境没有运行基线，应先手工只推两个 `prod`，核对摘要并按下节首次部署。已有环境完成容器验收后可使用：
 
 ```bash
 scripts/docker-build-prod.sh --push-existing
@@ -187,7 +189,7 @@ ssh yuohira 'curl -fsS http://127.0.0.1:15128/healthz'
 ssh yuohira 'curl -fsS http://127.0.0.1:15128/readyz'
 ```
 
-回滚时直接使用 `scripts/deploy-prod.sh` 部署已经验收过的不可变标签即可。不得删除或重建 `daohua_daohua-postgres` 卷。
+回滚前确认库和存档版本允许退回，核验两仓 `rollback` 对应同一已验收版本，解析为 `仓库@sha256:...` 后传给 `scripts/deploy-prod.sh`。镜像回滚不能撤销数据库迁移。不得删除或重建 `daohua_daohua-postgres` 卷。
 
 ## 备份、恢复与硬盘控制
 

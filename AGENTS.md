@@ -274,7 +274,7 @@ docker compose -f deploy/compose.prod.yaml down
 - 构建上下文不得包含 `.git`、secret、快照、outbox、`node_modules`、`bin` 或 `obj`。
 - 镜像验收必须确认镜像内不包含运行数据，防止本地持久化内容进入镜像层。
 - 正式镜像只构建 `linux/amd64`，除非目标服务器架构发生变化并已验证。
-- 不使用 `latest` 作为本项目生产移动标签；约定使用 `prod`，同时保留 `sha-*` 或明确版本的不可变标签。
+- 不使用 `latest` 作为本项目生产移动标签；CCR 两仓只写 `prod` 和 `rollback`，版本标签只用于本机构建与追溯，部署固定不可变摘要。
 - 禁止把 token、CCR 密码、SSH key、证书或业务数据写入 Dockerfile、ARG、ENV、label 或镜像层。
 
 ## 11. CCR 发布规则
@@ -288,8 +288,8 @@ scripts/docker-build-prod.sh --push
 - 默认仓库为 `ccr.ccs.tencentyun.com/yuohira/daohua`。
 - 正式发布前工作区必须已提交且验证通过；脚本默认拒绝 dirty worktree。
 - `--allow-dirty` 只允许首次引导和明确排障，不得作为日常发布路径。
-- `--push` 会同时推送不可变标签和 `prod`；未传入时只能本地构建。
-- 已完成容器运行验收时使用 `--push-existing`；脚本必须确认不可变标签与 `prod` 的本地镜像 ID 一致，避免重建出未经烟测的新产物。
+- `--push` 先将正式服运行中的健康镜像对按摘要保存至 `rollback` 并核验，再推送并核验 `prod`，禁止推送逐版本标签。未传推送选项时仅本地构建。
+- 已完成容器运行验收时使用 `--push-existing`；脚本必须确认本地版本标签与 `prod` 的镜像 ID 一致，避免重建出未经烟测的新产物。
 - CCR 推送、服务器部署和 Caddy 修改是三个独立状态，汇报时必须分别给出证据。
 - 不得在日志、文档或回复中输出 Docker auth 内容。
 - 安装服务器 CCR 登录态必须再次获得用户明确许可；只允许使用 `scripts/install-ccr-auth.sh` 的 `docker login --password-stdin` 路径，不得复制或打印整份本机 Docker 配置。

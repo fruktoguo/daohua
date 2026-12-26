@@ -16,7 +16,7 @@ description: >-
 
 1. 先读项目规则和下方阶段 0 的只读预检。调用 `git-atomic-commit` 技能按整文件、按逻辑单元整理本次发布范围；先核对差异并执行对应验证，逐组核对暂存内容后用中文提交。无改动不造空提交。排除密钥、玩家记录、未授权的独立工作和仍在编辑的文件，不为清场执行清空、重置或绕过门禁。范围不清或混在同一文件无法分离才询问。
 2. 对最终提交重新分级并跑对应门禁。核对分支、上游和待推送提交，正常快进推送 Git，用 git ls-remote 核对目标分支 SHA。推送失败或远端发生分歧即停止，不强推。锁定主仓、私有仓、YuoCore 的提交；不要擅自推送其他仓库。确认线上版本没有被其他发布替换。
-3. 继续运行下文受控发布，按档构建并部署，不能停在 Git、CCR 或构建成功。容器版用带短提交号的唯一版本标签，核对 CCR 双摘要与线上运行的镜像 ID、数据库版本、Caddy、公网和烟测；L0 则验证已切换的静态入口和资源。仅当同一输入已过相应门禁才复用验证；同一版已验收双镜像用 --push-existing 和原 --tag。中途失败先查明已完成的步骤和维护状态，不盲目重跑迁移。
+3. 继续运行下文受控发布，按档构建并部署，不能停在 Git、CCR 或构建成功。容器版本号带短提交号，仅作本地标签与运行版本。CCR 只写 `rollback`（线上健康镜像对）与 `prod`（本次镜像对），不推送逐版本标签。核对两仓两槽摘要与线上运行的镜像 ID、数据库版本、Caddy、公网和烟测；L0 则验证已切换的静态入口和资源。仅当同一输入已过相应门禁才复用验证；同一版已验收双镜像用 --push-existing 和原 --tag。中途失败先查明已完成的步骤和维护状态，不盲目重跑迁移。
 4. 发布成功后立即执行第五节的五分钟观察，等待实际结果。只有发布、烟测、日志观察及问题核查全部完成才可报成功。
 
 ## 一、四档自适应分级总览
@@ -111,7 +111,7 @@ bash scripts/release-prod.sh --with-apk        # 额外编译 Android 完全版�
 
 1. **本地全量门禁**：`bash scripts/verify.sh --full`
 2. **三路并发准备**（推送镜像 ∥ 远端备份 ∥ odin 预传）：
-   - 流 A：`bash scripts/docker-build-prod.sh --push`
+   - 流 A：`bash scripts/docker-build-prod.sh --push --release-tag "$RELEASE_TAG"`（停写前完成，按远端 `prod` 核对本地构建摘要）
    - 流 B：`ssh -o BatchMode=yes yuohira 'sudo /opt/daohua/backup.sh && sudo /opt/daohua/verify-backup.sh'`
    - 流 C：交叉编译 `src/ComputeNode` (`linux-arm64`) 并传至 `odin:/root/daohua-compute.new/`
 3. **远端预拉取、停写与手动迁移**：

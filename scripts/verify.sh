@@ -368,6 +368,7 @@ else
 fi
 
 if [[ "$RUN_COMPOSE" -eq 1 ]]; then
+  bash scripts/ccr-slots.test.sh
   printf '%s\n' '==> 校验 Compose 配置'
   docker compose -f compose.yaml config >/dev/null
   DB_BOOTSTRAP_USER=daohua_bootstrap \
