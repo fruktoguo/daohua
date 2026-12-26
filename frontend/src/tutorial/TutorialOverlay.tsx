@@ -174,7 +174,8 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
     setCardSize(prev => (prev.w === w && prev.h === h ? prev : { w, h }))
   })
 
-  const milestone = TUTORIAL_MILESTONES.find(m => m.step === tutorialStep) ?? null
+  // 首份快照前的默认步骤 0 不代表玩家实际参加过引导。
+  const milestone = hasSnapshot ? TUTORIAL_MILESTONES.find(m => m.step === tutorialStep) ?? null : null
   /**
    * 前置补位链：里程碑声明 awayPrefix 且玩家当前不在该里程碑要求的节点时，
    * 把「回村」引导插在欢迎卡之后；抵达后整条前缀自动摘除，回到正式步骤流。
@@ -215,7 +216,8 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
     useUiStore.getState().setHelpPromptOpen(true)
   }, [tutorialExternalSkipSeq])
 
-  const overlayVisible = hasSnapshot && phase !== 'hidden' && (milestone !== null || phase === 'finished')
+  // 完成进度可能先于阶段切换到达；没有可展示的卡片时不能挂载全屏遮罩。
+  const overlayVisible = hasSnapshot && (phase === 'finished' || (phase === 'guiding' && uiStep !== null))
   useEffect(() => {
     if (!overlayVisible) return undefined
     const vv = window.visualViewport
@@ -277,7 +279,7 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
       activeRef.current = true
       if (restarted) skippedRef.current = false
       if (restarted && phase === 'hidden') setPhase('guiding')
-      if (resumedForRef.current === tutorialStep || !hasSnapshot) return
+      if (resumedForRef.current === tutorialStep) return
       resumedForRef.current = tutorialStep
       const queue = useGameStore.getState().queue.entries
       const isTravelingHome = !atHome && milestone.awayPrefix !== undefined
@@ -432,7 +434,7 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
   // 但业务弹窗开着时 Esc 优先归弹窗消费（Modal 自身监听 Esc 关闭），
   // 避免一次按键同时关弹窗又跳过整个引导。
   useEffect(() => {
-    if (phase === 'hidden') return
+    if (!overlayVisible) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || hasOpenModalLayer()) return
       if (event.defaultPrevented || hasOpenEscPopover() || isImeComposingKeyEvent(event)) return
@@ -444,9 +446,9 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [phase, finishTutorial])
+  }, [overlayVisible, phase, finishTutorial])
 
-  if (!hasSnapshot || phase === 'hidden') return null
+  if (!overlayVisible) return null
 
   const vw = viewport.w
   const vh = viewport.h

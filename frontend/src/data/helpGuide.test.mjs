@@ -192,6 +192,14 @@ test('帮助指南：富文本标记剥离与多关键字搜索过滤逻辑正�
   assert.equal(mod.filterHelpChapters(mod.HELP_CHAPTERS, '不存在的奇门术语xyz', t).length, 0)
 })
 
+test('新手引导：无步骤时不挂空遮罩，签到互斥、键盘与弹层渲染共用可见态', () => {
+  const src = fs.readFileSync(new URL('../tutorial/TutorialOverlay.tsx', import.meta.url), 'utf8')
+  assert.match(src, /const overlayVisible = hasSnapshot && \(phase === 'finished' \|\| \(phase === 'guiding' && uiStep !== null\)\)/)
+  assert.match(src, /setTutorialOverlayActive\(overlayVisible\)/)
+  assert.match(src, /if \(!overlayVisible\) return\s+const onKey/)
+  assert.match(src, /if \(!overlayVisible\) return null[\s\S]*return createPortal\(/)
+})
+
 test('界面状态：帮助独立弹窗、跳转收起、深层子页签定位与引导结束状态联动', () => {
   const store = mod.useUiStore
 
