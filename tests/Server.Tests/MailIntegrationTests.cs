@@ -38,7 +38,7 @@ public sealed class MailIntegrationTests
     }
 
     [Fact]
-    public async Task Arena_LocksOfflinePlayers_ResumesWithoutSpoilers_AndAwardsOnce()
+    public async Task Arena_OfflineDraw_LiveBackupDoesNotChangeMatch_ResumesAndAwardsOnce()
     {
         await using var fixture = await MailFixture.CreateAsync();
         await fixture.Sql("TRUNCATE game.arena_states, game.arena_replays, game.arena_rewards");
@@ -51,7 +51,8 @@ public sealed class MailIntegrationTests
         ArenaRuntime Start() => new(new PostgresArenaRepository(fixture.Source), battles, clock, NullLogger<ArenaRuntime>.Instance, fixture.Runtime);
         var arena = Start();
         await arena.TickAsync(default);
-        var entry = new ArenaRegistrationDto(false, "2030-01-06", false, true, "");
+        var entry = new ArenaRegistrationDto(false, "2030-01-06", true, "");
+        var backup = new ArenaBackupDto(false, entry.Date, "");
         foreach (var id in new[] { a, b }) await arena.RegisterAsync(id, entry, default);
         var simulated = await battles.SimulateAsync(a, new(b, ""), default);
         Assert.NotEmpty(Assert.Single(simulated.Games).Events);
@@ -63,25 +64,51 @@ public sealed class MailIntegrationTests
         Assert.False(await battles.AllowedAsync(b, default));
         await Assert.ThrowsAsync<ArenaError>(() => battles.SimulateAsync(a, new(b, ""), default));
         fixture.Online = null;
-        Assert.DoesNotContain((await arena.HomeAsync(a, default)).Cups, x => x.Date == entry.Date);
+        var before = await arena.HomeAsync(a, default);
+        Assert.DoesNotContain(before.Cups, x => x.Date == entry.Date);
+        var pending = Assert.Single(before.Entries, e => !e.Realm);
+        Assert.True(pending.Enrolled);
+        Assert.Null(pending.Preview);
+        Assert.False(pending.CanChange);
+        await Assert.ThrowsAsync<ArenaError>(() => arena.SaveBackupAsync(a, backup, default));
+        await Assert.ThrowsAsync<ArenaError>(() => arena.ProfileAsync(a, false, null, null, null, default));
         clock.Now = clock.Now.AddMinutes(1);
         await arena.TickAsync(default);
-        await Assert.ThrowsAsync<ArenaError>(() => arena.RegisterAsync(a, entry with { Enrolled = false }, default));
+        await arena.RegisterAsync(a, entry with { Auto = false }, default);
+        arena.Dispose();
         arena = Start();
         await arena.TickAsync(default);
         var cup = Assert.Single((await arena.HomeAsync(a, default)).Cups, x => x.Date == entry.Date);
         var match = Assert.Single(cup.Matches);
         Assert.False(match.Live);
         Assert.Null(await new PostgresArenaRepository(fixture.Source).ReplayAsync($"{cup.Key}:{match.Key}", default));
-        await arena.RegisterAsync(a, entry, default);
-        Assert.False((await arena.ProfileAsync(a, false, "", null, null, default)).Locked);
+        var drawn = Assert.Single((await arena.HomeAsync(a, default)).Entries, e => !e.Realm);
+        Assert.False(drawn.Auto);
+        Assert.True(drawn.Enrolled);
+        Assert.True(drawn.CanChange);
+        Assert.Equal(pending.CutoffMs, drawn.SavedAtMs);
+        var original = (await arena.ProfileAsync(a, false, null, null, null, default)).Profile;
+        Assert.Equal(original.Fighter, drawn.Preview);
         await Assert.ThrowsAsync<ArenaError>(() => arena.WatchAsync(cup.Key, match.Key, default));
         clock.Now = clock.Now.AddHours(3);
-        await Assert.ThrowsAsync<ArenaError>(() => arena.RegisterAsync(a, entry, default));
         await arena.TickAsync(default);
-        var locked = await arena.ProfileAsync(a, false, "", null, null, default);
-        Assert.True(locked.Locked);
-        Assert.Equal(a.ToString(), locked.Profile.Fighter.Id);
+        var advanced = PlayerAggregate.Create(new(a), new(a), "问道甲", clock.Now, fixture.Catalog.Fingerprint).ExportState();
+        fixture.Online = new(a, a.ToString(), "问道甲", advanced.StateVersion, clock.Now, advanced with
+        {
+            Progression = advanced.Progression with { RealmLevel = 40, CombatExperience = 12345 }
+        }, 0, []);
+        Assert.True(Assert.Single((await arena.HomeAsync(a, default)).Entries, e => !e.Realm).CanChange);
+        var preview = (await arena.ProfileAsync(a, false, "", null, null, default)).Profile;
+        Assert.Equal(40, preview.RealmLevel);
+        Assert.NotEqual(original.Fighter.Realm, preview.Fighter.Realm);
+        Assert.Equal(original.Fighter, (await arena.ProfileAsync(a, false, null, null, null, default)).Profile.Fighter);
+        await arena.SaveBackupAsync(a, backup, default);
+        fixture.Online = null;
+        var updated = Assert.Single((await arena.HomeAsync(a, default)).Entries, e => !e.Realm);
+        Assert.Equal(clock.Now.ToUnixTimeMilliseconds(), updated.SavedAtMs);
+        Assert.Equal(preview.Fighter, updated.Preview);
+        Assert.Equal(12345, (await arena.ProfileAsync(a, false, null, null, null, default)).Profile.CombatExperience);
+        Assert.Equal(original.Fighter, (await arena.ProfileAsync(a, null, null, cup.Key, match.Key, default)).Profile.Fighter);
         await Assert.ThrowsAsync<ArenaError>(() => arena.ProfileAsync(Guid.NewGuid(), null, null, cup.Key, match.Key, default));
         var live = await arena.WatchAsync(cup.Key, match.Key, default);
         Assert.False(live.Finished);
@@ -96,6 +123,9 @@ public sealed class MailIntegrationTests
         var history = await arena.ProfileAsync(b, null, null, cup.Key, match.Key, default);
         Assert.Equal(b.ToString(), history.Profile.Fighter.Id);
         Assert.True(replay.Finished);
+        Assert.Equal(original.Fighter, replay.A.Id == a.ToString() ? replay.A : replay.B);
+        await arena.RegisterAsync(a, entry, default);
+        Assert.True(Assert.Single((await arena.HomeAsync(a, default)).Entries, e => !e.Realm).Auto);
         Assert.InRange(replay.Games.Length, 3, 5);
         var champion = replay.Games[^1].Winner;
         Assert.Contains("万道之巅·天下独尊", arena.Titles()[champion]);
@@ -104,7 +134,7 @@ public sealed class MailIntegrationTests
     }
 
     [Fact]
-    public async Task Arena_RealmWinner_CanChangeBetweenRoundsWithoutRefreshingGrowthOrHistory()
+    public async Task Arena_RealmWinner_RefreshesFullBackupWithoutChangingGroupOrHistory()
     {
         await using var fixture = await MailFixture.CreateAsync();
         await fixture.Sql("TRUNCATE game.arena_states, game.arena_replays, game.arena_rewards");
@@ -114,7 +144,8 @@ public sealed class MailIntegrationTests
             new PostgresAssetRepository(fixture.Source), fixture.Catalog, ecs);
         using var arena = new ArenaRuntime(new PostgresArenaRepository(fixture.Source), battles, clock, NullLogger<ArenaRuntime>.Instance, fixture.Runtime);
         await arena.TickAsync(default);
-        var entry = new ArenaRegistrationDto(true, "2030-01-08", true, true, "");
+        var entry = new ArenaRegistrationDto(true, "2030-01-08", true, "");
+        var backup = new ArenaBackupDto(true, entry.Date, "");
         var entrant = Guid.Empty;
         foreach (var name in new[] { "逐场甲", "逐场乙", "逐场丙", "逐场丁" })
         {
@@ -131,7 +162,7 @@ public sealed class MailIntegrationTests
         var semi = cup.Matches.First(f => f.Key == "s4-0");
         var winner = Guid.Parse(semi.Winner);
         var loser = Guid.Parse(semi.A == semi.Winner ? semi.B : semi.A);
-        await Assert.ThrowsAsync<ArenaError>(() => arena.RegisterAsync(loser, entry, default));
+        await Assert.ThrowsAsync<ArenaError>(() => arena.SaveBackupAsync(loser, backup, default));
         var first = await arena.ProfileAsync(winner, null, null, cup.Key, semi.Key, default);
         var state = PlayerAggregate.Create(new(winner), new(winner), "晋级者", clock.Now, fixture.Catalog.Fingerprint).ExportState();
         fixture.Online = new(winner, winner.ToString(), "晋级者", state.StateVersion, clock.Now, state with
@@ -139,14 +170,96 @@ public sealed class MailIntegrationTests
             Progression = state.Progression with { CombatExperience = 99999 },
             Settings = state.Settings with { AutoUseSlots = [new(AutoUseBar.Combat, 0, "item.zhixue-powder", 1, true, 0, 0)] }
         }, 0, []);
-        await arena.RegisterAsync(winner, entry, default);
+        await arena.SaveBackupAsync(winner, backup, default);
+        fixture.Online = new(winner, winner.ToString(), "晋级者", state.StateVersion, clock.Now, state with
+        {
+            Progression = state.Progression with { RealmLevel = 40 }
+        }, 0, []);
+        await Assert.ThrowsAsync<ArenaError>(() => arena.SaveBackupAsync(winner, backup, default));
+        Assert.Equal(99999, (await arena.ProfileAsync(winner, true, null, null, null, default)).Profile.CombatExperience);
+        fixture.Online = null;
         clock.Now = clock.Now.AddMinutes(6);
         await arena.TickAsync(default);
-        fixture.Online = null;
         var final = await arena.ProfileAsync(winner, null, null, cup.Key, "s2-0", default);
-        Assert.Equal(first.Profile.CombatExperience, final.Profile.CombatExperience);
+        Assert.Equal(99999, final.Profile.CombatExperience);
+        Assert.NotEqual(first.Profile.CombatExperience, final.Profile.CombatExperience);
         Assert.Equal("item.zhixue-powder", Assert.Single(final.Profile.Consumables).Id);
         Assert.Empty((await arena.ProfileAsync(winner, null, null, cup.Key, semi.Key, default)).Profile.Consumables);
+    }
+
+    [Fact]
+    public async Task Arena_PendingEnrollmentPreservesDrawSeedAndMirrors_AndLateTicksUseEachStartTime()
+    {
+        await using var fixture = await MailFixture.CreateAsync();
+        await fixture.Sql("TRUNCATE game.arena_states, game.arena_replays, game.arena_rewards");
+        var clock = new CupClock(new DateTimeOffset(2030, 1, 8, 17, 59, 0, ArenaDay.Zone));
+        using var ecs = new DaoHua.Ecs.EcsGameRuntime(fixture.Catalog, clock.Now);
+        var battles = new ArenaBattles(fixture, new PostgresSectionRepository(fixture.Source, NullLogger<PostgresSectionRepository>.Instance),
+            new PostgresAssetRepository(fixture.Source), fixture.Catalog, ecs);
+        var repo = new PostgresArenaRepository(fixture.Source);
+        ArenaRuntime Start() => new(repo, battles, clock, NullLogger<ArenaRuntime>.Instance, fixture.Runtime);
+        using var arena = Start();
+        await arena.TickAsync(default);
+        var entry = new ArenaRegistrationDto(true, "2030-01-08", true, "");
+        var ids = new List<Guid>();
+        foreach (var name in new[] { "补签甲", "补签乙", "补签丙", "补签丁" })
+        {
+            var id = await fixture.CreatePlayerAsync(name, TimeSpan.Zero, false);
+            ids.Add(id);
+            if (ids.Count < 4) await arena.RegisterAsync(id, entry, default);
+        }
+        clock.Now = clock.Now.AddMinutes(1);
+        await arena.TickAsync(default);
+        var original = Assert.Single((await arena.HomeAsync(ids[0], default)).Cups);
+        var key = "cup:" + original.Key;
+        var originalCup = JsonSerializer.Deserialize<ArenaSeason>((await repo.LoadAsync(default))[key], Domain.Persistence.PersistenceJson.Options)!;
+        var late = ids[^1];
+        await arena.RegisterAsync(late, entry, default);
+        await repo.SaveAsync("closed:" + entry.Date, JsonSerializer.Serialize(new ArenaClose(new() { [late] = "配装失效：功法" }, [], [late]),
+            Domain.Persistence.PersistenceJson.Options), default);
+        Assert.False(await repo.SaveBatchAsync(new() { [key] = "{}" }, default, 1));
+        void Online(Guid id, double experience, bool invalid = false)
+        {
+            var state = PlayerAggregate.Create(new(id), new(id), "备份", clock.Now, fixture.Catalog.Fingerprint).ExportState();
+            fixture.Online = new(id, id.ToString(), "备份", state.StateVersion, clock.Now, state with
+            {
+                Progression = state.Progression with { CombatExperience = experience },
+                Loadout = invalid ? state.Loadout with { AbilitySlots = [new(null, 1), new("ability.heavy-slash", 1)] } : state.Loadout,
+                LearnedAbilities = []
+            }, 0, []);
+        }
+        Online(late, 300, true);
+        using var resumed = Start();
+        await resumed.TickAsync(default);
+        var amended = JsonSerializer.Deserialize<ArenaSeason>((await repo.LoadAsync(default))[key], Domain.Persistence.PersistenceJson.Options)!;
+        Assert.Equal(originalCup.Seed, amended.Seed);
+        Assert.Equal(4, amended.Mirrors.Count);
+        foreach (var (id, mirror) in originalCup.Mirrors) Assert.Equal(mirror.Fighter, amended.Mirrors[id].Fighter);
+        Assert.Contains("已跳过", (await resumed.HomeAsync(late, default)).Entries.Single(e => e.Realm).Error);
+        var backup = new ArenaBackupDto(true, entry.Date, "");
+        await Assert.ThrowsAsync<ArenaError>(() => resumed.SaveBackupAsync(late, backup, default));
+        foreach (var minute in new[] { 115, 125, 131 })
+        {
+            clock.Now = new DateTimeOffset(2030, 1, 8, 18, 0, 0, ArenaDay.Zone).AddMinutes(minute);
+            foreach (var id in ids)
+            {
+                Online(id, minute);
+                await resumed.SaveBackupAsync(id, backup, default);
+            }
+        }
+        using var catchingUp = Start();
+        await catchingUp.TickAsync(default);
+        var semi = (await catchingUp.HomeAsync(late, default)).Cups.Single().Matches.First();
+        var winner = Guid.Parse(semi.Winner);
+        Assert.Equal(115, (await catchingUp.ProfileAsync(winner, null, null, original.Key, semi.Key, default)).Profile.CombatExperience);
+        clock.Now = clock.Now.AddMinutes(1);
+        Online(winner, 132);
+        await catchingUp.SaveBackupAsync(winner, backup, default);
+        await catchingUp.TickAsync(default);
+        Assert.Equal(125, (await catchingUp.ProfileAsync(winner, null, null, original.Key, "s2-0", default)).Profile.CombatExperience);
+        clock.Now = clock.Now.AddMinutes(5);
+        await catchingUp.TickAsync(default);
+        Assert.DoesNotContain("uploads", (await repo.LoadAsync(default))[$"signup:{winner:D}:True"]);
     }
 
     [Fact]
@@ -161,14 +274,14 @@ public sealed class MailIntegrationTests
         ArenaRuntime Start() => new(new PostgresArenaRepository(fixture.Source), battles, clock, NullLogger<ArenaRuntime>.Instance, fixture.Runtime);
         using var arena = Start();
         await arena.TickAsync(default);
-        var entry = new ArenaRegistrationDto(false, "2030-01-13", true, true, "");
+        var entry = new ArenaRegistrationDto(false, "2030-01-13", true, "");
         var id = Guid.Empty;
         foreach (var name in new[] { "论剑甲", "论剑乙", "论剑丙", "论剑丁" })
         {
             id = await fixture.CreatePlayerAsync(name, TimeSpan.Zero, false);
             await arena.RegisterAsync(id, entry, default);
         }
-        await arena.RegisterAsync(id, entry with { Enrolled = false }, default);
+        await arena.RegisterAsync(id, entry with { Auto = false }, default);
         clock.Now = clock.Now.AddMinutes(1);
         await arena.TickAsync(default);
         using var restarted = Start();
@@ -181,22 +294,33 @@ public sealed class MailIntegrationTests
         Assert.DoesNotContain(id.ToString(), cup.Places.Keys);
         clock.Now = clock.Now.AddDays(1);
         var automatic = (await restarted.HomeAsync(id, default)).Entries.Single(e => !e.Realm);
-        Assert.True(automatic.Enrolled);
-        Assert.False(automatic.GrowthLocked);
+        Assert.False(automatic.Enrolled);
+        Assert.Null(automatic.Preview);
         var player = PlayerAggregate.Create(new(id), new(id), "论剑丁", clock.Now, fixture.Catalog.Fingerprint).ExportState();
-        void Grow(double experience) => fixture.Online = new(id, id.ToString(), "论剑丁", player.StateVersion, clock.Now,
-            player with { Progression = player.Progression with { CombatExperience = experience } }, 0, []);
-        Grow(100);
-        var next = entry with { Date = automatic.Date };
-        await restarted.RegisterAsync(id, next, default);
-        await restarted.RegisterAsync(id, next with { Enrolled = false }, default);
-        Grow(200);
-        await restarted.RegisterAsync(id, next, default);
-        Assert.Equal(100, (await restarted.ProfileAsync(id, false, "", null, null, default)).Profile.CombatExperience);
-        var autoId = Guid.Parse(cup.Players[0].Id);
+        var preset = Guid.NewGuid();
+        fixture.Online = new(id, id.ToString(), "论剑丁", player.StateVersion, clock.Now, player with
+        {
+            Progression = player.Progression with { CombatExperience = 100 },
+            Loadout = player.Loadout with { Presets = [new(preset, "下届", PlayerLoadoutPresets.Empty)] }
+        }, 0, []);
+        await restarted.RegisterAsync(id, entry with { Date = automatic.Date, PresetId = preset.ToString() }, default);
         clock.Now = DateTimeOffset.FromUnixTimeMilliseconds(automatic.CutoffMs);
+        // 截止时预设已删除，应按此时的当前角色参赛并明确提示，而非沿用设置时的镜像。
+        fixture.Online = new(id, id.ToString(), "论剑丁", player.StateVersion, clock.Now, player with
+        {
+            Progression = player.Progression with { CombatExperience = 200 },
+            Settings = player.Settings with { AutoUseSlots = [new(AutoUseBar.Combat, 0, "item.zhixue-powder", 1, true, 0, 0)] }
+        }, 0, []);
         await restarted.TickAsync(default);
-        Assert.True((await restarted.HomeAsync(autoId, default)).Entries.Single(e => !e.Realm).GrowthLocked);
+        fixture.Online = null;
+        var grouped = Assert.Single((await restarted.HomeAsync(id, default)).Entries, e => !e.Realm);
+        Assert.True(grouped.Enrolled);
+        Assert.NotEmpty(grouped.Error);
+        var saved = (await restarted.ProfileAsync(id, false, null, null, null, default)).Profile;
+        Assert.Equal(200, saved.CombatExperience);
+        Assert.Equal("item.zhixue-powder", Assert.Single(saved.Consumables).Id);
+        var autoId = Guid.Parse(cup.Players[0].Id);
+        Assert.NotNull(Assert.Single((await restarted.HomeAsync(autoId, default)).Entries, e => !e.Realm).Preview);
     }
 
     [Fact]

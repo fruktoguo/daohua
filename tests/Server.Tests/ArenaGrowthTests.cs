@@ -12,9 +12,9 @@ namespace Server.Tests;
 public sealed class ArenaGrowthTests
 {
     [Fact]
-    public void 化神镜像锁报名境界且元神只用自身功法不用补给()
+    public void 化神镜像按当前境界携带元神且元神只用自身功法不用补给()
     {
-        var original = Registered();
+        var original = BaseState();
         var owner = original with { Progression = original.Progression with { RealmLevel = 67 } };
         var body = PlayerAggregate.Restore(owner);
         var unit = YuanshenRules.Project(owner);
@@ -23,12 +23,11 @@ public sealed class ArenaGrowthTests
         var mirror = ArenaBattles.Freeze(state, "", [], Data);
         Assert.Empty(mirror.Unit.Skills);
         Assert.Equal(3, Assert.Single(mirror.Yuanshen!.Skills).Level);
-        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(state, "", [], Data,
-            ArenaGrowth.From(owner) with { LearnedAbilities = [] }));
+        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(state with { LearnedAbilities = [] }, "", [], Data));
         Assert.Empty(mirror.Yuanshen.ConsumableSlots!);
         Assert.Equal(mirror.Unit.Stats.MaxHitpoints / 2, mirror.Fighter.YuanshenHp);
         Assert.Equal(mirror.Unit.Stats.MaxManapoints / 2, mirror.Fighter.YuanshenMp);
-        Assert.Null(ArenaBattles.Freeze(state, "", [], Data, ArenaGrowth.From(original)).Yuanshen);
+        Assert.Null(ArenaBattles.Freeze(original, "", [], Data).Yuanshen);
     }
 
     private static readonly GameDataCatalog Data = GameDataCatalog.LoadEmbedded();
@@ -36,7 +35,7 @@ public sealed class ArenaGrowthTests
     private const string Potion = "item.zhixue-powder";
     private const string Trait = CombatTraitRules.DuelKingTraitId;
 
-    private static PlayerAggregateState Registered()
+    private static PlayerAggregateState BaseState()
     {
         var state = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "参赛者", DateTimeOffset.UnixEpoch,
             Data.Fingerprint).ExportState();
@@ -49,11 +48,9 @@ public sealed class ArenaGrowthTests
     }
 
     [Fact]
-    public void RoundTrip_UsesRegisteredGrowthAndLatestTacticsWithoutWritingBack()
+    public void Freeze_UsesCurrentGrowthAndTacticsWithoutWritingBack()
     {
-        var start = Registered();
-        var json = JsonSerializer.Serialize(ArenaGrowth.From(start), PersistenceJson.Options);
-        var growth = JsonSerializer.Deserialize<ArenaGrowth>(json, PersistenceJson.Options)!;
+        var start = BaseState();
         var rule = JsonSerializer.SerializeToElement(new { dependency = "self", condition = "current-hp", comparator = "less-than", value = 87 });
         var live = start with
         {
@@ -68,13 +65,13 @@ public sealed class ArenaGrowthTests
             Settings = start.Settings with { AutoUseSlots = [new(AutoUseBar.Combat, 0, Potion, 1, true, 0, 500)] }
         };
         var before = JsonSerializer.Serialize(live, PersistenceJson.Options);
-        var mirror = ArenaBattles.Freeze(live, "", [], Data, growth);
-        Assert.Equal(40, mirror.Profile!.RealmLevel);
-        Assert.Equal(12345, mirror.Profile.Core.StaminaExp);
-        Assert.Equal(123, mirror.Unit.Stats.CombatExperience);
-        Assert.Equal(2, mirror.Unit.Stats.TraitLevels![Trait]);
+        var mirror = ArenaBattles.Freeze(live, "", [], Data);
+        Assert.Equal(60, mirror.Profile!.RealmLevel);
+        Assert.Equal(98765, mirror.Profile.Core.StaminaExp);
+        Assert.Equal(999, mirror.Unit.Stats.CombatExperience);
+        Assert.Equal(5, mirror.Unit.Stats.TraitLevels![Trait]);
         var skill = Assert.Single(mirror.Unit.Skills);
-        Assert.Equal(3, skill.Level);
+        Assert.Equal(4, skill.Level);
         Assert.Empty(skill.Triggers);
         Assert.Equal(0, Assert.Single(mirror.Unit.ConsumableSlots!).InitialCooldownRemainingSeconds);
         Assert.True(JsonElement.DeepEquals(rule, Assert.Single(mirror.Unit.ConsumableTriggers![Potion])));
@@ -86,7 +83,7 @@ public sealed class ArenaGrowthTests
     public void PresetFabao_UsesLiveInventoryAndFreshMirrorResources()
     {
         const string item = "item.fabao-zijinhulu";
-        var start = Registered();
+        var start = BaseState();
         var id = Guid.NewGuid();
         var config = PlayerLoadoutPresets.Empty with
         {
@@ -113,19 +110,18 @@ public sealed class ArenaGrowthTests
     }
 
     [Fact]
-    public void RemovedPreset_RejectsInsteadOfReplacingWithCurrent()
+    public void ExplicitPreview_RejectsRemovedPreset()
     {
-        var error = Assert.Throws<DomainException>(() => ArenaBattles.Freeze(Registered(), Guid.NewGuid().ToString(), [], Data));
+        var error = Assert.Throws<DomainException>(() => ArenaBattles.Freeze(BaseState(), Guid.NewGuid().ToString(), [], Data));
         Assert.Contains("配装不存在", error.Message);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void CurrentAndPreset_CheckRegisteredUnlocksAndLiveEquipmentVariant(bool preset)
+    public void CurrentAndPreset_CheckCurrentUnlocksAndLiveEquipmentVariant(bool preset)
     {
-        var start = Registered();
-        var growth = ArenaGrowth.From(start);
+        var start = BaseState();
         var item = Data.RawEquipments.Keys.First(id => CraftingRecipeRules.MeetsEquipmentRequirement(id, 40, null, Data, out _));
         var key = EnhancementRules.KeyFor(new ItemId(item), 5);
         AssetBalanceRecord asset = new(start.PlayerId.Value, item, key.Variant, 1, 1);
@@ -138,9 +134,9 @@ public sealed class ArenaGrowthTests
             var config = PlayerLoadoutPresets.Capture(PlayerAggregate.Restore(live), Data);
             live = start with { Loadout = start.Loadout with { Presets = [new(id, "出战", config)] } };
         }
-        var mirror = ArenaBattles.Freeze(live, selection, [asset], Data, growth);
+        var mirror = ArenaBattles.Freeze(live, selection, [asset], Data);
         Assert.Equal(5, Assert.Single(mirror.Unit.Equipment).EnhancementLevel);
-        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(live, selection, [asset with { Variant = "" }], Data, growth));
-        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(live, selection, [asset], Data, growth with { LearnedAbilities = [] }));
+        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(live, selection, [asset with { Variant = "" }], Data));
+        Assert.Throws<ArenaError>(() => ArenaBattles.Freeze(live with { LearnedAbilities = [] }, selection, [asset], Data));
     }
 }

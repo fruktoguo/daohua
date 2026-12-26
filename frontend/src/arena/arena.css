@@ -55,9 +55,9 @@
 .ar-seal::after { inset: -6px; border: 2px dashed; animation: ar-turn 42s linear infinite; border-radius: 50%; }
 .ar-on, .ar-person strong { color: var(--ar-jade); }
 .ar-entry label, .ar-entry small { display: inline-flex; align-items: center; gap: 4px; }
-.ar-entry label { margin-left: auto; font-size: 12px; }
+.ar-entry label { margin-right: auto; font-size: 12px; }
 .ar-entry input { accent-color: var(--accent); }
-.ar-preview { position: relative; flex: 1; padding: 6px 8px; background: #080f137a; border-inline-start: 2px solid var(--accent); }
+.ar-preview { position: relative; padding: 6px 8px; background: #080f137a; border-inline-start: 2px solid var(--accent); }
 .ar-fighter { flex: 1 1 172px; }
 .ar-fighter .character-avatar { width: 42px; height: 50px; object-fit: contain; filter: drop-shadow(0 1px 7px #e0bc7744); }
 .ar-fighter strong { color: var(--accent); }

@@ -5,7 +5,7 @@ using Domain.World;
 
 namespace Server;
 
-/// <summary>每届首次报名的成长基线。只记录属性与装配资格，不保存角色、战术或资产快照。</summary>
+/// <summary>生成战斗镜像时从同一份角色状态提取成长与装配资格，不单独持久化。</summary>
 internal sealed record ArenaGrowth(
     int RealmLevel, double Experience, double CombatExperience, PlayerCoreAttributes CoreAttributes,
     int GenjiPoints, LinggenValues? Linggen, IReadOnlyDictionary<string, int>? JindanPathGrades,
@@ -22,7 +22,7 @@ internal sealed record ArenaGrowth(
             state.Loadout.AbilityExperiences, state.Loadout.TechniqueExperiences, state.World.EffectiveNodeBuildingEffects);
     }
 
-    /// <summary>以空装配恢复独立角色，使已穿戴装备也必须重新通过报名时的境界和技艺门槛。</summary>
+    /// <summary>以空装配恢复独立角色，使已穿戴装备也必须重新通过保存时的境界和技艺门槛。</summary>
     public PlayerAggregate CreateMirror(PlayerAggregateState state) => PlayerAggregate.Restore(state with
     {
         Progression = new(RealmLevel, Experience, 0, CombatExperience: CombatExperience,

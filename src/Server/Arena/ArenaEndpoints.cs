@@ -30,6 +30,11 @@ internal static class ArenaEndpoints
             await arena.RegisterAsync(Caller(user), entry, ct);
             return await arena.HomeAsync(Caller(user), ct);
         });
+        group.MapPost("/backup", async (ArenaBackupDto entry, ClaimsPrincipal user, ArenaRuntime arena, CancellationToken ct) =>
+        {
+            await arena.SaveBackupAsync(Caller(user), entry, ct);
+            return await arena.HomeAsync(Caller(user), ct);
+        });
         group.MapGet("/watch", (string cup, string match, int? seen, ArenaRuntime arena, CancellationToken ct) => arena.WatchAsync(cup, match, ct, seen ?? 0));
         group.MapGet("/access", async (Guid targetId, ClaimsPrincipal user, ArenaBattles battles, ArenaRuntime arena, CancellationToken ct) => new
         {

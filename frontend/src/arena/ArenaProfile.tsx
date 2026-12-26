@@ -16,35 +16,35 @@ import type { CombatAttributes, CombatTrigger } from '../game/types'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { useT } from '../i18n'
 import type { PlayerCardCoreDto, PlayerCardEquipmentDto } from '../network/protocol'
+import { profileQuery, type ProfileSource } from './arenaModel'
 import { useArenaQuery } from './arenaShared'
 import { exportProfile, type ProfileSection } from './ArenaProfileImage'
 import type { Fighter } from './types'
 import './ArenaProfile.css'
 
-type Source = { realm: boolean; presetId: string; locked?: boolean } | { cup: string; match: string }
 interface Slot { slot: number; group: string; id: string; level: number; triggers: CombatTrigger[] }
 interface Profile {
   fighter: Fighter; realmLevel: number; combatExperience: number; core: PlayerCardCoreDto
   attributes: CombatAttributes; equipment: PlayerCardEquipmentDto[]; abilities: Slot[]; consumables: Slot[]
 }
-interface Result { profile: Profile; locked: boolean; warning: string }
+interface Result { profile: Profile; warning: string }
 
-export function ArenaProfileButton(source: Source) {
+export function ArenaProfileButton(source: ProfileSource) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const query = 'cup' in source ? new URLSearchParams({ cup: source.cup, match: source.match })
-    : new URLSearchParams({ realm: String(source.realm), presetId: source.presetId })
+  const query = profileQuery(source)
+  const history = 'cup' in source
+  const preview = !history && source.presetId !== undefined
+  const status = history ? t('social.arenaProfile.history') : preview ? t('social.arenaProfile.preview') : t('social.arena.backup')
   return <>
-    <button type="button" className="arena-profile-button" onClick={() => setOpen(true)}>{t('social.arenaProfile.title')}</button>
-    {open && <ProfileDialog key={`${query}:${'locked' in source && source.locked}`} query={query.toString()}
-      history={'cup' in source} close={() => setOpen(false)} />}
+    <button type="button" className="arena-profile-button" onClick={() => setOpen(true)}>{preview ? status : t('social.arenaProfile.title')}</button>
+    {open && <ProfileDialog key={query} query={query} status={status} close={() => setOpen(false)} />}
   </>
 }
 
-function ProfileDialog({ query, history, close }: { query: string; history: boolean; close: () => void }) {
+function ProfileDialog({ query, status, close }: { query: string; status: string; close: () => void }) {
   const t = useT()
   const { data, error, refresh } = useArenaQuery<Result>(`/profile?${query}`)
-  const status = history ? t('social.arenaProfile.history') : data?.locked ? t('social.arenaProfile.locked') : t('social.arenaProfile.preview')
   return <Modal open size="large" className="arena-profile" labelledBy="ap-title" onClose={close}>
     <header><h2 id="ap-title">{t('social.arenaProfile.title')}</h2><span>{status}</span></header>
     {error ? <div role="alert">{error} <button type="button" onClick={refresh}>{t('social.arenaProfile.retry')}</button></div>

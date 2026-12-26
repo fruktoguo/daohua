@@ -29,6 +29,30 @@ public sealed class PostgresArenaRepository(NpgsqlDataSource dataSource)
         await command.ExecuteNonQueryAsync(ct);
     }
 
+    /// <summary>所有组的名单与截止标记一次提交，重启时不能只恢复部分组再按新境界重复报名。</summary>
+    public async Task<bool> SaveBatchAsync(Dictionary<string, string> states, CancellationToken ct, long? deadline = null)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            INSERT INTO game.arena_states(state_key, payload)
+            SELECT k, v::json FROM unnest($1::text[], $2::text[]) AS t(k,v)
+            ON CONFLICT (state_key) DO UPDATE SET payload = EXCLUDED.payload
+            """, connection, transaction);
+        command.Parameters.AddWithValue(states.Keys.ToArray());
+        command.Parameters.AddWithValue(states.Values.ToArray());
+        await command.ExecuteNonQueryAsync(ct);
+        if (deadline.HasValue)
+        {
+            // 等待连接、行锁和写入都可能跨过首场。提交前以库时钟把关，越界整批回滚。
+            await using var check = new NpgsqlCommand("SELECT clock_timestamp() < $1", connection, transaction);
+            check.Parameters.AddWithValue(DateTimeOffset.FromUnixTimeMilliseconds(deadline.Value));
+            if (await check.ExecuteScalarAsync(ct) is not true) return false;
+        }
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
     /// <summary>同一局以首次落库为准，重试不覆盖事件或延长保留期。</summary>
     public async Task SaveReplayAsync(string key, string json, CancellationToken ct, string profiles = "{}")
     {
