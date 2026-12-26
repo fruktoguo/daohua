@@ -36,21 +36,21 @@ export interface JindanPathMeta {
 /** 全量 15 大金丹道途有序清单（按攻伐/疾行/镇守/奇道四脉排列） */
 export const JINDAN_PATH_METAS: readonly JindanPathMeta[] = [
   // 攻伐脉（5）
-  { id: 'jindan.qisha', pulse: 'offense', tone: 'crimson', slug: 'qisha', isIndependentMultiplier: false, perGradeAmount: 5, maxGradeAmount: 45 },
-  { id: 'jindan.taixu', pulse: 'offense', tone: 'purple', slug: 'taixu', isIndependentMultiplier: false, perGradeAmount: 5, maxGradeAmount: 45 },
-  { id: 'jindan.wanfa', pulse: 'offense', tone: 'violet', slug: 'wanfa', isIndependentMultiplier: false, perGradeAmount: 5, maxGradeAmount: 45 },
-  { id: 'jindan.wuji', pulse: 'offense', tone: 'gold', slug: 'wuji', isIndependentMultiplier: false, perGradeAmount: 4, maxGradeAmount: 36 },
+  { id: 'jindan.qisha', pulse: 'offense', tone: 'crimson', slug: 'qisha', isIndependentMultiplier: false, perGradeAmount: 10, maxGradeAmount: 90 },
+  { id: 'jindan.taixu', pulse: 'offense', tone: 'purple', slug: 'taixu', isIndependentMultiplier: false, perGradeAmount: 10, maxGradeAmount: 90 },
+  { id: 'jindan.wanfa', pulse: 'offense', tone: 'violet', slug: 'wanfa', isIndependentMultiplier: false, perGradeAmount: 10, maxGradeAmount: 90 },
+  { id: 'jindan.wuji', pulse: 'offense', tone: 'gold', slug: 'wuji', isIndependentMultiplier: false, perGradeAmount: 8, maxGradeAmount: 72 },
   { id: 'jindan.tianzhu', pulse: 'offense', tone: 'amber', slug: 'tianzhu', isIndependentMultiplier: true, perGradeAmount: 5, maxGradeAmount: 45 },
   // 疾行脉（2）
-  { id: 'jindan.liuguang', pulse: 'swift', tone: 'sky', slug: 'liuguang', isIndependentMultiplier: false, perGradeAmount: 4, maxGradeAmount: 36 },
-  { id: 'jindan.qianren', pulse: 'swift', tone: 'teal', slug: 'qianren', isIndependentMultiplier: false, perGradeAmount: 5, maxGradeAmount: 45 },
+  { id: 'jindan.liuguang', pulse: 'swift', tone: 'sky', slug: 'liuguang', isIndependentMultiplier: false, perGradeAmount: 8, maxGradeAmount: 72 },
+  { id: 'jindan.qianren', pulse: 'swift', tone: 'teal', slug: 'qianren', isIndependentMultiplier: false, perGradeAmount: 10, maxGradeAmount: 90 },
   // 镇守脉（6）
   { id: 'jindan.xumi', pulse: 'defense', tone: 'bronze', slug: 'xumi', isIndependentMultiplier: true, perGradeAmount: 4, maxGradeAmount: 36 },
-  { id: 'jindan.buxiu', pulse: 'defense', tone: 'silver', slug: 'buxiu', isIndependentMultiplier: false, perGradeAmount: 4, maxGradeAmount: 36 },
+  { id: 'jindan.buxiu', pulse: 'defense', tone: 'silver', slug: 'buxiu', isIndependentMultiplier: false, perGradeAmount: 8, maxGradeAmount: 72 },
   { id: 'jindan.taxu', pulse: 'defense', tone: 'cyan', slug: 'taxu', isIndependentMultiplier: true, perGradeAmount: 6, maxGradeAmount: 54 },
   { id: 'jindan.changsheng', pulse: 'defense', tone: 'emerald', slug: 'changsheng', isIndependentMultiplier: true, perGradeAmount: 5, maxGradeAmount: 45 },
-  { id: 'jindan.qinghua', pulse: 'defense', tone: 'jade', slug: 'qinghua', isIndependentMultiplier: false, perGradeAmount: 6, maxGradeAmount: 54 },
-  { id: 'jindan.tianshang', pulse: 'defense', tone: 'indigo', slug: 'tianshang', isIndependentMultiplier: false, perGradeAmount: 5, maxGradeAmount: 45 },
+  { id: 'jindan.qinghua', pulse: 'defense', tone: 'jade', slug: 'qinghua', isIndependentMultiplier: false, perGradeAmount: 12, maxGradeAmount: 108 },
+  { id: 'jindan.tianshang', pulse: 'defense', tone: 'indigo', slug: 'tianshang', isIndependentMultiplier: false, perGradeAmount: 10, maxGradeAmount: 90 },
   // 奇道脉（2）
   { id: 'jindan.cangming', pulse: 'mystic', tone: 'qi', slug: 'cangming', isIndependentMultiplier: true, perGradeAmount: 6, maxGradeAmount: 54 },
   { id: 'jindan.hongjun', pulse: 'mystic', tone: 'gold', slug: 'hongjun', isIndependentMultiplier: false, perGradeAmount: 2, maxGradeAmount: 20 },

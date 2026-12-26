@@ -1262,21 +1262,21 @@ export interface JindanPathDefinition {
 
 export const JINDAN_PATHS: readonly JindanPathDefinition[] = [
   // 攻伐脉（5）
-  { id: 'jindan.qisha', name: '七杀', pulse: 'offense', primaryPointKey: 'physicalDamageBonusPoints', pointPerGrade: 5 },
-  { id: 'jindan.taixu', name: '太虚', pulse: 'offense', primaryPointKey: 'spellDamageBonusPoints', pointPerGrade: 5 },
-  { id: 'jindan.wanfa', name: '万法', pulse: 'offense', primaryPointKey: 'skillBonusPoints', pointPerGrade: 5 },
-  { id: 'jindan.wuji', name: '无极', pulse: 'offense', primaryPointKey: 'totalDamageBonusPoints', pointPerGrade: 4 },
+  { id: 'jindan.qisha', name: '七杀', pulse: 'offense', primaryPointKey: 'physicalDamageBonusPoints', pointPerGrade: 10 },
+  { id: 'jindan.taixu', name: '太虚', pulse: 'offense', primaryPointKey: 'spellDamageBonusPoints', pointPerGrade: 10 },
+  { id: 'jindan.wanfa', name: '万法', pulse: 'offense', primaryPointKey: 'skillBonusPoints', pointPerGrade: 10 },
+  { id: 'jindan.wuji', name: '无极', pulse: 'offense', primaryPointKey: 'totalDamageBonusPoints', pointPerGrade: 8 },
   { id: 'jindan.tianzhu', name: '天诛', pulse: 'offense', primaryStatKey: 'criticalChance', independentRatioPerGrade: 0.05, primaryPointKey: 'criticalDamageBonusPoints', pointPerGrade: 5 },
   // 疾行脉（2）
-  { id: 'jindan.liuguang', name: '流光', pulse: 'swift', primaryPointKey: 'actionSpeedPoints', pointPerGrade: 4 },
-  { id: 'jindan.qianren', name: '千刃', pulse: 'swift', primaryPointKey: 'basicAttackBonusPoints', secondaryPointKey: 'attackSpeedPoints', pointPerGrade: 5 },
+  { id: 'jindan.liuguang', name: '流光', pulse: 'swift', primaryPointKey: 'actionSpeedPoints', pointPerGrade: 8 },
+  { id: 'jindan.qianren', name: '千刃', pulse: 'swift', primaryPointKey: 'basicAttackBonusPoints', secondaryPointKey: 'attackSpeedPoints', pointPerGrade: 10 },
   // 镇守脉（6）
   { id: 'jindan.xumi', name: '须弥', pulse: 'defense', primaryStatKey: 'physicalArmor', secondaryStatKey: 'spellResistance', independentRatioPerGrade: 0.04 },
-  { id: 'jindan.buxiu', name: '不朽', pulse: 'defense', primaryPointKey: 'damageAbsorptionPoints', pointPerGrade: 4 },
+  { id: 'jindan.buxiu', name: '不朽', pulse: 'defense', primaryPointKey: 'damageAbsorptionPoints', pointPerGrade: 8 },
   { id: 'jindan.taxu', name: '踏虚', pulse: 'defense', primaryStatKey: 'evasion', independentRatioPerGrade: 0.06 },
   { id: 'jindan.changsheng', name: '长生', pulse: 'defense', primaryStatKey: 'maxHitpoints', independentRatioPerGrade: 0.05 },
-  { id: 'jindan.qinghua', name: '青华', pulse: 'defense', primaryPointKey: 'healingBonusPoints', pointPerGrade: 6 },
-  { id: 'jindan.tianshang', name: '天殇', pulse: 'defense', primaryPointKey: 'damageReflectPoints', pointPerGrade: 5 },
+  { id: 'jindan.qinghua', name: '青华', pulse: 'defense', primaryPointKey: 'healingBonusPoints', pointPerGrade: 12 },
+  { id: 'jindan.tianshang', name: '天殇', pulse: 'defense', primaryPointKey: 'damageReflectPoints', pointPerGrade: 10 },
   // 奇道脉（2）
   { id: 'jindan.cangming', name: '沧溟', pulse: 'mystic', primaryStatKey: 'maxManapoints', independentRatioPerGrade: 0.06 },
   { id: 'jindan.hongjun', name: '鸿钧', pulse: 'mystic', isTraitCapacityPath: true },

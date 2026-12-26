@@ -347,21 +347,21 @@ public static class JindanRules
     public static readonly IReadOnlyList<JindanPathDefinition> AllPaths =
     [
         // 攻伐脉（5）
-        new(PathQisha, "七杀", JindanPulseKind.Offense, PrimaryPointKey: "physicalDamageBonusPoints", PointPerGrade: 5),
-        new(PathTaixu, "太虚", JindanPulseKind.Offense, PrimaryPointKey: "spellDamageBonusPoints", PointPerGrade: 5),
-        new(PathWanfa, "万法", JindanPulseKind.Offense, PrimaryPointKey: "skillBonusPoints", PointPerGrade: 5),
-        new(PathWuji, "无极", JindanPulseKind.Offense, PrimaryPointKey: "totalDamageBonusPoints", PointPerGrade: 4),
+        new(PathQisha, "七杀", JindanPulseKind.Offense, PrimaryPointKey: "physicalDamageBonusPoints", PointPerGrade: 10),
+        new(PathTaixu, "太虚", JindanPulseKind.Offense, PrimaryPointKey: "spellDamageBonusPoints", PointPerGrade: 10),
+        new(PathWanfa, "万法", JindanPulseKind.Offense, PrimaryPointKey: "skillBonusPoints", PointPerGrade: 10),
+        new(PathWuji, "无极", JindanPulseKind.Offense, PrimaryPointKey: "totalDamageBonusPoints", PointPerGrade: 8),
         new(PathTianzhu, "天诛", JindanPulseKind.Offense, PrimaryStatKey: "criticalChance", IndependentRatioPerGrade: 0.05, PrimaryPointKey: "criticalDamageBonusPoints", PointPerGrade: 5),
         // 疾行脉（2）
-        new(PathLiuguang, "流光", JindanPulseKind.Swift, PrimaryPointKey: "actionSpeedPoints", PointPerGrade: 4),
-        new(PathQianren, "千刃", JindanPulseKind.Swift, PrimaryPointKey: "basicAttackBonusPoints", SecondaryPointKey: "attackSpeedPoints", PointPerGrade: 5),
+        new(PathLiuguang, "流光", JindanPulseKind.Swift, PrimaryPointKey: "actionSpeedPoints", PointPerGrade: 8),
+        new(PathQianren, "千刃", JindanPulseKind.Swift, PrimaryPointKey: "basicAttackBonusPoints", SecondaryPointKey: "attackSpeedPoints", PointPerGrade: 10),
         // 镇守脉（6）
         new(PathXumi, "须弥", JindanPulseKind.Defense, PrimaryStatKey: "physicalArmor", SecondaryStatKey: "spellResistance", IndependentRatioPerGrade: 0.04),
-        new(PathBuxiu, "不朽", JindanPulseKind.Defense, PrimaryPointKey: "damageAbsorptionPoints", PointPerGrade: 4),
+        new(PathBuxiu, "不朽", JindanPulseKind.Defense, PrimaryPointKey: "damageAbsorptionPoints", PointPerGrade: 8),
         new(PathTaxu, "踏虚", JindanPulseKind.Defense, PrimaryStatKey: "evasion", IndependentRatioPerGrade: 0.06),
         new(PathChangsheng, "长生", JindanPulseKind.Defense, PrimaryStatKey: "maxHitpoints", IndependentRatioPerGrade: 0.05),
-        new(PathQinghua, "青华", JindanPulseKind.Defense, PrimaryPointKey: "healingBonusPoints", PointPerGrade: 6),
-        new(PathTianshang, "天殇", JindanPulseKind.Defense, PrimaryPointKey: "damageReflectPoints", PointPerGrade: 5),
+        new(PathQinghua, "青华", JindanPulseKind.Defense, PrimaryPointKey: "healingBonusPoints", PointPerGrade: 12),
+        new(PathTianshang, "天殇", JindanPulseKind.Defense, PrimaryPointKey: "damageReflectPoints", PointPerGrade: 10),
         // 奇道脉（2）
         new(PathCangming, "沧溟", JindanPulseKind.Mystic, PrimaryStatKey: "maxManapoints", IndependentRatioPerGrade: 0.06),
         new(PathHongjun, "鸿钧", JindanPulseKind.Mystic, IsTraitCapacityPath: true),

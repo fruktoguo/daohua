@@ -19,10 +19,12 @@ test('TS 模拟器金丹独立乘区（灵根 × 金丹累乘）与特殊点数�
   const linggen = { metal: 100, wood: 100, water: 100, fire: 100, earth: 100 }
   const core = { staminaExp: 0, meridiansExp: 0, attackExp: 0, boneExp: 0, agilityExp: 0, consciousnessExp: 0 }
 
-  const base = resolveAttributesCore(42, [], [], [], null, core, [], catalog, EMPTY_BUILDING_EFFECTS, null, null, linggen, 0, null, null, null)
-  const tianzhu = resolveAttributesCore(42, [], [], [], null, core, [], catalog, EMPTY_BUILDING_EFFECTS, null, null, linggen, 0, null, 'jindan.tianzhu', { 'jindan.tianzhu': 9 })
-  const xumi = resolveAttributesCore(42, [], [], [], null, core, [], catalog, EMPTY_BUILDING_EFFECTS, null, null, linggen, 0, null, 'jindan.xumi', { 'jindan.xumi': 9 })
-  const qianren = resolveAttributesCore(42, [], [], [], null, core, [], catalog, EMPTY_BUILDING_EFFECTS, null, null, linggen, 0, null, 'jindan.qianren', { 'jindan.qianren': 9 })
+  const resolve = pathId => resolveAttributesCore(42, [], [], [], null, core, [], catalog, EMPTY_BUILDING_EFFECTS,
+    null, null, linggen, 0, null, pathId, pathId ? { [pathId]: 9 } : null)
+  const base = resolve(null)
+  const tianzhu = resolve('jindan.tianzhu')
+  const xumi = resolve('jindan.xumi')
+  const qianren = resolve('jindan.qianren')
 
   assert.ok(Math.abs(tianzhu.critical - base.critical * 1.45) < 1e-6, '天诛暴击必须与火灵根独立相乘 ×1.45')
   assert.equal(tianzhu.criticalDamagePoints, base.criticalDamagePoints + 45)
@@ -31,8 +33,16 @@ test('TS 模拟器金丹独立乘区（灵根 × 金丹累乘）与特殊点数�
   assert.ok(Math.abs(xumi.armor - base.armor * 1.36) < 1e-6)
   assert.ok(Math.abs(xumi.magicResistance - base.magicResistance * 1.36) < 1e-6)
 
-  assert.equal(qianren.basicAttackBonusPoints, base.basicAttackBonusPoints + 45)
-  assert.equal(qianren.attackSpeedPoints, base.attackSpeedPoints + 45)
+  assert.equal(resolve('jindan.qisha').physicalDamageBonusPoints, base.physicalDamageBonusPoints + 90)
+  assert.equal(resolve('jindan.taixu').spellDamageBonusPoints, base.spellDamageBonusPoints + 90)
+  assert.equal(resolve('jindan.wanfa').skillBonusPoints, base.skillBonusPoints + 90)
+  assert.equal(resolve('jindan.wuji').totalDamageBonusPoints, base.totalDamageBonusPoints + 72)
+  assert.equal(resolve('jindan.liuguang').actionSpeedPoints, base.actionSpeedPoints + 72)
+  assert.equal(qianren.basicAttackBonusPoints, base.basicAttackBonusPoints + 90)
+  assert.equal(qianren.attackSpeedPoints, base.attackSpeedPoints + 90)
+  assert.equal(resolve('jindan.buxiu').damageAbsorptionPoints, base.damageAbsorptionPoints + 72)
+  assert.equal(resolve('jindan.qinghua').effects.healingBonusPoints, base.effects.healingBonusPoints + 108)
+  assert.equal(resolve('jindan.tianshang').effects.damageReflectPoints, base.effects.damageReflectPoints + 90)
 })
 
 test('鸿钧特质额外容量与模拟器档案校验边界', () => {

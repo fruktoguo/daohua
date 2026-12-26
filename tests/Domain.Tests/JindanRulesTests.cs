@@ -144,22 +144,22 @@ public sealed class JindanRulesTests
         var pQisha = CreateLevel42Player();
         pQisha.RecordJindanTribulationClear(JindanRules.PathQisha, 9);
         var aQisha = PlayerAttributeResolver.Resolve(pQisha, Catalog);
-        Assert.Equal(baseAttrs.PhysicalDamageBonusPoints + 45d, aQisha.PhysicalDamageBonusPoints, 6);
+        Assert.Equal(baseAttrs.PhysicalDamageBonusPoints + 90d, aQisha.PhysicalDamageBonusPoints, 6);
 
         var pTaixu = CreateLevel42Player();
         pTaixu.RecordJindanTribulationClear(JindanRules.PathTaixu, 9);
         var aTaixu = PlayerAttributeResolver.Resolve(pTaixu, Catalog);
-        Assert.Equal(baseAttrs.SpellDamageBonusPoints + 45d, aTaixu.SpellDamageBonusPoints, 6);
+        Assert.Equal(baseAttrs.SpellDamageBonusPoints + 90d, aTaixu.SpellDamageBonusPoints, 6);
 
         var pWanfa = CreateLevel42Player();
         pWanfa.RecordJindanTribulationClear(JindanRules.PathWanfa, 9);
         var aWanfa = PlayerAttributeResolver.Resolve(pWanfa, Catalog);
-        Assert.Equal(baseAttrs.SkillBonusPoints + 45d, aWanfa.SkillBonusPoints, 6);
+        Assert.Equal(baseAttrs.SkillBonusPoints + 90d, aWanfa.SkillBonusPoints, 6);
 
         var pWuji = CreateLevel42Player();
         pWuji.RecordJindanTribulationClear(JindanRules.PathWuji, 9);
         var aWuji = PlayerAttributeResolver.Resolve(pWuji, Catalog);
-        Assert.Equal(baseAttrs.TotalDamageBonusPoints + 36d, aWuji.TotalDamageBonusPoints, 6);
+        Assert.Equal(baseAttrs.TotalDamageBonusPoints + 72d, aWuji.TotalDamageBonusPoints, 6);
 
         var pTianzhu = CreateLevel42Player();
         pTianzhu.RecordJindanTribulationClear(JindanRules.PathTianzhu, 9);
@@ -175,13 +175,13 @@ public sealed class JindanRulesTests
         var pLiuguang = CreateLevel42Player();
         pLiuguang.RecordJindanTribulationClear(JindanRules.PathLiuguang, 9);
         var aLiuguang = PlayerAttributeResolver.Resolve(pLiuguang, Catalog);
-        Assert.Equal(baseAttrs.ActionSpeedPoints + 36d, aLiuguang.ActionSpeedPoints, 6);
+        Assert.Equal(baseAttrs.ActionSpeedPoints + 72d, aLiuguang.ActionSpeedPoints, 6);
 
         var pQianren = CreateLevel42Player();
         pQianren.RecordJindanTribulationClear(JindanRules.PathQianren, 9);
         var aQianren = PlayerAttributeResolver.Resolve(pQianren, Catalog);
-        Assert.Equal(baseAttrs.BasicAttackBonusPoints + 45d, aQianren.BasicAttackBonusPoints, 6);
-        Assert.Equal(baseAttrs.AttackSpeedPoints + 45d, aQianren.AttackSpeedPoints, 6);
+        Assert.Equal(baseAttrs.BasicAttackBonusPoints + 90d, aQianren.BasicAttackBonusPoints, 6);
+        Assert.Equal(baseAttrs.AttackSpeedPoints + 90d, aQianren.AttackSpeedPoints, 6);
 
         // 3. 镇守脉：须弥 / 不朽 / 踏虚 / 长生 / 青华 / 天殇
         var pXumi = CreateLevel42Player();
@@ -193,7 +193,7 @@ public sealed class JindanRulesTests
         var pBuxiu = CreateLevel42Player();
         pBuxiu.RecordJindanTribulationClear(JindanRules.PathBuxiu, 9);
         var aBuxiu = PlayerAttributeResolver.Resolve(pBuxiu, Catalog);
-        Assert.Equal(baseAttrs.DamageAbsorptionPoints + 36d, aBuxiu.DamageAbsorptionPoints, 6);
+        Assert.Equal(baseAttrs.DamageAbsorptionPoints + 72d, aBuxiu.DamageAbsorptionPoints, 6);
 
         var pTaxu = CreateLevel42Player();
         pTaxu.RecordJindanTribulationClear(JindanRules.PathTaxu, 9);
@@ -208,12 +208,12 @@ public sealed class JindanRulesTests
         var pQinghua = CreateLevel42Player();
         pQinghua.RecordJindanTribulationClear(JindanRules.PathQinghua, 9);
         var aQinghua = PlayerAttributeResolver.Resolve(pQinghua, Catalog);
-        Assert.Equal(baseAttrs.Effects.HealingBonusPoints + 54d, aQinghua.Effects.HealingBonusPoints, 6);
+        Assert.Equal(baseAttrs.Effects.HealingBonusPoints + 108d, aQinghua.Effects.HealingBonusPoints, 6);
 
         var pTianshang = CreateLevel42Player();
         pTianshang.RecordJindanTribulationClear(JindanRules.PathTianshang, 9);
         var aTianshang = PlayerAttributeResolver.Resolve(pTianshang, Catalog);
-        Assert.Equal(baseAttrs.Effects.DamageReflectPoints + 45d, aTianshang.Effects.DamageReflectPoints, 6);
+        Assert.Equal(baseAttrs.Effects.DamageReflectPoints + 90d, aTianshang.Effects.DamageReflectPoints, 6);
 
         // 4. 奇道脉：沧溟 / 鸿钧
         var pCangming = CreateLevel42Player();
