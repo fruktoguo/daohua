@@ -10969,6 +10969,8 @@ img.badge-item-icon[src^="https://"] {
   justify-content: center;
   flex-shrink: 0;
 }
+/* 为最长的罗马数字 VIII 留足宽度，避免副卡将印文压缩成一团。 */
+.compound-icon:has(> .equipment-rank) { min-width: 28px; min-height: 24px; }
 .pill-tone--emerald .compound-icon { color: #34d399; }
 .pill-tone--cyan .compound-icon { color: #38bdf8; }
 .pill-tone--violet .compound-icon { color: #c084fc; }

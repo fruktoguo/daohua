@@ -33,7 +33,7 @@
 }
 
 .equipment-stat-grid button[draggable="true"] { cursor: grab; }
-.equipment-stat-order .compound-icon { width: 21px; height: 21px; vertical-align: middle; }
+.equipment-stat-order .compound-icon { width: 28px; height: 24px; vertical-align: middle; }
 .equipment-stat-order .underlined-value { border: 0; vertical-align: middle; }
 .equipment-stat-preview .compound-icon { margin-right: 5px; }
 
