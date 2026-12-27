@@ -1,16 +1,65 @@
 [
   {
-    "id": "auction.offer.awakening-stone.once",
+    "id": "auction.offer.awakening-stone.pack2.1",
     "itemId": "item.awakening-stone",
-    "unitPrice": 800,
-    "quantity": 20,
+    "unitPrice": 1000,
+    "quantity": 2,
     "sortOrder": 10
   },
   {
-    "id": "auction.offer.awakening-stone.daily",
+    "id": "auction.offer.awakening-stone.pack2.2",
     "itemId": "item.awakening-stone",
     "unitPrice": 1000,
-    "quantity": 10,
+    "quantity": 2,
     "sortOrder": 20
+  },
+  {
+    "id": "auction.offer.awakening-stone.pack2.3",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 1000,
+    "quantity": 2,
+    "sortOrder": 30
+  },
+  {
+    "id": "auction.offer.awakening-stone.pack2.4",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 1000,
+    "quantity": 2,
+    "sortOrder": 40
+  },
+  {
+    "id": "auction.offer.awakening-stone.pack2.5",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 1000,
+    "quantity": 2,
+    "sortOrder": 50
+  },
+  {
+    "id": "auction.offer.awakening-stone.pack5.1",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 800,
+    "quantity": 5,
+    "sortOrder": 60
+  },
+  {
+    "id": "auction.offer.awakening-stone.pack5.2",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 800,
+    "quantity": 5,
+    "sortOrder": 70
+  },
+  {
+    "id": "auction.offer.awakening-stone.pack5.3",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 800,
+    "quantity": 5,
+    "sortOrder": 80
+  },
+  {
+    "id": "auction.offer.awakening-stone.pack5.4",
+    "itemId": "item.awakening-stone",
+    "unitPrice": 800,
+    "quantity": 5,
+    "sortOrder": 90
   }
 ]
