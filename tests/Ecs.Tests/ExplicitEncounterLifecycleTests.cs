@@ -100,6 +100,8 @@ public sealed class ExplicitEncounterLifecycleTests
 
     [Theory]
     [InlineData(typeof(CombatGrantHasteSystem), "单位特质播种缺少回执：Haste。")]
+    [InlineData(typeof(CombatQieyingOpeningSystem), "战斗时机 ICombatRosterOpening 消费不全：CombatQieyingOpeningSystem。")]
+    [InlineData(typeof(CombatRosterUnitsOpeningSystem), "战斗时机 ICombatRosterOpening 消费不全：CombatRosterUnitsOpeningSystem。")]
     [InlineData(typeof(CombatQingmingOpeningSystem), "战斗时机 ICombatUnitOpening 消费不全：Qingming。")]
     public void SharedOpeningCannotHideMissingSibling(Type consumer, string expected)
     {
@@ -133,8 +135,8 @@ public sealed class ExplicitEncounterLifecycleTests
         var oldSkill = Assert.IsType<SkillStateComponent>(player.GetComponent<SkillStateComponent>());
         var oldBuffs = Assert.IsType<BuffComponent>(player.GetComponent<BuffComponent>());
         var oldInbox = Assert.IsType<CombatTriggerInboxComponent>(player.GetComponent<CombatTriggerInboxComponent>());
-        var traitSystem = Assert.Single(world.GetAllSystem.OfType<TraitReactionSystem>());
-        Assert.True(player.HasStructComponent<TraitReactionComponent>());
+        var traitSystem = Assert.Single(world.GetAllSystem.OfType<RanhunOnHitSystem>());
+        Assert.True(player.HasStructComponent<RanhunOnHitComponent>());
         Assert.Contains(player, traitSystem.Entities);
         var oldQueue = player.GetComponent<PlayerActionQueueComponent>()!.Actions[0];
         var oldExpedition = oldQueue.Expedition;
@@ -157,7 +159,7 @@ public sealed class ExplicitEncounterLifecycleTests
         Assert.Same(oldBuffs, player.GetComponent<BuffComponent>());
         Assert.Same(oldInbox, player.GetComponent<CombatTriggerInboxComponent>());
         Assert.Null(oldInbox.Trigger);
-        Assert.True(player.HasStructComponent<TraitReactionComponent>());
+        Assert.True(player.HasStructComponent<RanhunOnHitComponent>());
         Assert.Contains(player, traitSystem.Entities);
         Assert.Same(oldExpedition, oldQueue.Expedition);
         Assert.Equal(originalEntities, world.Entities.Keys.Order());
@@ -182,7 +184,7 @@ public sealed class ExplicitEncounterLifecycleTests
         Assert.Same(fresh.State.Player, player.GetComponent<CombatantComponent>()!.State);
         Assert.Equal(player.ID, fresh.State.Player.EntityId);
         Assert.NotNull(player.GetComponent<CombatTriggerInboxComponent>());
-        Assert.True(player.HasStructComponent<TraitReactionComponent>());
+        Assert.True(player.HasStructComponent<RanhunOnHitComponent>());
         Assert.Contains(player, traitSystem.Entities);
         Assert.Equal(13, oldQueue.Expedition!.Seed);
         Assert.Equal(originalEntities.Length - oldEnemies.Length + fresh.EnemyEntityIds.Count, world.Entities.Count);
@@ -199,14 +201,16 @@ public sealed class ExplicitEncounterLifecycleTests
         var player = world.GetEntity(before.EntityId)!;
         var encounterId = runtime.CreateEncounter(playerId, Encounter, seed: 11);
         var formation = Assert.Single(world.GetAllSystem.OfType<CombatTianleiCounterstrikeSystem>());
-        Assert.False(player.HasStructComponent<FormationReactiveStrikeComponent>());
+        Assert.False(player.HasStructComponent<TianleiCounterstrikeComponent>());
         var unit = player.GetComponent<CombatantComponent>()!.State!;
         unit.SetBuff(new CombatBuffState("formation.tianlei", 300, 1));
         CombatTriggerSurface.Sync(player, unit);
-        Assert.True(player.HasStructComponent<FormationReactiveStrikeComponent>());
-        Assert.True(player.TryGetStructComponent<FormationReactiveStrikeComponent>(out _));
+        Assert.True(player.HasStructComponent<TianleiCounterstrikeComponent>());
+        Assert.True(player.TryGetStructComponent<TianleiCounterstrikeComponent>(out _));
         Assert.Contains(player, formation.Entities);
-        Assert.True(player.TryGetStructComponent<TraitReactionComponent>(out _));
+        Assert.False(player.HasStructComponent<XueshaCounterstrikeComponent>());
+        Assert.False(player.HasStructComponent<ZhenyueCounterstrikeComponent>());
+        Assert.True(player.TryGetStructComponent<RanhunOnHitComponent>(out _));
         var gear = Assert.Single(world.GetAllSystem.OfType<EquipmentReactionSystem>());
         Assert.True(player.TryGetStructComponent<EquipmentReactionComponent>(out _));
         Assert.Contains(player, gear.Entities);
@@ -217,11 +221,11 @@ public sealed class ExplicitEncounterLifecycleTests
         Assert.Null(world.GetEntity(encounterId));
         Assert.Same(player, world.GetEntity(runtime.ExportSnapshot(playerId).EntityId));
         Assert.False(player.IsDisposed);
-        Assert.False(player.HasStructComponent<FormationReactiveStrikeComponent>());
-        Assert.False(player.TryGetStructComponent<FormationReactiveStrikeComponent>(out _));
+        Assert.False(player.HasStructComponent<TianleiCounterstrikeComponent>());
+        Assert.False(player.TryGetStructComponent<TianleiCounterstrikeComponent>(out _));
         Assert.DoesNotContain(player, formation.Entities);
-        Assert.False(player.HasStructComponent<TraitReactionComponent>());
-        Assert.False(player.TryGetStructComponent<TraitReactionComponent>(out _));
+        Assert.False(player.HasStructComponent<RanhunOnHitComponent>());
+        Assert.False(player.TryGetStructComponent<RanhunOnHitComponent>(out _));
         Assert.False(player.TryGetStructComponent<EquipmentReactionComponent>(out _));
         Assert.DoesNotContain(player, gear.Entities);
     }

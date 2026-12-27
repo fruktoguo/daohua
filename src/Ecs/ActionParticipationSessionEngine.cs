@@ -277,8 +277,12 @@ public sealed partial class ActionParticipationSessionEngine
         ConsumableScheduleMode scheduleMode = ConsumableScheduleMode.EventDriven)
     {
         var engine = new ActionParticipationSessionEngine(spec, catalog, scheduleMode);
-        engine.PrepareInitialWallet(workingWallet ?? [], tags: null);
-        return engine;
+        return CombatEventAdvanceSystem.RunInIsolatedWorld(world =>
+        {
+            using var tags = new ParticipationSessionTags(world, engine);
+            engine.PrepareInitialWallet(workingWallet ?? [], tags);
+            return engine;
+        });
     }
 
     /// <summary>正式开场的首次判定与首批结算在同一所属分片内执行。</summary>
@@ -291,7 +295,7 @@ public sealed partial class ActionParticipationSessionEngine
         return (engine, engine.Advance(engine._advancedAt, ending: false, tags));
     }
 
-    private void PrepareInitialWallet(IReadOnlyList<AssetBalance> wallet, ParticipationSessionTags? tags)
+    private void PrepareInitialWallet(IReadOnlyList<AssetBalance> wallet, ParticipationSessionTags tags)
     {
         SetWorkingWallet(wallet);
         EvaluateConsumables(_advancedAt, tags);
@@ -586,11 +590,11 @@ public sealed partial class ActionParticipationSessionEngine
 
     /// <summary>将唯一会话推进到墙钟目标，返回本次各成员的个人增量投影。</summary>
     public IReadOnlyList<ActionParticipationMemberSettlement> AdvanceTo(DateTimeOffset target)
-        => Advance(target, ending: false, tags: null);
+        => CombatEventAdvanceSystem.RunInIsolatedWorld(world => AdvanceIn(world, target, ending: false));
 
-    /// <summary>无世界对照的散场门面；正式散场经所属分片执行。</summary>
+    /// <summary>独立模拟在隔离世界散场，与所属分片执行相同的会话 Tag。</summary>
     public IReadOnlyList<ActionParticipationMemberSettlement> EndAt(DateTimeOffset at)
-        => Advance(at, ending: true, tags: null);
+        => CombatEventAdvanceSystem.RunInIsolatedWorld(world => AdvanceIn(world, at, ending: true));
 
     /// <summary>在所属分片的 <see cref="YuoWorld"/> 内挂载临时会话实体并推进到目标时刻。</summary>
     internal IReadOnlyList<ActionParticipationMemberSettlement> AdvanceIn(YuoWorld world, DateTimeOffset target, bool ending)
@@ -611,14 +615,14 @@ public sealed partial class ActionParticipationSessionEngine
     }
 
     private IReadOnlyList<ActionParticipationMemberSettlement> Advance(DateTimeOffset target, bool ending,
-        ParticipationSessionTags? tags, bool reconcileRestoredBattle = false)
+        ParticipationSessionTags tags, bool reconcileRestoredBattle = false)
     {
         target = FromUnix(ToUnix(target.ToUniversalTime()));
         if (target < _advancedAt || _endsAt is not null)
             throw new DomainException(DomainErrorCode.InvalidArgument, "会话目标时间倒退或已经结束。");
         // 恢复不重做开场；在读取活动阵容和第一个自然边界前对账，包括零时长散场。
         if (reconcileRestoredBattle && _battle is { } restored)
-            tags!.Bind(restored).State.ReconcileAttachedTraitListeners();
+            tags.Bind(restored).State.ReconcileAttachedTraitListeners();
         // 回复周期与自动使用周期独立持久化；外部请求拆分不得额外制造消耗品判定。
         var from = _advancedAt;
         // 未撮合直接沿用本次推进的普通战斗，不重掷遭遇，也不在后续战斗帧重复发起。
@@ -630,8 +634,7 @@ public sealed partial class ActionParticipationSessionEngine
         if (Action.Expedition?.Duel is not null)
         {
             var budget = (cappedTarget - from).TotalSeconds;
-            var left = tags is null ? AdvanceDuel(from, cappedTarget, budget)
-                : tags.Prepare(new(from, cappedTarget, budget));
+            var left = tags.Prepare(new(from, cappedTarget, budget));
             cursor = cappedTarget.AddSecondsExact(-left);
             if (ending && Action.Expedition?.Duel is not null)
             {
@@ -642,8 +645,7 @@ public sealed partial class ActionParticipationSessionEngine
                     action.Expedition = action.Expedition with { Duel = duel with
                         { Resolved = true, ViewerOutcome = CombatOutcome.EnemyWon, Forfeited = true } };
                 }
-                if (tags is null) AdvanceDuel(cursor, cursor, 0);
-                else tags.Prepare(new(cursor, cursor, 0));
+                tags.Prepare(new(cursor, cursor, 0));
             }
             SettleDuelStaged(cursor);
         }
@@ -666,9 +668,7 @@ public sealed partial class ActionParticipationSessionEngine
                 if (Action.Expedition!.Phase == CombatExpeditionPhase.Combat)
                     remaining = AdvanceBattle(cursor, windowEnd, remaining, tags);
                 else
-                    remaining = tags is null
-                        ? AdvancePreparationCore(cursor, windowEnd, remaining, tags: null)
-                        : tags.Prepare(new(cursor, windowEnd, remaining));
+                    remaining = tags.Prepare(new(cursor, windowEnd, remaining));
             }
             if (_naturalEndReason is not null)
             {
@@ -730,8 +730,7 @@ public sealed partial class ActionParticipationSessionEngine
         SynchronizeViews();
         if (ending)
         {
-            if (tags is null) FinishCore(target);
-            else tags.Finish(target);
+            tags.Finish(target);
         }
         _sequence = checked(_sequence + 1);
         var canonicalStats = StatsDocuments(Canonical.Duel.ReportFor(Action.Id)!.CombatStats);
@@ -857,7 +856,7 @@ public sealed partial class ActionParticipationSessionEngine
 
     /// <summary>推进搜寻/复活准备相位、裁决秘境第 1 波开场体力，并在入战边界装配共享战斗。</summary>
     internal double AdvancePreparationCore(DateTimeOffset from, DateTimeOffset target, double remaining,
-        ParticipationSessionTags? tags)
+        ParticipationSessionTags tags)
     {
         if (Action.Expedition?.Duel is not null) return AdvanceDuel(from, target, remaining);
         var mutation = new ActionMutationBatch();
@@ -939,8 +938,8 @@ public sealed partial class ActionParticipationSessionEngine
     /// 事件驱动模式下战外相位整体不判定：搜寻、赶路、复活等待期间血蓝只经自然
     /// 回复变化，消耗品一律推迟到战斗自然边界落地后复查。返回本次激活槽数。
     /// </summary>
-    private int EvaluateConsumables(DateTimeOffset at, ParticipationSessionTags? tags, CombatFactDelta? wakeDelta = null)
-        => tags is null ? EvaluateConsumablesCore(at, wakeDelta) : tags.Consume(new(at, wakeDelta));
+    private int EvaluateConsumables(DateTimeOffset at, ParticipationSessionTags tags, CombatFactDelta? wakeDelta = null)
+        => tags.Consume(new(at, wakeDelta));
 
     /// <summary>逐槽执行组队消耗品判定核心逻辑（含订阅掩码门控与即时/持续分流），返回实际激活槽数。</summary>
     internal int EvaluateConsumablesCore(DateTimeOffset at, CombatFactDelta? wakeDelta)
@@ -1092,7 +1091,7 @@ public sealed partial class ActionParticipationSessionEngine
             }
             var hpSpent = CombatItemTags.PayTalisman(_battle, caster, null, hpCost, manaCost);
             if (hpSpent > 0)
-                CombatFormationReactions.OnUnitHpLost(_battle, caster, hpSpent, _battle.ElapsedSeconds, allowXuejiAccumulate: true);
+                CombatHealthLossBatch.Record(_battle, caster, hpSpent, _battle.ElapsedSeconds);
             if (hpCost > 0) effectiveCasterStats = caster.EffectiveStats;
             var hasDirectDamage = s.ManaDamageRatio > 0 || s.HitpointDamageRatio > 0 || s.SpellAttackRatio > 0
                 || s.PhysicalAttackRatio > 0 || s.FlatDamage > 0;
@@ -1132,7 +1131,7 @@ public sealed partial class ActionParticipationSessionEngine
                         var settled = CombatItemTags.LandTalisman(_battle, caster, foe, dmg);
                         dmg = settled.Damage;
                         totalDamage += dmg;
-                        CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, _battle.ElapsedSeconds, _battle);
+                        CombatExtraElementalDamage.Publish(caster, foe, strikeElement, settled.Actual, _battle.ElapsedSeconds, _battle);
                         if (foe.DefinitionId is { } monsterId
                             && Canonical.Duel.ReportFor(Action.Id) is { } strikeReport)
                         {
@@ -1207,7 +1206,7 @@ public sealed partial class ActionParticipationSessionEngine
         {
             (healed, _) = CombatItemTags.RestoreMedicine(_battle, caster, null, totalHpRestore, mp);
             if (totalHpRestore > 1e-9 && _battle is { Outcome: CombatOutcome.Running })
-                CombatTraitReactions.AddShengjiZhanfangStacks(_battle, caster, totalHpRestore);
+                CombatDirectHealing.Record(_battle, caster, totalHpRestore);
             if (shieldMaxHpRatio > 0 && caster.IsAlive && _battle is { Outcome: CombatOutcome.Running })
             {
                 shieldGain = caster.Stats.MaxHitpoints * shieldMaxHpRatio * multiplier;
@@ -1428,7 +1427,7 @@ public sealed partial class ActionParticipationSessionEngine
     /// 首趟按边界事实增量订阅唤醒；自身激活翻转的事实不在该增量内，后续趟一律全量复查。
     /// </summary>
     private const int MaxConsumableCascadePasses = 256;
-    internal void EvaluateConsumableCascade(DateTimeOffset at, ParticipationSessionTags? tags, CombatFactDelta? wakeDelta = null)
+    internal void EvaluateConsumableCascade(DateTimeOffset at, ParticipationSessionTags tags, CombatFactDelta? wakeDelta = null)
     {
         if (EvaluateConsumables(at, tags, wakeDelta) == 0) return;
         for (var pass = 1; pass < MaxConsumableCascadePasses && EvaluateConsumables(at, tags) > 0; pass++) { }
@@ -1936,7 +1935,7 @@ public sealed partial class ActionParticipationSessionEngine
             FabaoResources.Exit(_members[i], battle.PlayerAllies[i]);
     }
 
-    private double AdvanceBattle(DateTimeOffset from, DateTimeOffset target, double remaining, ParticipationSessionTags? tags)
+    private double AdvanceBattle(DateTimeOffset from, DateTimeOffset target, double remaining, ParticipationSessionTags tags)
     {
         var definition = _catalog.Actions.Get(_spec.ActionId);
         var encounter = CombatActionRules.ResolveEncounter(_catalog, Action.Expedition!.EncounterId);
@@ -1945,8 +1944,8 @@ public sealed partial class ActionParticipationSessionEngine
             _battle = CombatActionRules.RestoreCombatBattle(Canonical, Action, encounter, _catalog);
             _battleSustainedDrainedUntil = _battle.ElapsedSeconds;
         }
-        var host = tags?.Bind(_battle);
-        var dispatcher = tags is null ? null : EcsCombatPhaseDispatcher.Instance;
+        var host = tags.Bind(_battle);
+        var dispatcher = EcsCombatPhaseDispatcher.Instance;
         var before = CombatActionRules.CaptureCombatState(_battle, Action.Expedition!);
         var completedRepeatsBefore = Action.CompletedRepeats;
         // 事件驱动：每个自然边界结算落地后同刻复查消耗品（伤害/治疗/增益落地即时响应），
@@ -1957,7 +1956,7 @@ public sealed partial class ActionParticipationSessionEngine
             var battleFrom = _battle.ElapsedSeconds;
             // 订阅索引：每个自然边界产出事实增量后仅唤醒订阅位命中的槽位（首趟），
             // 级联后续趟全量复查；共享钱包变更经外部事实标记并入下一边界增量。
-            var wake = new CombatBoundaryWakeWindow(_battle, this, tags, from);
+            var wake = new CombatBoundaryWakeWindow(_battle, tags, from);
             if (_walletDirty) { wake.MarkExternal(); _walletDirty = false; }
             result = CombatEventAdvanceSystem.AdvanceWindow(_battle, battleFrom + remaining, wake, dispatcher, host);
         }
@@ -1975,7 +1974,7 @@ public sealed partial class ActionParticipationSessionEngine
         CombatAdvanceCount++;
         var settlement = new ParticipationSettlement(from, target, remaining, before, completedRepeatsBefore, result,
             definition, encounter);
-        return tags is null ? CompleteBattleAdvance(settlement) : tags.Settle(settlement);
+        return tags.Settle(settlement);
     }
 
     /// <summary>

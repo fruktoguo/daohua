@@ -70,14 +70,15 @@ internal sealed class BuffWriteDuelActorProbe : YuoSystem<DuelActorComponent>, I
 }
 
 [SystemOrder(1000)]
-internal sealed class BuffWriteDuelCommitProbe : YuoSystem<DuelBattleComponent, CombatBuffInboxComponent>, ICombatGrantAbilityBuff
+internal sealed class BuffWriteDuelCommitProbe : YuoSystem<DuelActorComponent, CombatBuffInboxComponent>, ICombatGrantAbilityBuff
 {
     internal List<(double At, double A, double B)> Frames { get; } = [];
 
-    public override void Run(DuelBattleComponent battle, CombatBuffInboxComponent inbox)
+    public override void Run(DuelActorComponent actor, CombatBuffInboxComponent inbox)
     {
         if (inbox.Write.Buff is not { BuffId: "buff.mabi" }) return;
-        var state = battle.Encounter;
+        Assert.Equal(inbox.Write.Target.EntityId, actor.Entity.ID);
+        var state = actor.ResolveBattle().Encounter;
         Frames.Add((state.ElapsedSeconds, state.SideA[0].BuffStacks("buff.mabi"), state.SideB[0].BuffStacks("buff.mabi")));
     }
 }

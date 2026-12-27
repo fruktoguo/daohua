@@ -26,7 +26,7 @@ public sealed class CombatDamageSettledTests
         CombatDamageSettlement.Apply(encounter, enemy, target, 2.75); // 同时响应两种事实。
         CombatDamageSettlement.Apply(encounter, target, target, 3.75); // 自伤只积实伤。
         CombatDamageSettlement.Apply(encounter, enemy, target, 4, rageFollowup: true);
-        CombatDamageSettlement.Apply(encounter, enemy, target, 5, accumulateXuyi: false);
+        CombatDamageSettlement.Apply(encounter, enemy, target, 5, accumulateLoss: false);
         if (wave is not null)
         {
             Assert.Equal(0, target.BuffStacks(CombatTraitRules.XuyiBuffId));

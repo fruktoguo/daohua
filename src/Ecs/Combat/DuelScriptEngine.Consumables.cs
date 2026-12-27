@@ -245,7 +245,7 @@ public static partial class DuelScriptEngine
                                 encounter.ActionRecorder?.RecordDamage(strike.Caster, strike.Caster, DuelRecordEffectKind.Damage,
                                     CombatDamageKind.True, CombatElement.None, DuelRecordHitMark.Hit,
                                     hpSpent, itemId, targetDowned: false);
-                                CombatFormationReactions.OnUnitHpLost(encounter, strike.Caster, hpSpent, encounter.ElapsedSeconds, allowXuejiAccumulate: true);
+                                CombatHealthLossBatch.Record(encounter, strike.Caster, hpSpent, encounter.ElapsedSeconds);
                             }
                             var emittedAnyTargetEvent = false;
                             for (var tIdx = 0; tIdx < strike.Targets.Count; tIdx++)
@@ -270,7 +270,7 @@ public static partial class DuelScriptEngine
                                         encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
                                             precomputed.IncomingKind, strike.Element, hitFlags,
                                             damage, itemId, targetDowned: !foe.IsAlive);
-                                        CombatTraitReactions.ApplyRanhun(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
+                                        CombatExtraElementalDamage.Publish(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
                                         statsBook.RecordHit(strike.Caster, foe, precomputed.IncomingKind,
                                             damage, Math.Max(0, rawPower - damage), itemId);
                                     }
@@ -441,7 +441,7 @@ public static partial class DuelScriptEngine
                             if (healed > 0) encounter.ActionRecorder?.RecordHeal(potion.Caster, potion.Caster, DuelRecordEffectKind.Heal, healed, itemId);
                             if (mpRestored > 0) encounter.ActionRecorder?.RecordMana(potion.Caster, potion.Caster, DuelRecordEffectKind.ManaRestore, mpRestored, itemId);
                             if (potion.HpRestore > 1e-9)
-                                CombatTraitReactions.AddShengjiZhanfangStacks(encounter, potion.Caster, potion.HpRestore);
+                                CombatDirectHealing.Record(encounter, potion.Caster, potion.HpRestore);
                             if (potion.HasBuffs)
                             {
                                 foreach (var buff in potion.BuffsEl.EnumerateArray())

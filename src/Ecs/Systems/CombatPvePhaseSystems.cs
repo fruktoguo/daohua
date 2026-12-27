@@ -18,20 +18,20 @@ public sealed class CombatPveBattleStartSystem : YuoSystem<CombatEncounterCompon
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
-        CombatTraitReactions.ApplyBattleStartReactions(context.Encounter);
+        CombatMomentTags.OpenRoster(context.Encounter);
         context.PhaseConsumed = true;
     }
 }
 
 /// <summary>首次起手读取已经结算入场特质的战态。</summary>
 [SystemOrder(100)]
-public sealed class CombatPveInitialActionSystem : CombatActSystem, ICombatPveInitialActionPhase
+public sealed class CombatPveInitialActionSystem : YuoSystem<CombatEncounterComponent>, ICombatPveInitialActionPhase
 {
     /// <summary>在入场特质落账后为全场双方单位执行首次行动决策。</summary>
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
-        DecideInitialActionsAfterReactions(context.Encounter);
+        CombatActSystem.DecideInitialActionsAfterReactions(context.Encounter);
         context.PhaseConsumed = true;
     }
 }
@@ -40,13 +40,7 @@ public sealed class CombatPveInitialActionSystem : CombatActSystem, ICombatPveIn
 [SystemOrder(100)]
 public sealed class CombatPveNextActionSystem : CombatActSystem, ICombatPveNextActionPhase
 {
-    /// <summary>为本边界刚完成出手的单个友方或敌方单位排定下一次技能或普攻。</summary>
-    public override void Run(CombatEncounterComponent host)
-    {
-        var context = host.PhaseContext!;
-        Apply(context);
-        context.PhaseConsumed = true;
-    }
+    internal override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
     {
@@ -79,27 +73,22 @@ public sealed class CombatPveNextActionSystem : CombatActSystem, ICombatPveNextA
 
 /// <summary>普通分片的工作钱包、判定时刻和首趟事实增量。</summary>
 internal readonly record struct CombatPveConsumableWork(
-    EcsActionExecutionComponent Execution, DateTimeOffset At, CombatFactDelta? WakeDelta);
+    CombatEncounterState Battle, DateTimeOffset At, CombatFactDelta? WakeDelta, CombatConsumableSubscriptions? Subscriptions);
 
 /// <summary>用存活战态执行即时用品级联，不产生新的模拟时间边界。</summary>
 [SystemOrder(100)]
-public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterComponent>, ICombatPveConsumablePhase
+public sealed class CombatPveConsumableSystem : YuoSystem<EcsActionExecutionComponent>, ICombatPveConsumablePhase
 {
-    /// <summary>向 PvE 遭遇宿主同步派发一次即时消耗品级联唤醒。</summary>
-    internal static void Wake(CombatEncounterComponent host, CombatPhaseContext context, EcsActionExecutionComponent execution,
-        DateTimeOffset at, CombatFactDelta? delta)
-    {
-        context.PveConsumables = new(execution, at, delta);
-        EcsCombatPhaseDispatcher.Instance.Dispatch<ICombatPveConsumablePhase>(host, context);
-    }
+    /// <summary>用品扣款、请求变更与复查同属玩家，战态仅作为本次输入。</summary>
+    internal static void Wake(EcsActionExecutionComponent execution, CombatEncounterState battle, DateTimeOffset at,
+        CombatFactDelta? delta, CombatConsumableSubscriptions? subscriptions = null)
+        => execution.PveConsumables.Dispatch(execution, new(battle, at, delta, subscriptions), "战斗相位");
 
-    /// <summary>基于当前存活战态重复复查持续与即时消耗品直至整轮无激活，并实时扣减工作钱包与累计请求资产增量。</summary>
-    public override void Run(CombatEncounterComponent host)
+    /// <summary>复查持续与即时消耗品直至整轮无激活，实时扣减工作钱包并累计请求资产增量。</summary>
+    public override void Run(EcsActionExecutionComponent e)
     {
-        var context = host.PhaseContext!;
-        var work = context.PveConsumables!.Value;
-        var e = work.Execution;
-        var encounter = context.Encounter;
+        var work = e.PveConsumables.Input;
+        var encounter = work.Battle;
         for (var pass = 0; pass < 256; pass++)
         {
             var progressed = false;
@@ -131,7 +120,7 @@ public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterCompone
             // 首趟且持续槽未注入新状态时按边界事实增量唤醒；级联自身变化只在后续全量复查时可见。
             var spent = ActionExecutionRules.ActivateInstantConsumables(e.Player, e.Catalog,
                 e.WorkingWallet, work.At, e.Core.EventTail ??= new(), out var activated, liveState: encounter,
-                wakeDelta: pass == 0 && !progressed ? work.WakeDelta : null);
+                wakeDelta: pass == 0 && !progressed ? work.WakeDelta : null, subscriptions: work.Subscriptions);
             if (progressed || activated)
             {
                 foreach (var delta in spent)
@@ -145,38 +134,25 @@ public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterCompone
             }
             else break;
         }
-        context.PhaseConsumed = true;
+        e.PveConsumables.Complete(true);
     }
 }
 
-/// <summary>一个资源窗口或终局的结算工作；成员投影可供结算，但不能再次推进战斗。</summary>
-internal readonly record struct CombatPveSettlementWork(
-    IPlayerResourceContext Player, IPlayerActionState Action, ActionDefinition Definition,
-    GameDataCatalog Catalog, CombatEncounterState Battle, CombatAdvanceResult Result,
-    DateTimeOffset From, DateTimeOffset Target, double RemainingSeconds, ActionMutationBatch Mutations,
-    AssetWallet? Wallet, EcsActionExecutionComponent Execution);
+/// <summary>只借用本次结算的行动、战态和事件。工作钱包与推进窗口由接收者独占。</summary>
+internal readonly record struct CombatPveSettlementWork(IPlayerActionState Action, ActionDefinition Definition,
+    CombatEncounterState Battle, CombatAdvanceResult Result);
 
-/// <summary>在存活遭遇上消费权威战斗结算，规则仍由单一的 CombatActionRules 持有。</summary>
+/// <summary>提交玩家本次战斗窗口或终局结果。</summary>
 [SystemOrder(100)]
-public sealed class CombatPveSettlementSystem : YuoSystem<CombatEncounterComponent>, ICombatPveSettlementPhase
+public sealed class CombatPveSettlementSystem : YuoSystem<EcsActionExecutionComponent>, ICombatPveSettlementPhase
 {
-    /// <summary>在遭遇宿主上同步派发 PvE 结算相位并返回本窗口结算后剩余的推进时长（秒）。</summary>
-    internal static double Complete(CombatEncounterComponent host, CombatPveSettlementWork work)
+    /// <summary>提交成功后才把剩余秒数交给行动管线。</summary>
+    public override void Run(EcsActionExecutionComponent e)
     {
-        var context = new CombatPhaseContext { Encounter = host.State, PveSettlement = work };
-        EcsCombatPhaseDispatcher.Instance.Dispatch<ICombatPveSettlementPhase>(host, context);
-        return context.PveSettlementRemainingSeconds;
-    }
-
-    /// <summary>执行本次 PvE 战斗窗口或终局结算并把剩余窗口时长写回上下文。</summary>
-    public override void Run(CombatEncounterComponent host)
-    {
-        var context = host.PhaseContext!;
-        var work = context.PveSettlement!.Value;
-        var encounter = CombatActionRules.ResolveEncounter(work.Catalog, work.Battle.EncounterId);
-        context.PveSettlementRemainingSeconds = CombatActionRules.CompleteCombatAdvance(work.Player, work.Action,
-            work.Definition, encounter, work.Catalog, work.Battle, work.Result, work.From, work.Target,
-            work.RemainingSeconds, work.Mutations, work.Wallet, work.Execution);
-        context.PhaseConsumed = true;
+        var work = e.PveSettlement.Input;
+        var encounter = CombatActionRules.ResolveEncounter(e.Catalog, work.Battle.EncounterId);
+        var remaining = CombatActionRules.CompleteCombatAdvance(e.Player, work.Action, work.Definition, encounter,
+            e.Catalog, work.Battle, work.Result, e.WindowStart, e.WindowEnd, e.RemainingSeconds, e.Core, e.WorkingWallet, e);
+        e.PveSettlement.Complete(remaining);
     }
 }

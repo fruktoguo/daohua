@@ -547,7 +547,11 @@ public sealed class CombatantState
             + BuffTotal(BuffEffectChannel.ThreatPoints)) / 100);
 
     // ── Buff 效果聚合缓存（总纲 §7.9.5.3）：Buff 列表或层数变更点统一失效，命中链热路径 O(1) 读。 ──
+    // 空状态只读，共用零值永远不作为重算的写入目标。
+    private static readonly double[] EmptyBuffTotals = new double[BuffEffectRegistry.ChannelCount];
     private double[]? _buffTotals;
+    private bool _buffTotalsValid;
+    internal long BuffRevision { get; private set; }
     private bool _buffRegenPending;
     private bool _buffTick1sPending;
     private CombatBuffState? _conversion;
@@ -556,7 +560,8 @@ public sealed class CombatantState
     /// <summary>Buff 列表（含层数）变更后的统一失效入口：聚合数组、折叠面板缓存一并作废，并立即唤醒同单位已缓存的 Buff 条件槽位，避免同相位内紧接决策命中过期判定。</summary>
     internal void InvalidateBuffAggregates()
     {
-        _buffTotals = null;
+        BuffRevision++;
+        _buffTotalsValid = false;
         _effectiveStatsCache = null;
         if (SkillWakePending is { } pending)
         {
@@ -577,8 +582,9 @@ public sealed class CombatantState
     {
         ArgumentNullException.ThrowIfNull(buff);
         var normalized = NormalizeBuff(buff);
-        var index = _buffs.FindIndex(current => current.BuffId == normalized.BuffId);
-        if (index < 0) _buffs.Add(normalized);
+        var index = 0;
+        while (index < _buffs.Count && _buffs[index].BuffId != normalized.BuffId) index++;
+        if (index == _buffs.Count) _buffs.Add(normalized);
         else _buffs[index] = normalized;
         InvalidateBuffAggregates();
     }
@@ -595,7 +601,7 @@ public sealed class CombatantState
     public void RemoveBuffsWhere(Func<CombatBuffState, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        if (_buffs.RemoveAll(new Predicate<CombatBuffState>(predicate)) > 0)
+        if (_buffs.Count > 0 && _buffs.RemoveAll(new Predicate<CombatBuffState>(predicate)) > 0)
             InvalidateBuffAggregates();
     }
 
@@ -617,9 +623,11 @@ public sealed class CombatantState
         IReadOnlyList<CombatBuffState> buffs,
         out bool regenPending,
         out bool tick1sPending,
-        out CombatBuffState? conversion)
+        out CombatBuffState? conversion,
+        double[]? buffer = null)
     {
-        var totals = new double[BuffEffectRegistry.ChannelCount];
+        var totals = buffer ?? new double[BuffEffectRegistry.ChannelCount];
+        if (buffer is not null) Array.Clear(totals);
         regenPending = false;
         tick1sPending = false;
         conversion = null;
@@ -656,11 +664,19 @@ public sealed class CombatantState
     /// </summary>
     private double[] EnsureBuffTotals()
     {
-        if (_buffTotals is not null) return _buffTotals;
-        var totals = AccumulateBuffTotals(Buffs, out var regenPending, out var tick1sPending, out _conversion);
-        _buffRegenPending = regenPending;
-        _buffTick1sPending = tick1sPending;
-        return _buffTotals = totals;
+        if (_buffTotalsValid) return _buffTotals ?? EmptyBuffTotals;
+        if (_buffs.Count == 0)
+        {
+            _buffRegenPending = _buffTick1sPending = false;
+            _conversion = null;
+            _buffTotals = null;
+        }
+        else
+        {
+            _buffTotals = AccumulateBuffTotals(_buffs, out _buffRegenPending, out _buffTick1sPending, out _conversion, _buffTotals);
+        }
+        _buffTotalsValid = true;
+        return _buffTotals ?? EmptyBuffTotals;
     }
 
     /// <summary>读指定通道的全 Buff 合计（PerStack 已乘层数，Instance 为总值；热路径 O(1) 读聚合缓存）。</summary>
@@ -755,7 +771,7 @@ public sealed class CombatantState
         CombatBuffState? conversion = null;
         var totals = hasBuffs
             ? AccumulateBuffTotals(buffs!, out _, out _, out conversion)
-            : new double[BuffEffectRegistry.ChannelCount];
+            : EmptyBuffTotals;
         var effective = FoldStats(baseStats, totals, conversion, armor, mountain, 0);
         // 以下通道在战斗中于各结算点单独读取，只有展示面板需要提前合并。
         return effective with
@@ -996,7 +1012,11 @@ public sealed class CombatantState
                 || CombatDebuffRules.IsEnvironmentRuleBuff(buff.BuffId))
                 continue;
             if (double.IsFinite(buff.ExpiresAtSeconds) && buff.ExpiresAtSeconds < 900_000)
+            {
                 _buffs[i] = buff with { ExpiresAtSeconds = buff.ExpiresAtSeconds + dt };
+                // 到期时间参与唤醒差分，但不影响当前通道数值和面板。
+                BuffRevision++;
+            }
         }
     }
 
@@ -1428,7 +1448,7 @@ public sealed class CombatEncounterState
         sink.AliveCountsChanged(this);
     }
 
-    /// <summary>存活状态变化后的同步事件入口，只通知当前挂接的条件特质检查器。</summary>
+    /// <summary>存活状态变化后的同步事件入口。同刻暂缓期间只登记一次。</summary>
     internal void NotifyAliveCountsChanged()
     {
         if (DeferAliveCountNotifications)
@@ -1450,12 +1470,12 @@ public sealed class CombatEncounterState
 
     private void DispatchAliveCountNotification()
     {
-        if (!TraitListeners.HasAliveCountListeners) return;
         if (TriggerSink is { } sink)
         {
             sink.AliveCountsChanged(this);
             return;
         }
+        if (!TraitListeners.HasAliveCountListeners) return;
         if (HasAnyAttachedEntity)
             throw new InvalidOperationException("已挂接战斗缺少存活人数反应派发器。");
         TraitListeners.AliveCountsChanged();

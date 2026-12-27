@@ -42,7 +42,7 @@ internal sealed class DuelStartTraitsSystem : YuoSystem<DuelBattleComponent>, ID
 {
     public override void Run(DuelBattleComponent battle)
     {
-        CombatTraitReactions.ApplyBattleStartReactions(battle.Encounter);
+        CombatMomentTags.OpenRoster(battle.Encounter);
         battle.Consumed = true;
     }
 }

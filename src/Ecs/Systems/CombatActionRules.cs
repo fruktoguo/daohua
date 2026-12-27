@@ -1740,8 +1740,7 @@ internal static class CombatActionRules
         else if (execution is not null) CombatInitialTraitDispatch.StartPve(EcsActionSession.AttachCombat(execution, battle, entryAt));
         else
         {
-            battle.InitializeTraitListeners();
-            CombatActSystem.DecideInitialActions(battle);
+            CombatEventAdvanceSystem.RunInIsolatedHost(battle, CombatInitialTraitDispatch.StartPve);
         }
         var combatState = CaptureCombatState(battle, completedSearch with
         {
@@ -1782,7 +1781,11 @@ internal static class CombatActionRules
         void SeedOriginalTraits(CombatEncounterState state)
         {
             if (entryOwner is not null) CombatInitialTraitDispatch.Initialize(entryOwner, state);
-            else state.InitializeNewRosterTraits();
+            else CombatEventAdvanceSystem.RunOnIsolatedEntity(owner =>
+            {
+                CombatInitialTraitDispatch.Initialize(owner, state);
+                return true;
+            });
         }
     }
 
@@ -2115,8 +2118,10 @@ internal static class CombatActionRules
             ActionReportBook.RecordDuelBattle(player, action.Id, playback, endUnix, playback.Forfeited ? playbackTo : null);
         var finish = new DuelPlaybackEnd(action, encounter, expedition.Seed, playback, endUnix,
             tailCombatEvents is { Count: > 0 } ? tailCombatEvents : null);
-        if (execution is null) ApplyDuelPlaybackEnd(player, gameData, finish, ref deltas);
-        else execution.DuelPlaybackEndWork.Dispatch(execution, finish);
+        var batch = execution?.Core ?? new ActionMutationBatch { Deltas = deltas };
+        ActionSettlementInboxComponent.Dispatch(execution?.Entity, (new ActionResources(player, gameData, assetBalances), finish, batch),
+            static (inbox, work) => inbox.PlaybackEnd.Dispatch(inbox, work));
+        deltas = batch.Deltas;
 
         var (code, message) = playback.ViewerOutcome switch
         {
@@ -2186,9 +2191,13 @@ internal static class CombatActionRules
 
     private static bool ConsumeDuelPlaybackItem(EcsActionExecutionComponent? execution, IPlayerResourceContext player,
         GameDataCatalog gameData, AssetWallet? wallet, DuelPlaybackItemUse use, ref Dictionary<AssetKey, double>? deltas)
-        => execution is null
-            ? TryApplyDuelPlaybackItem(player, gameData, wallet, use, ref deltas)
-            : execution.DuelPlaybackItemWork.Dispatch(execution, use);
+    {
+        var batch = execution?.Core ?? new ActionMutationBatch { Deltas = deltas };
+        var applied = ActionSettlementInboxComponent.Dispatch(execution?.Entity, (new ActionResources(player, gameData, wallet), use, batch),
+            static (inbox, work) => inbox.PlaybackItem.Dispatch(inbox, work));
+        deltas = batch.Deltas;
+        return applied;
+    }
 
     /// <summary>消费斗法回放中本人的消耗品使用帧：校验余额后扣件记账，并同步点亮持续槽或写入即时冷却与战外 Buff。</summary>
     internal static bool TryApplyDuelPlaybackItem(IPlayerResourceContext player, GameDataCatalog gameData,
@@ -2398,12 +2407,23 @@ internal static class CombatActionRules
         SelfIndex = battle.SelfIndex,
         Allies = battle.MemberCount > 1 ? CarryAllies(battle) : null,
         // 心魔召唤物已随所属单位快照保存，不得再作为独立敌人入列。
-        Enemies = (battle.PoJing is null ? battle.Enemies : battle.Enemies.Take(1)).Select(enemy => new ExpeditionEnemyState(
-            enemy.DefinitionId ?? enemy.Id,
-            CombatEncounterState.Snapshot(enemy),
-            PendingActionText(enemy),
-            PendingActionDurationOf(enemy))).ToArray()
+        Enemies = CaptureEnemies(battle)
     };
+
+    internal static int ProjectedEnemyCount(CombatEncounterState battle)
+        => battle.PoJing is null ? battle.Enemies.Count : Math.Min(1, battle.Enemies.Count);
+
+    private static ExpeditionEnemyState[] CaptureEnemies(CombatEncounterState battle)
+    {
+        var entries = new ExpeditionEnemyState[ProjectedEnemyCount(battle)];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var enemy = battle.Enemies[i];
+            entries[i] = new(enemy.DefinitionId ?? enemy.Id, CombatEncounterState.Snapshot(enemy),
+                PendingActionText(enemy), PendingActionDurationOf(enemy));
+        }
+        return entries;
+    }
 
     /// <summary>
     /// 击杀单只怪物的全部奖励：修为、底蕴、六维经验与掉落。
@@ -3444,7 +3464,7 @@ internal static class CombatActionRules
     }
 
     /// <summary>吟唱技能 ID 展示文本（未吟唱为 null）。</summary>
-    private static string? PendingActionText(CombatantState unit)
+    internal static string? PendingActionText(CombatantState unit)
         => unit.PendingSkillIndex >= 0 && unit.PendingSkillIndex < unit.Skills.Count
             ? DeterministicCombatEngine.AbilityText(unit.Skills[unit.PendingSkillIndex].Ability, "id")
             : null;

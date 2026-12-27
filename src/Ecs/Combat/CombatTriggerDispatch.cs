@@ -17,41 +17,6 @@ public interface IOnHitTrigger : ISystemTag;
 internal interface ICombatEnemyHit : ISystemTag;
 
 /// <summary>
-/// 命中反应业务系统的回执位掩码。
-/// 用于校验当前实体声明开启的全部命中消费者是否在单次 <see cref="IOnHitTrigger"/> 派发中全部完成回执，
-/// 不包含纯观测探针或非命中类系统。
-/// </summary>
-[Flags]
-internal enum CombatHitConsumers : ushort
-{
-    /// <summary>无命中消费者。</summary>
-    None = 0,
-    /// <summary>特质命中反应（燃魂施加与蓄意释放）。</summary>
-    TraitReactionSystem = 1 << 0,
-    /// <summary>气血汲取系统。</summary>
-    OnHitLeechSystem = 1 << 1,
-    /// <summary>灵力汲取系统。</summary>
-    ManaLeechSystem = 1 << 2,
-    /// <summary>双抗反伤系统。</summary>
-    ThornsSystem = 1 << 3,
-    /// <summary>受击涨威胁系统。</summary>
-    ThreatOnTakenSystem = 1 << 4,
-    /// <summary>受击方通知敌方响应者。</summary>
-    CombatEnemyHitDispatchSystem = 1 << 5,
-    /// <summary>装备命中被动系统（如恶雷）。</summary>
-    EquipmentReactionSystem = 1 << 6,
-    CombatZhenyueCounterstrikeSystem = 1 << 7,
-    CombatTianleiCounterstrikeSystem = 1 << 8,
-    CombatXueshaCounterstrikeSystem = 1 << 9,
-    EnemyHit = CombatTianleiCounterstrikeSystem | CombatXueshaCounterstrikeSystem,
-    Formations = EnemyHit | CombatZhenyueCounterstrikeSystem,
-    /// <summary>攻击方侧可能消费的全部命中反应集合。</summary>
-    Attacker = TraitReactionSystem | EquipmentReactionSystem | OnHitLeechSystem | ManaLeechSystem,
-    /// <summary>受击方侧可能消费的全部命中反应集合。</summary>
-    Target = ThornsSystem | ThreatOnTakenSystem | CombatEnemyHitDispatchSystem | CombatZhenyueCounterstrikeSystem,
-}
-
-/// <summary>
 /// 战斗单位的触发器同步信箱组件：承载单次同步 Tag 派发的瞬时负载与消费回执。
 /// 每次派发均采用「压栈旧值 → 写入新负载 → <c>RunSystem</c> → 校验回执 → <c>finally</c> 恢复旧值」模式，
 /// 以确保嵌套派发或系统抛错时不会残留脏负载。
@@ -61,11 +26,14 @@ public sealed class CombatTriggerInboxComponent : YuoComponent
     /// <summary>当前待消费的命中触发器负载；非派发期间恒为 <see langword="null"/>。</summary>
     public PendingCombatTrigger? Trigger { get; set; }
 
-    /// <summary>当前单位实体在最近一次 <see cref="CombatTriggerSurface.Sync"/> 后声明开启的命中反应能力集合。</summary>
-    internal CombatHitConsumers HitCapabilities;
+    internal CombatReactionBindings Bindings = null!;
+    internal ulong Active;
 
-    /// <summary>本次命中派发已收到回执的命中反应集合。</summary>
-    internal CombatHitConsumers HitCompleted;
+    internal ulong Expected(CombatantState unit, CombatReactionSide side) => Bindings.Resolve(this, unit, side);
+
+    /// <summary>本层派发尚待确认的响应。嵌套派发结束后恢复外层。</summary>
+    internal ulong Pending;
+    internal CombatPhaseContext? Phase;
 
     /// <summary>吟唱受袭反应的同步负载；非派发期间为 <see langword="null"/>。</summary>
     internal CombatChannelingAttacked? ChannelingAttacked;
@@ -73,10 +41,12 @@ public sealed class CombatTriggerInboxComponent : YuoComponent
     /// <summary>吟唱受袭反应消费回执标记。</summary>
     internal bool ChannelingAttackedConsumed;
 
-    /// <summary>承伤能力按实伤及外来受击分别订阅，波末可分批校验。</summary>
-    internal (CombatDamageConsumers Loss, CombatDamageConsumers ExternalHit) DamageSubscriptions;
     internal (CombatEncounterState? Encounter, CombatDamageSettled Facts) Damage;
-    internal CombatDamageConsumers DamageCompleted;
+    internal CombatExtraElementalDamage ExtraDamage;
+    internal CombatHitpointDeduction Deduction;
+    internal CombatDirectHealing Healing;
+    internal (CombatEncounterState? Encounter, TagProgress Progress) Downed;
+    internal TagCommand<ICombatDamageRecorded, CombatRecordedDamage, bool> Recorded;
 }
 
 /// <summary>气血汲取能力标记组件：命中后按实伤比例回血；具体点数实时读取 <see cref="CombatantStats.Effects"/>。</summary>
@@ -91,11 +61,16 @@ public readonly struct ThornsComponent : IYuoStructComponent;
 /// <summary>受击涨威胁能力标记组件：受击时按攻击方面板原始威力累积自身威胁（如力微饭否类嘲讽）。</summary>
 public readonly struct ThreatOnTakenComponent : IYuoStructComponent;
 
-/// <summary>阵盘反击持有者标记；按实际战内 Buff 挂摘，具体响应侧由能力位区分。</summary>
-public readonly struct FormationReactiveStrikeComponent : IYuoStructComponent;
+/// <summary>阵法独立挂摘，天雷、血煞、镇岳不会因其他阵法启用而误入行。</summary>
+internal readonly struct TianleiCounterstrikeComponent : IYuoStructComponent;
+internal readonly struct XueshaCounterstrikeComponent : IYuoStructComponent;
+internal readonly struct ZhenyueCounterstrikeComponent : IYuoStructComponent;
 
-/// <summary>特质命中反应能力标记组件：标识单位装备了蓄意或燃魂等命中反应特质。</summary>
-public readonly struct TraitReactionComponent : IYuoStructComponent;
+/// <summary>火属性命中后可依实际失血施加燃烧。</summary>
+internal readonly struct RanhunOnHitComponent : IYuoStructComponent;
+
+/// <summary>直接命中后可释放蓄意。承伤积累另由 XuyiDamageComponent 筛选。</summary>
+internal readonly struct XuyiOnHitComponent : IYuoStructComponent;
 
 /// <summary>装备命中被动能力标记组件：标识单位装备了恶雷等命中反应装备被动。</summary>
 public readonly struct EquipmentReactionComponent : IYuoStructComponent;
@@ -140,51 +115,19 @@ public static class CombatTriggerSurface
         Sync(entity, unit);
     }
 
-    /// <summary>按单位当前面板效果、特质与装备被动重新评估能力标记组件的挂摘，并更新信箱期望回执掩码。</summary>
+    /// <summary>装配依赖由各响应声明，挂摘与回执资格在同一次刷新中完成。</summary>
     public static void Sync(YuoEntity entity, CombatantState unit)
     {
-        // 能力掩码与 Struct 组件在同一处原子更新，派发阶段直接按掩码校验，无需逐击查询组件存在性。
         var inbox = entity.GetComponent<CombatTriggerInboxComponent>()!;
-        CombatDamageReactions.Sync(entity, unit, inbox);
-        inbox.HitCapabilities = SyncMarker<OnHitLeechComponent>(entity, unit.Stats.Effects.HpDrainPoints > 0
-                || unit.Skills.Any(static slot => DeterministicCombatEngine.AbilityText(slot.Ability, "id") == "ability.zhuyingjue")
-                || unit.BuffStacks("buff.zhuyingjue") > 0,
-                CombatHitConsumers.OnHitLeechSystem)
-            | SyncMarker<ManaLeechComponent>(entity, unit.Stats.Effects.MpDrainPoints > 0, CombatHitConsumers.ManaLeechSystem)
-            // 「负岳」等战内 Buff 可在战中动态授予反伤，故订阅常驻，实际点数由系统读取实时有效面板。
-            | SyncMarker<ThornsComponent>(entity, true, CombatHitConsumers.ThornsSystem)
-            | SyncMarker<ThreatOnTakenComponent>(entity, unit.Stats.Effects.ThreatOnTakenPoints > 0, CombatHitConsumers.ThreatOnTakenSystem)
-            | CombatHitConsumers.CombatEnemyHitDispatchSystem
-            | SyncMarker<TraitReactionComponent>(entity,
-                CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XuyiTraitId)
-                || CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.RanhunTraitId), CombatHitConsumers.TraitReactionSystem)
-            | SyncMarker<EquipmentReactionComponent>(entity, (unit.Stats.EquipmentPassives & EquipmentPassives.Elei) != 0,
-                CombatHitConsumers.EquipmentReactionSystem);
-        SyncFormations(entity, unit, inbox);
+        inbox.Bindings = entity.World.WorldMain.GetOrAddComponent<CombatReactionBindings>();
+        inbox.Bindings.Sync(inbox, unit);
     }
 
-    // 阵盘可能在两次面板刷新之间启用或到期，在实际响应前同步持有者，而不是给所有受击者挂阵盘标记。
-    internal static void SyncFormations(YuoEntity entity, CombatantState unit, CombatTriggerInboxComponent inbox)
+    internal static void Detach(YuoEntity entity)
     {
-        var active = CombatHitConsumers.None;
-        if (unit.BuffStacks("formation.tianlei") > 0) active |= CombatHitConsumers.CombatTianleiCounterstrikeSystem;
-        if (unit.BuffStacks("formation.xuesha") > 0) active |= CombatHitConsumers.CombatXueshaCounterstrikeSystem;
-        if (unit.BuffStacks("formation.zhenyue") > 0) active |= CombatHitConsumers.CombatZhenyueCounterstrikeSystem;
-        if ((active != 0) != entity.HasStructComponent<FormationReactiveStrikeComponent>())
-            SyncMarker<FormationReactiveStrikeComponent>(entity, active != 0, active);
-        inbox.HitCapabilities = (inbox.HitCapabilities & ~CombatHitConsumers.Formations) | active;
-    }
-
-    private static CombatHitConsumers SyncMarker<T>(YuoEntity entity, bool enabled, CombatHitConsumers consumer)
-        where T : struct, IYuoStructComponent
-    {
-        if (enabled)
-        {
-            entity.GetOrAddStructComponent<T>();
-            return consumer;
-        }
-        entity.RemoveStructComponent<T>();
-        return CombatHitConsumers.None;
+        if (entity.GetComponent<CombatTriggerInboxComponent>() is not { } inbox) return;
+        inbox.Bindings.Detach(entity);
+        entity.RemoveComponent<CombatTriggerInboxComponent>();
     }
 }
 
@@ -197,6 +140,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     private readonly CombatEncounterComponent _host;
     private readonly YuoWorld _world;
     private CombatAliveCountsInboxComponent? _aliveCountsInbox;
+    private bool _drainingHits;
 
     /// <summary>
     /// 绑定指定遭遇宿主实体。存活人数信箱在首次实际通知时按需挂载，允许宿主实体完成组件装配后再接收事件。
@@ -212,6 +156,9 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     {
         var pending = encounter.PendingTriggers;
         if (pending.Count == 0) return;
+        // 同步响应可以派生其他事实。再次从队首排空会重放当前一击，后续条目仍由本层按序处理。
+        if (_drainingHits) throw new InvalidOperationException("同一遭遇的命中队列不能重入。");
+        _drainingHits = true;
         try
         {
             for (var i = 0; i < pending.Count; i++) Dispatch(pending[i]);
@@ -219,6 +166,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         finally
         {
             pending.Clear();
+            _drainingHits = false;
         }
     }
 
@@ -246,14 +194,20 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     /// <summary>在受袭目标单位实体上派发 <see cref="ICombatChannelingAttacked"/>，结算吟唱受袭增益（如天罡断岳）。</summary>
     public void ChannelingAttacked(in CombatChannelingAttacked reaction)
     {
-        var (entity, inbox) = RequireReactionTarget(reaction.Encounter, reaction.Target);
+        var (_, inbox) = RequireReactionTarget(reaction.Encounter
+            ?? throw new InvalidOperationException("已挂接的吟唱受袭缺少遭遇。"), reaction.Target);
+        DispatchChannelingAttacked(inbox, in reaction);
+    }
+
+    internal static void DispatchChannelingAttacked(CombatTriggerInboxComponent inbox, in CombatChannelingAttacked reaction)
+    {
         var previous = inbox.ChannelingAttacked;
         var consumed = inbox.ChannelingAttackedConsumed;
         inbox.ChannelingAttacked = reaction;
         inbox.ChannelingAttackedConsumed = false;
         try
         {
-            YuoWorld.RunSystem<ICombatChannelingAttacked>(entity);
+            YuoWorld.RunSystem<ICombatChannelingAttacked>(inbox.Entity);
             if (!inbox.ChannelingAttackedConsumed) throw new InvalidOperationException("吟唱受袭反应 Tag 未被消费。");
         }
         finally
@@ -266,11 +220,11 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     /// <summary>按承伤目标派发已提交的实伤与外来受击事实。</summary>
     public void DamageSettled(CombatEncounterState encounter, CombatantState target, in CombatDamageSettled damage)
     {
-        var (entity, inbox) = RequireReactionTarget(encounter, target);
-        CombatDamageReactions.Dispatch(entity, inbox, encounter, damage);
+        var (_, inbox) = RequireReactionTarget(encounter, target);
+        CombatDamageReactions.Dispatch(inbox, encounter, target, damage);
     }
 
-    private (YuoEntity Entity, CombatTriggerInboxComponent Inbox) RequireReactionTarget(CombatEncounterState encounter, CombatantState target)
+    internal (YuoEntity Entity, CombatTriggerInboxComponent Inbox) RequireReactionTarget(CombatEncounterState encounter, CombatantState target)
     {
         var entity = RequireReactionEntity(encounter, target);
         return (entity, entity.GetComponent<CombatTriggerInboxComponent>()
@@ -314,14 +268,9 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
             throw new DomainException(DomainErrorCode.InvariantViolation, "未知战斗触发器种类。");
         if (!ReferenceEquals(entity.GetComponent<CombatantComponent>()?.State, trigger.Unit))
             throw new InvalidOperationException("命中参加实体与当前战斗单位不一致。");
-        var expected = CombatHitConsumers.None;
-        if (ReferenceEquals(trigger.Unit, trigger.Context.Attacker)) expected |= inbox.HitCapabilities & CombatHitConsumers.Attacker;
-        if (ReferenceEquals(trigger.Unit, trigger.Context.Target))
-        {
-            CombatTriggerSurface.SyncFormations(entity, trigger.Unit, inbox);
-            expected |= inbox.HitCapabilities & CombatHitConsumers.Target;
-        }
-        RunHit<IOnHitTrigger>(entity, inbox, trigger, expected);
+        var side = ReferenceEquals(trigger.Unit, trigger.Context.Attacker) ? CombatReactionSide.Attacker : 0;
+        if (ReferenceEquals(trigger.Unit, trigger.Context.Target)) side |= CombatReactionSide.Target;
+        RunHit<IOnHitTrigger>(entity, inbox, trigger, inbox.Expected(trigger.Unit, side));
         CombatHitEventSettlement.Append(trigger);
     }
 
@@ -337,31 +286,23 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
             var owner = opponents[i];
             if (owner.IsTimeFrozen || !CombatDamageSettlement.IsTargetAlive(encounter, owner)) continue;
             var (entity, inbox) = RequireReactionTarget(encounter, owner);
-            CombatTriggerSurface.SyncFormations(entity, owner, inbox);
-            var expected = inbox.HitCapabilities & CombatHitConsumers.EnemyHit;
-            if (expected != 0) RunHit<ICombatEnemyHit>(entity, inbox, trigger, expected);
+            // 已知阵法的回执集合不能决定其他能力是否有机会接收敌方受击。
+            RunHit<ICombatEnemyHit>(entity, inbox, trigger, inbox.Expected(owner, CombatReactionSide.EnemyHit));
         }
     }
 
     // 敌方受击借用原始命中条目，响应者由当前实体给出；只有外层派发合并衍生事件。
     private static void RunHit<TTag>(YuoEntity entity, CombatTriggerInboxComponent inbox,
-        PendingCombatTrigger trigger, CombatHitConsumers expected) where TTag : ISystemTag
+        PendingCombatTrigger trigger, ulong expected) where TTag : ISystemTag
     {
-        var previous = inbox.Trigger;
-        var completed = inbox.HitCompleted;
-        inbox.Trigger = trigger;
-        inbox.HitCompleted = CombatHitConsumers.None;
+        var previous = (inbox.Trigger, inbox.Pending);
+        (inbox.Trigger, inbox.Pending) = (trigger, expected);
         try
         {
             YuoWorld.RunSystem<TTag>(entity);
-            var missing = expected & ~inbox.HitCompleted;
-            if (missing != CombatHitConsumers.None)
-                throw new InvalidOperationException($"命中反应 Tag 消费不全：{missing}（{entity.GetComponent<CombatantComponent>()!.State!.Id}）。");
+            if (inbox.Pending != 0)
+                throw new InvalidOperationException($"命中反应 Tag 消费不全：{inbox.Bindings.Missing(inbox.Pending)}（{entity.GetComponent<CombatantComponent>()!.State!.Id}）。");
         }
-        finally
-        {
-            inbox.Trigger = previous;
-            inbox.HitCompleted = completed;
-        }
+        finally { (inbox.Trigger, inbox.Pending) = previous; }
     }
 }

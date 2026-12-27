@@ -51,7 +51,7 @@ internal enum CombatOutcomeReason : byte
 
 /// <summary>
 /// 战斗相位工作上下文：每次推进窗口创建一份并在各自然边界间复用。
-/// 相位系统经 <see cref="CombatEncounterComponent.PhaseContext"/> 读取当前上下文；
+/// 全场相位借用遭遇组件，逐人相位借用当前单位的触发信箱；
 /// 事件、死亡与复活列表均按需延迟分配，无记录时保持 <see langword="null"/> 以避免空列表堆分配。
 /// </summary>
 public sealed class CombatPhaseContext
@@ -95,6 +95,17 @@ public sealed class CombatPhaseContext
     /// <summary>周期效果相位在单个单位结算期间借用的瞬时工作结构。</summary>
     internal Systems.CombatBuffTickWork BuffTick;
 
+    /// <summary>仅在整场周期波派发期间借用，不能把上一波的确认带进下一波。</summary>
+    internal (bool Second, bool Recovery, TagProgress Progress) WaveTick;
+
+    /// <summary>各响应按实际发生顺序记录维持消耗，同一推进窗口复用缓冲区。</summary>
+    internal List<(string Source, double Amount)>? Upkeep;
+
+    internal void RecordUpkeep(string source, double amount)
+    {
+        if (amount > 1e-9) (Upkeep ??= new(2)).Add((source, amount));
+    }
+
     /// <summary>当前推进窗口关联的边界唤醒上下文；无需消耗品唤醒时为 <see langword="null"/>。</summary>
     internal CombatBoundaryWakeWindow? BoundaryWake;
 
@@ -103,25 +114,19 @@ public sealed class CombatPhaseContext
 
     /// <summary>当前终局相位的裁决原因。</summary>
     internal CombatOutcomeReason OutcomeReason;
-
-    /// <summary>PvE 即时消耗品相位的瞬时工作参数。</summary>
-    internal Systems.CombatPveConsumableWork? PveConsumables;
-
-    /// <summary>PvE 权威结算相位的瞬时工作参数。</summary>
-    internal Systems.CombatPveSettlementWork? PveSettlement;
-
-    /// <summary>PvE 权威结算相位写回的剩余窗口时间（秒）。</summary>
-    internal double PveSettlementRemainingSeconds;
 }
 
 /// <summary>
-/// 战斗相位派发器契约：负责将边界管线中的相位 Tag 同步投递到绑定了遭遇状态的 ECS 实体。
+/// 战斗相位派发器契约：负责将边界管线中的相位 Tag 同步投递到遭遇或具体单位。
 /// 全仓唯一运行时实现为 <see cref="EcsCombatPhaseDispatcher"/>。
 /// </summary>
 public interface ICombatPhaseDispatcher
 {
     /// <summary>同步派发指定相位 Tag 并校验已被对应业务系统消费；调用方必须提供与战态一致的遭遇宿主组件。</summary>
     void Dispatch<TTag>(CombatEncounterComponent? host, CombatPhaseContext context) where TTag : ISystemTag;
+
+    /// <summary>逐单位相位只向实际成员派发，允许它独有的组件参与筛选。</summary>
+    void DispatchUnit<TTag>(CombatPhaseContext context, CombatantState unit) where TTag : ISystemTag;
 }
 
 /// <summary>
@@ -132,6 +137,22 @@ public sealed class EcsCombatPhaseDispatcher : ICombatPhaseDispatcher
 {
     /// <summary>进程级共享无状态派发器实例。</summary>
     public static readonly EcsCombatPhaseDispatcher Instance = new();
+
+    /// <inheritdoc />
+    public void DispatchUnit<TTag>(CombatPhaseContext context, CombatantState unit) where TTag : ISystemTag
+    {
+        var sink = (EcsCombatTriggerSink)context.Encounter.TriggerSink!;
+        var (owner, inbox) = sink.RequireReactionTarget(context.Encounter, unit);
+        var previous = (inbox.Phase, context.PhaseConsumed);
+        (inbox.Phase, context.PhaseConsumed) = (context, false);
+        try
+        {
+            YuoWorld.RunSystem<TTag>(owner);
+            if (!context.PhaseConsumed)
+                throw new InvalidOperationException($"战斗相位 {typeof(TTag).Name} 未被消费。");
+        }
+        finally { (inbox.Phase, context.PhaseConsumed) = previous; }
+    }
 
     /// <summary>在遭遇宿主实体所属 <see cref="YuoWorld"/> 中同步派发相位 Tag，并强校验至少一个业务系统回执完成。</summary>
     public void Dispatch<TTag>(CombatEncounterComponent? host, CombatPhaseContext context) where TTag : ISystemTag

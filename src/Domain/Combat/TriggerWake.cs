@@ -260,6 +260,8 @@ public sealed class CombatFactTracker
 {
     private struct UnitSnapshot
     {
+        public CombatantState? Owner;
+        public long BuffRevision;
         public double Hp;
         public double Mana;
         public double Shield;
@@ -342,9 +344,9 @@ public sealed class CombatFactTracker
         for (var i = 0; i < units.Count; i++)
         {
             var unit = units[i];
-            var snap = Capture(unit, castingVisible);
+            ref var prev = ref snapshots[i];
+            var snap = Capture(unit, castingVisible, in prev);
             var ch = UnitChannel.None;
-            var prev = snapshots[i];
             // 引用不同（新单位/新实例）视为全通道翻转，杜绝对象复用误判。
             if (!ReferenceEquals(prev.Stats, snap.Stats)) ch |= UnitChannel.Stats | UnitChannel.Hp | UnitChannel.Mana;
             if (prev.Hp != snap.Hp || prev.Shield != snap.Shield) ch |= UnitChannel.Hp;
@@ -367,38 +369,51 @@ public sealed class CombatFactTracker
     private static UnitSnapshot[] CaptureAll(IReadOnlyList<CombatantState> units, bool castingVisible)
     {
         var arr = new UnitSnapshot[units.Count];
-        for (var i = 0; i < units.Count; i++) arr[i] = Capture(units[i], castingVisible);
+        for (var i = 0; i < units.Count; i++) arr[i] = Capture(units[i], castingVisible, default);
         return arr;
     }
 
-    private static UnitSnapshot Capture(CombatantState unit, bool castingVisible)
+    private static UnitSnapshot Capture(CombatantState unit, bool castingVisible, in UnitSnapshot previous)
     {
         double stackSum = 0, expirySum = 0;
         var permanentCount = 0;
         uint buffSignature = 0;
         var buffs = unit.Buffs;
-        for (var i = 0; i < buffs.Count; i++)
+        if (ReferenceEquals(previous.Owner, unit) && previous.BuffRevision == unit.BuffRevision)
         {
-            var buff = buffs[i];
-            stackSum += buff.Stacks;
-            var exp = buff.ExpiresAtSeconds;
-            // 常驻 Buff（如 double.MaxValue 哨兵或非有限值）独立计数不计入过期时间和，
-            // 防止溢出为 +Infinity 或精度吞没限时 Buff 导致等层续期/等数替换漏置唤醒位。
-            var isPermanent = !double.IsFinite(exp) || exp >= double.MaxValue / 2;
-            if (isPermanent)
-                permanentCount++;
-            else
-                expirySum += exp;
-            unchecked
+            // 同一边界内可能多次采样。只复用不可变的状态摘要，气血、灵力、威胁、吟唱仍逐次读取。
+            stackSum = previous.BuffStackSum;
+            expirySum = previous.BuffExpirySum;
+            permanentCount = previous.PermanentBuffCount;
+            buffSignature = previous.BuffSignature;
+        }
+        else
+        {
+            for (var i = 0; i < buffs.Count; i++)
             {
-                buffSignature += MixBuffSignature(
-                    buff.BuffId,
-                    buff.Stacks,
-                    isPermanent ? -1L : (long)Math.Round(exp * 1_000_000.0));
+                var buff = buffs[i];
+                stackSum += buff.Stacks;
+                var exp = buff.ExpiresAtSeconds;
+                // 常驻 Buff（如 double.MaxValue 哨兵或非有限值）独立计数不计入过期时间和，
+                // 防止溢出为 +Infinity 或精度吞没限时 Buff 导致等层续期/等数替换漏置唤醒位。
+                var isPermanent = !double.IsFinite(exp) || exp >= double.MaxValue / 2;
+                if (isPermanent)
+                    permanentCount++;
+                else
+                    expirySum += exp;
+                unchecked
+                {
+                    buffSignature += MixBuffSignature(
+                        buff.BuffId,
+                        buff.Stacks,
+                        isPermanent ? -1L : (long)Math.Round(exp * 1_000_000.0));
+                }
             }
         }
         return new UnitSnapshot
         {
+            Owner = unit,
+            BuffRevision = unit.BuffRevision,
             Hp = unit.Hitpoints,
             Mana = unit.Manapoints,
             Shield = unit.Shield,

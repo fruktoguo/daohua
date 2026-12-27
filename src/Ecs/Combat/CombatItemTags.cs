@@ -18,7 +18,7 @@ internal interface ICombatPayTalisman : ISystemTag;
 internal interface ICombatGrantItemShield : ISystemTag;
 
 /// <summary>进攻符箓命中落账参数包。</summary>
-internal readonly record struct CombatTalismanHit(CombatEncounterState Encounter, CombatantState Attacker,
+internal readonly record struct CombatTalismanHit(CombatEncounterState? Encounter, CombatantState Attacker,
     CombatantState Target, double Power, ArenaEventDetail? Arena);
 
 /// <summary>丹药恢复参数包（战内写入 <see cref="Unit"/>，战外写入 <see cref="Pool"/>）。</summary>
@@ -37,29 +37,10 @@ internal readonly record struct CombatItemShield(CombatantState Unit, double Amo
 /// </summary>
 internal sealed class CombatItemInboxComponent : YuoComponent
 {
-    /// <summary>当前待消费的符箓伤害参数。</summary>
-    internal CombatTalismanHit Strike;
-
-    /// <summary>当前待消费的丹药恢复参数。</summary>
-    internal CombatMedicineRestore Medicine;
-
-    /// <summary>当前待消费的符箓代价支付参数。</summary>
-    internal CombatTalismanPayment Payment;
-
-    /// <summary>当前待消费的用品授盾参数。</summary>
-    internal CombatItemShield Shield;
-
-    /// <summary>符箓伤害落账结果（总伤害与实际扣血）。</summary>
-    internal (double Damage, double Actual) StrikeResult;
-
-    /// <summary>丹药恢复结果（实际回血与实际回蓝）。</summary>
-    internal (double Healed, double Mana) MedicineResult;
-
-    /// <summary>符箓支付实际扣除的气血值。</summary>
-    internal double HitpointsSpent;
-
-    /// <summary>消费系统完成后的回执标记。</summary>
-    internal bool Consumed;
+    internal TagCommand<ICombatLandTalisman, CombatTalismanHit, (double Damage, double Actual)> Strike;
+    internal TagCommand<ICombatRestoreMedicine, CombatMedicineRestore, (double Healed, double Mana)> Medicine;
+    internal TagCommand<ICombatPayTalisman, CombatTalismanPayment, double> Payment;
+    internal TagCommand<ICombatGrantItemShield, CombatItemShield, bool> Shield;
 }
 
 /// <summary>
@@ -70,21 +51,12 @@ internal sealed class CombatItemInboxComponent : YuoComponent
 internal static class CombatItemTags
 {
     /// <summary>结算一次进攻符箓对目标的伤害落账，返回总伤害与实际扣血量。</summary>
-    internal static (double Damage, double Actual) LandTalisman(CombatEncounterState encounter,
+    internal static (double Damage, double Actual) LandTalisman(CombatEncounterState? encounter,
         CombatantState attacker, CombatantState target, double damage, ArenaEventDetail? arena = null)
     {
         var hit = new CombatTalismanHit(encounter, attacker, target, damage, arena);
-        return RunWithInbox(encounter, inbox =>
-        {
-            var previous = (inbox.Strike, inbox.StrikeResult, inbox.Consumed);
-            inbox.Strike = hit;
-            try
-            {
-                Dispatch<ICombatLandTalisman>(inbox);
-                return inbox.StrikeResult;
-            }
-            finally { (inbox.Strike, inbox.StrikeResult, inbox.Consumed) = previous; }
-        });
+        return RunWithInbox(encounter, target, hit,
+            static (inbox, input) => inbox.Strike.Dispatch(inbox, input, "战斗用品 Tag"));
     }
 
     /// <summary>结算丹药的气血与灵力恢复（战内作用于战斗单位，战外作用于玩家资源池）。</summary>
@@ -92,17 +64,8 @@ internal static class CombatItemTags
         CombatantState? unit, IPlayerResourceContext? pool, double hp, double mp, bool syncDerivedOnHealing = true)
     {
         var medicine = new CombatMedicineRestore(unit, pool, PvpSettlement.FinalAmount(encounter, hp), mp, syncDerivedOnHealing);
-        return RunWithInbox(encounter, inbox =>
-        {
-            var previous = (inbox.Medicine, inbox.MedicineResult, inbox.Consumed);
-            inbox.Medicine = medicine;
-            try
-            {
-                Dispatch<ICombatRestoreMedicine>(inbox);
-                return inbox.MedicineResult;
-            }
-            finally { (inbox.Medicine, inbox.MedicineResult, inbox.Consumed) = previous; }
-        });
+        return RunWithInbox(encounter, unit, medicine,
+            static (inbox, input) => inbox.Medicine.Dispatch(inbox, input, "战斗用品 Tag"));
     }
 
     /// <summary>执行符箓伤害落账，由 <see cref="CombatLandTalismanSystem"/> 调用。</summary>
@@ -138,34 +101,16 @@ internal static class CombatItemTags
     {
         var payment = new CombatTalismanPayment(unit, pool, hp, mp, resolveDuelHealthCost ? encounter : null,
             pool is not null ? encounter?.Player : null);
-        return RunWithInbox(encounter, inbox =>
-        {
-            var previous = (inbox.Payment, inbox.Consumed, inbox.HitpointsSpent);
-            inbox.Payment = payment;
-            try
-            {
-                Dispatch<ICombatPayTalisman>(inbox);
-                return inbox.HitpointsSpent;
-            }
-            finally { (inbox.Payment, inbox.Consumed, inbox.HitpointsSpent) = previous; }
-        });
+        return RunWithInbox(encounter, unit, payment,
+            static (inbox, input) => inbox.Payment.Dispatch(inbox, input, "战斗用品 Tag"));
     }
 
     /// <summary>向存活使用者授予护盾（如玄盾符），不改变外层快照回写与扣件顺序。</summary>
     internal static void GrantShield(CombatEncounterState? encounter, CombatantState unit, double amount)
     {
         var shield = new CombatItemShield(unit, amount);
-        RunWithInbox(encounter, inbox =>
-        {
-            var previous = (inbox.Shield, inbox.Consumed);
-            inbox.Shield = shield;
-            try
-            {
-                Dispatch<ICombatGrantItemShield>(inbox);
-                return 0;
-            }
-            finally { (inbox.Shield, inbox.Consumed) = previous; }
-        });
+        RunWithInbox(encounter, unit, shield,
+            static (inbox, input) => inbox.Shield.Dispatch(inbox, input, "战斗用品 Tag"));
     }
 
     /// <summary>执行符箓气血与灵力代价扣除，由 <see cref="CombatPayTalismanSystem"/> 调用。</summary>
@@ -187,8 +132,7 @@ internal static class CombatItemTags
                 if (!unit.IsAlive)
                 {
                     unit.Shield = 0;
-                    CombatQingtianRules.ClearStacks(duel, unit);
-                    CombatTraitReactions.ClearShengjiZhanfangStacks(duel, unit);
+                    CombatDownedCleanup.Run(duel, unit);
                     duel.NotifyAliveCountsChanged();
                 }
             }
@@ -206,26 +150,25 @@ internal static class CombatItemTags
     /// <summary>执行护盾数值累加，由 <see cref="CombatGrantItemShieldSystem"/> 调用。</summary>
     internal static void ApplyShield(in CombatItemShield shield) => shield.Unit.Shield += shield.Amount;
 
-    private static TResult RunWithInbox<TResult>(CombatEncounterState? encounter, Func<CombatItemInboxComponent, TResult> action)
+    private static TResult RunWithInbox<TInput, TResult>(CombatEncounterState? encounter, CombatantState? unit, TInput input,
+        Func<CombatItemInboxComponent, TInput, TResult> send) where TInput : struct
     {
         if (encounter?.TriggerSink is EcsCombatTriggerSink sink)
-            return action(sink.RequireHost(encounter).Entity.GetOrAddComponent<CombatItemInboxComponent>());
+        {
+            var owner = sink.RequireReactionEntity(encounter, unit ?? encounter.Player);
+            return send(owner.GetOrAddComponent<CombatItemInboxComponent>(), input);
+        }
         if (encounter?.HasAnyAttachedEntity == true)
             throw new InvalidOperationException("已挂接战斗缺少用品派发宿主。");
-        if (encounter is not null)
-        {
-            return CombatEventAdvanceSystem.RunInIsolatedHost(encounter,
-                host => action(host.Entity.GetOrAddComponent<CombatItemInboxComponent>()));
-        }
-        return CombatEventAdvanceSystem.RunOnIsolatedEntity(
-            entity => action(entity.GetOrAddComponent<CombatItemInboxComponent>()));
+        return Isolated(encounter, unit, input, send);
     }
 
-    private static void Dispatch<TTag>(CombatItemInboxComponent inbox) where TTag : ISystemTag
+    private static TResult Isolated<TInput, TResult>(CombatEncounterState? encounter, CombatantState? unit, TInput input,
+        Func<CombatItemInboxComponent, TInput, TResult> send) where TInput : struct
     {
-        inbox.Consumed = false;
-        YuoWorld.RunSystem<TTag>(inbox.Entity);
-        if (!inbox.Consumed) throw new InvalidOperationException($"战斗用品 Tag {typeof(TTag).Name} 未被消费。");
+        if (encounter is not null)
+            return CombatEventAdvanceSystem.RunInIsolatedHost(encounter, _ => RunWithInbox(encounter, unit, input, send));
+        return CombatEventAdvanceSystem.RunOnIsolatedEntity(entity => send(entity.GetOrAddComponent<CombatItemInboxComponent>(), input));
     }
 }
 
@@ -236,8 +179,7 @@ internal sealed class CombatLandTalismanSystem : YuoSystem<CombatItemInboxCompon
     /// <summary>执行符箓伤害落账并写回结果与回执。</summary>
     public override void Run(CombatItemInboxComponent inbox)
     {
-        inbox.StrikeResult = CombatItemTags.ApplyHit(in inbox.Strike);
-        inbox.Consumed = true;
+        inbox.Strike.Complete(CombatItemTags.ApplyHit(inbox.Strike.Input));
     }
 }
 
@@ -248,8 +190,7 @@ internal sealed class CombatRestoreMedicineSystem : YuoSystem<CombatItemInboxCom
     /// <summary>执行丹药资源恢复并写回结果与回执。</summary>
     public override void Run(CombatItemInboxComponent inbox)
     {
-        inbox.MedicineResult = CombatItemTags.ApplyMedicine(in inbox.Medicine);
-        inbox.Consumed = true;
+        inbox.Medicine.Complete(CombatItemTags.ApplyMedicine(inbox.Medicine.Input));
     }
 }
 
@@ -260,8 +201,7 @@ internal sealed class CombatPayTalismanSystem : YuoSystem<CombatItemInboxCompone
     /// <summary>执行符箓代价扣除并写回实际耗血与回执。</summary>
     public override void Run(CombatItemInboxComponent inbox)
     {
-        inbox.HitpointsSpent = CombatItemTags.ApplyPayment(in inbox.Payment);
-        inbox.Consumed = true;
+        inbox.Payment.Complete(CombatItemTags.ApplyPayment(inbox.Payment.Input));
     }
 }
 
@@ -272,7 +212,7 @@ internal sealed class CombatGrantItemShieldSystem : YuoSystem<CombatItemInboxCom
     /// <summary>执行护盾累加并回执完成。</summary>
     public override void Run(CombatItemInboxComponent inbox)
     {
-        CombatItemTags.ApplyShield(in inbox.Shield);
-        inbox.Consumed = true;
+        CombatItemTags.ApplyShield(inbox.Shield.Input);
+        inbox.Shield.Complete(true);
     }
 }

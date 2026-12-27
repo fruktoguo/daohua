@@ -24,14 +24,10 @@ public interface IFinishParticipationSession : ISystemTag;
 public sealed class ParticipationSessionComponent : YuoComponent
 {
     internal ParticipationSessionTags Tags = null!;
-    internal ParticipationPreparation? Preparation;
-    internal ParticipationConsumption? Consumption;
-    internal ParticipationSettlement? Settlement;
-    internal double? PreparationRemaining;
-    internal int? ConsumptionCount;
-    internal double? SettlementRemaining;
-    internal DateTimeOffset? EndingAt;
-    internal bool? EndConsumed;
+    internal TagCommand<IPrepareParticipationBattle, ParticipationPreparation, double> Preparation;
+    internal TagCommand<IEvaluateParticipationConsumables, ParticipationConsumption, int> Consumption;
+    internal TagCommand<ISettleParticipationBattle, ParticipationSettlement, double> Settlement;
+    internal TagCommand<IFinishParticipationSession, DateTimeOffset, bool> Finish;
 }
 
 internal readonly record struct ParticipationPreparation(DateTimeOffset From, DateTimeOffset Target, double Remaining);
@@ -46,8 +42,8 @@ public sealed class ParticipationPreparationSystem : YuoSystem<ParticipationSess
     /// <summary>推进本次准备窗口并把剩余未消耗时长写回会话组件。</summary>
     public override void Run(ParticipationSessionComponent session)
     {
-        var step = session.Preparation!.Value;
-        session.PreparationRemaining = session.Tags.Engine.AdvancePreparationCore(step.From, step.Target, step.Remaining, session.Tags);
+        var step = session.Preparation.Input;
+        session.Preparation.Complete(session.Tags.Engine.AdvancePreparationCore(step.From, step.Target, step.Remaining, session.Tags));
     }
 }
 
@@ -57,8 +53,8 @@ public sealed class ParticipationConsumableSystem : YuoSystem<ParticipationSessi
     /// <summary>按本次唤醒时刻与事实增量重检全队消耗品槽，并记录实际触发次数。</summary>
     public override void Run(ParticipationSessionComponent session)
     {
-        var wake = session.Consumption!.Value;
-        session.ConsumptionCount = session.Tags.Engine.EvaluateConsumablesCore(wake.At, wake.Delta);
+        var wake = session.Consumption.Input;
+        session.Consumption.Complete(session.Tags.Engine.EvaluateConsumablesCore(wake.At, wake.Delta));
     }
 }
 
@@ -67,7 +63,7 @@ public sealed class ParticipationSettlementSystem : YuoSystem<ParticipationSessi
 {
     /// <summary>按成员顺序分发共享战斗结果、计算收益并写回剩余推进时长。</summary>
     public override void Run(ParticipationSessionComponent session)
-        => session.SettlementRemaining = session.Tags.Engine.CompleteBattleAdvance(session.Settlement!.Value);
+        => session.Settlement.Complete(session.Tags.Engine.CompleteBattleAdvance(session.Settlement.Input));
 }
 
 /// <summary>处理真实退款和倒地恢复后，才允许生成组队最终投影。</summary>
@@ -76,8 +72,8 @@ public sealed class ParticipationFinishSystem : YuoSystem<ParticipationSessionCo
     /// <summary>执行组队终局收尾并写入消费完成回执。</summary>
     public override void Run(ParticipationSessionComponent session)
     {
-        session.Tags.Engine.FinishCore(session.EndingAt!.Value);
-        session.EndConsumed = true;
+        session.Tags.Engine.FinishCore(session.Finish.Input);
+        session.Finish.Complete(true);
     }
 }
 
@@ -85,58 +81,18 @@ public sealed class ParticipationFinishSystem : YuoSystem<ParticipationSessionCo
 internal sealed class ParticipationSessionTags : IDisposable
 {
     private readonly ParticipationSessionComponent _host;
-    private readonly YuoWorld _world;
-    private readonly List<(YuoEntity Entity, CombatantState Unit)> _units = [];
-    private CombatEncounterState? _battle;
-    private CombatEncounterComponent? _combatHost;
+    private readonly TransientCombatBinding _binding;
 
     internal ParticipationSessionTags(YuoWorld world, ActionParticipationSessionEngine engine)
     {
-        _world = world;
         Engine = engine;
-        _host = new YuoEntity(world).AddComponent<ParticipationSessionComponent>();
+        _binding = new TransientCombatBinding(world);
+        _host = _binding.Owner.AddComponent<ParticipationSessionComponent>();
         _host.Tags = this;
     }
 
     internal ActionParticipationSessionEngine Engine { get; }
-
-    /// <summary>
-    /// 将共享战斗状态绑定到工作实体并创建友方与敌方单位实体；同一战斗实例重复绑定时直接复用。
-    /// </summary>
-    internal CombatEncounterComponent Bind(CombatEncounterState battle)
-    {
-        if (ReferenceEquals(_battle, battle)) return _combatHost!;
-        ReleaseBattle();
-        _battle = battle;
-        var host = _host.Entity.AddComponent<CombatEncounterComponent>();
-        _combatHost = host;
-        host.State = battle;
-        host.EncounterId = battle.EncounterId;
-        host.Seed = battle.Seed;
-        var allies = new List<long>(battle.PlayerAllies.Count - 1);
-        foreach (var ally in battle.PlayerAllies)
-        {
-            var id = AttachUnit(ally, isAlly: true);
-            if (ReferenceEquals(ally, battle.Player)) host.PlayerEntityId = id;
-            else allies.Add(id);
-        }
-        host.AllyEntityIds = allies;
-        host.EnemyEntityIds = battle.Enemies.Select(enemy => AttachUnit(enemy, isAlly: false)).ToArray();
-        battle.TriggerSink = new EcsCombatTriggerSink(host);
-        return host;
-    }
-
-    /// <summary>为单个战斗单位创建临时 ECS 实体并挂载战斗触发器表面。</summary>
-    private long AttachUnit(CombatantState unit, bool isAlly)
-    {
-        var entity = new YuoEntity(_world);
-        _units.Add((entity, unit));
-        var combatant = entity.AddComponent<CombatantComponent>();
-        combatant.State = unit;
-        combatant.IsPlayer = isAlly;
-        CombatTriggerSurface.Attach(entity, unit);
-        return entity.ID;
-    }
+    internal CombatEncounterComponent Bind(CombatEncounterState battle) => _binding.Bind(battle);
 
     internal YuoEntity Entity => _host.Entity;
 
@@ -150,65 +106,19 @@ internal sealed class ParticipationSessionTags : IDisposable
 
     /// <summary>同步派发组队准备相位并返回剩余未消耗时长（秒）。</summary>
     internal double Prepare(ParticipationPreparation request)
-        => Dispatch<IPrepareParticipationBattle, ParticipationPreparation, double>(request, ref _host.Preparation, ref _host.PreparationRemaining);
+        => _host.Preparation.DispatchExclusive(_host, request, "组队相位");
 
     /// <summary>同步派发消耗品复核相位并返回本轮触发次数。</summary>
     internal int Consume(ParticipationConsumption request)
-        => Dispatch<IEvaluateParticipationConsumables, ParticipationConsumption, int>(request, ref _host.Consumption, ref _host.ConsumptionCount);
+        => _host.Consumption.DispatchExclusive(_host, request, "组队相位");
 
     /// <summary>同步派发战斗结算相位并返回剩余推进时长（秒）。</summary>
     internal double Settle(ParticipationSettlement request)
-        => Dispatch<ISettleParticipationBattle, ParticipationSettlement, double>(request, ref _host.Settlement, ref _host.SettlementRemaining);
+        => _host.Settlement.DispatchExclusive(_host, request, "组队相位");
 
     /// <summary>同步派发组队终局收尾相位。</summary>
     internal void Finish(DateTimeOffset at)
-        => Dispatch<IFinishParticipationSession, DateTimeOffset, bool>(at, ref _host.EndingAt, ref _host.EndConsumed);
+        => _host.Finish.DispatchExclusive(_host, at, "组队相位");
 
-    private TResult Dispatch<TTag, TRequest, TResult>(TRequest request, ref TRequest? pending, ref TResult? result)
-        where TTag : ISystemTag where TRequest : struct where TResult : struct
-    {
-        pending = request;
-        try
-        {
-            YuoWorld.RunSystem<TTag>(_host.Entity);
-            return result ?? throw new InvalidOperationException($"组队相位 {typeof(TTag).Name} 未被消费。");
-        }
-        finally
-        {
-            pending = null;
-            result = null;
-        }
-    }
-
-    /// <summary>拆除共享战斗绑定的全部单位实体与触发器接收器，重置单位实体 ID 防止悬空引用。</summary>
-    private void ReleaseBattle()
-    {
-        if (_battle is null) return;
-        // 会话根可跨多波复用；本波动态挂接的子实体不在初次绑定清单内。
-        for (var i = _battle.MemberCount; i < _battle.PlayerAllies.Count; i++)
-        {
-            var summon = _battle.PlayerAllies[i];
-            YuoWorld.DestroyEntityForce(_world.GetEntity(summon.EntityId));
-            summon.EntityId = -1;
-        }
-        _battle.TriggerSink = null;
-        for (var i = _units.Count - 1; i >= 0; i--)
-        {
-            var (entity, unit) = _units[i];
-            // 显式归位实体 ID，避免后续重绑或序列化读到已销毁实体的句柄。
-            unit.EntityId = -1;
-            entity.Dispose();
-        }
-        _units.Clear();
-        if (_combatHost is not null) _host.Entity.RemoveComponent<CombatEncounterComponent>();
-        _combatHost = null;
-        _battle = null;
-    }
-
-    /// <summary>释放共享战斗实体并销毁本次组队会话的临时工作实体。</summary>
-    public void Dispose()
-    {
-        ReleaseBattle();
-        _host.Entity.Dispose();
-    }
+    public void Dispose() => _binding.Dispose();
 }

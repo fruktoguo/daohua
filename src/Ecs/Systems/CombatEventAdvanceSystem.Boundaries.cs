@@ -27,20 +27,22 @@ public sealed partial class CombatEventAdvanceSystem
     /// <summary>开启一场携带技能模板的遭遇战：构造初始战态后在隔离 ECS 宿主内完成第 0 秒反应与首次起手决策。</summary>
     public static CombatEncounterState Start(string encounterId, long seed, CombatantTemplate player, IReadOnlyList<CombatantTemplate> enemies,
         double playerRespawnSeconds = 0)
-    {
-        var encounter = CombatEncounterState.Create(encounterId, seed, player, enemies, playerRespawnSeconds);
-        CombatActSystem.DecideInitialActions(encounter);
-        return encounter;
-    }
+        => StartAllied(encounterId, seed, [player], 0, enemies, playerRespawnSeconds);
 
     /// <summary>开启一场包含多友方盟友携带技能模板的遭遇战，并在隔离 ECS 宿主内完成入场反应与首次起手决策。</summary>
     public static CombatEncounterState StartAllied(string encounterId, long seed,
         IReadOnlyList<CombatantTemplate> allies, int selfIndex,
         IReadOnlyList<CombatantTemplate> enemies, double playerRespawnSeconds = 0)
     {
-        var encounter = CombatEncounterState.CreateAllied(encounterId, seed, allies, selfIndex, enemies, playerRespawnSeconds);
-        CombatActSystem.DecideInitialActions(encounter);
-        return encounter;
+        var encounter = CombatEncounterState.CreateAlliedRoster(encounterId, seed, allies, selfIndex, enemies, playerRespawnSeconds);
+        return RunInIsolatedWorld(world =>
+        {
+            // 同一入场实体先承接原始特质，再挂接双方并依次推进开战和首次决策。
+            using var binding = new TransientCombatBinding(world);
+            CombatInitialTraitDispatch.Initialize(binding.Owner, encounter);
+            StartPve(binding.Bind(encounter));
+            return encounter;
+        });
     }
 
     /// <summary>已附着的新 PvE 遭遇入场流程：先经 ECS 相位结算第 0 秒入场特质，再决策双方首次出手动作。</summary>
@@ -122,9 +124,7 @@ public sealed partial class CombatEventAdvanceSystem
         if (encounter.Outcome != CombatOutcome.Running || from >= targetSeconds)
             return EmptyResult(encounter, from, targetSeconds);
 
-        var phaseDispatcher = dispatcher ?? EcsCombatPhaseDispatcher.Instance;
-        return RunInIsolatedHost(encounter,
-            isolatedHost => AdvanceOneBoundaryCore(encounter, targetSeconds, from, phaseDispatcher, isolatedHost));
+        return AdvanceIsolated(encounter, targetSeconds, from, null, dispatcher, single: true);
     }
 
     /// <summary>
@@ -160,9 +160,7 @@ public sealed partial class CombatEventAdvanceSystem
         if (encounter.Outcome != CombatOutcome.Running)
             return EmptyResult(encounter, from, targetSeconds);
 
-        var phaseDispatcher = dispatcher ?? EcsCombatPhaseDispatcher.Instance;
-        return RunInIsolatedHost(encounter,
-            isolatedHost => AdvanceWindowCore(encounter, targetSeconds, from, wake, phaseDispatcher, isolatedHost));
+        return AdvanceIsolated(encounter, targetSeconds, from, wake, dispatcher, single: false);
     }
 
     /// <summary>
@@ -186,9 +184,23 @@ public sealed partial class CombatEventAdvanceSystem
         });
     }
 
+    /// <summary>独立模拟以一次完整推进为租期，临时会话由调用方在同一 Fiber 中创建和释放。</summary>
+    internal static TResult RunInIsolatedWorld<TResult>(Func<YuoWorld, TResult> action)
+        => IsolatedCombatHostPool.ExecuteOnIsolatedFiber(fiber => action(fiber.World));
+
     /// <summary>在池化隔离 <see cref="YuoFiber"/> 内借用单个临时实体执行无遭遇上下文的 ECS Tag（如战外丹药恢复或单点燃烧提交）。</summary>
     internal static TResult RunOnIsolatedEntity<TResult>(Func<YuoEntity, TResult> action)
         => IsolatedCombatHostPool.RunEntity(action);
+
+    // 捕获临时宿主的委托只在独立调用时创建，已有宿主的每个窗口不分配闭包。
+    private static CombatAdvanceResult AdvanceIsolated(CombatEncounterState encounter, double targetSeconds, double from,
+        CombatBoundaryWakeWindow? wake, ICombatPhaseDispatcher? dispatcher, bool single)
+    {
+        var phases = dispatcher ?? EcsCombatPhaseDispatcher.Instance;
+        return RunInIsolatedHost(encounter, host => single
+            ? AdvanceOneBoundaryCore(encounter, targetSeconds, from, phases, host)
+            : AdvanceWindowCore(encounter, targetSeconds, from, wake, phases, host));
+    }
 
     private static CombatAdvanceResult AdvanceOneBoundaryCore(CombatEncounterState encounter, double targetSeconds, double from,
         ICombatPhaseDispatcher dispatcher, CombatEncounterComponent host)
@@ -313,7 +325,7 @@ public sealed partial class CombatEventAdvanceSystem
                 context.AllyIndex = i;
                 context.Ally = ally;
                 context.BoundaryWake?.FoldFacts(encounter);
-                dispatcher.Dispatch<ICombatAllyRespawnPhase>(host, context);
+                dispatcher.DispatchUnit<ICombatAllyRespawnPhase>(context, ally);
                 context.BoundaryActed = true;
                 revivedInPass = true;
             }
@@ -366,12 +378,12 @@ public sealed partial class CombatEventAdvanceSystem
                     {
                         context.AllyIndex = i;
                         context.Ally = ally;
-                        dispatcher.Dispatch<ICombatAllyActPhase>(host, context);
+                        dispatcher.DispatchUnit<ICombatAllyActPhase>(context, ally);
                         context.BoundaryActed = true;
                         if (ally.IsAlive)
                         {
                             context.BoundaryWake?.FoldFacts(encounter);
-                            dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                            dispatcher.DispatchUnit<ICombatPveNextActionPhase>(context, ally);
                         }
                         else
                             CombatActSystem.InterruptCast(ally);
@@ -386,12 +398,12 @@ public sealed partial class CombatEventAdvanceSystem
                     {
                         context.EnemyIndex = i;
                         context.Enemy = enemy;
-                        dispatcher.Dispatch<ICombatEnemyActPhase>(host, context);
+                        dispatcher.DispatchUnit<ICombatEnemyActPhase>(context, enemy);
                         context.BoundaryActed = true;
                         if (enemy.IsAlive)
                         {
                             context.BoundaryWake?.FoldFacts(encounter);
-                            dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                            dispatcher.DispatchUnit<ICombatPveNextActionPhase>(context, enemy);
                         }
                         else
                             CombatActSystem.InterruptCast(enemy);
@@ -411,7 +423,7 @@ public sealed partial class CombatEventAdvanceSystem
                 ally.RemoveBuffsWhere(static b => b.BuffId == "action.replan");
                 context.AllyIndex = i;
                 context.Ally = ally;
-                dispatcher.Dispatch<ICombatAllyDownedPhase>(host, context);
+                dispatcher.DispatchUnit<ICombatAllyDownedPhase>(context, ally);
             }
             context.AllyIndex = -1;
             context.Ally = null;
@@ -464,9 +476,9 @@ public sealed partial class CombatEventAdvanceSystem
                 threatTickPending = true;
         }
         if (regenPending)
-            next = Math.Min(next, (Math.Floor(encounter.ElapsedSeconds / Systems.CombatBuffTickSystem.TickSeconds) + 1) * Systems.CombatBuffTickSystem.TickSeconds);
+            next = Math.Min(next, CombatPeriodicClock.NextGrid(encounter.ElapsedSeconds, CombatBuffTickSystem.TickSeconds));
         if (threatTickPending)
-            next = Math.Min(next, (Math.Floor(encounter.ElapsedSeconds / Systems.CombatBuffTickSystem.ThreatTickSeconds) + 1) * Systems.CombatBuffTickSystem.ThreatTickSeconds);
+            next = Math.Min(next, CombatPeriodicClock.NextGrid(encounter.ElapsedSeconds, CombatBuffTickSystem.ThreatTickSeconds));
         return next;
     }
 
@@ -527,20 +539,9 @@ public sealed partial class CombatEventAdvanceSystem
             for (var i = 0; i < buffs.Count; i++)
                 if (buffs[i].ExpiresAtSeconds < next) next = buffs[i].ExpiresAtSeconds;
         }
-        if (!regenPending && (buffs.Count > 0 || unit.ExternalBuffStacks is not null)
-            && (unit.BuffStacks("formation.tianlei") > 0
-                || unit.BuffStacks("formation.xuesha") > 0
-                || unit.BuffStacks("formation.gengjin") > 0
-                || unit.BuffStacks("formation.fentian") > 0
-                || unit.BuffStacks("formation.zhenyue") > 0))
-            regenPending = true;
-        if (!regenPending && CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XueqihuadunTraitId))
-            regenPending = true;
-        if (!threatTickPending && CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.YangjianshuTraitId))
-            threatTickPending = true;
-        if (unit.IsAlive && !unit.StarfallTriggered
-            && elapsedSeconds < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9
-            && (unit.Stats.EquipmentPassives & EquipmentPassives.Xingyun) != 0
+        if (!regenPending && CombatPeriodicClock.NeedsFormationTick(unit)) regenPending = true;
+        CombatPeriodicClock.IncludeTraits(unit.Stats.Traits, ref regenPending, ref threatTickPending);
+        if (CombatPeriodicClock.HasPendingStarfall(unit.IsAlive, unit.StarfallTriggered, elapsedSeconds, unit.Stats.EquipmentPassives)
             && CombatEquipmentRules.XingyunTriggerAtSeconds < next)
             next = CombatEquipmentRules.XingyunTriggerAtSeconds;
     }
@@ -559,36 +560,8 @@ public sealed partial class CombatEventAdvanceSystem
         {
             return ExecuteOnIsolatedFiber(fiber =>
             {
-                var world = fiber.World;
-                var hostEntity = new YuoEntity(world) { EntityName = "isolated:encounter" };
-                var actors = new List<YuoEntity>(encounter.PlayerAllies.Count + encounter.Enemies.Count);
-                try
-                {
-                    var phaseHost = hostEntity.AddComponent<CombatEncounterComponent>();
-                    phaseHost.State = encounter;
-                    phaseHost.EncounterId = encounter.EncounterId;
-                    phaseHost.Seed = encounter.Seed;
-                    AttachSide(world, actors, encounter.PlayerAllies);
-                    AttachSide(world, actors, encounter.Enemies);
-                    encounter.TriggerSink = new EcsCombatTriggerSink(phaseHost);
-                    return action(phaseHost);
-                }
-                finally
-                {
-                    encounter.TriggerSink = null;
-                    encounter.PendingTriggers.Clear();
-                    for (var i = 0; i < actors.Count; i++)
-                    {
-                        var actor = actors[i];
-                        if (actor.GetComponent<CombatantComponent>()?.State is { } unit) unit.EntityId = -1;
-                        if (actor.GetComponent<CombatTriggerInboxComponent>() is { } inbox) inbox.Trigger = null;
-                        YuoWorld.DestroyEntityForce(actor);
-                    }
-                    // 若挂接中途发生异常，兜底确保两翼所有单位的实体编号全部复位。
-                    ResetUnitEntityIds(encounter.PlayerAllies);
-                    ResetUnitEntityIds(encounter.Enemies);
-                    YuoWorld.DestroyEntityForce(hostEntity);
-                }
+                using var binding = new TransientCombatBinding(fiber.World);
+                return action(binding.Bind(encounter));
             });
         }
 
@@ -608,27 +581,7 @@ public sealed partial class CombatEventAdvanceSystem
             });
         }
 
-        private static void AttachSide(YuoWorld world, List<YuoEntity> actors, IReadOnlyList<CombatantState> units)
-        {
-            for (var i = 0; i < units.Count; i++)
-            {
-                var unit = units[i];
-                var actor = new YuoEntity(world) { EntityName = $"isolated:{unit.Id}" };
-                actors.Add(actor);
-                var combatant = actor.AddComponent<CombatantComponent>();
-                combatant.State = unit;
-                combatant.IsPlayer = unit.Kind == CombatantKind.Player;
-                CombatTriggerSurface.Attach(actor, unit);
-            }
-        }
-
-        private static void ResetUnitEntityIds(IReadOnlyList<CombatantState> units)
-        {
-            for (var i = 0; i < units.Count; i++)
-                units[i].EntityId = -1;
-        }
-
-        private static TResult ExecuteOnIsolatedFiber<TResult>(Func<YuoFiber, TResult> work)
+        internal static TResult ExecuteOnIsolatedFiber<TResult>(Func<YuoFiber, TResult> work)
         {
             // 进入进程级 System 异常直抛租约，确保无 EcsWorldShard 存活时业务 System 异常也不被内核静默吞并。
             EcsWorldShard.EnterCloseSystemTry();

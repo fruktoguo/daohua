@@ -11,7 +11,7 @@ internal interface ICombatExecuteFormations : ISystemTag;
 /// <summary>单个布阵者的额外引动，不推进五秒时钟，也不模拟受击。</summary>
 internal interface ICombatTriggerActiveFormations : ISystemTag;
 
-internal sealed class CombatTriggerActiveFormationsSystem : YuoSystem<CombatEncounterComponent>, ICombatTriggerActiveFormations
+internal sealed class CombatTriggerActiveFormationsSystem : CombatUnitPhaseSystem, ICombatTriggerActiveFormations
 {
     internal static void TriggerActiveFormations(CombatEncounterState encounter, CombatantState caster,
         IReadOnlyList<CombatantState>? targets, ref List<CombatEvent>? events)
@@ -22,24 +22,24 @@ internal sealed class CombatTriggerActiveFormationsSystem : YuoSystem<CombatEnco
             Encounter = encounter, EffectAt = encounter.ElapsedSeconds, Events = events,
             BuffTick = new(caster) { FormationTargets = targets }
         };
-        void Dispatch(CombatEncounterComponent host)
-            => EcsCombatPhaseDispatcher.Instance.Dispatch<ICombatTriggerActiveFormations>(host, context);
-        if (encounter.TriggerSink is EcsCombatTriggerSink sink) Dispatch(sink.RequireHost(encounter));
-        else CombatEventAdvanceSystem.RunInIsolatedHost(encounter, Dispatch);
+        if (encounter.TriggerSink is EcsCombatTriggerSink)
+            EcsCombatPhaseDispatcher.Instance.DispatchUnit<ICombatTriggerActiveFormations>(context, caster);
+        else
+            CombatEventAdvanceSystem.RunInIsolatedHost(encounter,
+                _ => EcsCombatPhaseDispatcher.Instance.DispatchUnit<ICombatTriggerActiveFormations>(context, caster));
         events = context.Events;
     }
 
-    public override void Run(CombatEncounterComponent host)
+    internal override void Consume(CombatPhaseContext context)
     {
-        var context = host.PhaseContext!;
-        CombatPeriodicFormations.DispatchForUnit(context.BuffTick.Unit, host, context,
-            EcsCombatPhaseDispatcher.Instance, externallyTriggered: true);
-        context.PhaseConsumed = true;
+        var host = ((EcsCombatTriggerSink)context.Encounter.TriggerSink!).RequireHost(context.Encounter);
+        CombatPeriodicFormations.DispatchForUnit(context.BuffTick.Unit, context,
+            CombatPeriodicDispatch<ICombatExecuteFormations>.For(host), externallyTriggered: true);
     }
 }
 
 /// <summary>额外引动只按本次指定目标或最高威胁选敌，不占用自然反击冷却。前一次打击后重新选敌。</summary>
-internal abstract class CombatDirectedFormationSystem : CombatBuffEffectSystem
+internal abstract class CombatDirectedFormationSystem : CombatUnitTickSystem
 {
     protected abstract string ItemId { get; }
     protected abstract void Strike(CombatPhaseContext context, CombatantState target);
@@ -67,7 +67,8 @@ internal abstract class CombatDirectedFormationSystem : CombatBuffEffectSystem
 [SystemOrder(50)]
 internal sealed class CombatTianleiDirectedSystem : CombatDirectedFormationSystem, ICombatExecuteFormations
 {
-    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Tianlei;
+    internal override string StepName => "Tianlei";
+    internal override bool Applies(CombatantState unit, bool directed) => directed && unit.BuffStacks("formation.tianlei") > 0;
     protected override string ItemId => "item.tianlei-formation-disk";
     protected override void Strike(CombatPhaseContext context, CombatantState target)
         => CombatTriggerMath.StrikeTianlei(context.Encounter, context.BuffTick.Unit, target, context.EffectAt, ref context.Events);
@@ -76,7 +77,8 @@ internal sealed class CombatTianleiDirectedSystem : CombatDirectedFormationSyste
 [SystemOrder(60)]
 internal sealed class CombatXueshaDirectedSystem : CombatDirectedFormationSystem, ICombatExecuteFormations
 {
-    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Xuesha;
+    internal override string StepName => "Xuesha";
+    internal override bool Applies(CombatantState unit, bool directed) => directed && unit.BuffStacks("formation.xuesha") > 0;
     protected override string ItemId => "item.xuesha-formation-disk";
     protected override void Strike(CombatPhaseContext context, CombatantState target)
         => CombatTriggerMath.StrikeXuesha(context.Encounter, context.BuffTick.Unit, target, context.EffectAt, ref context.Events);
@@ -86,13 +88,14 @@ internal sealed class CombatXueshaDirectedSystem : CombatDirectedFormationSystem
 internal static class CombatPeriodicFormations
 {
     /// <summary>在 5 秒网格点执行全场存活阵法持有者的周期打击与授盾。</summary>
-    internal static void Advance(CombatEncounterComponent? host, CombatPhaseContext context, ICombatPhaseDispatcher dispatcher)
+    internal static void Advance(CombatEncounterComponent host, CombatPhaseContext context)
     {
         var encounter = context.Encounter;
+        var plan = CombatPeriodicDispatch<ICombatExecuteFormations>.For(host);
         List<CombatantState>? casters = null;
         var flipOrder = encounter.IsSymmetric && (encounter.Seed & 1L) != 0;
-        CollectPeriodicFormationCasters(flipOrder ? encounter.Enemies : encounter.PlayerAllies, ref casters);
-        CollectPeriodicFormationCasters(flipOrder ? encounter.PlayerAllies : encounter.Enemies, ref casters);
+        CollectPeriodicFormationCasters(flipOrder ? encounter.Enemies : encounter.PlayerAllies, plan, ref casters);
+        CollectPeriodicFormationCasters(flipOrder ? encounter.PlayerAllies : encounter.Enemies, plan, ref casters);
         if (casters is null) return;
 
         if (encounter.IsSymmetric && casters.Count > 1 && encounter.ActiveWave is null)
@@ -104,7 +107,7 @@ internal static class CombatPeriodicFormations
                 for (var i = 0; i < casters.Count; i++)
                 {
                     wave.BeginActor();
-                    DispatchForUnit(casters[i], host, context, dispatcher);
+                    DispatchForUnit(casters[i], context, plan);
                 }
             }
             finally
@@ -116,11 +119,11 @@ internal static class CombatPeriodicFormations
         }
 
         for (var i = 0; i < casters.Count; i++)
-            DispatchForUnit(casters[i], host, context, dispatcher);
+            DispatchForUnit(casters[i], context, plan);
     }
 
-    internal static void DispatchForUnit(CombatantState caster, CombatEncounterComponent? host,
-        CombatPhaseContext context, ICombatPhaseDispatcher dispatcher, bool externallyTriggered = false)
+    internal static void DispatchForUnit(CombatantState caster, CombatPhaseContext context,
+        CombatPeriodicDispatch<ICombatExecuteFormations> plan, bool externallyTriggered = false)
     {
         if (!caster.IsAlive) return;
         context.BuffTick = new(caster)
@@ -129,18 +132,17 @@ internal static class CombatPeriodicFormations
             FormationTargets = externallyTriggered ? context.BuffTick.FormationTargets : null,
             FormationMultiplier = PercentValue.Multiplier(caster.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
         };
-        CombatPeriodicDispatch.Run<ICombatExecuteFormations>(host, context, dispatcher,
-            CombatPeriodicEligibility.Formations(caster)
-            | (externallyTriggered ? CombatPeriodicEligibility.Upkeep(caster) : CombatPeriodicConsumer.None));
+        plan.Run(context);
     }
 
-    private static void CollectPeriodicFormationCasters(IReadOnlyList<CombatantState> units, ref List<CombatantState>? casters)
+    private static void CollectPeriodicFormationCasters(IReadOnlyList<CombatantState> units,
+        CombatPeriodicDispatch<ICombatExecuteFormations> plan, ref List<CombatantState>? casters)
     {
         for (var i = 0; i < units.Count; i++)
         {
             var unit = units[i];
             if (!unit.IsAlive || unit.IsTimeFrozen) continue;
-            if (CombatPeriodicEligibility.Formations(unit) != CombatPeriodicConsumer.None)
+            if (plan.HasParticipant(unit))
             {
                 (casters ??= new List<CombatantState>(2)).Add(unit);
             }
@@ -150,9 +152,10 @@ internal static class CombatPeriodicFormations
 
 /// <summary>庚金按最高威胁选一个存活敌人，实际落账后触发燃魂与威胁。</summary>
 [SystemOrder(100)]
-internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatExecuteFormations
+internal sealed class CombatGengjinTickSystem : CombatUnitTickSystem, ICombatExecuteFormations
 {
-    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Gengjin;
+    internal override string StepName => "Gengjin";
+    internal override bool Applies(CombatantState unit, bool directed) => unit.BuffStacks("formation.gengjin") > 0;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
@@ -200,7 +203,7 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatE
                     var arena = ArenaBattle.Detail(encounter, "periodic");
                     var settled = CombatDamageSettlement.Apply(encounter, caster, target, damage, arena: arena);
                     var dealtDamage = settled.Damage;
-                    CombatTraitReactions.ApplyRanhun(caster, target, strikeElement, settled.Actual, at, encounter);
+                    CombatExtraElementalDamage.Publish(caster, target, strikeElement, settled.Actual, at, encounter);
                     if (wave is not null) wave.AddThreatDelta(caster, dealtDamage);
                     else caster.Threat += dealtDamage;
                     encounter.StatsBook?.RecordHit(caster, target, CombatDamageKind.Physical, dealtDamage, Math.Max(0, rawDamage - dealtDamage), "item.gengjin-formation-disk");
@@ -241,9 +244,10 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatE
 
 /// <summary>焚天阵按敌方阵容顺序逐个结算火行法术群攻，并合并记录为单条周期动作。</summary>
 [SystemOrder(200)]
-internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatExecuteFormations
+internal sealed class CombatFentianTickSystem : CombatUnitTickSystem, ICombatExecuteFormations
 {
-    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Fentian;
+    internal override string StepName => "Fentian";
+    internal override bool Applies(CombatantState unit, bool directed) => unit.BuffStacks("formation.fentian") > 0;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
@@ -297,7 +301,7 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatE
                     var arena = ArenaBattle.Detail(encounter, "periodic");
                     var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage, arena: arena);
                     var dealtDamage = settled.Damage;
-                    CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
+                    CombatExtraElementalDamage.Publish(caster, foe, strikeElement, settled.Actual, at, encounter);
                     if (wave is not null) wave.AddThreatDelta(caster, dealtDamage);
                     else caster.Threat += dealtDamage;
                     encounter.StatsBook?.RecordHit(caster, foe, incomingKind, dealtDamage, Math.Max(0, rawDamage - dealtDamage), "item.fentian-formation-disk");
@@ -325,9 +329,10 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatE
 
 /// <summary>镇岳的周期自盾与受击反震是两件事，按五秒网格扣蓝后授盾。</summary>
 [SystemOrder(300)]
-internal sealed class CombatZhenyueShieldTickSystem : CombatBuffEffectSystem, ICombatExecuteFormations
+internal sealed class CombatZhenyueShieldTickSystem : CombatUnitTickSystem, ICombatExecuteFormations
 {
-    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Zhenyue;
+    internal override string StepName => "Zhenyue";
+    internal override bool Applies(CombatantState unit, bool directed) => unit.BuffStacks("formation.zhenyue") > 0;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)

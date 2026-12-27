@@ -304,7 +304,7 @@ public static class SimulationSchedule
                 var buff = buffs[i];
                 if (double.IsFinite(buff.ExpiresAtSeconds))
                     consider(Math.Max(0, buff.ExpiresAtSeconds - elapsed));
-                if (buff.Stacks > 0 && IsFormationRegenBuff(buff.BuffId))
+                if (buff.Stacks > 0 && CombatPeriodicClock.IsFiveSecondFormation(buff.BuffId))
                     regenPending = true;
                 if (buff.Stacks > 0 && buff.BuffId == CombatTraitRules.ShengjiZhanfangBuffId)
                     threatTickPending = true;
@@ -323,26 +323,20 @@ public static class SimulationSchedule
         for (var i = 0; i < player.Buffs.Active.Count; i++)
         {
             var active = player.Buffs.Active[i];
-            if (active.Stacks > 0 && IsFormationRegenBuff(active.BuffId))
+            if (active.Stacks > 0 && CombatPeriodicClock.IsFiveSecondFormation(active.BuffId))
                 regenPending = true;
         }
 
         var playerState = expedition.PlayerState;
         ScanBuffList(playerState?.Buffs);
         var playerTraits = playerState is { Traits.Ids.Count: > 0 } ? playerState.Traits.Ids : player.Progression.TraitIds;
-        if (CombatTraitRules.ContainsTrait(playerTraits, CombatTraitRules.XueqihuadunTraitId))
-            regenPending = true;
-        if (CombatTraitRules.ContainsTrait(playerTraits, CombatTraitRules.YangjianshuTraitId))
-            threatTickPending = true;
+        CombatPeriodicClock.IncludeTraits(playerTraits, ref regenPending, ref threatTickPending);
         var playerAttrs = playerState is not null
             ? PlayerAttributeResolver.ResolveForCombat(player, gameData, playerState.Traits)
             : player.ResolveAttributes(gameData);
         if (playerAttrs.HpRegen != 0 || playerAttrs.MpRegen != 0)
             regenPending = true;
-        if (expedition.PlayerHitpoints > 0
-            && !(playerState?.StarfallTriggered ?? false)
-            && elapsed < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9
-            && (playerAttrs.EquipmentPassives & EquipmentPassives.Xingyun) != 0)
+        if (CombatPeriodicClock.HasPendingStarfall(expedition.PlayerHitpoints > 0, playerState?.StarfallTriggered ?? false, elapsed, playerAttrs.EquipmentPassives))
         {
             consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
         }
@@ -354,18 +348,12 @@ public static class SimulationSchedule
             {
                 var ally = allies[i];
                 ScanBuffList(ally.State.Buffs);
-                if (CombatTraitRules.ContainsTrait(ally.State.Traits.Ids, CombatTraitRules.XueqihuadunTraitId))
-                    regenPending = true;
-                if (CombatTraitRules.ContainsTrait(ally.State.Traits.Ids, CombatTraitRules.YangjianshuTraitId))
-                    threatTickPending = true;
+                CombatPeriodicClock.IncludeTraits(ally.State.Traits.Ids, ref regenPending, ref threatTickPending);
                 if (specMembers is not null && ally.MemberIndex >= 0 && ally.MemberIndex < specMembers.Count)
                 {
                     var mStats = specMembers[ally.MemberIndex].Stats;
                     if (mStats.HpRegen != 0 || mStats.MpRegen != 0) regenPending = true;
-                    if (ally.State.Hitpoints > 0
-                        && !ally.State.StarfallTriggered
-                        && elapsed < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9
-                        && (mStats.EquipmentPassives & EquipmentPassives.Xingyun) != 0)
+                    if (CombatPeriodicClock.HasPendingStarfall(ally.State.Hitpoints > 0, ally.State.StarfallTriggered, elapsed, mStats.EquipmentPassives))
                     {
                         consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
                     }
@@ -396,23 +384,14 @@ public static class SimulationSchedule
             {
                 var enemy = enemies[i];
                 ScanBuffList(enemy.State.Buffs);
-                if (CombatTraitRules.ContainsTrait(enemy.State.Traits.Ids, CombatTraitRules.XueqihuadunTraitId))
-                    regenPending = true;
-                if (CombatTraitRules.ContainsTrait(enemy.State.Traits.Ids, CombatTraitRules.YangjianshuTraitId))
-                    threatTickPending = true;
+                CombatPeriodicClock.IncludeTraits(enemy.State.Traits.Ids, ref regenPending, ref threatTickPending);
                 CombatMonsterDefinition? monster = isDungeon
                     ? gameData.ResolveDungeonMonster(dungeon!, enemy.EnemyId, difficulty, maxRealm)
                     : gameData.CombatMonsters.GetValueOrDefault(enemy.EnemyId);
                 if (monster is null) continue;
                 if (monster.Stats.HpRegen != 0 || monster.Stats.MpRegen != 0) regenPending = true;
-                if (CombatTraitRules.ContainsTrait(monster.Stats.Traits, CombatTraitRules.XueqihuadunTraitId))
-                    regenPending = true;
-                if (CombatTraitRules.ContainsTrait(monster.Stats.Traits, CombatTraitRules.YangjianshuTraitId))
-                    threatTickPending = true;
-                if (enemy.State.Hitpoints > 0
-                    && !enemy.State.StarfallTriggered
-                    && elapsed < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9
-                    && (monster.Stats.EquipmentPassives & EquipmentPassives.Xingyun) != 0)
+                CombatPeriodicClock.IncludeTraits(monster.Stats.Traits, ref regenPending, ref threatTickPending);
+                if (CombatPeriodicClock.HasPendingStarfall(enemy.State.Hitpoints > 0, enemy.State.StarfallTriggered, elapsed, monster.Stats.EquipmentPassives))
                 {
                     consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
                 }
@@ -421,20 +400,13 @@ public static class SimulationSchedule
 
         if (regenPending)
         {
-            var nextRegenAt = (Math.Floor(elapsed / CombatBuffTickSystem.TickSeconds) + 1) * CombatBuffTickSystem.TickSeconds;
+            var nextRegenAt = CombatPeriodicClock.NextGrid(elapsed, CombatBuffTickSystem.TickSeconds);
             consider(Math.Max(0, nextRegenAt - elapsed));
         }
         if (threatTickPending || !string.IsNullOrEmpty(player.Loadout.FabaoItemId))
         {
-            var nextTickAt = (Math.Floor(elapsed / CombatBuffTickSystem.ThreatTickSeconds) + 1) * CombatBuffTickSystem.ThreatTickSeconds;
+            var nextTickAt = CombatPeriodicClock.NextGrid(elapsed, CombatBuffTickSystem.ThreatTickSeconds);
             consider(Math.Max(0, nextTickAt - elapsed));
         }
     }
-
-    private static bool IsFormationRegenBuff(string? buffId)
-        => buffId is "formation.tianlei"
-            or "formation.xuesha"
-            or "formation.gengjin"
-            or "formation.fentian"
-            or "formation.zhenyue";
 }

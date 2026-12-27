@@ -5,13 +5,13 @@ using YuoCore.Ecs;
 
 namespace DaoHua.Ecs;
 
-/// <summary>存活人数变更通知 Tag：仅在存在条件特质监听绑定的遭遇宿主实体上派发。</summary>
+/// <summary>遭遇人数变更通知。特质监听仅决定是否需要计数和逐单位刷新。</summary>
 internal interface ICombatAliveCountsChanged : ISystemTag;
 
 /// <summary>人数统计完成后，按阵容顺序通知已绑定监听的单位。</summary>
 internal interface ICombatUnitAliveCountsChanged : ISystemTag;
 
-/// <summary>敌对攻击行为结算后的吟唱受袭反应 Tag，仅对存活且正吟唱受袭响应技能的目标实体派发。</summary>
+/// <summary>每次敌对攻击结束时，向仍存活且正在施法的目标派发一次。</summary>
 internal interface ICombatChannelingAttacked : ISystemTag;
 
 /// <summary>遭遇存活人数变更事件的同步信箱组件，承载瞬时遭遇引用与消费回执，不缓存成员副本。</summary>
@@ -45,21 +45,25 @@ internal sealed class CombatAliveCountsChangedSystem : YuoSystem<CombatAliveCoun
         listeners.RemoveUnboundBuffs();
         if (listeners.Bindings is not { Count: > 0 } entries) return;
         var (allies, enemies) = listeners.CountAlive();
-        var inbox = owner.GetOrAddComponent<CombatAliveTraitInboxComponent>();
-        var previous = (inbox.Work, inbox.Consumed);
-        try
+        foreach (var entry in entries)
         {
-            foreach (var entry in entries)
+            // 首次播种时单位可能尚未绑定；正式遭遇必须让该单位自己的组件参与匹配。
+            var entity = encounter.TriggerSink is EcsCombatTriggerSink sink
+                ? sink.RequireReactionEntity(encounter, entry.Unit)
+                : owner;
+            var inbox = entity.GetOrAddComponent<CombatAliveTraitInboxComponent>();
+            var previous = (inbox.Work, inbox.Consumed);
+            var isSideA = entry.Unit.Side == CombatSide.SideA;
+            inbox.Work = new CombatAliveTraitWork(encounter, entry,
+                isSideA ? allies : enemies, isSideA ? enemies : allies);
+            inbox.Consumed = false;
+            try
             {
-                var isSideA = entry.Unit.Side == CombatSide.SideA;
-                inbox.Work = new CombatAliveTraitWork(encounter, entry,
-                    isSideA ? allies : enemies, isSideA ? enemies : allies);
-                inbox.Consumed = false;
-                YuoWorld.RunSystem<ICombatUnitAliveCountsChanged>(owner);
+                YuoWorld.RunSystem<ICombatUnitAliveCountsChanged>(entity);
                 if (!inbox.Consumed) throw new InvalidOperationException("单位存活人数反应 Tag 未被消费。");
             }
+            finally { (inbox.Work, inbox.Consumed) = previous; }
         }
-        finally { (inbox.Work, inbox.Consumed) = previous; }
     }
 }
 

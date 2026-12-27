@@ -97,7 +97,7 @@ internal static class CombatEquipmentReactions
         var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
         var arena = ArenaBattle.Detail(encounter, "passive");
         var settled = CombatDamageSettlement.Apply(encounter, attacker, target, damage, arena: arena);
-        if (strikeElement != CombatElement.None) CombatTraitReactions.ApplyRanhun(attacker, target, strikeElement, settled.Actual, at, encounter);
+        CombatExtraElementalDamage.Publish(attacker, target, strikeElement, settled.Actual, at, encounter);
         // 友伤衍生伤害同样不计威胁（总纲 §7.8.1）。
         if (!friendlyFire)
         {
@@ -182,7 +182,7 @@ internal static class CombatEquipmentReactions
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                 var arena = ArenaBattle.Detail(encounter, "passive");
                 var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage, arena: arena);
-                CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
+                CombatExtraElementalDamage.Publish(caster, foe, strikeElement, settled.Actual, at, encounter);
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
                 encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Physical,
@@ -293,7 +293,7 @@ internal static class CombatEquipmentReactions
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                 var arena = ArenaBattle.Detail(encounter, "passive");
                 var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage, arena: arena);
-                CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
+                CombatExtraElementalDamage.Publish(caster, foe, strikeElement, settled.Actual, at, encounter);
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
                 encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Physical,

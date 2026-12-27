@@ -1,0 +1,131 @@
+using DaoHua.Ecs;
+using Domain.Common;
+using Domain.Player;
+using Xunit;
+using YuoCore.Runtime;
+
+namespace Ecs.Tests;
+
+[Collection("ECS telemetry")]
+public sealed class EcsShardOwnershipTests
+{
+    private static readonly DateTimeOffset SeedTime = new(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task SnapshotWaitsForTheFrameAndCancelledWriterDoesNotConsumeItsTurn()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "分片排队", SeedTime, catalog.Fingerprint);
+        var id = runtime.CreatePlayer(player);
+        var peer = runtime.CreatePlayer(PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "同片玩家", SeedTime, catalog.Fingerprint));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fiber = runtime.GetFiber(id);
+        await fiber.PostAsync(async (_, _) =>
+        {
+            entered.SetResult();
+            await resume.Task;
+        });
+        var at = SeedTime.AddSeconds(1);
+        var advance = runtime.RunPlayerOnceAsync(id, at).AsTask();
+        Task<EcsPlayerSnapshot> snapshot;
+        Task otherWriter;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            // 帧内的邮箱回调尚未交还所有权。排队的写者取消后，同步读者也不能穿过帧边界。
+            using var cancellation = new CancellationTokenSource();
+            var cancelled = runtime.RunPlayerOnceAsync(id, at.AddMinutes(5), cancellation.Token).AsTask();
+            otherWriter = runtime.RunPlayerOnceAsync(peer, at).AsTask();
+            snapshot = Task.Run(() =>
+            {
+                requested.SetResult();
+                return runtime.ExportSnapshot(id);
+            });
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+            Assert.False(snapshot.IsCompleted);
+            Assert.False(otherWriter.IsCompleted);
+        }
+        finally { resume.TrySetResult(); }
+        await Task.WhenAll(advance, otherWriter, snapshot).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(at, runtime.ExportSnapshot(peer).State.LastSimulatedAt);
+        Assert.Equal(at, (await snapshot).State.LastSimulatedAt);
+        Assert.Equal(0, fiber.PendingMessageCount);
+        await runtime.RunPlayerOnceAsync(id, at.AddSeconds(1));
+        Assert.Equal(at.AddSeconds(1), runtime.ExportSnapshot(id).State.LastSimulatedAt);
+    }
+
+    [Fact]
+    public Task AFrameCannotWaitOnItsOwnFiber()
+        => Task.Run(CheckFrameReentryAsync).WaitAsync(TimeSpan.FromSeconds(10));
+
+    private static async Task CheckFrameReentryAsync()
+    {
+        using var shard = new EcsWorldShard(DuelTagFixture.Catalog, SeedTime, setWorldAsDefault: false);
+        Task? nested = null;
+        Exception? readFailure = null;
+        await shard.Fiber.PostAsync(_ =>
+        {
+            readFailure = Record.Exception(() => shard.ExportSnapshots());
+            nested = shard.RunOnceAsync(SeedTime.AddSeconds(2)).AsTask();
+        });
+        await shard.RunOnceAsync(SeedTime.AddSeconds(1));
+        Assert.IsType<InvalidOperationException>(readFailure);
+        Assert.NotNull(nested);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => nested);
+        Assert.Contains("Fiber", failure.Message);
+        Assert.Equal(0, shard.Fiber.PendingMessageCount);
+    }
+
+    [Fact]
+    public Task SynchronousCommandCannotWaitForOrDisposeItsOwnShard()
+        => Task.Run(async () =>
+        {
+            var catalog = DuelTagFixture.Catalog;
+            using var runtime = new EcsGameRuntime(catalog, SeedTime, shardCount: 2);
+            var id = runtime.CreatePlayer(PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "命令重入", SeedTime, catalog.Fingerprint));
+            var at = SeedTime.AddSeconds(1);
+            Task? nested = null;
+            runtime.MutatePlayer(id, _ =>
+            {
+                Assert.Throws<InvalidOperationException>(() => runtime.ExportSnapshot(id));
+                nested = runtime.RunPlayerOnceAsync(id, at.AddMinutes(5)).AsTask();
+                Assert.True(nested.IsFaulted);
+                Assert.Throws<InvalidOperationException>(runtime.Dispose);
+            });
+
+            Assert.NotNull(nested);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => nested);
+            await runtime.RunOnceAsync(at);
+            Assert.Equal(at, runtime.ExportSnapshot(id).State.LastSimulatedAt);
+        }).WaitAsync(TimeSpan.FromSeconds(10));
+
+    [Fact]
+    public async Task LocalMailboxPreservesOrderAcrossBatchesAndRethrowsTheOriginalFailure()
+    {
+        using var shard = new EcsWorldShard(DuelTagFixture.Catalog, SeedTime, setWorldAsDefault: false);
+        var fiber = shard.Fiber;
+        var count = 0;
+        var limit = fiber.Options.MaxMailboxMessagesPerTick;
+        for (var i = 0; i < limit; i++) await fiber.PostAsync(_ => count++);
+
+        var expected = new InvalidOperationException("本条请求失败");
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            shard.RunParticipationOwnedAsync<int>(world =>
+            {
+                Assert.Same(fiber, YuoFiber.Current);
+                Assert.Same(shard.World, world);
+                Assert.Equal(limit, count);
+                throw expected;
+            }, CancellationToken.None).AsTask());
+
+        Assert.Same(expected, actual);
+        Assert.Equal(0, fiber.PendingMessageCount);
+        Assert.Equal(limit + 1, await shard.RunParticipationOwnedAsync(_ => ++count, CancellationToken.None));
+        Assert.Null(YuoFiber.Current);
+    }
+}

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DaoHua.Ecs.Combat;
 using Domain.Common;
 using Domain.Combat;
 using Domain.Economy;
@@ -673,7 +674,7 @@ internal static partial class ActionExecutionRules
         GameDataCatalog catalog, AssetWallet wallet, DateTimeOffset at, SimulationEventTail events,
         out bool activated, LiveCombatBattle? live = null, CombatEncounterState? liveState = null,
         IReadOnlyDictionary<AssetKey, double>? pendingSpends = null,
-        CombatFactDelta? wakeDelta = null)
+        CombatFactDelta? wakeDelta = null, CombatConsumableSubscriptions? subscriptions = null)
     {
         activated = false;
         RuntimeInstrumentation.Count("consumable.eval_calls");
@@ -729,7 +730,7 @@ internal static partial class ActionExecutionRules
         // 触发求值上下文惰性构建：仅当存在带条件的消耗品时才装配战斗单位视图。
         CombatantState? evalCaster = null;
         CombatantState? evalTarget = null;
-        List<CombatantState>? evalAllies = null;
+        IReadOnlyList<CombatantState>? evalAllies = null;
         List<CombatantState>? evalEnemies = null;
         var liveSynced = false;
         void EnsureLiveSynced()
@@ -738,6 +739,18 @@ internal static partial class ActionExecutionRules
             liveSynced = true;
             if (liveBattle is { } syncBattle) SyncLiveBattleToEvalDocs(player, syncBattle);
             else live?.Flush();
+        }
+        void EnsureEvaluation(bool needsEnemies)
+        {
+            if (evalCaster is null)
+            {
+                evalCaster = BuildConsumableEvalCaster(player, catalog, now, liveBattle);
+                evalAllies = [evalCaster];
+                evalTarget = null;
+                evalEnemies = null;
+            }
+            if (needsEnemies && evalEnemies is null)
+                evalEnemies = BuildConsumableEvalEnemies(player, catalog, liveBattle, out evalTarget);
         }
         var totalCandidateCount = slots.Count + (anyAbilityTalisman ? Math.Max(0, abilitySlotCount - firstAbilitySlot) : 0);
         for (var i = 0; i < totalCandidateCount; i++)
@@ -783,31 +796,36 @@ internal static partial class ActionExecutionRules
                 : Domain.Combat.ConsumableTriggerResolver.Resolve(id.Value, definition, player.Loadout.ConsumableTriggers);
             // 订阅索引门控：边界增量未翻转本槽订阅事实时跳过——含「外部视图」兜底位、
             // 自身存活翻转与符箓灵力/气血门槛通道，保证战内复活/钱包脏/面板刷新/资源跨越仍能唤醒。
+            var needsEnemies = true;
             if (wakeDelta is { } wd)
             {
-                var mask = Domain.Combat.TriggerWakePlanner.ResolveMask(triggers, selfInEnemies: false)
-                    .Union(new Domain.Combat.SlotWakeMask
-                    {
-                        Facts = Domain.Combat.BattleFact.External,
-                        Self = Domain.Combat.UnitChannel.Alive
-                            | ((definition.Strike is not null || definition.ManaCostRatio > 0)
-                                ? Domain.Combat.UnitChannel.Mana : 0)
-                            | (definition.Strike is { HitpointCostRatio: > 0 }
-                                ? Domain.Combat.UnitChannel.Hp : 0),
-                    });
+                var subscription = subscriptions?.Resolve(i, totalCandidateCount, triggers).Mask
+                    ?? TriggerWakePlanner.ResolveMask(triggers, selfInEnemies: false);
+                var mask = subscription.Union(new SlotWakeMask
+                {
+                    Facts = BattleFact.External,
+                    Self = UnitChannel.Alive
+                        | ((definition.Strike is not null || definition.ManaCostRatio > 0)
+                            ? UnitChannel.Mana : 0)
+                        | (definition.Strike is { HitpointCostRatio: > 0 }
+                            ? UnitChannel.Hp : 0),
+                });
                 if (!mask.WakesOn(wd, liveBattle?.SelfIndex ?? 0)) continue;
+                needsEnemies = mask.EnemySide != UnitChannel.None || (mask.Facts & BattleFact.EnemyList) != 0;
             }
             if (triggers.Count > 0)
             {
                 if (evalCaster is null)
                 {
-                    EnsureLiveSynced();
-                    evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now, liveBattle);
+                    // 条件判定只借用当前战态。不能为每个没有激活的边界导出全队冷却、召唤物与远征快照。
+                    if (liveBattle is not null) SyncLiveVitals(player, liveBattle);
+                    else EnsureLiveSynced();
                 }
-                var elapsedSec = player.Actions[0].Expedition?.BattleElapsedSeconds ?? 0;
+                EnsureEvaluation(needsEnemies);
+                var elapsedSec = liveBattle?.ElapsedSeconds ?? player.Actions[0].Expedition?.BattleElapsedSeconds ?? 0;
                 RuntimeInstrumentation.Count("consumable.trigger_evals");
-                if (!Domain.Combat.SkillTriggerEvaluator.MatchesAll(triggers, evalCaster, evalTarget,
-                        evalAllies!, evalEnemies!, elapsedSec)) continue;
+                if (!Domain.Combat.SkillTriggerEvaluator.MatchesAll(triggers, evalCaster!, evalTarget,
+                        evalAllies!, evalEnemies is null ? [] : evalEnemies, elapsedSec)) continue;
             }
             var consumed = 0d;
             if (deltas is not null)
@@ -848,17 +866,15 @@ internal static partial class ActionExecutionRules
                     : player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running };
                 if (!combatRunning) continue;
             }
-            if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0 || definition.CurrentManaCostRatio > 0 || hpRegenRatio > 0 || shieldMaxHpRatio > 0 || hasCleanse
-                || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)
+            // 实际写入之前同步镜像，保留原有的扣费、清场与快照写回顺序。
+            EnsureLiveSynced();
+            // 已满足自身条件的符箓也要在扣费前验证实际目标。
+            if (definition.Strike is not null)
+                EnsureEvaluation(needsEnemies: true);
+            else if (evalCaster is null && (definition.ManaCostRatio > 0 || definition.CurrentManaCostRatio > 0 || hpRegenRatio > 0 || shieldMaxHpRatio > 0 || hasCleanse
+                || string.Equals(item.DisplaySubCategory, TechniqueCatalog.Talisman, StringComparison.Ordinal)
                 || (liveBattle is null && (hp > 0 || mp > 0) && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat })))
-            {
-                EnsureLiveSynced();
-                evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now, liveBattle);
-            }
-            else if (evalCaster is null)
-            {
-                EnsureLiveSynced();
-            }
+                EnsureEvaluation(needsEnemies: false);
             var stats = evalCaster?.Stats;
             var triggerFormations = stats is not null && CombatConsumables.TriggersFormations(liveBattle?.Player.Stats ?? stats, item)
                 && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running };
@@ -948,7 +964,7 @@ internal static partial class ActionExecutionRules
                 SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle, evalCaster.Stats.MaxHitpoints, evalCaster.Stats.MaxManapoints);
                 if (hpSpent > 0 && liveBattle is not null)
                 {
-                    CombatFormationReactions.OnUnitHpLost(liveBattle, liveBattle.Player, hpSpent, liveBattle.ElapsedSeconds, allowXuejiAccumulate: true);
+                    CombatHealthLossBatch.Record(liveBattle, liveBattle.Player, hpSpent, liveBattle.ElapsedSeconds);
                     CombatActSystem.InterruptDeadUnits(liveBattle);
                     if (!triggerFormations) CombatOutcomeSystem.ResolveConsumableClear(liveBattle);
                 }
@@ -1029,7 +1045,7 @@ internal static partial class ActionExecutionRules
                     }
                     else if (player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Enemies: { } snapEnemies } notifySnap
                         && eIdx < snapEnemies.Count
-                        && ApplySnapshotChannelingAttacked(evalFoe, notifySnap.BattleElapsedSeconds))
+                        && ApplySnapshotChannelingAttacked(evalCaster, evalFoe, notifySnap.BattleElapsedSeconds))
                     {
                         var updated = snapEnemies.ToArray();
                         var enemy = updated[eIdx];
@@ -1111,13 +1127,13 @@ internal static partial class ActionExecutionRules
             {
                 if (liveBattle is { Outcome: CombatOutcome.Running } healLiveBattle)
                 {
-                    CombatTraitReactions.AddShengjiZhanfangStacks(healLiveBattle, healLiveBattle.Player, totalHpRestore);
+                    CombatDirectHealing.Record(healLiveBattle, healLiveBattle.Player, totalHpRestore);
                 }
                 else if (liveBattle is null
                     && player.Actions[0] is QueuedAction healSnapAction
                     && healSnapAction.Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running, PlayerState: { } healSnapState } healSnapExp)
                 {
-                    var mergedBuffs = MergeShengjiZhanfangSnapshotBuff(healSnapState.Buffs, targetCombatUnit, totalHpRestore);
+                    var mergedBuffs = CombatDirectHealing.ApplySnapshot(healSnapState.Buffs, targetCombatUnit, totalHpRestore);
                     if (!ReferenceEquals(mergedBuffs, healSnapState.Buffs))
                     {
                         healSnapAction.Expedition = healSnapExp with
@@ -1257,45 +1273,45 @@ internal static partial class ActionExecutionRules
         return deltas ?? [];
     }
 
-    /// <summary>
-    /// 为消耗品触发判定装配求值单位视图：施放方为当前玩家快照；战斗进行中敌方取
-    /// 当前波存活单位，「目标」对象按当前有效威胁最高者确定性解析（非随机抽取）。
-    /// 敌方单位必须同步应用行动难度缩放、建筑削弱与怪物阶层（Rank），保证妖王/精英与百分比条件精确求值。
-    /// </summary>
-    internal static CombatantState BuildConsumableEvalUnits(IPlayerResourceContext player, GameDataCatalog catalog,
-        out CombatantState? target, out List<CombatantState> allies, out List<CombatantState> enemies,
+    /// <summary>即时消耗品的自身视图。读条按入战时的技能槽解释。</summary>
+    internal static CombatantState BuildConsumableEvalCaster(IPlayerResourceContext player, GameDataCatalog catalog,
         double? nowUnix = null, CombatEncounterState? liveBattle = null)
     {
         // 战斗进行中沿用入战定格特质（与 RestoreCombatBattle / RefreshStats 同口径），防止战中换特质导致雷击符转火与燃魂口径错位。
         var expedition = player.Actions[0].Expedition;
-        var activeCombatPlayer = expedition is { Phase: CombatExpeditionPhase.Combat } ? expedition.PlayerState : null;
-        var castingVisible = expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running };
-        var casterAttributes = activeCombatPlayer is not null
-            ? PlayerAttributeResolver.ResolveForCombat(player, catalog, activeCombatPlayer.Traits)
+        var inBattle = expedition is { Phase: CombatExpeditionPhase.Combat };
+        var activeCombatPlayer = inBattle ? expedition!.PlayerState : null;
+        var live = inBattle ? liveBattle : null;
+        var self = live?.Player;
+        var traits = self?.TraitState ?? activeCombatPlayer?.Traits;
+        var castingVisible = inBattle && (live?.Outcome ?? expedition!.Outcome) == CombatOutcome.Running;
+        var casterAttributes = traits is not null
+            ? PlayerAttributeResolver.ResolveForCombat(player, catalog, traits)
             : player.ResolveAttributes(catalog);
         var caster = new CombatantState("player", casterAttributes.ToCombatant(player.Progression.CombatExperience))
         {
-            Hitpoints = activeCombatPlayer?.Hitpoints ?? player.Resources.Hitpoints,
-            Manapoints = activeCombatPlayer?.Manapoints ?? player.Resources.Manapoints,
-            Shield = activeCombatPlayer?.Shield ?? 0,
-            FabaoItemId = activeCombatPlayer?.FabaoItemId ?? "",
-            FabaoEnhancementLevel = activeCombatPlayer?.FabaoEnhancementLevel ?? 0,
-            FabaoPaidMana = activeCombatPlayer?.FabaoPaidMana ?? 0,
-            BonusAbsorptionPoints = activeCombatPlayer?.BonusAbsorptionPoints ?? 0
+            Hitpoints = self?.Hitpoints ?? activeCombatPlayer?.Hitpoints ?? player.Resources.Hitpoints,
+            Manapoints = self?.Manapoints ?? activeCombatPlayer?.Manapoints ?? player.Resources.Manapoints,
+            Shield = self?.Shield ?? activeCombatPlayer?.Shield ?? 0,
+            FabaoItemId = self?.FabaoItemId ?? activeCombatPlayer?.FabaoItemId ?? "",
+            FabaoEnhancementLevel = self?.FabaoEnhancementLevel ?? activeCombatPlayer?.FabaoEnhancementLevel ?? 0,
+            FabaoPaidMana = self?.FabaoPaidMana ?? activeCombatPlayer?.FabaoPaidMana ?? 0,
+            BonusAbsorptionPoints = self?.BonusAbsorptionPoints ?? activeCombatPlayer?.BonusAbsorptionPoints ?? 0
         };
-        if (player.Actions[0].Expedition?.PlayerState?.Buffs is { } battleBuffs) caster.ReplaceBuffs(battleBuffs);
+        if ((self?.Buffs ?? expedition?.PlayerState?.Buffs) is { Count: > 0 } battleBuffs) caster.ReplaceBuffs(battleBuffs);
         var activeBuffs = player.Buffs.Active;
-        if (castingVisible && activeCombatPlayer is { PendingSkillIndex: >= 0 } snapshot)
+        var pending = self?.PendingSkillIndex ?? activeCombatPlayer?.PendingSkillIndex ?? -1;
+        if (castingVisible && pending >= 0)
         {
-            var skills = liveBattle?.Player.Skills
-                ?? CombatActionRules.ResolveSoloWaveSkills(player, catalog, expedition!.PlayerWaveAbilities, snapshot.Traits.Ids);
-            caster.ProjectedCastingAbilityId = SkillTriggerEvaluator.ReadPendingCastingAbilityId(skills, snapshot.PendingSkillIndex);
-            var elapsedSec = liveBattle?.ElapsedSeconds ?? expedition!.BattleElapsedSeconds;
+            var skills = self?.Skills
+                ?? CombatActionRules.ResolveSoloWaveSkills(player, catalog, expedition!.PlayerWaveAbilities, traits!.Ids);
+            caster.ProjectedCastingAbilityId = SkillTriggerEvaluator.ReadPendingCastingAbilityId(skills, pending);
+            var elapsedSec = live?.ElapsedSeconds ?? expedition!.BattleElapsedSeconds;
             var remaining = SkillTriggerEvaluator.ComputeCastingRemainingSeconds(
                 skills,
-                snapshot.PendingSkillIndex,
-                snapshot.NextAttackAtSeconds,
-                snapshot.PendingActionDurationSeconds,
+                pending,
+                self?.NextAttackAtSeconds ?? activeCombatPlayer!.NextAttackAtSeconds,
+                self?.PendingActionDurationSeconds ?? activeCombatPlayer!.PendingActionDurationSeconds,
                 caster.Buffs,
                 caster.EffectiveStats.ActionSpeedPoints,
                 elapsedSec);
@@ -1303,15 +1319,24 @@ internal static partial class ActionExecutionRules
                 caster.ProjectedCastingRemainingSeconds = remaining;
         }
         caster.ExternalBuffStacks = buffId => SumUnmergedActiveBuffStacks(caster, activeBuffs, buffId, nowUnix);
-        allies = [caster];
-        enemies = [];
+        return caster;
+    }
+
+    /// <summary>同一槽位级联中首次需要敌方信息时才解析敌群和威胁最高的存活目标。</summary>
+    internal static List<CombatantState> BuildConsumableEvalEnemies(IPlayerResourceContext player, GameDataCatalog catalog,
+        CombatEncounterState? live, out CombatantState? target)
+    {
+        target = null;
+        if (player.Actions[0].Expedition is not { Phase: CombatExpeditionPhase.Combat } expedition) return [];
+        var traits = live?.Player.TraitState ?? expedition.PlayerState?.Traits;
+        var castingVisible = (live?.Outcome ?? expedition.Outcome) == CombatOutcome.Running;
         // 求值单位与战内口径一致：先按行动难度缩放，再按当前节点封魔阵类建筑投影折减，并保留怪物 Rank。
         DungeonDefinition? dungeon = null;
-        var isDungeon = expedition?.DungeonId is { Length: > 0 } dungeonId
+        var isDungeon = expedition.DungeonId is { Length: > 0 } dungeonId
             && catalog.Dungeons.TryGetValue(dungeonId, out dungeon);
         var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
         var spec = player.Actions[0].Participation?.Spec;
-        var challenge = spec is null && CombatTraitRules.ChallengeCultivationPoints(activeCombatPlayer?.Traits) > 0;
+        var challenge = spec is null && CombatTraitRules.ChallengeCultivationPoints(traits) > 0;
         var difficulty = spec?.Difficulty ?? player.Actions[0].Intent.Difficulty;
         var maxPartyRealmLevel = player.Progression.RealmLevel;
         if (spec is { Members.Count: > 0 })
@@ -1321,69 +1346,77 @@ internal static partial class ActionExecutionRules
                 if (spec.Members[m].RealmLevel > maxPartyRealmLevel) maxPartyRealmLevel = spec.Members[m].RealmLevel;
         }
         var isTribulation = CombatActionRules.TryGetTribulation(expedition, out var tribPathId);
-        if (player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Enemies: { Count: > 0 } waveEnemies })
-            for (var i = 0; i < waveEnemies.Count; i++)
+        // 与 CaptureCombatState 使用同一敌人范围。心魔召唤物属于召唤者，不在独立敌人列表中。
+        var count = live is not null ? CombatActionRules.ProjectedEnemyCount(live)
+            : expedition.Enemies?.Count ?? 0;
+        var enemies = new List<CombatantState>(count);
+        var trialState = live is not null ? live.PoJing : expedition.PoJing;
+        for (var i = 0; i < count; i++)
+        {
+            var current = live?.Enemies[i];
+            var enemy = current is null ? expedition.Enemies![i] : null;
+            var enemyId = current is not null ? current.DefinitionId ?? current.Id : enemy!.EnemyId;
+            var pendingIndex = current?.PendingSkillIndex ?? enemy!.State.PendingSkillIndex;
+            var pendingAbility = current is not null ? CombatActionRules.PendingActionText(current) : enemy!.PendingAbilityId;
+            CombatantStats resolvedEnemyStats;
+            IReadOnlyList<SkillSlot>? resolvedSkills;
+            CombatMonsterRank resolvedRank;
+            if (trialState is { } trial)
             {
-                var enemy = waveEnemies[i];
-                CombatantStats resolvedEnemyStats;
-                IReadOnlyList<SkillSlot>? resolvedSkills;
-                CombatMonsterRank resolvedRank;
-                if (expedition?.PoJing is { } trial)
-                {
-                    resolvedEnemyStats = trial.EnemyStats();
-                    resolvedSkills = trial.Stage == PoJingTrial.XinMo
-                        ? CombatActionRules.ResolveSoloWaveSkills(player, catalog, expedition.PlayerWaveAbilities, enemy.State.Traits.Ids) : [];
-                    resolvedRank = CombatMonsterRank.Boss;
-                }
-                else if (isTribulation)
-                {
-                    var (cloudTemplate, _) = JindanTribulationRules.BuildCloudTemplate(
-                        tribPathId, expedition!.WaveNumber, expedition.TribulationRealmLevel ?? player.Progression.RealmLevel, catalog);
-                    resolvedEnemyStats = cloudTemplate.Stats;
-                    resolvedSkills = cloudTemplate.Skills;
-                    resolvedRank = CombatMonsterRank.Boss;
-                }
-                else
-                {
-                    CombatMonsterDefinition? monster;
-                    if (isDungeon)
-                        monster = catalog.ResolveDungeonMonster(dungeon!, enemy.EnemyId, difficulty, maxPartyRealmLevel);
-                    else if (!catalog.CombatMonsters.TryGetValue(enemy.EnemyId, out monster))
-                        continue;
-                    var unitStats = isDungeon
-                        ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
-                        : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
-                    resolvedEnemyStats = CombatTraitRules.ApplySoloChallenge(unitStats, challenge);
-                    resolvedSkills = monster.Skills;
-                    resolvedRank = monster.Rank;
-                }
-                var unit = new CombatantState($"enemy:{i}", resolvedEnemyStats, resolvedSkills)
-                {
-                    Hitpoints = enemy.State.Hitpoints,
-                    Manapoints = enemy.State.Manapoints,
-                    Shield = enemy.State.Shield,
-                    Threat = enemy.State.Threat,
-                    ThreatBonusPoints = enemy.State.ThreatBonusPoints,
-                    BonusAbsorptionPoints = enemy.State.BonusAbsorptionPoints,
-                    NextAttackAtSeconds = enemy.State.NextAttackAtSeconds,
-                    PendingActionDurationSeconds = enemy.State.PendingActionDurationSeconds,
-                    PendingSkillIndex = enemy.State.PendingSkillIndex,
-                    ProjectedCastingAbilityId = castingVisible && enemy.State.PendingSkillIndex >= 0
-                        && enemy.PendingAbilityId is { } id && catalog.TriggerCastingAbilityIds.Contains(id) ? id : null,
-                    // 求值单位同样携带怪物定义 ID 与阶层：打击记账按 monster:{defId} 归并，is-boss/is-elite/has-boss/has-elite 依赖 Rank。
-                    DefinitionId = enemy.EnemyId,
-                    Rank = resolvedRank
-                };
-                if (enemy.State.Buffs is { Count: > 0 } buffs) unit.ReplaceBuffs(buffs);
-                enemies.Add(unit);
+                resolvedEnemyStats = trial.EnemyStats();
+                resolvedSkills = trial.Stage == PoJingTrial.XinMo
+                    ? CombatActionRules.ResolveSoloWaveSkills(player, catalog, expedition.PlayerWaveAbilities, (current?.TraitState ?? enemy!.State.Traits).Ids) : [];
+                resolvedRank = CombatMonsterRank.Boss;
             }
+            else if (isTribulation)
+            {
+                var (cloudTemplate, _) = JindanTribulationRules.BuildCloudTemplate(
+                    tribPathId, expedition.WaveNumber, expedition.TribulationRealmLevel ?? player.Progression.RealmLevel, catalog);
+                resolvedEnemyStats = cloudTemplate.Stats;
+                resolvedSkills = cloudTemplate.Skills;
+                resolvedRank = CombatMonsterRank.Boss;
+            }
+            else
+            {
+                CombatMonsterDefinition? monster;
+                if (isDungeon)
+                    monster = catalog.ResolveDungeonMonster(dungeon!, enemyId, difficulty, maxPartyRealmLevel);
+                else if (!catalog.CombatMonsters.TryGetValue(enemyId, out monster))
+                    continue;
+                var unitStats = isDungeon
+                    ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
+                    : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
+                resolvedEnemyStats = CombatTraitRules.ApplySoloChallenge(unitStats, challenge);
+                resolvedSkills = monster.Skills;
+                resolvedRank = monster.Rank;
+            }
+            var unit = new CombatantState($"enemy:{i}", resolvedEnemyStats, resolvedSkills)
+            {
+                Hitpoints = current?.Hitpoints ?? enemy!.State.Hitpoints,
+                Manapoints = current?.Manapoints ?? enemy!.State.Manapoints,
+                Shield = current?.Shield ?? enemy!.State.Shield,
+                Threat = current?.Threat ?? enemy!.State.Threat,
+                ThreatBonusPoints = current?.ThreatBonusPoints ?? enemy!.State.ThreatBonusPoints,
+                BonusAbsorptionPoints = current?.BonusAbsorptionPoints ?? enemy!.State.BonusAbsorptionPoints,
+                NextAttackAtSeconds = current?.NextAttackAtSeconds ?? enemy!.State.NextAttackAtSeconds,
+                PendingActionDurationSeconds = current?.PendingActionDurationSeconds ?? enemy!.State.PendingActionDurationSeconds,
+                PendingSkillIndex = pendingIndex,
+                ProjectedCastingAbilityId = castingVisible && pendingIndex >= 0
+                    && pendingAbility is { } id && catalog.TriggerCastingAbilityIds.Contains(id) ? id : null,
+                // 求值单位同样携带怪物定义 ID 与阶层：打击记账按 monster:{defId} 归并，is-boss/is-elite/has-boss/has-elite 依赖 Rank。
+                DefinitionId = enemyId,
+                Rank = resolvedRank
+            };
+            if ((current?.Buffs ?? enemy!.State.Buffs) is { Count: > 0 } buffs) unit.ReplaceBuffs(buffs);
+            enemies.Add(unit);
+        }
         // 目标 = 存活敌中有效威胁最高者（MaxBy 语义：严格更大才替换，平局保留先见者）。
         CombatantState? best = null;
         for (var i = 0; i < enemies.Count; i++)
             if (enemies[i].IsAlive && (best is null || enemies[i].EffectiveThreat > best.EffectiveThreat))
                 best = enemies[i];
         target = best;
-        return caster;
+        return enemies;
     }
 
     /// <summary>冷恢复无内存存活战斗对象时，回查队首远征快照判定玩家是否处于时间冻结窗口内。</summary>
@@ -1417,7 +1450,7 @@ internal static partial class ActionExecutionRules
         CombatEncounterState battle,
         double nowUnix,
         Dictionary<AssetKey, double>? pendingSpends = null,
-        IReadOnlyDictionary<AssetKey, double>? assetBalances = null)
+        IReadOnlyDictionary<AssetKey, double>? assetBalances = null, CombatConsumableSubscriptions? subscriptions = null)
     {
         if (battle.PoJing?.Medicine is not null) return PoJingMedicineRules.NextWake(battle, catalog);
         if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive || battle.Player.IsTimeFrozen) return double.PositiveInfinity;
@@ -1434,59 +1467,43 @@ internal static partial class ActionExecutionRules
         var next = double.PositiveInfinity;
         for (var i = 0; i < totalCandidateCount; i++)
         {
-            var isAbilityTalismanSlot = i >= slots.Count;
+            var abilitySlotIdx = i >= slots.Count ? i - slots.Count + firstAbilitySlot : -1;
+            AutoUseSlotState? slot = null;
             string? slotItemId;
-            var abilitySlotIdx = -1;
-            var isSustainedSlot = false;
-            if (!isAbilityTalismanSlot)
+            if (abilitySlotIdx < 0)
             {
-                var slot = slots[i];
+                slot = slots[i];
                 if (!slot.Enabled || slot.ItemId is null
-                    || !string.Equals(slot.ActionType, Domain.GameData.AutoUseBar.Combat, StringComparison.OrdinalIgnoreCase))
-                    continue;
+                    || !string.Equals(slot.ActionType, AutoUseBar.Combat, StringComparison.OrdinalIgnoreCase)) continue;
                 slotItemId = slot.ItemId;
-                var idCheck = new ItemId(slotItemId);
-                if (!idCheck.IsValid || !catalog.Items.TryGetValue(idCheck, out var checkItem)
-                    || checkItem.Consumable is not { Durable: false } checkDef
-                    || !checkDef.UsableInBars.Contains(Domain.GameData.AutoUseBar.Combat))
-                    continue;
-                if (checkDef.IsContinuous)
-                {
-                    if (slot.RemainingDurationSeconds > 1e-9) continue;
-                    isSustainedSlot = true;
-                }
-                else
-                {
-                    var cd = Math.Max(slot.CooldownUntilUnixSeconds, player.Combat.TalismanCooldowns.GetValueOrDefault(slotItemId));
-                    if (cd > nowUnix) continue;
-                }
             }
             else
             {
-                abilitySlotIdx = i - slots.Count + firstAbilitySlot;
                 slotItemId = AbilityTalismanSlotId(player.Loadout, frozenAbilities, abilitySlotIdx);
                 if (slotItemId is null) continue;
-                if (player.Combat.TalismanCooldowns.GetValueOrDefault(slotItemId) > nowUnix) continue;
             }
-
             var id = new ItemId(slotItemId);
             if (!id.IsValid || !catalog.Items.TryGetValue(id, out var item)
                 || item.Consumable is not { Durable: false } definition
                 || !definition.UsableInBars.Contains(Domain.GameData.AutoUseBar.Combat))
                 continue;
-            if (isAbilityTalismanSlot
-                && (definition.IsContinuous
-                    || !string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)))
-                continue;
-            if (isSustainedSlot && definition.DurationSeconds <= 0) continue;
+            if (definition.IsContinuous)
+            {
+                if (slot is null || slot.RemainingDurationSeconds > 1e-9 || definition.DurationSeconds <= 0) continue;
+            }
+            else
+            {
+                if (slot is null && !string.Equals(item.DisplaySubCategory, TechniqueCatalog.Talisman, StringComparison.Ordinal)) continue;
+                if (slot?.CooldownUntilUnixSeconds > nowUnix || player.Combat.TalismanCooldowns.GetValueOrDefault(slotItemId) > nowUnix)
+                    continue;
+            }
 
             var triggers = abilitySlotIdx >= 0 && frozenAbilities is not null
                 ? frozenAbilities[abilitySlotIdx].Triggers ?? definition.Triggers ?? []
-                : SkillTriggerEvaluator.HasCastingRemainingCondition(
-                    ConsumableTriggerResolver.Resolve(id.Value, definition, player.Loadout.ConsumableTriggers))
-                    ? ConsumableTriggerResolver.Resolve(id.Value, definition, player.Loadout.ConsumableTriggers)
-                    : [];
-            if (triggers.Count == 0 || !SkillTriggerEvaluator.HasCastingRemainingCondition(triggers)) continue;
+                : ConsumableTriggerResolver.Resolve(id.Value, definition, player.Loadout.ConsumableTriggers);
+            var needsCastingTime = subscriptions?.Resolve(i, totalCandidateCount, triggers).CastingThreshold
+                ?? SkillTriggerEvaluator.HasCastingRemainingCondition(triggers);
+            if (!needsCastingTime) continue;
 
             var pending = pendingSpends is not null ? pendingSpends.GetValueOrDefault(new AssetKey(id)) : 0d;
             if (wallet is not null)
@@ -1553,15 +1570,16 @@ internal static partial class ActionExecutionRules
         return total;
     }
 
-    /// <summary>
-    /// 触发求值前把存活战斗态压回行动文档与资源池镜像：判定一律读行动文档快照与战外
-    /// 资源池，窗口中段两者都是上一个结算边界的旧值——不压回会让自身血蓝百分比、敌方
-    /// 存活与开战秒数条件全部按窗口起点判定，即时消耗品效果也无法写回存活单位。
-    /// </summary>
-    private static void SyncLiveBattleToEvalDocs(IPlayerResourceContext player, CombatEncounterState battle)
+    private static void SyncLiveVitals(IPlayerResourceContext player, CombatEncounterState battle)
     {
         player.Resources.Hitpoints = battle.Player.Hitpoints;
         player.Resources.Manapoints = battle.Player.Manapoints;
+    }
+
+    /// <summary>实际使用用品前同步资源和远征文档，条件求值直接读取内存战态。</summary>
+    private static void SyncLiveBattleToEvalDocs(IPlayerResourceContext player, CombatEncounterState battle)
+    {
+        SyncLiveVitals(player, battle);
         if (player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat } expedition)
             player.Actions[0].Expedition = CombatActionRules.CaptureCombatState(battle, expedition);
     }
@@ -1605,28 +1623,6 @@ internal static partial class ActionExecutionRules
         };
     }
 
-    /// <summary>向战斗快照的 Buff 列表叠加「生机绽放」层数（用于离线/快照态瞬回丹药与符箓清尾血气化盾结算）。</summary>
-    private static IReadOnlyList<CombatBuffState>? MergeShengjiZhanfangSnapshotBuff(
-        IReadOnlyList<CombatBuffState>? buffs,
-        CombatantState unit,
-        double nominalHealAmount)
-    {
-        if (!double.IsFinite(nominalHealAmount) || nominalHealAmount <= 1e-9 || !unit.IsAlive
-            || !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
-            return buffs;
-        var gain = CombatBuffState.NormalizeStacks(
-            nominalHealAmount * CombatTraitRules.LevelScale(unit, CombatTraitRules.ShengjiZhanfangTraitId));
-        if (gain <= 0) return buffs;
-        var merged = buffs is { Count: > 0 } existing ? existing.ToList() : [];
-        var existingIdx = merged.FindIndex(b => b.BuffId == CombatTraitRules.ShengjiZhanfangBuffId);
-        var nextStacks = (existingIdx >= 0 ? merged[existingIdx].Stacks : 0) + gain;
-        var state = new CombatBuffState(CombatTraitRules.ShengjiZhanfangBuffId, CombatTraitRules.BattleLifetimeSeconds,
-            nextStacks, "生机绽放", ResetOnWave: false);
-        if (existingIdx >= 0) merged[existingIdx] = state;
-        else merged.Add(state);
-        return merged;
-    }
-
     /// <summary>按最新气血上限与当前气血重算快照中依赖损血量（MissingHitpointsPerStack）的派生 Buff 层数。</summary>
     internal static IReadOnlyList<CombatBuffState>? SyncDerivedBuffStacks(
         IReadOnlyList<CombatBuffState>? buffs,
@@ -1664,7 +1660,7 @@ internal static partial class ActionExecutionRules
         {
             var unit = live.Enemies[targetIndex];
             var settled = CombatItemTags.LandTalisman(live, live.Player, unit, damage);
-            CombatTraitReactions.ApplyRanhun(live.Player, unit, element, settled.Actual, live.ElapsedSeconds, live);
+            CombatExtraElementalDamage.Publish(live.Player, unit, element, settled.Actual, live.ElapsedSeconds, live);
             CombatActSystem.InterruptDeadUnits(live);
             if (!deferOutcome && CombatOutcomeSystem.ResolveConsumableClear(live))
             {
@@ -1677,8 +1673,8 @@ internal static partial class ActionExecutionRules
             || snap.Enemies is not { } waveEnemies || targetIndex >= waveEnemies.Count) return 0;
         var updated = waveEnemies.ToArray();
         var enemy = updated[targetIndex];
-        var result = CombatDamageSettlement.Apply(null, attacker, target, damage);
-        CombatTraitReactions.ApplyRanhun(attacker, target, element, result.Actual, snap.BattleElapsedSeconds);
+        var result = CombatItemTags.LandTalisman(null, attacker, target, damage);
+        CombatExtraElementalDamage.Publish(attacker, target, element, result.Actual, snap.BattleElapsedSeconds);
         damage = result.Damage;
         updated[targetIndex] = enemy with
         {
@@ -1709,7 +1705,7 @@ internal static partial class ActionExecutionRules
                 player.Resources.Hitpoints = clamped;
             var nextBuffs = SyncDerivedBuffStacks(ps.Buffs, attacker.Stats.MaxHitpoints, capped);
             if (shieldValue > 1e-9)
-                nextBuffs = MergeShengjiZhanfangSnapshotBuff(nextBuffs, attacker, shieldValue);
+                nextBuffs = CombatDirectHealing.ApplySnapshot(nextBuffs, attacker, shieldValue);
             nextPlayerHitpoints = capped;
             nextPlayerState = ps with
             {
@@ -1749,7 +1745,7 @@ internal static partial class ActionExecutionRules
             CombatTraitReactions.AddRanhunStacks(evalCaster, evalTarget, ranhunStacks, snap.BattleElapsedSeconds);
         if (onHitBuff is { ValueKind: JsonValueKind.Object } snapSpec && evalTarget.IsAlive)
             CombatActSystem.GrantBuff(snapSpec, evalCaster, evalTarget, snap.BattleElapsedSeconds, 1.0, itemId, null, includeCasterSkillBonus: false);
-        ApplySnapshotChannelingAttacked(evalTarget, snap.BattleElapsedSeconds);
+        CombatActSystem.NotifyUnitAttacked(null, evalCaster, evalTarget, snap.BattleElapsedSeconds);
         var updated = waveEnemies.ToArray();
         var enemy = updated[targetIndex];
         updated[targetIndex] = enemy with
@@ -1759,20 +1755,12 @@ internal static partial class ActionExecutionRules
         action.Expedition = snap with { Enemies = updated };
     }
 
-    /// <summary>冷快照路径同构执行受击目标的吟唱受袭反应（如天罡断岳叠层），保持与存活 <see cref="CombatEncounterState"/> 一致。</summary>
-    private static bool ApplySnapshotChannelingAttacked(CombatantState evalTarget, double atSeconds)
+    /// <summary>快照也通过单位 Tag 处理受袭，仅在响应改动战内状态时回写。</summary>
+    private static bool ApplySnapshotChannelingAttacked(CombatantState attacker, CombatantState target, double at)
     {
-        if (!evalTarget.IsAlive) return false;
-        var pending = evalTarget.PendingSkillIndex;
-        if (pending < 0 || pending >= evalTarget.Skills.Count) return false;
-        var slot = evalTarget.Skills[pending];
-        var buffSpecs = CombatBuffSpec.ReadAbilityGroup(slot.Ability, "channelingAttackedBuff", "channelingAttackedBuffs");
-        if (buffSpecs.Count == 0) return false;
-        var abilityId = JsonRead.Text(slot.Ability, "id") ?? string.Empty;
-        var levelGrowth = CombatGrowthCurve.AbilityLevelGrowth(slot.Level);
-        for (var i = 0; i < buffSpecs.Count; i++)
-            CombatActSystem.GrantBuff(buffSpecs[i], evalTarget, evalTarget, atSeconds, levelGrowth, abilityId, null);
-        return true;
+        var before = target.BuffRevision;
+        CombatActSystem.NotifyUnitAttacked(null, attacker, target, at);
+        return before != target.BuffRevision;
     }
 
     /// <summary>durable 注入 Buff 的唯一标记：永不自然过期（注入写 MaxValue 时刻，Strict JSON 下 +∞ 不可落库）。</summary>
@@ -1807,10 +1795,11 @@ internal static partial class ActionExecutionRules
         var changed = false;
         if (HasDurableConsumableWork(player, gameData))
         {
-            changed = execution is not null && ReferenceEquals(wallet, execution.WorkingWallet)
-                && (deltas is null || ReferenceEquals(deltas, execution.Core.Deltas))
-                ? execution.DurableBuffWork.Dispatch(execution, default)
-                : SyncDurableConsumableBuffs(player, gameData, wallet, deltas);
+            // 资源窗口同钱包且未另传差量时，工作批次仍包含尚未发布的同拍开支。
+            if (execution is not null && ReferenceEquals(wallet, execution.WorkingWallet))
+                deltas ??= execution.Core.Deltas;
+            changed = PlayerDurableBuffReconcileSystem.Dispatch(execution?.Entity,
+                new(player, gameData, wallet), deltas);
         }
         changed |= QiwuRules.RefreshActiveEffects(player, gameData);
         ApplyResourceAttributes(player, gameData, out var attributesChanged);

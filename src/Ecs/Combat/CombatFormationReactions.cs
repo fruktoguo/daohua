@@ -21,28 +21,10 @@ internal static class CombatFormationReactions
         CombatDamageKind IncomingKind,
         CombatElement Element);
 
-    /// <summary>
-    /// 任意战斗单位发生实际气血损失后调用：驱动全场所有存活、未时间冻结的「血祭阵」布阵者叠层，并在超限时立即爆发。
-    /// 对称同刻波次期间仅累计整层增量至波次缓冲区，交由 <see cref="CommitWaveXueji"/> 在波末对称结算。
-    /// </summary>
-    internal static void OnUnitHpLost(
-        CombatEncounterState? encounter,
-        CombatantState victim,
-        double actualLoss,
-        double atSeconds,
-        bool allowXuejiAccumulate = true,
-        List<CombatEvent>? directEvents = null)
+    /// <summary>单笔失血按两侧阵容顺序即时叠加。前一名的爆发能影响下一名的资格和选敌。</summary>
+    internal static void ApplyXueji(CombatEncounterState encounter, double gain, double atSeconds,
+        List<CombatEvent>? directEvents)
     {
-        if (!allowXuejiAccumulate || encounter is null || !(actualLoss > 0)) return;
-        var gain = CombatBuffState.NormalizeStacks(actualLoss);
-        if (gain <= 0) return;
-
-        if (encounter.ActiveWave is SimultaneousCombatWave wave)
-        {
-            wave.AddXuejiGain(gain);
-            return;
-        }
-
         // 先遍历与确定性对称顺序一致，避免无血祭阵战斗产生额外集合分配。
         var flip = encounter.IsSymmetric && (encounter.Seed & 1L) != 0;
         var firstSide = flip ? encounter.SideB : encounter.SideA;
@@ -204,14 +186,14 @@ internal static class CombatFormationReactions
             var arena = ArenaBattle.Detail(encounter, "passive");
             var settled = CombatDamageSettlement.Apply(
                 encounter, caster, target, burst.Damage,
-                accumulateXuyi: true,
+                accumulateLoss: true,
                 bypassShield: false,
                 rageFollowup: false,
-                countQingtian: true,
+                countOpposingHit: true,
                 shieldDamageMultiplier: 1.0,
                 isDirectHit: true,
-                accumulateXueji: false, arena: arena);
-            CombatTraitReactions.ApplyRanhun(caster, target, burst.Element, settled.Actual, atSeconds, encounter);
+                propagateHealthLoss: false, arena: arena);
+            CombatExtraElementalDamage.Publish(caster, target, burst.Element, settled.Actual, atSeconds, encounter);
             caster.Threat += settled.Damage;
             encounter.StatsBook?.RecordHit(caster, target, burst.IncomingKind,
                 settled.Damage, Math.Max(0, burst.Unmitigated - settled.Damage), CombatFormationRules.XuejiFormationItemId);

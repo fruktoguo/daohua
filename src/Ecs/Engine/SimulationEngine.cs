@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Collections.ObjectModel;
 using DaoHua.Ecs.Combat;
+using DaoHua.Ecs.Components;
+using YuoCore.Ecs;
 using Domain.Common;
 using Domain.Combat;
 using Domain.Economy;
@@ -94,11 +96,15 @@ public static partial class SimulationEngine
     /// 直接续用 <see cref="CombatEncounterState"/> 内存态，不再每步对整场战斗做
     /// Restore（模板/单位/快照校验重建）与 ToExpeditionState（玩家+敌人快照数组）拆装。
     /// 会话仅在单次 AdvanceTo 调用内有效：期间只把标量镜像字段写回行动文档，
-    /// 完整单位快照在 Flush（补算收尾、消耗品触发器读文档、会话被顶替）时统一回写，
+    /// 完整单位快照在补算收尾、用品实际写入、会话被顶替时按需回写，
     /// 持久化文档与逐位重建口径保持一致。
     /// </summary>
-    internal sealed class LiveCombatBattle
+    internal sealed class LiveCombatBattle(YuoWorld world) : IDisposable
     {
+        private TransientCombatBinding? _binding;
+        internal CombatEncounterComponent? Host => _binding?.Host;
+        public void Dispose() => _binding?.Dispose();
+
         /// <summary>当前存活会话；同一时刻至多一场复用战斗，错位会话由守卫自动失配。</summary>
         public Entry? Current;
 
@@ -148,6 +154,7 @@ public static partial class SimulationEngine
             long attributeRevision)
         {
             Flush();
+            (_binding ??= new TransientCombatBinding(world)).Bind(battle);
             Current = new Entry
             {
                 Action = action,
@@ -160,7 +167,9 @@ public static partial class SimulationEngine
         /// <summary>会话不再是当前复用对象时丢弃引用（战斗终局、相位离开等）。</summary>
         public void Release(QueuedAction action)
         {
-            if (Current is { } current && ReferenceEquals(current.Action, action)) Current = null;
+            if (Current is not { } current || !ReferenceEquals(current.Action, action)) return;
+            Current = null;
+            _binding!.Release();
         }
 
         /// <summary>
@@ -221,7 +230,8 @@ public static partial class SimulationEngine
         ArgumentNullException.ThrowIfNull(gameData);
         if (assetBalances is not null && assetBalances.PlayerId != player.PlayerId)
             throw new DomainException(DomainErrorCode.InvalidArgument, "资产余额与模拟玩家不一致。");
-        return AdvanceWithResources(player, target, gameData, assetBalances, duel, consumableSchedule);
+        return Systems.CombatEventAdvanceSystem.RunInIsolatedWorld(world =>
+            AdvanceWithResources(world, player, target, gameData, assetBalances, duel, consumableSchedule));
     }
 
     /// <summary>
@@ -356,7 +366,7 @@ public static partial class SimulationEngine
         player.EnsureActionReport(actionInstanceId, definition.Id, definition.Name, now);
     }
 
-    private static SimulationResult AdvanceWithResources(PlayerAggregate player, DateTimeOffset target,
+    private static SimulationResult AdvanceWithResources(YuoWorld world, PlayerAggregate player, DateTimeOffset target,
         GameDataCatalog gameData, AssetWallet? assets, DuelAdvanceOptions? duel,
         ConsumableScheduleMode consumableSchedule = ConsumableScheduleMode.EventDriven)
     {
@@ -371,7 +381,7 @@ public static partial class SimulationEngine
         double actions = 0, repeats = 0;
         var changed = false;
         // 进行中战斗的跨步复用会话：仅本次调用内有效，结束时统一 Flush 回写完整快照。
-        var live = new LiveCombatBattle();
+        using var live = new LiveCombatBattle(world);
         // 离线收益封顶（§14.2 / 总纲 §33）：无月卡 48h，月卡有效期内离线 72h；
         // 边界 = min(请求起点 + limit 保险丝, 离线锚点 + limit)；无锚点时只受保险丝约束。
         var offlineLimit = PlayerLifecycleRules.ResolveOfflineIdleLimit(player.OfflineSinceAt, from, player.MonthlyCardExpiresAt);
@@ -789,6 +799,7 @@ public static partial class SimulationEngine
                     battleState.Player.RefreshStats(PlayerAttributeResolver.ResolveForCombat(player, gameData,
                         battleState.Player.TraitState).ToCombatant(player.Progression.CombatExperience));
                     FabaoResources.Enter(player, battleState.Player, gameData);
+                    CombatTriggerSurface.Sync(live.Host!.Entity.World.GetEntity(battleState.Player.EntityId)!, battleState.Player);
                     session.AttributeRevision = player.AttributeInputRevision;
                 }
                 var wallAnchorUnix = target.AddSecondsExact(-remainingSeconds).ToUnixTimeMilliseconds() / 1000d - battleState.ElapsedSeconds;
@@ -818,11 +829,11 @@ public static partial class SimulationEngine
                 action.Id, definition.Id, battleFrom);
             reference.Evaluate(callWall, battleState);
             var wake = new CombatBoundaryWakeWindow(battleState, reference, callWall);
-            combatResult = Systems.CombatEventAdvanceSystem.AdvanceWindow(battleState, battleFrom + remainingSeconds, wake);
+            combatResult = Systems.CombatEventAdvanceSystem.AdvanceWindow(battleState, battleFrom + remainingSeconds, wake, host: live?.Host);
         }
         else
         {
-            combatResult = Systems.CombatEventAdvanceSystem.AdvanceTo(battleState, battleFrom + remainingSeconds);
+            combatResult = Systems.CombatEventAdvanceSystem.AdvanceTo(battleState, battleFrom + remainingSeconds, host: live?.Host);
         }
         if (combatResult.Outcome != CombatOutcome.Running) live?.Release(action);
         CompleteCombatAdvanceCore(player, action, definition, encounter, gameData, battleState, combatResult,

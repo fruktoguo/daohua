@@ -27,35 +27,6 @@ internal readonly record struct TimedProgressPhase(ActionRoundPhase Round, doubl
 internal readonly record struct TimedYieldPhase(ActionRoundPhase Round, long WholeSeconds);
 internal readonly record struct TravelArrivalPhase(ActionRoundPhase Round, TravelActionState Travel, DateTimeOffset At);
 
-/// <summary>请求组件内的强类型同步工作槽；同槽重入时恢复之前借用的负载和结果。</summary>
-internal struct ActionPhaseInbox<TTag, TInput, TResult>
-    where TTag : ISystemTag
-    where TInput : struct
-    where TResult : struct
-{
-    private TInput? _input;
-    private TResult? _result;
-
-    internal readonly TInput Input => _input ?? throw new InvalidOperationException("行动 Tag 缺少当前派发上下文。");
-
-    internal void Complete(TResult result) => _result = result;
-
-    internal TResult Dispatch(EcsActionExecutionComponent owner, TInput input)
-    {
-        var parent = this;
-        this = new() { _input = input };
-        try
-        {
-            YuoWorld.RunSystem<TTag>(owner.Entity);
-            return _result ?? throw new InvalidOperationException($"行动 Tag {typeof(TTag).Name} 未被消费。");
-        }
-        finally
-        {
-            this = parent;
-        }
-    }
-}
-
 /// <summary>补充本轮持续用品并得出收益倍率；窗口时长仍由调度器计算。</summary>
 [SystemOrder(100)]
 public sealed class TimedActionPreparationSystem : YuoSystem<EcsActionExecutionComponent>, IPrepareTimedAction

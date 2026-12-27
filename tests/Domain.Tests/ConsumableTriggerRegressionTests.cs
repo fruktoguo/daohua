@@ -115,8 +115,82 @@ public sealed class ConsumableTriggerRegressionTests
 
         // 波中换装后仅用文档快照求值，自己的槽下标仍按本波原来的定格装配解释。
         player.ReplaceCombatSlots([new(null, 1)], []);
-        var caster = ActionExecutionRules.BuildConsumableEvalUnits(player, catalog, out var target, out var allies, out var enemies);
-        Assert.True(SkillTriggerEvaluator.MatchesAll(player.Loadout.ConsumableTriggers[pill.Value], caster, target, allies, enemies));
+        var caster = ActionExecutionRules.BuildConsumableEvalCaster(player, catalog);
+        var enemies = ActionExecutionRules.BuildConsumableEvalEnemies(player, catalog, null, out var target);
+        Assert.True(SkillTriggerEvaluator.MatchesAll(player.Loadout.ConsumableTriggers[pill.Value], caster, target, [caster], enemies));
+    }
+
+    [Fact]
+    public void LiveEvaluationIgnoresStaleMirrorAndMatchesCommittedWaveAfterLoadoutChanges()
+    {
+        const string castId = "ability.test-channel";
+        var spell = Json("""{"id":"ability.test-channel","category":"physical","targetType":"self","shieldMaxHpRatio":0.1,"castMilliseconds":8000}""");
+        var (catalog, _, _) = BuildCatalog(CombatMonsterRank.Boss, castingAbility: spell);
+        var player = CreatePlayer("实时求值");
+        player.ReplaceCombatSlots([new(null, 1), new(castId, 1)], [],
+            new Dictionary<string, JsonElement[]> { [castId] = [] });
+        var action = player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1, Difficulty: 2), Baseline, catalog.Actions);
+        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(2), catalog, CreateWallet(player));
+        var old = action.Expedition!;
+        var battle = CombatActionRules.RestoreCombatBattle(player, action,
+            CombatActionRules.ResolveEncounter(catalog, old.EncounterId), catalog);
+        player.ReplaceCombatSlots([new(null, 1)], []);
+        battle.ElapsedSeconds += 0.25;
+        battle.Player.Hitpoints -= 7;
+        battle.Player.Shield = 11;
+        battle.Player.SetBuff(new("buff.probe", 60, 5));
+        var foe = Assert.Single(battle.Enemies);
+        foe.Hitpoints -= 23;
+        foe.Threat = 88;
+        foe.ThreatBonusPoints = 12;
+        foe.Shield = 27;
+        foe.SetBuff(new("buff.enemy", 50, 4));
+
+        var live = ActionExecutionRules.BuildConsumableEvalCaster(player, catalog, liveBattle: battle);
+        var enemies = ActionExecutionRules.BuildConsumableEvalEnemies(player, catalog, battle, out var target);
+        Assert.Same(old, action.Expedition);
+        Assert.Same(Assert.Single(enemies), target);
+        Assert.Equal(CombatMonsterRank.Boss, target!.Rank);
+        Assert.Equal((foe.Hitpoints, 27d, foe.EffectiveThreat, 4d, castId),
+            (target.Hitpoints, target.Shield, target.EffectiveThreat, target.BuffStacks("buff.enemy"), target.ProjectedCastingAbilityId));
+        Assert.Equal((battle.Player.Hitpoints, 11d, 5d, castId),
+            (live.Hitpoints, live.Shield, live.BuffStacks("buff.probe"), live.ProjectedCastingAbilityId));
+        Assert.NotNull(live.ProjectedCastingRemainingSeconds);
+
+        action.Expedition = CombatActionRules.CaptureCombatState(battle, old);
+        var saved = ActionExecutionRules.BuildConsumableEvalCaster(player, catalog);
+        ActionExecutionRules.BuildConsumableEvalEnemies(player, catalog, null, out var restoredTarget);
+        Assert.Equal((live.Hitpoints, live.Shield, live.BuffStacks("buff.probe"), live.ProjectedCastingAbilityId, live.ProjectedCastingRemainingSeconds),
+            (saved.Hitpoints, saved.Shield, saved.BuffStacks("buff.probe"), saved.ProjectedCastingAbilityId, saved.ProjectedCastingRemainingSeconds));
+        Assert.Equal((target.Hitpoints, target.Stats.MaxHitpoints, target.Shield, target.EffectiveThreat, target.ProjectedCastingAbilityId),
+            (restoredTarget!.Hitpoints, restoredTarget.Stats.MaxHitpoints, restoredTarget.Shield, restoredTarget.EffectiveThreat, restoredTarget.ProjectedCastingAbilityId));
+    }
+
+    [Theory]
+    [InlineData("self", "current-hp", "greater-than", 0)]
+    [InlineData("target-enemy", "is-boss", "is-active", 0)]
+    public void MissedSelfConditionDefersEnemiesUntilLaterStrike(string dependency, string condition, string comparator, int value)
+    {
+        var (catalog, strike, pill) = BuildCatalog(CombatMonsterRank.Boss);
+        var player = CreatePlayer("后续打击");
+        var wallet = CreateWallet(player, (new AssetKey(strike), 1), (new AssetKey(pill), 1));
+        var action = player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1), Baseline, catalog.Actions);
+        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(1), catalog, wallet);
+        var old = action.Expedition!;
+        var battle = CombatActionRules.RestoreCombatBattle(player, action,
+            CombatActionRules.ResolveEncounter(catalog, old.EncounterId), catalog);
+        var at = Baseline.AddSeconds(2);
+        player.ConfigureAutoUse("combat", 0, pill.Value, 1, true, AutoUseSlotState.SlotGroupPotion);
+        player.Loadout.ConsumableTriggers[pill.Value] =
+            [Json("""{"dependency":"self","condition":"current-hp","comparator":"less-than-equal","value":0}""")];
+        Assert.Empty(ActionExecutionRules.ActivateInstantConsumables(player, catalog, wallet, at, new(),
+            liveState: battle, wakeDelta: CombatFactDelta.Full));
+        Assert.Same(old, action.Expedition);
+        player.ConfigureAutoUse("combat", 0, strike.Value, 1, true, AutoUseSlotState.SlotGroupGeneral);
+        player.Loadout.ConsumableTriggers[strike.Value] = [JsonSerializer.SerializeToElement(new { dependency, condition, comparator, value })];
+        var spent = ActionExecutionRules.ActivateInstantConsumables(player, catalog, wallet, at, new(),
+            liveState: battle, wakeDelta: CombatFactDelta.Full);
+        Assert.Equal(strike, Assert.Single(spent).Asset.ItemId);
     }
 
     [Theory]

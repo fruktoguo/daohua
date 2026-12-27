@@ -149,7 +149,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     public void MarkExternalStateChanged(Guid playerId)
         => GetShard(playerId).MarkExternalStateChanged(playerId);
 
-    /// <summary>按稳定哈希把玩家路由到分片，在分片 Fiber 内按完整领域快照创建实体；重复创建同 ID 玩家抛异常。</summary>
+    /// <summary>按稳定哈希把玩家路由到分片，持有分片时按完整领域快照创建实体；重复创建同 ID 玩家抛异常。</summary>
     public Guid CreatePlayer(PlayerAggregateState state, IReadOnlyCollection<AssetBalance>? balances = null)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -173,6 +173,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(node);
+        ThrowIfReentrant();
         var first = 0L;
         foreach (var shard in _shards)
         {
@@ -318,7 +319,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     public bool RemoveAction(Guid playerId, Guid actionInstanceId)
         => GetShard(playerId).RemoveAction(playerId, actionInstanceId);
 
-    /// <summary>命令级玩家变更通道：在所属分片 Fiber 内执行聚合命令并写回组件分段，返回本次新增的脏标记差集。</summary>
+    /// <summary>命令级玩家变更通道：持有分片时同步执行聚合命令并写回组件分段，返回本次新增的脏标记差集。</summary>
     public IReadOnlySet<PlayerSectionKind> MutatePlayer(Guid playerId, Action<PlayerAggregate> mutate,
         bool destroyEncounters = false)
         => GetShard(playerId).MutatePlayer(playerId, mutate, destroyEncounters);
@@ -337,9 +338,16 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
 
     private async ValueTask RunAllShardsAsync(DateTimeOffset target, CancellationToken cancellationToken)
     {
+        if (_shards.Count > 1) ThrowIfReentrant();
         // 分片按固定顺序串行推进，保证多玩家批推进结果的确定性可复现。
         foreach (var shard in _shards)
             await shard.RunOnceAsync(target, cancellationToken).ConfigureAwait(false);
+    }
+
+    // 会遍历多个分片的写操作必须在首个分片产生副作用前发现重入，释放时也不能先标记为已销毁。
+    private void ThrowIfReentrant()
+    {
+        for (var i = 0; i < _shards.Count; i++) _shards[i].ThrowIfReentrant();
     }
 
     private EcsWorldShard GetShard(Guid playerId)
@@ -366,6 +374,8 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>释放全部分片并释放进程级 System 异常开关租约。</summary>
     public void Dispose()
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        ThrowIfReentrant();
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         foreach (var shard in _shards) shard.Dispose();
         _playerShards.Clear();

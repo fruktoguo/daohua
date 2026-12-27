@@ -17,6 +17,9 @@ public sealed class CombatSkillRoutingTests
     [InlineData("ability.gangqi-huti", typeof(CombatSkillSupportSystem), nameof(ICombatSkillSupport))]
     [InlineData("ability.tianlei-po", typeof(CombatSkillStrikeSystem), nameof(ICombatSkillStrike))]
     [InlineData("ability.tianlei-po", typeof(CombatSkillStartSystem), nameof(ICombatSkillStart))]
+    [InlineData("ability.qingping-melody", typeof(CombatMingmieReleaseSystem), nameof(ICombatSkillHeal))]
+    [InlineData("ability.gangqi-huti", typeof(CombatMingmieReleaseSystem), nameof(ICombatSkillSupport))]
+    [InlineData("ability.tianlei-po", typeof(CombatMingmieReleaseSystem), nameof(ICombatSkillStrike))]
     public async Task RealSkillRequiresMatchingConsumer(string abilityId, Type consumerType, string tag)
     {
         var embedded = DuelTagFixture.Catalog;
@@ -34,9 +37,20 @@ public sealed class CombatSkillRoutingTests
         var fiber = runtime.GetFiber(owner);
         var system = Assert.Single(fiber.World.GetAllSystem, system => system.GetType() == consumerType);
         await fiber.PostAsync(_ => system.Enabled = false);
+        if (consumerType == typeof(CombatMingmieReleaseSystem))
+        {
+            var unequipped = await runtime.ResolveSelectedDuelAsync(owner, [left], [right], 42);
+            Assert.Contains(unequipped.Events, item => item.AbilityId == abilityId);
+            var equipment = stats with { EquipmentPassives = EquipmentPassives.Mingmie };
+            if (abilityId == "ability.qingping-melody")
+                equipment = equipment with { Traits = [CombatTraitRules.XueqihuadunTraitId] };
+            left = DuelTagFixture.Make(1, equipment, [slot]);
+        }
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runtime.ResolveSelectedDuelAsync(owner, [left], [right], 42).AsTask());
-        Assert.Equal($"战斗技能 Tag {tag} 未被消费。", error.Message);
+        Assert.Equal(consumerType == typeof(CombatMingmieReleaseSystem)
+            ? $"战斗技能 Tag {tag} 缺少消费回执：{consumerType.Name}。"
+            : $"战斗技能 Tag {tag} 未被消费。", error.Message);
         Assert.Empty(fiber.World.GetAllComponents<DuelBattleComponent>());
         await fiber.PostAsync(_ => system.Enabled = true);
 

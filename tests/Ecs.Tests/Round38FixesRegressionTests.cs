@@ -59,7 +59,7 @@ public sealed class Round38FixesRegressionTests
             {
                 // 出手者 1：45 点经 PVP 减免后实扣 11.25，蓄意取整为 11，坚决与擎天受击各 +1。
                 wave.BeginActor();
-                CombatDamageSettlement.Apply(encounter, foe, hero, 45d, accumulateXuyi: true, countQingtian: true);
+                CombatDamageSettlement.Apply(encounter, foe, hero, 45d, accumulateLoss: true, countOpposingHit: true);
 
                 // 出手者 2：hero 同刻出击释放波初 250 层蓄意爆发（排入 Remove(buff.xuyi)），并模拟同刻吞噬/清除旧坚决与旧擎天护体。
                 wave.BeginActor();

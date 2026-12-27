@@ -6,17 +6,25 @@ using static DaoHua.Ecs.DeterministicCombatEngine;
 
 namespace DaoHua.Ecs.Systems;
 
-/// <summary>友方复活相位系统（order 110）：单个倒地盟友倒计时到期后恢复满气血并重排全场未定动作。</summary>
-[SystemOrder(110)]
-public sealed class CombatAllyRespawnSystem : YuoSystem<CombatEncounterComponent>, ICombatAllyRespawnPhase
+/// <summary>复活、出手、再决策与倒地都在当前单位的信箱上同步执行，结束后才确认。</summary>
+public abstract class CombatUnitPhaseSystem : YuoSystem<CombatantComponent, CombatTriggerInboxComponent>
 {
-    /// <summary>相位入口：从遭遇组件读取相位上下文，执行复活结算并回执完成。</summary>
-    public override void Run(CombatEncounterComponent encounter)
+    /// <inheritdoc />
+    public sealed override void Run(CombatantComponent unit, CombatTriggerInboxComponent inbox)
     {
-        var context = encounter.PhaseContext!;
-        Apply(context);
+        var context = inbox.Phase!;
+        Consume(context);
         context.PhaseConsumed = true;
     }
+
+    internal abstract void Consume(CombatPhaseContext context);
+}
+
+/// <summary>友方复活相位系统（order 110）：单个倒地盟友倒计时到期后恢复满气血并重排全场未定动作。</summary>
+[SystemOrder(110)]
+public sealed class CombatAllyRespawnSystem : CombatUnitPhaseSystem, ICombatAllyRespawnPhase
+{
+    internal override void Consume(CombatPhaseContext context) => Apply(context);
 
     /// <summary>执行友方复活结算：满血起身、清空复活计时、刷新存活人数特质并补齐未定动作的首次决策。</summary>
     internal static void Apply(CombatPhaseContext context)
@@ -42,13 +50,7 @@ public sealed class CombatAllyRespawnSystem : YuoSystem<CombatEncounterComponent
 [SystemOrder(120)]
 public sealed class CombatAllyActSystem : CombatActSystem, ICombatAllyActPhase
 {
-    /// <summary>相位入口：从遭遇组件读取相位上下文，结算当前盟友动作并回执完成。</summary>
-    public override void Run(CombatEncounterComponent encounter)
-    {
-        var context = encounter.PhaseContext!;
-        Apply(context);
-        context.PhaseConsumed = true;
-    }
+    internal override void Consume(CombatPhaseContext context) => Apply(context);
 
     /// <summary>
     /// 友方出手结算：随机侧位按共享剧本成员下标固定分配（成员 0 使用 0，其余成员使用高位偏移），
@@ -72,13 +74,7 @@ public sealed class CombatAllyActSystem : CombatActSystem, ICombatAllyActPhase
 [SystemOrder(130)]
 public sealed class CombatEnemyActSystem : CombatActSystem, ICombatEnemyActPhase
 {
-    /// <summary>相位入口：从遭遇组件读取相位上下文，结算当前敌人动作并回执完成。</summary>
-    public override void Run(CombatEncounterComponent encounter)
-    {
-        var context = encounter.PhaseContext!;
-        Apply(context);
-        context.PhaseConsumed = true;
-    }
+    internal override void Consume(CombatPhaseContext context) => Apply(context);
 
     /// <summary>执行敌方单体出手结算，目标按有效威胁轮盘（通道 18）确定性抽取。</summary>
     internal static void Apply(CombatPhaseContext context)
@@ -97,15 +93,9 @@ public sealed class CombatEnemyActSystem : CombatActSystem, ICombatEnemyActPhase
 /// 若构成我方全灭则同步作废全场吟唱，并按本机/队友分流记录阵亡时刻。
 /// </summary>
 [SystemOrder(140)]
-public sealed class CombatAllyDownedSystem : YuoSystem<CombatEncounterComponent>, ICombatAllyDownedPhase
+public sealed class CombatAllyDownedSystem : CombatUnitPhaseSystem, ICombatAllyDownedPhase
 {
-    /// <summary>相位入口：从遭遇组件读取相位上下文，登记盟友倒地状态并回执完成。</summary>
-    public override void Run(CombatEncounterComponent encounter)
-    {
-        var context = encounter.PhaseContext!;
-        Apply(context);
-        context.PhaseConsumed = true;
-    }
+    internal override void Consume(CombatPhaseContext context) => Apply(context);
 
     /// <summary>执行友方倒地记账：写入复活读条与硬等待上限，并作废单人或全场未完成吟唱。</summary>
     internal static void Apply(CombatPhaseContext context)

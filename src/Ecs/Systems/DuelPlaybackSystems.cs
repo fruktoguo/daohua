@@ -18,26 +18,25 @@ internal readonly record struct DuelPlaybackEnd(IPlayerActionState Action, Comba
 
 /// <summary>在所属玩家实体消费一次真实扣件及相关状态，不投影日志。</summary>
 [SystemOrder(100)]
-public sealed class DuelPlaybackItemConsumptionSystem : YuoSystem<EcsActionExecutionComponent>, IConsumeDuelPlaybackItem
+public sealed class DuelPlaybackItemConsumptionSystem : YuoSystem<ActionSettlementInboxComponent>, IConsumeDuelPlaybackItem
 {
     /// <summary>执行本次斗法回放物品帧的真实库存扣减与冷却写入，并返回是否使用成功。</summary>
-    public override void Run(EcsActionExecutionComponent execution)
+    public override void Run(ActionSettlementInboxComponent inbox)
     {
-        var applied = CombatActionRules.TryApplyDuelPlaybackItem(execution.Player, execution.Catalog,
-            execution.WorkingWallet, execution.DuelPlaybackItemWork.Input, ref execution.Core.Deltas);
-        execution.DuelPlaybackItemWork.Complete(applied);
+        var ((player, catalog, wallet), use, batch) = inbox.PlaybackItem.Input;
+        inbox.PlaybackItem.Complete(CombatActionRules.TryApplyDuelPlaybackItem(player, catalog, wallet, use, ref batch.Deltas));
     }
 }
 
 /// <summary>在所属玩家实体消费终局，沿用工作钱包、阶段切换与统计顺序。</summary>
 [SystemOrder(100)]
-public sealed class DuelPlaybackEndSystem : YuoSystem<EcsActionExecutionComponent>, IFinishDuelPlayback
+public sealed class DuelPlaybackEndSystem : YuoSystem<ActionSettlementInboxComponent>, IFinishDuelPlayback
 {
     /// <summary>结算斗法回放终局胜负、战利品暂存与阶段退出，并标记工作槽已完成。</summary>
-    public override void Run(EcsActionExecutionComponent execution)
+    public override void Run(ActionSettlementInboxComponent inbox)
     {
-        CombatActionRules.ApplyDuelPlaybackEnd(execution.Player, execution.Catalog,
-            execution.DuelPlaybackEndWork.Input, ref execution.Core.Deltas);
-        execution.DuelPlaybackEndWork.Complete(true);
+        var (resources, finish, batch) = inbox.PlaybackEnd.Input;
+        CombatActionRules.ApplyDuelPlaybackEnd(resources.Player, resources.Catalog, finish, ref batch.Deltas);
+        inbox.PlaybackEnd.Complete(true);
     }
 }

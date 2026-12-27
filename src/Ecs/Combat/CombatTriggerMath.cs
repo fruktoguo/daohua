@@ -182,7 +182,7 @@ public static class CombatTriggerMath
             var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
             var arena = ArenaBattle.Detail(encounter, "passive");
             var settled = CombatDamageSettlement.Apply(encounter, ally, target, damage, arena: arena);
-            CombatTraitReactions.ApplyRanhun(ally, target, strikeElement, settled.Actual, at, encounter);
+            CombatExtraElementalDamage.Publish(ally, target, strikeElement, settled.Actual, at, encounter);
             if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
             else ally.Threat += settled.Damage;
             encounter.StatsBook?.RecordHit(ally, target, incomingKind,
@@ -244,7 +244,7 @@ public static class CombatTriggerMath
             var arena = ArenaBattle.Detail(encounter, "passive");
             var settled = CombatDamageSettlement.Apply(encounter, ally, target, damage, arena: arena);
             var actualDamage = settled.Actual;
-            CombatTraitReactions.ApplyRanhun(ally, target, strikeElement, actualDamage, at, encounter);
+            CombatExtraElementalDamage.Publish(ally, target, strikeElement, actualDamage, at, encounter);
 
             var rawHeal = actualDamage * PercentValue.Multiplier(ally.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
                 * DeterministicCombatEngine.HealingReceivedMultiplier(ally);
@@ -345,7 +345,7 @@ public static class CombatTriggerMath
                         var arena = ArenaBattle.Detail(encounter, "passive");
                         var settled = CombatDamageSettlement.Apply(encounter, defender, attacker, damage, arena: arena);
                         var dealtDamage = settled.Damage;
-                        CombatTraitReactions.ApplyRanhun(defender, attacker, strikeElement, settled.Actual, context.AtSeconds, encounter);
+                        CombatExtraElementalDamage.Publish(defender, attacker, strikeElement, settled.Actual, context.AtSeconds, encounter);
                         if (wave is not null) wave.AddThreatDelta(defender, dealtDamage);
                         else defender.Threat += dealtDamage;
                         encounter.StatsBook?.RecordHit(defender, attacker, CombatDamageKind.Physical, dealtDamage, Math.Max(0, rawDamage - dealtDamage), "item.zhenyue-formation-disk");

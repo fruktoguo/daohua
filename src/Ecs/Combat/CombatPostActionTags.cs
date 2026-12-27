@@ -28,8 +28,7 @@ internal struct CombatActionCompletion(CombatEncounterState encounter, IReadOnly
     internal List<CombatEvent>? Events = events;
 
     /// <summary>消费回执标记。</summary>
-    internal bool StrikeConsumed;
-    internal bool SpellConsumed;
+    internal TagProgress Progress;
 }
 
 /// <summary>成功闪避的同步工作负载。</summary>
@@ -61,7 +60,7 @@ internal sealed class CombatPostActionInboxComponent : YuoComponent
 /// <summary>消费 <see cref="ICombatActionCompleted"/>，在出手单位实体上触发「参天决意」群体震击。</summary>
 [SystemOrder(100)]
 internal sealed class CombatCantianJueyiCompletedSystem
-    : YuoSystem<CombatantComponent, CombatPostActionInboxComponent>, ICombatActionCompleted
+    : YuoSystem<CombatantComponent, CombatPostActionInboxComponent>, ICombatActionCompleted, IRequiredTagStep
 {
     /// <summary>结算参天决意震击、写回更新后的事件列表并回执完成。</summary>
     public override void Run(CombatantComponent unit, CombatPostActionInboxComponent inbox)
@@ -69,7 +68,7 @@ internal sealed class CombatCantianJueyiCompletedSystem
         var work = inbox.Completion!.Value;
         if (unit.State.IsAlive)
             CombatEquipmentReactions.TriggerCantianJueyi(work.Encounter, unit.State, work.Opponents, ref work.Events);
-        work.StrikeConsumed = true;
+        work.Progress.Complete(this);
         inbox.Completion = work;
     }
 }
@@ -77,7 +76,7 @@ internal sealed class CombatCantianJueyiCompletedSystem
 /// <summary>出手后的震击结束，再为完成术法的玄枢持有者叠层。</summary>
 [SystemOrder(200)]
 internal sealed class CombatXuanshuCompletedSystem
-    : YuoSystem<CombatantComponent, CombatPostActionInboxComponent>, ICombatActionCompleted
+    : YuoSystem<CombatantComponent, CombatPostActionInboxComponent>, ICombatActionCompleted, IRequiredTagStep
 {
     public override void Run(CombatantComponent unit, CombatPostActionInboxComponent inbox)
     {
@@ -92,7 +91,7 @@ internal sealed class CombatXuanshuCompletedSystem
                     Effects: [new(BuffEffectChannel.SkillBonusPoints, CombatEquipmentRules.XuanshuPerStackSkillBonusPoints)]),
                 CombatEquipmentRules.XuanshuMaxStacks, CombatEquipmentRules.CangwuTianshuStaffId);
         }
-        work.SpellConsumed = true;
+        work.Progress.Complete(this);
         inbox.Completion = work;
     }
 }
@@ -194,12 +193,15 @@ internal static class CombatPostActionTags
     {
         var inbox = entity.GetOrAddComponent<CombatPostActionInboxComponent>();
         var previous = inbox.Completion;
-        inbox.Completion = new CombatActionCompletion(encounter, opponents, events, spellCompleted);
+        inbox.Completion = new CombatActionCompletion(encounter, opponents, events, spellCompleted)
+        {
+            Progress = RequiredTagSteps<ICombatActionCompleted>.Begin(entity)
+        };
         try
         {
             YuoWorld.RunSystem<ICombatActionCompleted>(entity);
             var result = inbox.Completion.Value;
-            if (!result.StrikeConsumed || !result.SpellConsumed) throw new InvalidOperationException("出手完成 Tag 未被消费。");
+            if (result.Progress.Missing is not null) throw new InvalidOperationException("出手完成 Tag 未被消费。");
             events = result.Events;
         }
         finally

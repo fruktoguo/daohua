@@ -65,7 +65,7 @@
 | --- | --- | --- |
 | 操作系统 | Ubuntu Server 24.04 LTS，linux/amd64 | 长期安全更新、容器生态成熟；目标镜像不携带运行数据。 |
 | Web/宿主 | .NET 10 / ASP.NET Core 10 / C# | 使用现代 WebApplication、内置健康检查、限流、ProblemDetails 和 Hosted Service；业务逻辑不放在 Endpoint 中。 |
-| 运行时所有权 | `YuoCore` 单内核 ECS + System Tag（`EcsGameRuntime`/`EcsWorldShard`，122 个独立 System、13 个 `IUpdate` 主骨架 + 84 种 `ISystemTag`）+ `EcsPlayerRuntimeAdapter` 玩家级 `SemaphoreSlim` 单写者 + 命令边界 `PlayerAggregate` 视图 | 所有角色行动、组队、战斗与冷补算均在 ECS `YuoWorld` 内执行；同一玩家的命令与模拟推进在其哈希路由的分片 Fiber 内串行，跨边界不直接持有聚合或 `YuoEntity` 引用。 |
+| 运行时所有权 | `YuoCore` 单内核 ECS + System Tag（`EcsGameRuntime`/`EcsWorldShard`，142 个独立 System、13 个 `IUpdate` 主骨架 + 93 种 `ISystemTag`）+ `EcsPlayerRuntimeAdapter` 玩家级 `SemaphoreSlim` 单写者 + 命令边界 `PlayerAggregate` 视图 | 所有角色行动、组队、战斗与冷补算均在 ECS `YuoWorld` 内执行；同一玩家的命令与模拟推进在其哈希路由的分片 Fiber 内串行，跨边界不直接持有聚合或 `YuoEntity` 引用。 |
 | 在线并发模型 | 每个玩家一个单写者执行上下文，跨边界不直接持有聚合引用 | Tick 路径零数据库往返；同一玩家和同一市场分片只有一个逻辑写者。 |
 | 主数据库 | PostgreSQL 18.x（固定受支持的最新补丁版） | 事务、唯一约束、外键、行锁、分区、WAL、PITR 和成熟备份工具同时满足权威数据与小规模运维需求。 |
 | 数据访问 | Npgsql 10.x；热路径使用显式 SQL、批处理和 prepared statement | SQL、锁顺序、SKIP LOCKED、版本 CAS 和查询计划可审计；不让 ORM 在战斗/资产热路径隐式生成写放大。 |

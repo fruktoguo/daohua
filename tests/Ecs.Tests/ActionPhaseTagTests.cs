@@ -446,7 +446,7 @@ public sealed class ActionPhaseTagTests
         public List<ArrivalEntry> ArrivalsAfter { get; } = [];
         public bool VerifyNestedWork;
         public bool NestedWorkVerified;
-        internal ActionPhaseInbox<IProbeNestedPhase, NestedInput, bool> NestedWork;
+        internal TagCommand<IProbeNestedPhase, NestedInput, bool> NestedWork;
     }
 
     // 仅显式装配探针的测试实体参加；真正消费和确认仍由生产系统承担。

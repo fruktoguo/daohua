@@ -57,10 +57,11 @@ internal enum CombatBuffWriteKind : byte
 internal readonly record struct CombatBuffWrite(CombatBuffWriteKind Kind, CombatantState Target,
     string? BuffId = null, CombatBuffState? Buff = null, CombatantState? Source = null,
     double Number = 0, double At = 0, bool KeepMax = false, PlayerCombatBuffState? Carry = null,
-    object? RecorderActionHandle = null, string? RecordedBuffId = null, string? RecordSourceId = null, bool RecordOnCommit = false);
+    object? RecorderActionHandle = null, string? RecordedBuffId = null, string? RecordSourceId = null, bool RecordOnCommit = false,
+    ICombatActionRecorder? Recorder = null);
 
 /// <summary>
-/// 遭遇宿主或入场实体的 Buff 写入同步信箱组件：承载单次 Buff Tag 派发的指令、写入结果层数与消费回执。
+/// 已挂接的目标单位或尚在装配的入场实体的 Buff 写入同步信箱组件：承载单次 Buff Tag 派发的指令、写入结果层数与消费回执。
 /// </summary>
 internal sealed class CombatBuffInboxComponent : YuoComponent
 {
@@ -152,7 +153,8 @@ internal static class CombatBuffTags
     internal static void StackPermanent(CombatEncounterState encounter, CombatantState caster,
         CombatBuffState grant, double cap, string recordSourceId)
         => ApplyOrQueue(encounter, new(CombatBuffWriteKind.Stack, caster, Buff: grant, Source: caster,
-            Number: cap, RecordSourceId: recordSourceId, RecordOnCommit: true));
+            Number: cap, At: encounter.ElapsedSeconds, RecordSourceId: recordSourceId, RecordOnCommit: true,
+            Recorder: encounter.ActionRecorder));
 
     private static void ApplyOrQueue(CombatEncounterState encounter, in CombatBuffWrite write, YuoEntity? entryOwner = null)
     {
@@ -169,15 +171,18 @@ internal static class CombatBuffTags
     /// <summary>将一条 Buff 写入指令路由到对应 ECS System Tag 同步消费；未挂接外部宿主时自动使用隔离 ECS 宿主执行。</summary>
     internal static double Commit(CombatEncounterState? encounter, in CombatBuffWrite write, YuoEntity? entryOwner = null)
     {
-        var owner = encounter?.TriggerSink is EcsCombatTriggerSink sink ? sink.RequireHost(encounter).Entity : entryOwner;
-        if (owner is not null)
-            return DispatchByKind(owner, in write);
+        if (encounter?.TriggerSink is EcsCombatTriggerSink sink)
+            return DispatchByKind(sink.RequireReactionEntity(encounter, write.Target), in write);
         if (write.Target.EntityId != -1 || encounter?.HasAnyAttachedEntity == true)
             throw new InvalidOperationException("已挂接战斗缺少 Buff 写入宿主。");
-        var localWrite = write;
+        return entryOwner is not null ? DispatchByKind(entryOwner, in write) : CommitIsolated(encounter, write);
+    }
+
+    private static double CommitIsolated(CombatEncounterState? encounter, CombatBuffWrite write)
+    {
         if (encounter is not null)
-            return CombatEventAdvanceSystem.RunInIsolatedHost(encounter, host => DispatchByKind(host.Entity, in localWrite));
-        return CombatEventAdvanceSystem.RunOnIsolatedEntity(entity => DispatchByKind(entity, in localWrite));
+            return CombatEventAdvanceSystem.RunInIsolatedHost(encounter, _ => Commit(encounter, in write));
+        return CombatEventAdvanceSystem.RunOnIsolatedEntity(entity => DispatchByKind(entity, in write));
     }
 
     private static double DispatchByKind(YuoEntity owner, in CombatBuffWrite write) => write.Kind switch
@@ -197,8 +202,7 @@ internal static class CombatBuffTags
     {
         var inbox = owner.GetOrAddComponent<CombatBuffInboxComponent>();
         var previous = (inbox.Write, inbox.AppliedStacks, inbox.Consumed);
-        inbox.Write = write;
-        inbox.Consumed = false;
+        (inbox.Write, inbox.AppliedStacks, inbox.Consumed) = (write, 0, false);
         try
         {
             YuoWorld.RunSystem<TTag>(owner);
@@ -286,9 +290,8 @@ internal static class CombatBuffTags
         });
         if (grant.BuffId == CombatTraitRules.RanhunBuffId) FabaoCombat.ConvertBurn(target);
         if (!permanent) return next;
-        var encounter = inbox.Entity.GetComponent<CombatEncounterComponent>()!.State;
-        encounter.ActionRecorder?.RecordBuff(write.Source!, target, grant.BuffId, next,
-            DuelRecordActionKind.Trait, encounter.ElapsedSeconds, write.RecordSourceId);
+        write.Recorder?.RecordBuff(write.Source!, target, grant.BuffId, next,
+            DuelRecordActionKind.Trait, write.At, write.RecordSourceId);
         return 0;
     }
 

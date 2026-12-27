@@ -52,24 +52,26 @@ internal static partial class FabaoCombat
         return false;
     }
 
-    internal static void OnDamage(CombatEncounterState encounter, CombatantState attacker, CombatantState target,
-        double actual, bool elemental, SimultaneousCombatWave? wave = null, object? action = null)
+    internal static void ApplyWaterDamage(CombatantState attacker, CombatantState target, double at)
     {
-        if (actual <= 0) return;
-        if (elemental && target.IsAlive && attacker.BuffTotal(BuffEffectChannel.WaterDamageBonusPoints) > 0
+        if (target.IsAlive && attacker.BuffTotal(BuffEffectChannel.WaterDamageBonusPoints) > 0
             && target.BuffStacks("buff.bingdong") == 0)
         {
             var stacks = target.BuffStacks("buff.jiansu");
             if (stacks >= 50)
             {
                 target.RemoveBuffsWhere(static b => b.BuffId == "buff.jiansu");
-                Pause(target, "buff.bingdong", "冰冻", encounter.ElapsedSeconds + 2);
+                Pause(target, "buff.bingdong", "冰冻", at + 2);
             }
             else
-                target.SetBuff(new("buff.jiansu", encounter.ElapsedSeconds + 5,
+                target.SetBuff(new("buff.jiansu", at + 5,
                     Math.Min(50, stacks + Math.Ceiling(Power(attacker.FabaoPaidMana))), "减速", true,
                     Effects: [new(BuffEffectChannel.ActionSpeedPoints, -1)]));
         }
+    }
+
+    internal static void HealBanners(CombatEncounterState encounter, double actual, SimultaneousCombatWave? wave, object? action)
+    {
         HealHolders(encounter.SideA);
         HealHolders(encounter.SideB);
 

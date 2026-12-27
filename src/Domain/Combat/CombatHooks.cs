@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Domain.Combat;
 
 /// <summary>
@@ -131,24 +129,31 @@ public sealed record PendingCombatTrigger(
     List<CombatEvent> Events,
     int MainEventIndex);
 
-/// <summary>一次敌对攻击行为对正在吟唱的存活目标触发的增益；不以命中或实伤为条件。</summary>
+/// <summary>一次敌对攻击作用于存活的吟唱目标。保留受袭时的技能槽，命中结果与增益数量不影响通知次数。</summary>
 public readonly record struct CombatChannelingAttacked(
-    CombatEncounterState Encounter, CombatantState Attacker, CombatantState Target,
-    JsonElement BuffSpec, double AtSeconds, double LevelGrowth, string AbilityId);
+    CombatEncounterState? Encounter, CombatantState Attacker, CombatantState Target, SkillSlot Slot, double AtSeconds);
 
-/// <summary>存活受击者的结算事实：实伤按逐击折算取整，来自他者的有效受击次数含护盾。波末两类事实分序提交。</summary>
-public readonly record struct CombatDamageSettled(double LossStacks, double ExternalHits);
+/// <summary>
+/// 存活单位已提交的承伤。外来受击排除自伤和追击，对侧受击按敌我侧和攻击段是否独立计次判定。
+/// 即时结算一次发布。同刻按对侧受击、实扣、外来受击分批发布。可积累实扣按击保留，首击内联。
+/// </summary>
+public readonly record struct CombatDamageSettled(double HealthLost, double ShieldAbsorbed, double ExternalHits,
+    double FirstAccumulatingLoss, IReadOnlyList<double>? FurtherAccumulatingLosses = null, double OpposingHits = 0)
+{
+    /// <summary>同刻先清旧层再授新层。仅保留本批实际清除或扣层的状态在首次变更前的层数。</summary>
+    public IReadOnlyDictionary<string, double>? StacksBeforeClear { get; init; }
+}
 
 /// <summary>固定战斗事件的同步消费口；事件各有自己的强类型负载。</summary>
 public interface ICombatTriggerSink
 {
-    /// <summary>按入队顺序清空并结算 <see cref="CombatEncounterState.PendingTriggers"/>。</summary>
+    /// <summary>按入队顺序清空并结算 <see cref="CombatEncounterState.PendingTriggers"/>，禁止在处理同一队列时重入。</summary>
     void Drain(CombatEncounterState encounter);
 
-    /// <summary>一次已提交的存活人数变化；只在存在定格监听时生产。</summary>
+    /// <summary>一次已提交的存活人数变化，或入场时需要进行的监听状态对账。</summary>
     void AliveCountsChanged(CombatEncounterState encounter);
 
-    /// <summary>完成一次对合格目标的攻击行为；消费原吟唱增益。</summary>
+    /// <summary>敌对攻击行为完成后，按目标发布一次吟唱受袭。</summary>
     void ChannelingAttacked(in CombatChannelingAttacked reaction);
 
     /// <summary>同步消费已落账的伤害，与命中反应相互独立。</summary>

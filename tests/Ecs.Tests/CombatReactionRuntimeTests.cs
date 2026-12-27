@@ -198,7 +198,7 @@ public sealed class CombatReactionRuntimeTests
             combatant.State = unit;
             CombatTriggerSurface.Attach(entity, unit);
             var thorns = Assert.Single(world.GetAllSystem.OfType<ThornsSystem>());
-            Assert.IsAssignableFrom<YuoHybridSystem<CombatantComponent, ThornsComponent>>(thorns);
+            Assert.IsAssignableFrom<YuoHybridSystem2C1S<CombatantComponent, CombatTriggerInboxComponent, ThornsComponent>>(thorns);
             var leech = Assert.Single(world.GetAllSystem.OfType<OnHitLeechSystem>());
             var inbox = entity.GetComponent<CombatTriggerInboxComponent>()!;
             CheckMarkers(leechEnabled: false);
@@ -223,10 +223,10 @@ public sealed class CombatReactionRuntimeTests
                 // 负岳一类 Buff 可在战中突然给反伤，不能随静态面板标签移除监听；汲取仍按静态面板挂摘。
                 Assert.True(entity.HasStructComponent<ThornsComponent>());
                 Assert.Contains(entity, thorns.Entities);
-                Assert.True((inbox.HitCapabilities & CombatHitConsumers.ThornsSystem) != 0);
+                Assert.True((inbox.Expected(unit, CombatReactionSide.Target) & thorns.Bit) != 0);
                 Assert.Equal(leechEnabled, entity.HasStructComponent<OnHitLeechComponent>());
                 Assert.Equal(leechEnabled, leech.Entities.Contains(entity));
-                Assert.Equal(leechEnabled, (inbox.HitCapabilities & CombatHitConsumers.OnHitLeechSystem) != 0);
+                Assert.Equal(leechEnabled, (inbox.Expected(unit, CombatReactionSide.Attacker) & leech.Bit) != 0);
                 Assert.Same(unit, entity.GetComponent<CombatantComponent>()!.State);
             }
         });
@@ -258,7 +258,9 @@ public sealed class CombatReactionRuntimeTests
                 [new CombatEvent(1, state.Player.Id, state.Enemies[0].Id, 0, false, CombatDamageKind.Physical, 100)], 0);
             var outer = trigger with { MainEventIndex = 1 };
             inbox.Trigger = outer;
-            inbox.HitCompleted = CombatHitConsumers.ThornsSystem;
+            var outerPending = Assert.Single(world.GetAllSystem.OfType<ThornsSystem>()).Bit;
+            Assert.NotEqual(0UL, outerPending);
+            inbox.Pending = outerPending;
             state.PendingTriggers.Add(trigger);
             var failing = Assert.Single(world.GetAllSystem.OfType<ReactionHitThrowingProbe>());
             var interruption = new InvalidOperationException("测试命中回调失败");
@@ -268,7 +270,7 @@ public sealed class CombatReactionRuntimeTests
                 if (failing.RunType == typeof(IOnHitTrigger))
                 {
                     Assert.Same(trigger, currentInbox.Trigger);
-                    Assert.Equal(CombatHitConsumers.None, currentInbox.HitCompleted);
+                    Assert.Equal(0UL, currentInbox.Pending);
                     throw interruption;
                 }
                 Assert.Equal(typeof(IReactionHitOuterProbe), failing.RunType);
@@ -277,7 +279,7 @@ public sealed class CombatReactionRuntimeTests
                 // 在外层同步 Tag 和遭遇 Dispose 之前检验，不能让下次派发或释放掩盖污染。
                 Assert.Equal(typeof(IReactionHitOuterProbe), failing.RunType);
                 Assert.Same(outer, currentInbox.Trigger);
-                Assert.Equal(CombatHitConsumers.ThornsSystem, currentInbox.HitCompleted);
+                Assert.Equal(outerPending, currentInbox.Pending);
                 restored = true;
             };
             YuoWorld.RunSystem<IReactionHitOuterProbe>(entity);

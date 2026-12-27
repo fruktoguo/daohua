@@ -14,12 +14,6 @@ internal static class CombatQingtianRules
         new(BuffEffectChannel.MagicResistancePostRatio, 0.01)
     });
 
-    /// <summary>一次实际气血/护盾损失必须来自敌侧；同刻调用方在实际提交后批量加层。</summary>
-    internal static bool CountsHit(CombatantState source, CombatantState target, double loss)
-        => loss > 0 && target.IsAlive && source.Side != target.Side
-            && CombatTraitRules.ContainsTrait(target.Stats.Traits, CombatTraitRules.QingtianZhinuTraitId)
-            && target.BuffStacks(CombatTraitRules.QingtianBuffId) < GuardCap;
-
     /// <summary>到达 50 层时给 1 层初怒，不消费擎天双抗。</summary>
     internal static void AddGuard(CombatEncounterState? encounter, CombatantState unit, double hits)
     {
@@ -76,7 +70,7 @@ internal static class CombatQingtianRules
         if (power.Mitigated <= 0 || !CombatDamageSettlement.IsTargetAlive(encounter, target)) return false;
         var arena = ArenaBattle.Detail(encounter, "passive");
         var dealt = CombatDamageSettlement.Apply(encounter, attacker, target, power.Mitigated,
-            accumulateXuyi: false, rageFollowup: true, countQingtian: !mainDealtDamage, arena: arena).Damage;
+            accumulateLoss: false, rageFollowup: true, countOpposingHit: !mainDealtDamage, arena: arena).Damage;
         if (dealt <= 0) return false;
 
         const string id = CombatTraitRules.QingtianZhinuTraitId;

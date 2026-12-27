@@ -80,9 +80,9 @@ public sealed class Round40EcsFixesTests
             enemyEntity.Dispose();
             using var buffDoc = JsonDocument.Parse("""{"buffId":"buff.test-channel","name":"护体","durationSeconds":5}""");
             var channelingReaction = new CombatChannelingAttacked(
-                encounter, playerUnit, enemyUnit, buffDoc.RootElement, 1.0, 0.0, "ability.test");
+                encounter, playerUnit, enemyUnit, new SkillSlot(buffDoc.RootElement), 1.0);
             Assert.Throws<InvalidOperationException>(() => sink.ChannelingAttacked(in channelingReaction));
-            Assert.Throws<InvalidOperationException>(() => sink.DamageSettled(encounter, enemyUnit, new(0, 1)));
+            Assert.Throws<InvalidOperationException>(() => sink.DamageSettled(encounter, enemyUnit, new(0, 1, 1, 0)));
 
             // Drain 派发途中遇到已销毁单位实体抛出 DomainException，finally 必须清空整个 PendingTriggers 队列
             var hitEvents = new List<CombatEvent>

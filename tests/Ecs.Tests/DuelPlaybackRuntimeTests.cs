@@ -133,7 +133,7 @@ public sealed class DuelPlaybackRuntimeTests
         {
             if (Trace is null) return;
             var finish = RunType == typeof(IFinishDuelPlayback);
-            var item = finish ? Spoils : execution.DuelPlaybackItemWork.Input.Item.Id;
+            var item = finish ? Spoils : execution.Entity.GetComponent<ActionSettlementInboxComponent>()!.PlaybackItem.Input.Work.Item.Id;
             Trace.Add((YuoFiber.Current, finish ? "结束" : item.Value,
                 execution.Core.ItemDeltas.GetValueOrDefault(new AssetKey(item)),
                 execution.Core.Events.Count(e => e.Code == "auto-use.activated"), execution.Player.Duel.ActiveDuelId));

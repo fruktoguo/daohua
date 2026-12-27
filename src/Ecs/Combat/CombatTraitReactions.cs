@@ -10,13 +10,11 @@ namespace DaoHua.Ecs;
 /// </summary>
 internal static class CombatTraitReactions
 {
-    /// <summary>直接命中落账后的特质反应：先按火属性实伤施加燃魂，再判定蓄意阈值释放；衍生伤害不重新派发命中。</summary>
-    internal static void OnHit(CombatHitContext context)
+    /// <summary>仅直接命中能释放蓄意，同一波同一单位至多释放一次。</summary>
+    internal static void TryReleaseXuyi(CombatHitContext context)
     {
         if (!context.Hit || !context.Attacker.IsAlive) return;
-        ApplyRanhun(context.Attacker, context.Target, context.AttackStats.Element, context.ActualDamage, context.AtSeconds, context.Encounter);
         var attacker = context.Attacker;
-        if (!CombatTraitRules.ContainsTrait(attacker.Stats.Traits, CombatTraitRules.XuyiTraitId)) return;
         var buff = attacker.Buffs.FirstOrDefault(current => current.BuffId == CombatTraitRules.XuyiBuffId);
         // 蓄意严格要求层数超过最大生命值（> MaxHitpoints）才触发爆发。
         if (buff is null || buff.Stacks <= attacker.Stats.MaxHitpoints) return;
@@ -48,7 +46,7 @@ internal static class CombatTraitReactions
                 CombatDamageSettlement.StrikeStats(attacker, stacks, CombatDamageKind.Physical, strikeElement),
                 target, encounter: context.Encounter, attacker: attacker);
             var arena = ArenaBattle.Detail(context.Encounter, "passive");
-            var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false, arena: arena, elemental: !primary);
+            var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateLoss: false, arena: arena, elemental: !primary);
             if (attacker.Side != target.Side)
             {
                 if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
@@ -108,16 +106,6 @@ internal static class CombatTraitReactions
         AddRanhunStacks(attacker, target, stacks, at, encounter);
     }
 
-    /// <summary>开战第 0 秒特质与装备反应统一执行（血气化盾、青冥剑意等依赖真实入场状态的机制）；从快照恢复的战斗不重复触发。</summary>
-    internal static void ApplyBattleStartReactions(CombatEncounterState encounter)
-    {
-        if (encounter.BattleStartReactionsApplied || encounter.ElapsedSeconds > 1e-12) return;
-        encounter.BattleStartReactionsApplied = true;
-        JindanReactions.Qieying(encounter);
-        for (var i = 0; i < encounter.PlayerAllies.Count; i++) CombatMomentTags.Opening(encounter, encounter.PlayerAllies[i]);
-        for (var i = 0; i < encounter.Enemies.Count; i++) CombatMomentTags.Opening(encounter, encounter.Enemies[i]);
-    }
-
     /// <summary>血气化盾：将超出 20% 最大生命值的气血作为绕过护盾的受击伤害扣除（联动蓄意与受击涨威胁），按转换率化为战内永久护盾。</summary>
     internal static double ApplyXueqihuadun(CombatEncounterState? encounter, CombatantState unit, double at)
     {
@@ -126,7 +114,7 @@ internal static class CombatTraitReactions
         var threshold = unit.Stats.MaxHitpoints * 0.20;
         if (unit.Hitpoints <= threshold + 1e-9) return 0;
         var excess = unit.Hitpoints - threshold;
-        var settled = CombatDamageSettlement.Apply(encounter, unit, unit, excess, accumulateXuyi: true,
+        var settled = CombatDamageSettlement.Apply(encounter, unit, unit, excess, accumulateLoss: true,
             bypassShield: true, isDirectHit: false, isHealthCost: true);
         if (settled.Actual <= 0 || !unit.IsAlive) return 0;
         var threatOnTaken = unit.Stats.Effects.ThreatOnTakenPoints;
@@ -205,7 +193,7 @@ internal static class CombatTraitReactions
                     });
                 }
                 // 血气化盾波末治疗为直接治疗，按额定盾值（含满血溢出，不吃治疗增幅）叠加生机绽放层数并跨波保留。
-                AddShengjiZhanfangStacks(enc, unit, rawHeal);
+                CombatDirectHealing.Record(enc, unit, rawHeal);
             }
         }
     }
@@ -296,27 +284,6 @@ internal static class CombatTraitReactions
         });
     }
 
-    /// <summary>
-    /// 生机绽放直接治疗叠层入口：按额定直接治疗量（含满血溢出）乘以特质等级成长向下取整累积整数层数；
-    /// 对称同刻波次内暂存至波末落账，确保阵亡者不残留层数且与同波释放严格解耦。
-    /// </summary>
-    internal static void AddShengjiZhanfangStacks(CombatEncounterState? encounter, CombatantState caster, double nominalHealAmount)
-    {
-        if (!double.IsFinite(nominalHealAmount) || nominalHealAmount <= 1e-9
-            || !CombatDamageSettlement.IsTargetAlive(encounter, caster)
-            || !CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
-            return;
-        var gain = CombatBuffState.NormalizeStacks(
-            nominalHealAmount * CombatTraitRules.LevelScale(caster, CombatTraitRules.ShengjiZhanfangTraitId));
-        if (gain <= 0) return;
-        if (encounter?.ActiveWave is SimultaneousCombatWave wave)
-        {
-            wave.AddShengjiZhanfangGain(caster, gain);
-            return;
-        }
-        ApplyShengjiZhanfangStacks(encounter, caster, gain);
-    }
-
     /// <summary>向存活单位提交「生机绽放」跨波层数并同步写入战报记录。</summary>
     internal static void ApplyShengjiZhanfangStacks(CombatEncounterState? encounter, CombatantState caster, double gain)
     {
@@ -381,7 +348,7 @@ internal static class CombatTraitReactions
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                 var arena = ArenaBattle.Detail(encounter, "passive");
                 var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage, arena: arena);
-                ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
+                CombatExtraElementalDamage.Publish(caster, foe, strikeElement, settled.Actual, at, encounter);
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
                 encounter.StatsBook?.RecordHit(caster, foe, incomingKind,

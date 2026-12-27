@@ -259,7 +259,7 @@ public sealed class Round42EcsFixesTests
         encounter.ActiveWave = wave;
         try
         {
-            wave.RecordDamage(encounter, encounter.Player, encounter.Enemies[0], 600d, accumulateXuyi: false);
+            wave.RecordDamage(encounter, encounter.Player, encounter.Enemies[0], 600d, accumulateLoss: false);
             Assert.True(encounter.Enemies[0].IsAlive);
             var filtered = DeterministicCombatEngine.SelectEnemyTargets(encounter, 0UL, maxTargets: 2, attackerCount: 0d, channel: 11UL);
             var survivor = Assert.Single(filtered);

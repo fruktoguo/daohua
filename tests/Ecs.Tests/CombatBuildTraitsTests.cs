@@ -691,7 +691,7 @@ public sealed class CombatBuildTraitsTests
         try
         {
             List<CombatEvent>? waveEvents = null;
-            wave.RecordDamage(waveBattle, waveBattle.SideB[0], waveBattle.SideA[0], 100, accumulateXuyi: false, countQingtian: true);
+            wave.RecordDamage(waveBattle, waveBattle.SideB[0], waveBattle.SideA[0], 100, accumulateLoss: false, countOpposingHit: true);
             wave.Commit(waveBattle, ref waveEvents);
         }
         finally

@@ -76,17 +76,16 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal bool? AdmissionResult;
 
     // —— 行动阶段同步工作槽：仅派发期间借用负载，不进入快照 ——
-    internal ActionPhaseInbox<IPrepareTimedAction, ActionRoundPhase, double> TimedPreparationWork;
-    internal ActionPhaseInbox<IAdvanceTimedAction, TimedProgressPhase, bool> TimedProgressWork;
-    internal ActionPhaseInbox<IApplyTimedActionYield, TimedYieldPhase, bool> TimedYieldWork;
-    internal ActionPhaseInbox<ICompleteTimedActionRound, ActionRoundPhase, bool> TimedCompletionWork;
-    internal ActionPhaseInbox<IPrepareTravelAction, ActionRoundPhase, bool> TravelPreparationWork;
-    internal ActionPhaseInbox<IAdvanceTravelAction, ActionRoundPhase, bool> TravelProgressWork;
-    internal ActionPhaseInbox<IArriveTravelAction, TravelArrivalPhase, bool> TravelArrivalWork;
-    internal ActionPhaseInbox<IConsumeDuelPlaybackItem, DuelPlaybackItemUse, bool> DuelPlaybackItemWork;
-    internal ActionPhaseInbox<IFinishDuelPlayback, DuelPlaybackEnd, bool> DuelPlaybackEndWork;
-    internal ActionPhaseInbox<IApplyCombatSustainedItems, CombatSustainedItemInput, CombatSustainedItemChanges> CombatSustainedItemWork;
-    internal ActionPhaseInbox<IReconcilePlayerDurableBuffs, bool, bool> DurableBuffWork;
+    internal TagCommand<IPrepareTimedAction, ActionRoundPhase, double> TimedPreparationWork;
+    internal TagCommand<IAdvanceTimedAction, TimedProgressPhase, bool> TimedProgressWork;
+    internal TagCommand<IApplyTimedActionYield, TimedYieldPhase, bool> TimedYieldWork;
+    internal TagCommand<ICompleteTimedActionRound, ActionRoundPhase, bool> TimedCompletionWork;
+    internal TagCommand<IPrepareTravelAction, ActionRoundPhase, bool> TravelPreparationWork;
+    internal TagCommand<IAdvanceTravelAction, ActionRoundPhase, bool> TravelProgressWork;
+    internal TagCommand<IArriveTravelAction, TravelArrivalPhase, bool> TravelArrivalWork;
+
+    internal TagCommand<ICombatPveConsumablePhase, CombatPveConsumableWork, bool> PveConsumables;
+    internal TagCommand<ICombatPveSettlementPhase, CombatPveSettlementWork, double> PveSettlement;
 
     // —— 本轮准备态 ——
     internal QueuedAction? PreparedAction;
@@ -342,9 +341,8 @@ public static class EcsActionSession
         var state = encounter.State;
         if (state.Outcome == CombatOutcome.Running && state.ElapsedSeconds < e.BattleTarget - 1e-12)
         {
-            var consumption = new CombatPhaseContext { Encounter = state };
             // 窗口起点先判一次，再以该状态为事实快照；自然边界由专用 Tag 唤醒用品。
-            CombatPveConsumableSystem.Wake(encounter, consumption, e, CombatBoundaryAt(e, e.BattleFrom), null);
+            CombatPveConsumableSystem.Wake(e, state, CombatBoundaryAt(e, e.BattleFrom), null);
             var wake = new CombatBoundaryWakeWindow(state, e);
             var result = CombatEventAdvanceSystem.AdvanceWindow(state, e.BattleTarget, wake, host: encounter);
             encounter.LastEvents.AddRange(result.Events);
@@ -367,23 +365,18 @@ public static class EcsActionSession
         var result = new CombatAdvanceResult(state.EncounterId, e.BattleFrom, e.BattleTarget,
             state.Outcome, e.BattleEvents, state.Sequence, e.BattleDeaths, e.BattleRespawns,
             e.BattleAllyDeaths, e.BattleAllyRespawns);
-        e.RemainingSeconds = CombatPveSettlementSystem.Complete(encounter, new(
-            e.Player, action, definition, e.Catalog, state, result, e.WindowStart, e.WindowEnd,
-            e.RemainingSeconds, e.Core, e.WorkingWallet, e));
+        e.RemainingSeconds = e.PveSettlement.Dispatch(e, new(action, definition, state, result), "战斗相位");
         e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
         // 预算终点在窗口战报落账后补判一次：当本资源窗口恰切在消耗品/术法槽符箓整毫秒出冷却边界且终点无自然边界时，
         // 确保在线单步推进当拍触发吃药/打符，同时保证窗口内早先的战斗事件严格按时间序先于终点消耗品事件输出。
         if (state.Outcome == CombatOutcome.Running)
         {
-            var consumption = new CombatPhaseContext { Encounter = state };
-            CombatPveConsumableSystem.Wake(encounter, consumption, e, e.Cursor, null);
+            CombatPveConsumableSystem.Wake(e, state, e.Cursor, null);
             if (state.Outcome != CombatOutcome.Running)
             {
                 var endResult = new CombatAdvanceResult(state.EncounterId, state.ElapsedSeconds, state.ElapsedSeconds,
                     state.Outcome, [], state.Sequence);
-                e.RemainingSeconds = CombatPveSettlementSystem.Complete(encounter, new(
-                    e.Player, action, definition, e.Catalog, state, endResult, e.WindowStart, e.WindowEnd,
-                    e.RemainingSeconds, e.Core, e.WorkingWallet, e));
+                e.RemainingSeconds = e.PveSettlement.Dispatch(e, new(action, definition, state, endResult), "战斗相位");
                 e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
             }
         }

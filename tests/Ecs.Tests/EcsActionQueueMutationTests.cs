@@ -20,6 +20,80 @@ public sealed class EcsActionQueueMutationTests
 {
     private static readonly DateTimeOffset From = new(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(typeof(PlayerActionQueuePrepareSystem))]
+    [InlineData(typeof(PlayerActionQueueRecoverySystem))]
+    [InlineData(typeof(PlayerActionQueueReportArchiveSystem))]
+    [InlineData(typeof(PlayerActionQueueApplySystem))]
+    [InlineData(typeof(PlayerActionQueueCombatReleaseSystem))]
+    public void MissingQueueStepFailsBeforeAnyWriteAndReleasesWork(Type step)
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(CreatePlayer(catalog).ExportState());
+        var system = Assert.Single(runtime.GetWorld(id).GetAllSystem, s => s.GetType() == step);
+        var before = JsonSerializer.Serialize(runtime.ExportSnapshot(id).State);
+        system.Enabled = false;
+        var error = Assert.Throws<InvalidOperationException>(() => runtime.EnqueueAction(id, new("cultivation.draw-qi"), -1));
+        Assert.Contains(step.Name, error.Message);
+        Assert.Equal(before, JsonSerializer.Serialize(runtime.ExportSnapshot(id).State));
+        AssertWorkReleased(runtime, id);
+        system.Enabled = true;
+        runtime.EnqueueAction(id, new("cultivation.draw-qi"), -1);
+        Assert.Equal(-1, Assert.Single(runtime.ExportSnapshot(id).State.Actions).RemainingRepeats);
+    }
+
+    [Fact]
+    public void RemovingARequiredComponentCannotLeaveAnEnqueueHalfCommitted()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(CreatePlayer(catalog).ExportState());
+        var entity = runtime.GetWorld(id).GetEntity(runtime.ExportSnapshot(id).EntityId)!;
+        var queue = entity.GetComponent<PlayerActionQueueComponent>()!;
+        var combat = entity.GetComponent<PlayerCombatComponent>()!.Combat;
+        var request = Guid.NewGuid();
+        void Enqueue() => runtime.EnqueueAction(id, new("cultivation.draw-qi"), -1, request);
+
+        // 末步负责释放旧战斗。撤下其组件后，前面的写队列步骤也不能先执行。
+        entity.RemoveComponent<PlayerCombatComponent>();
+        var error = Assert.Throws<InvalidOperationException>(Enqueue);
+        Assert.Empty(queue.Actions);
+        Assert.Contains(nameof(PlayerActionQueueCombatReleaseSystem), error.Message);
+        entity.AddComponent<PlayerCombatComponent>().Combat = combat;
+        AssertWorkReleased(runtime, id);
+        Enqueue();
+        Assert.Equal(request, Assert.Single(queue.Actions).Id);
+    }
+
+    [Theory]
+    [InlineData(typeof(ActionStatsSystem))]
+    [InlineData(typeof(OfflineStatsSystem))]
+    [InlineData(typeof(DailyStatsSystem))]
+    public void MissingLedgerCannotSilentlySkipOrPartiallyCreditTheOtherLedgers(Type step)
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(CreatePlayer(catalog).ExportState());
+        var world = runtime.GetWorld(id);
+        var entity = world.GetEntity(runtime.ExportSnapshot(id).EntityId)!;
+        var context = new EcsPlayerActionContext(entity);
+        var sink = new EcsPlayerStatsSink(entity);
+        var inbox = entity.GetComponent<PlayerStatsInboxComponent>()!;
+        var system = Assert.Single(world.GetAllSystem, s => s.GetType() == step);
+        var before = JsonSerializer.Serialize(runtime.ExportSnapshot(id).State);
+        void Credit() => sink.Record(context, null, From.ToUnixTimeSeconds(), new PlayerStatsDelta { Experience = 7 });
+        system.Enabled = false;
+        Assert.Contains(step.Name, Assert.Throws<InvalidOperationException>(Credit).Message);
+        Assert.Null(inbox.Player);
+        Assert.Equal(0, inbox.Delta.Experience);
+        Assert.Equal(before, JsonSerializer.Serialize(runtime.ExportSnapshot(id).State));
+        system.Enabled = true;
+        Credit();
+        Assert.Equal(7, entity.GetComponent<PlayerDuelComponent>()!.Duel.DailyReport.Experience);
+        Assert.Null(inbox.Player);
+    }
+
     [Fact]
     public async Task AutoTravel_CatchUpFromSameFrozenInputEncodesIdenticalInFlightSections()
     {

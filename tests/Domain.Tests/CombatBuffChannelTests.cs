@@ -15,6 +15,32 @@ public sealed class CombatBuffChannelTests
         return unit;
     }
 
+    [Fact]
+    public void RebuildingTotalsClearsPreviousChannelsAndDoesNotWriteOtherUnits()
+    {
+        var left = UnitWithBuffs();
+        var right = UnitWithBuffs();
+        Assert.Equal(0, left.BuffTotal(BuffEffectChannel.AttackPower));
+        Assert.Equal(0, right.BuffTotal(BuffEffectChannel.AttackPower));
+        for (var cycle = 1; cycle <= 3; cycle++)
+        {
+            left.SetBuff(new("buff.same", 10, cycle, Effects: [new(BuffEffectChannel.HpRegen, 3)]));
+            Assert.True(left.BuffRegenTickPending);
+            Assert.False(left.BuffSecondTickPending);
+            Assert.Equal(3 * cycle, left.BuffTotal(BuffEffectChannel.HpRegen));
+            left.SetBuff(new("buff.same", 10, cycle, Effects: [new(BuffEffectChannel.HpRegenPerSecond, 2)]));
+            Assert.Equal(0, left.BuffTotal(BuffEffectChannel.HpRegen));
+            Assert.Equal(2 * cycle, left.BuffTotal(BuffEffectChannel.HpRegenPerSecond));
+            Assert.False(left.BuffRegenTickPending);
+            Assert.True(left.BuffSecondTickPending);
+            Assert.False(right.BuffSecondTickPending);
+            Assert.Equal(0, right.BuffTotal(BuffEffectChannel.HpRegenPerSecond));
+            left.ReplaceBuffs([]);
+            Assert.False(left.BuffSecondTickPending);
+            Assert.Equal(0, left.BuffTotal(BuffEffectChannel.HpRegenPerSecond));
+        }
+    }
+
     /// <summary>
     /// 聚合缓存等价性：PerStack 通道按层数放大、Instance 通道（双抗破防）不放大，
     /// 各通道合计与手算基准逐位一致——防止聚合实现（StackMode/累加序）回归。

@@ -11,17 +11,6 @@ internal interface ICombatInitializeRosterTraits : ISystemTag;
 /// <summary>阵容发布前在拥有者实体上逐单位播种；此时参战单位还未挂接实体。</summary>
 internal interface ICombatSeedUnitTraits : ISystemTag;
 
-/// <summary>每个播种系统都须完成资格判断；没有对应特质也须回执。</summary>
-[Flags]
-internal enum CombatSeedConsumers : byte
-{
-    None = 0,
-    FirstSight = 1,
-    Haste = 2,
-    Unseen = 4,
-    All = FirstSight | Haste | Unseen
-}
-
 /// <summary>
 /// 阵容初始特质播种的同步信箱组件：承载待播种遭遇、当前单个单位引用与两层消费回执。
 /// </summary>
@@ -34,7 +23,7 @@ internal sealed class CombatInitialTraitsInboxComponent : YuoComponent
     internal CombatantState? Unit;
 
     /// <summary>单个单位特质授予 Tag 的消费回执标记。</summary>
-    internal CombatSeedConsumers UnitConsumed;
+    internal TagProgress UnitConsumed;
 
     /// <summary>整场阵容特质初始化 Tag 的消费回执标记。</summary>
     internal bool Consumed;
@@ -68,10 +57,9 @@ internal sealed class CombatInitialTraitsSystem : YuoSystem<CombatInitialTraitsI
             for (var i = 0; i < units.Count; i++)
             {
                 inbox.Unit = units[i];
-                inbox.UnitConsumed = CombatSeedConsumers.None;
+                inbox.UnitConsumed = RequiredTagSteps<ICombatSeedUnitTraits>.Begin(inbox.Entity);
                 YuoWorld.RunSystem<ICombatSeedUnitTraits>(inbox.Entity);
-                var missing = CombatSeedConsumers.All & ~inbox.UnitConsumed;
-                if (missing != CombatSeedConsumers.None)
+                if (inbox.UnitConsumed.Missing is { } missing)
                     throw new InvalidOperationException($"单位特质播种缺少回执：{missing}。");
             }
         }
@@ -81,43 +69,49 @@ internal sealed class CombatInitialTraitsSystem : YuoSystem<CombatInitialTraitsI
 
 /// <summary>消费 <see cref="ICombatSeedUnitTraits"/>，向目标单位授予「初见」Buff。</summary>
 [SystemOrder(100)]
-internal sealed class CombatGrantFirstSightSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatSeedUnitTraits
+internal sealed class CombatGrantFirstSightSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatSeedUnitTraits, IRequiredTagStep
 {
+    string IRequiredTagStep.StepName => "FirstSight";
+
     /// <summary>写入初见 Buff 并回执完成。</summary>
     public override void Run(CombatInitialTraitsInboxComponent inbox)
     {
         var unit = inbox.Unit!;
         if (CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.FirstSightTraitId))
             CombatTraitRules.GrantFirstSight(unit);
-        inbox.UnitConsumed |= CombatSeedConsumers.FirstSight;
+        inbox.UnitConsumed.Complete(this);
     }
 }
 
 /// <summary>消费 <see cref="ICombatSeedUnitTraits"/>，向目标单位授予「欲速则不达」Buff。</summary>
 [SystemOrder(200)]
-internal sealed class CombatGrantHasteSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatSeedUnitTraits
+internal sealed class CombatGrantHasteSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatSeedUnitTraits, IRequiredTagStep
 {
+    string IRequiredTagStep.StepName => "Haste";
+
     /// <summary>写入欲速则不达 Buff 并回执完成。</summary>
     public override void Run(CombatInitialTraitsInboxComponent inbox)
     {
         var unit = inbox.Unit!;
         if (CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.HasteTraitId))
             CombatTraitRules.GrantHaste(unit);
-        inbox.UnitConsumed |= CombatSeedConsumers.Haste;
+        inbox.UnitConsumed.Complete(this);
     }
 }
 
 /// <summary>消费 <see cref="ICombatSeedUnitTraits"/>，向目标单位授予「看不到我」Buff。</summary>
 [SystemOrder(300)]
-internal sealed class CombatGrantUnseenSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatSeedUnitTraits
+internal sealed class CombatGrantUnseenSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatSeedUnitTraits, IRequiredTagStep
 {
+    string IRequiredTagStep.StepName => "Unseen";
+
     /// <summary>写入看不到我 Buff 并回执完成。</summary>
     public override void Run(CombatInitialTraitsInboxComponent inbox)
     {
         var unit = inbox.Unit!;
         if (CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.UnseenTraitId))
             CombatTraitRules.GrantUnseen(unit);
-        inbox.UnitConsumed |= CombatSeedConsumers.Unseen;
+        inbox.UnitConsumed.Complete(this);
     }
 }
 

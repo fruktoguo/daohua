@@ -89,6 +89,7 @@ public sealed class CombatBuffTickTagTests
         };
         var probe = Assert.Single(runtime.World.GetAllSystem.OfType<PeriodicBuffProbe>());
         probe.Frames = [];
+        Assert.Single(runtime.World.GetAllSystem.OfType<UnitTickProbe>()).Probe = probe;
         var burn = Assert.Single(runtime.World.GetAllSystem.OfType<CombatBurnTickSystem>());
         await runtime.Fiber.PostAsync(_ => burn.Enabled = false);
         var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.AdvanceParticipationAsync(
@@ -124,7 +125,9 @@ public sealed class CombatBuffTickTagTests
             (typeof(ICombatBuffThreatTickPhase), "player"), (typeof(ICombatBuffHealTickPhase), "player"),
             (typeof(ICombatBuffRecoveryPhase), "player"), (typeof(ICombatFormationUpkeepPhase), "player"),
             (typeof(ICombatAfterRecoveryPhase), "player"), (typeof(ICombatUnitSecondEndPhase), "player"),
-            (typeof(ICombatBuffRecoveryPhase), "ally:1"), (typeof(ICombatAfterRecoveryPhase), "ally:1"),
+            // 此队员没有阵盘、燃烧或养剑术，仍能由独立组件观察该时点。
+            (typeof(ICombatBuffRecoveryPhase), "ally:1"), (typeof(ICombatFormationUpkeepPhase), "ally:1"),
+            (typeof(ICombatAfterRecoveryPhase), "ally:1"), (typeof(ICombatUnitSecondEndPhase), "ally:1"),
             (typeof(ICombatBuffDecayPhase), "player"), (typeof(ICombatAfterDecayPhase), null),
             (typeof(ICombatBeforeExpiryPhase), null), (typeof(ICombatBuffExpiryPhase), null)
         }, atTen.Select(f => (f.Tag, f.Unit)));
@@ -132,7 +135,7 @@ public sealed class CombatBuffTickTagTests
         Assert.Equal(1, atTen[3].ManaCost);
         Assert.Equal(10, atTen[3].HealthCost);
         Assert.Equal(10, atTen[5].SwordStacks);
-        Assert.Equal(10, atTen[8].DecayStacks);
+        Assert.Equal(10, atTen[10].DecayStacks);
         Assert.Equal(3, atTen[^2].GanluStacks);
         Assert.Equal(0, atTen[^1].GanluStacks);
         var end = resumed.Export().Expedition!;
@@ -190,20 +193,35 @@ public sealed class CombatBuffTickTagTests
 
 /// <summary>只观察生产消费者执行后的状态，故意不写业务消费回执。</summary>
 [SystemOrder(1000)]
-internal sealed class PeriodicBuffProbe : YuoSystem<CombatEncounterComponent>,
+internal sealed class UnitTickProbe : YuoSystem<CombatantComponent, CombatTriggerInboxComponent>,
     ICombatBuffThreatTickPhase, ICombatBuffHealTickPhase, ICombatBuffRecoveryPhase, ICombatFormationUpkeepPhase,
-    ICombatAfterRecoveryPhase, ICombatUnitSecondEndPhase, ICombatBuffDecayPhase, ICombatAfterDecayPhase,
-    ICombatBeforeExpiryPhase, ICombatBuffExpiryPhase
+    ICombatAfterRecoveryPhase, ICombatUnitSecondEndPhase, ICombatBuffDecayPhase
+{
+    internal PeriodicBuffProbe? Probe;
+
+    public override void Run(CombatantComponent unit, CombatTriggerInboxComponent inbox)
+    {
+        if (Probe is null) return;
+        Assert.Same(unit.State, inbox.Phase!.BuffTick.Unit);
+        Probe.Record(RunType, inbox.Phase);
+    }
+}
+
+[SystemOrder(1000)]
+internal sealed class PeriodicBuffProbe : YuoSystem<CombatEncounterComponent>,
+    ICombatAfterDecayPhase, ICombatBeforeExpiryPhase, ICombatBuffExpiryPhase
 {
     internal List<Frame>? Frames;
 
-    public override void Run(CombatEncounterComponent host)
+    public override void Run(CombatEncounterComponent host) => Record(RunType, host.PhaseContext!);
+
+    internal void Record(Type tag, CombatPhaseContext work)
     {
         if (Frames is not { } frames) return;
-        var work = host.PhaseContext!;
-        frames.Add(new(RunType, work.EffectAt, work.BuffTick.Unit?.Id, work.BuffTick.Healed,
-            host.State.Player.BuffStacks("buff.ganlu"), host.State.Player.BuffStacks("buff.shibukedang"),
-            work.BuffTick.TianleiUpkeep, work.BuffTick.XueshaUpkeep, host.State.Player.BuffStacks(CombatTraitRules.JianyiBuffId)));
+        frames.Add(new(tag, work.EffectAt, work.BuffTick.Unit?.Id, work.BuffTick.Healed,
+            work.Encounter.Player.BuffStacks("buff.ganlu"), work.Encounter.Player.BuffStacks("buff.shibukedang"),
+            work.Upkeep?.FirstOrDefault(c => c.Source == "item.tianlei-formation-disk").Amount ?? 0,
+            work.Upkeep?.FirstOrDefault(c => c.Source == "item.xuesha-formation-disk").Amount ?? 0, work.Encounter.Player.BuffStacks(CombatTraitRules.JianyiBuffId)));
     }
 
     internal sealed record Frame(Type Tag, double At, string? Unit, double Healed, double GanluStacks, double DecayStacks,

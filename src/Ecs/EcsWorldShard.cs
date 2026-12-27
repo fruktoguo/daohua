@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Domain.Combat;
 using Domain.Common;
@@ -17,7 +18,7 @@ namespace DaoHua.Ecs;
 internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
 {
     private readonly YuoFiberManager _fiberManager = new();
-    private readonly SemaphoreSlim _ownerGate = new(1, 1);
+    private readonly ShardOwnerGate _ownerGate = new();
     private readonly ConcurrentDictionary<Guid, long> _players = new();
     private readonly ConcurrentDictionary<string, long> _nodes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<long, long> _encounters = new();
@@ -709,20 +710,14 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                 combat.EncounterEntityId = 0;
             }
             // 战内能力面只随遭遇存活；新遭遇重新装配，不能继续暴露已结束单位的状态视图。
-            player.RemoveStructComponent<OnHitLeechComponent>();
-            player.RemoveStructComponent<ManaLeechComponent>();
-            player.RemoveStructComponent<ThornsComponent>();
-            player.RemoveStructComponent<ThreatOnTakenComponent>();
-            player.RemoveStructComponent<FormationReactiveStrikeComponent>();
-            player.RemoveStructComponent<TraitReactionComponent>();
-            player.RemoveStructComponent<EquipmentReactionComponent>();
-            player.RemoveStructComponent<XuyiDamageComponent>();
-            player.RemoveStructComponent<JianjueDamageComponent>();
-            player.RemoveComponent<CombatTriggerInboxComponent>();
+            CombatTriggerSurface.Detach(player);
             player.RemoveComponent<CombatPostActionInboxComponent>();
+            player.RemoveComponent<CombatMomentInboxComponent>();
+            player.RemoveComponent<Systems.CombatSkillInboxComponent>();
             player.RemoveComponent<CombatInitialTraitsInboxComponent>();
             player.RemoveComponent<CombatAliveTraitInboxComponent>();
             player.RemoveComponent<CombatBuffInboxComponent>();
+            player.RemoveComponent<CombatItemInboxComponent>();
             player.RemoveComponent<SkillStateComponent>();
             player.RemoveComponent<BuffComponent>();
             player.RemoveComponent<CombatantComponent>();
@@ -760,6 +755,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         bool allowOfflineDuelMatching = false)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ThrowIfReentrant();
         using (RuntimeInstrumentation.Measure("queue.owner_wait"))
             await _ownerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var ownerHoldMeasurement = RuntimeInstrumentation.Measure("ecs.owner_hold");
@@ -1026,8 +1022,8 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     private async ValueTask<T> RunOwnedMailboxAsync<T>(Func<T> execute, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (YuoFiber.Current is not null)
-            throw new InvalidOperationException("分片邮箱必须从 Fiber 外投递，不能持有 Fiber 并等待。");
+        if (YuoFiber.Current is not null || _ownerGate.IsHeldByCaller(_fiber))
+            throw new InvalidOperationException("分片邮箱必须从外部投递，不能持有分片或 Fiber 并等待。");
         using (RuntimeInstrumentation.Measure("queue.owner_wait"))
             await _ownerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -1046,19 +1042,22 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     /// <summary>在持有分片所有权期间消费自己的邮箱请求，不推进世界帧。</summary>
     private async ValueTask<T> CallOwnedMailboxAsync<T>(Func<T> action)
     {
+        // 当前调用者就是邮箱的唯一消费者。用同一条同步消息带回结果，避免持有分片等待跨线程回传。
         var consumed = false;
-        ValueTask<T> result;
+        T? result = default;
+        ExceptionDispatchInfo? failure = null;
         using (RuntimeInstrumentation.Measure("ecs.mailbox.post"))
-            result = _fiber.CallAsync((_, _) =>
+            await _fiber.PostAsync(_ =>
             {
-                consumed = true;
-                return ValueTask.FromResult(action());
-            });
-        // 不能用调用方的取消令牌中止消费：动作自行感知取消，仍须在释放所有权前消费本条消息。
-        // 单次 drain 有消息上限，以回调被消费而非异步 Task 返回的调度时机为准。
-        while (!consumed && !result.IsCompleted)
+                try { result = action(); }
+                catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
+                finally { consumed = true; }
+            }).ConfigureAwait(false);
+        // 排在前面的消息可能占满一批。投递后必须消费到本条，随后才能观察取消或原异常。
+        while (!consumed)
             await _fiber.DrainMailboxAsync().ConfigureAwait(false);
-        return await result.ConfigureAwait(false);
+        failure?.Throw();
+        return result!;
     }
 
     private static SimulationResult MergeSimulationResults(SimulationResult prev, SimulationResult next)
@@ -1170,9 +1169,16 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         _activeEntities.Clear();
     }
 
+    internal void ThrowIfReentrant()
+    {
+        if (_ownerGate.IsHeldByCaller(_fiber))
+            throw new InvalidOperationException("不能在当前 Fiber 或同步回调中再次等待本分片。");
+    }
+
     private T ExecuteOwned<T>(Func<T> action)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ThrowIfReentrant();
         using (RuntimeInstrumentation.Measure("queue.owner_wait")) _ownerGate.Wait();
         var ownerHoldMeasurement = RuntimeInstrumentation.Measure("ecs.owner_hold");
         try
@@ -1621,6 +1627,8 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     /// <summary>销毁本分片 Fiber 与所有权门闩，并归还追踪桥接及异常开关租约。</summary>
     public void Dispose()
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        ThrowIfReentrant();
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _ownerGate.Wait();
         try { _fiberManager.Dispose(); }

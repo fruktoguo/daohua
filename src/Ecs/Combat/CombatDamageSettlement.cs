@@ -32,9 +32,9 @@ internal static class CombatDamageSettlement
 
     /// <summary>扣除护盾与生命并返回裁决总伤害及实际扣血；对称同刻波次期间暂存至波次缓冲区统一落账。</summary>
     internal static (double Damage, double Actual) Apply(CombatEncounterState? encounter,
-        CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false,
-        bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0,
-        bool isDirectHit = true, bool accumulateXueji = true, bool isHealthCost = false, ArenaEventDetail? arena = null,
+        CombatantState attacker, CombatantState target, double damage, bool accumulateLoss = true, bool bypassShield = false,
+        bool rageFollowup = false, bool countOpposingHit = true, double shieldDamageMultiplier = 1.0,
+        bool isDirectHit = true, bool propagateHealthLoss = true, bool isHealthCost = false, ArenaEventDetail? arena = null,
         bool elemental = true, bool basicHit = false)
     {
         // 进入伤害裁决即是攻击；同刻目标先行倒地、未命中或零伤也要区别于纯增益和治疗。
@@ -49,8 +49,8 @@ internal static class CombatDamageSettlement
             damage *= ArenaBattle.DamageMultiplier(encounter.ElapsedSeconds);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
-            var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
-                rageFollowup, countQingtian, isDirectHit, accumulateXueji, isHealthCost, arena, elemental, basicHit);
+            var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateLoss, bypassShield,
+                rageFollowup, countOpposingHit, isDirectHit, propagateHealthLoss, isHealthCost, arena, elemental, basicHit);
             return (deferred.Damage, deferred.Actual);
         }
         CombatantState? dan = null;
@@ -98,28 +98,25 @@ internal static class CombatDamageSettlement
         var before = target.Hitpoints;
         target.Hitpoints = Math.Max(0, before - hpDamage);
         var actual = before - target.Hitpoints;
-        if (!isHealthCost) JindanReactions.Zhenhai(attacker, target, actual);
-        if (basicHit && actual > 0) CombatEquipmentReactions.LightMingmie(attacker, actual);
+        CombatHitpointDeduction.Publish(encounter, attacker, target, actual, basicHit, isHealthCost);
         // 转嫁段只派发一次命中。丹体扣血不进护盾、吸血、反伤或新的命中链。
         if (dan is not null) dan.Hitpoints = Math.Max(0, dan.Hitpoints - actual);
         ArenaBattle.Record(encounter, attacker, target, actual, shieldAbsorbed, arena);
         if (!target.IsAlive) target.Shield = 0;
         target.SyncDerivedStacks();
         if (!isHealthCost && encounter is not null)
-            FabaoCombat.OnDamage(encounter, attacker, target, actual, elemental && !rageFollowup);
+            CombatRecordedDamage.Publish(encounter, attacker, target, actual, elemental && !rageFollowup);
         var totalDealt = dan is null ? shieldAbsorbed + hpDamage : actual;
-        var settled = CombatDamageReactions.Measure(attacker, target, actual, totalDealt, accumulateXuyi, rageFollowup);
+        var settled = CombatDamageReactions.Measure(attacker, target, actual, shieldAbsorbed, totalDealt,
+            accumulateLoss, rageFollowup, countOpposingHit);
         if (settled != default) CombatDamageReactions.Publish(encounter, target, settled);
-        if (countQingtian && CombatQingtianRules.CountsHit(attacker, target, shieldAbsorbed + actual))
-            CombatQingtianRules.AddGuard(encounter, target, 1);
         if (!target.IsAlive)
         {
-            CombatQingtianRules.ClearStacks(encounter, target);
-            CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, target);
+            CombatDownedCleanup.Run(encounter, target);
             encounter?.NotifyAliveCountsChanged();
         }
-        if (accumulateXueji && actual > 0 && encounter is not null)
-            CombatFormationReactions.OnUnitHpLost(encounter, target, actual, encounter.ElapsedSeconds, allowXuejiAccumulate: true);
+        if (propagateHealthLoss && actual > 0 && encounter is not null)
+            CombatHealthLossBatch.Record(encounter, target, actual, encounter.ElapsedSeconds);
         return (totalDealt, actual);
     }
 

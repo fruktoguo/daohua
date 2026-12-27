@@ -33,6 +33,13 @@ internal static class PoJingCombat
     internal static double NextBoundary(PoJingTrial trial) => trial.Stage == PoJingTrial.JieYing
         ? trial.StageStart + trial.SupplyTicks + 1 : trial.StageStart + PoJingTrial.LimitSeconds;
 
+    /// <summary>供婴与单位回复可能重合。先到达的边界推进计数，后一处复查不能重复供给。</summary>
+    internal static void SupplyIfDue(CombatEncounterState battle, double at)
+    {
+        if (battle.PoJing is { Stage: PoJingTrial.JieYing } trial && at >= NextBoundary(trial))
+            Supply(battle, trial);
+    }
+
     /// <summary>独立于五秒回复网格，每次跨过碎丹后第 N 秒的边界只扣一次。</summary>
     internal static void Supply(CombatEncounterState battle, PoJingTrial trial)
     {

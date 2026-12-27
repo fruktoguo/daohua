@@ -362,17 +362,17 @@ public sealed class CombatMechanicTraitTests
         Assert.Contains(expected.Events, e => e.AbilityId == "trait.ranhun");
         Assert.Equal(expected.Events, actual.Events);
         Assert.Equal(JsonSerializer.Serialize(isolated.Enemies.Select(CombatEncounterState.Snapshot)), JsonSerializer.Serialize(ecs.Enemies.Select(CombatEncounterState.Snapshot)));
-        // 校验真实 ECS 命中反应系统：禁用 TraitReactionSystem 后必报消费不全异常，且 CombatTriggerSurface 正确挂接 TraitReactionComponent。
+        // 校验真实 ECS 命中反应系统：禁用 RanhunOnHitSystem 后必报消费不全异常，且 CombatTriggerSurface 正确挂接 RanhunOnHitComponent。
         EcsWorldShard.EnterCloseSystemTry();
         try
         {
             var disabledError = await Assert.ThrowsAsync<InvalidOperationException>(() => AdvanceHosted(Create(), 3, world =>
             {
-                var traitSystem = Assert.Single(world.GetAllSystem.OfType<TraitReactionSystem>());
+                var traitSystem = Assert.Single(world.GetAllSystem.OfType<RanhunOnHitSystem>());
                 Assert.NotEmpty(traitSystem.Entities);
                 traitSystem.Enabled = false;
             }));
-            Assert.Contains(nameof(TraitReactionSystem), disabledError.Message);
+            Assert.Contains(nameof(RanhunOnHitSystem), disabledError.Message);
         }
         finally { EcsWorldShard.ExitCloseSystemTry(); }
     }

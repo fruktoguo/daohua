@@ -216,6 +216,28 @@ public sealed class TriggerWakeTests
         Assert.True((d1.EnemyUnion & UnitChannel.Hp) == 0);
     }
 
+    [Fact]
+    public void FactTrackerReusesOnlyUnchangedBuffsAndDetectsFrozenTimers()
+    {
+        var stats = CombatantStats.Create(500, 10, 0, 1);
+        var encounter = CombatEncounterState.Create("wake.frozen", 17, new(stats), [new(stats)]);
+        var unit = encounter.Player;
+        unit.AddBuff(new("buff.clock", 12, 2));
+        unit.AddBuff(new("buff.freeze", 4, 1, Effects: [new(BuffEffectChannel.FreezeUnitClock, 1)]));
+        var tracker = new CombatFactTracker(encounter);
+        Assert.Equal(UnitChannel.None, tracker.Advance(encounter).AllyUnion);
+        unit.ShiftTimersForTimeFreeze(1, 2);
+        Assert.Equal(14, unit.Buffs.Single(b => b.BuffId == "buff.clock").ExpiresAtSeconds);
+        Assert.Equal(4, unit.Buffs.Single(b => b.BuffId == "buff.freeze").ExpiresAtSeconds);
+        Assert.Equal(UnitChannel.Buff, tracker.Advance(encounter).AllyUnion);
+        Assert.Equal(UnitChannel.None, tracker.Advance(encounter).AllyUnion);
+        unit.SetBuff(new("buff.clock", 14, 2));
+        // 即使发生过写入，也由实值差量决定唤醒，不可只比较修订号。
+        Assert.Equal(UnitChannel.None, tracker.Advance(encounter).AllyUnion);
+        unit.Hitpoints--;
+        Assert.Equal(UnitChannel.Hp, tracker.Advance(encounter).AllyUnion);
+    }
+
     /// <summary>常驻 Buff（double.MaxValue / +Infinity）必须排除出过期时间戳求合，避免溢出 +Infinity 或吞没限时 Buff 续期变化。</summary>
     [Fact]
     public void FactTracker_PermanentBuffDoesNotOverflowOrSwallowTimedBuffChanges()

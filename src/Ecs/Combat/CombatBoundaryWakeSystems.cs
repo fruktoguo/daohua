@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DaoHua.Ecs.Components;
 using DaoHua.Ecs.Systems;
 using Domain.Combat;
@@ -17,6 +18,24 @@ namespace DaoHua.Ecs.Combat;
 /// </summary>
 internal interface ICombatBoundaryWakePhase : ISystemTag;
 
+/// <summary>只复用同一推进窗口内未变化的条件定义。是否满足条件仍由实时战态决定。</summary>
+internal sealed class CombatConsumableSubscriptions
+{
+    private readonly record struct Entry(IReadOnlyList<JsonElement> Triggers, SlotWakeMask Mask, bool CastingThreshold);
+    private Entry[] _slots = [];
+
+    internal (SlotWakeMask Mask, bool CastingThreshold) Resolve(int index, int count, IReadOnlyList<JsonElement> triggers)
+    {
+        if (triggers.Count == 0) return default;
+        if (index >= _slots.Length) Array.Resize(ref _slots, count);
+        ref var current = ref _slots[index];
+        if (!ReferenceEquals(current.Triggers, triggers))
+            current = new(triggers, TriggerWakePlanner.ResolveMask(triggers, selfInEnemies: false),
+                SkillTriggerEvaluator.HasCastingRemainingCondition(triggers));
+        return (current.Mask, current.CastingThreshold);
+    }
+}
+
 /// <summary>
 /// 单次战斗推进窗口的事实追踪与业务唤醒适配器。
 /// 内部以强类型成员区分单人正式分片、组队参与会话与离线模拟窗口三类消费者，不捕获闭包委托。
@@ -25,7 +44,7 @@ internal sealed class CombatBoundaryWakeWindow
 {
     private readonly CombatFactTracker _tracker;
     private readonly EcsActionExecutionComponent? _solo;
-    private readonly ActionParticipationSessionEngine? _party;
+    private readonly CombatConsumableSubscriptions? _subscriptions;
     private readonly ParticipationSessionTags? _partyTags;
     private readonly ReferenceCombatConsumableWindow? _simulation;
     private readonly DateTimeOffset _wallStart;
@@ -39,12 +58,11 @@ internal sealed class CombatBoundaryWakeWindow
 
     /// <summary>为单人常驻 ECS 行动分片创建边界唤醒窗口。</summary>
     internal CombatBoundaryWakeWindow(CombatEncounterState battle, EcsActionExecutionComponent solo)
-        : this(battle) => _solo = solo;
+        : this(battle) => (_solo, _subscriptions) = (solo, new CombatConsumableSubscriptions());
 
     /// <summary>为组队参与会话创建边界唤醒窗口。</summary>
-    internal CombatBoundaryWakeWindow(CombatEncounterState battle, ActionParticipationSessionEngine party,
-        ParticipationSessionTags? partyTags, DateTimeOffset wallStart) : this(battle)
-        => (_party, _partyTags, _wallStart) = (party, partyTags, wallStart);
+    internal CombatBoundaryWakeWindow(CombatEncounterState battle, ParticipationSessionTags partyTags,
+        DateTimeOffset wallStart) : this(battle) => (_partyTags, _wallStart) = (partyTags, wallStart);
 
     /// <summary>为离线模拟推进入口创建边界唤醒窗口。</summary>
     internal CombatBoundaryWakeWindow(CombatEncounterState battle, ReferenceCombatConsumableWindow simulation,
@@ -78,10 +96,10 @@ internal sealed class CombatBoundaryWakeWindow
             if (battle.Player.IsTimeFrozen) return double.PositiveInfinity;
             var nowUnix = EcsActionSession.CombatBoundaryAt(solo, battle.ElapsedSeconds).ToUnixTimeMilliseconds() / 1000d;
             return ActionExecutionRules.NextSoloConsumableCastingWakeSeconds(
-                solo.Player, solo.Catalog, solo.WorkingWallet, battle, nowUnix);
+                solo.Player, solo.Catalog, solo.WorkingWallet, battle, nowUnix, subscriptions: _subscriptions);
         }
         var atUnix = _wallStart.AddSecondsExact(battle.ElapsedSeconds - _battleStart).ToUnixTimeMilliseconds() / 1000d;
-        if (_party is { } party) return party.NextConsumableCastingWakeSeconds(battle, atUnix);
+        if (_partyTags?.Engine is { } party) return party.NextConsumableCastingWakeSeconds(battle, atUnix);
         if (_simulation is { } sim)
         {
             if (battle.Player.IsTimeFrozen) return double.PositiveInfinity;
@@ -94,7 +112,7 @@ internal sealed class CombatBoundaryWakeWindow
     internal void ShiftFrozenPlayerConsumableCooldowns(double dt, int allyIndex = -1, bool isSelf = true)
     {
         if (dt <= 0) return;
-        if (_party is { } party && allyIndex >= 0)
+        if (_partyTags?.Engine is { } party && allyIndex >= 0)
         {
             party.ShiftFrozenMemberConsumableCooldowns(allyIndex, dt);
             return;
@@ -165,40 +183,55 @@ internal sealed class CombatBoundaryWakeWindow
         }
         if (_accAllies.Length != allyCount) Array.Resize(ref _accAllies, allyCount);
         if (_accEnemies.Length != enemyCount) Array.Resize(ref _accEnemies, enemyCount);
-        var alliesCopy = allyCount == 0 ? [] : (UnitChannel[])_accAllies.Clone();
-        var enemiesCopy = enemyCount == 0 ? [] : (UnitChannel[])_accEnemies.Clone();
         var result = new CombatFactDelta
         {
-            Allies = alliesCopy,
-            Enemies = enemiesCopy,
+            Allies = _accAllies,
+            Enemies = _accEnemies,
             AllyUnion = _accAllyUnion,
             EnemyUnion = _accEnemyUnion,
             Facts = _accFacts,
         };
-        Array.Clear(_accAllies);
-        Array.Clear(_accEnemies);
+        // 转移本次只读借用。级联期间若再次采样，将写入另一份累计区。
+        _accAllies = [];
+        _accEnemies = [];
         _accAllyUnion = UnitChannel.None;
         _accEnemyUnion = UnitChannel.None;
         _accFacts = BattleFact.None;
         return result;
     }
 
-    internal void Wake(CombatEncounterComponent host, CombatPhaseContext context)
+    internal void Wake(CombatPhaseContext context)
     {
         var battle = context.Encounter;
         FoldFacts(battle);
         var delta = DrainAccumulatedDelta(battle.PlayerAllies.Count, battle.Enemies.Count);
-        if (_solo is { } solo)
+        try
         {
-            CombatPveConsumableSystem.Wake(host, context, solo, EcsActionSession.CombatBoundaryAt(solo, battle.ElapsedSeconds), delta);
+            if (_solo is { } solo)
+            {
+                CombatPveConsumableSystem.Wake(solo, battle, EcsActionSession.CombatBoundaryAt(solo, battle.ElapsedSeconds), delta, _subscriptions);
+            }
+            else
+            {
+                var at = _wallStart.AddSecondsExact(battle.ElapsedSeconds - _battleStart);
+                if (_partyTags is { } tags) tags.Engine.EvaluateConsumableCascade(at, tags, delta);
+                else _simulation!.AfterBoundary(at, battle, in delta, context.BoundaryActed);
+            }
         }
-        else
+        finally
         {
-            var at = _wallStart.AddSecondsExact(battle.ElapsedSeconds - _battleStart);
-            if (_party is { } party) party.EvaluateConsumableCascade(at, _partyTags, delta);
-            else _simulation!.AfterBoundary(at, battle, in delta, context.BoundaryActed);
+            ReturnBuffer(ref _accAllies, delta.Allies);
+            ReturnBuffer(ref _accEnemies, delta.Enemies);
         }
         context.BoundaryActed = false;
+    }
+
+    private static void ReturnBuffer(ref UnitChannel[] accumulated, UnitChannel[]? borrowed)
+    {
+        // 同步 Tag 结束才回收。若嵌套采样已累积下一批事实，就不能清掉或替换它。
+        if (borrowed is null || accumulated.Length != 0) return;
+        Array.Clear(borrowed);
+        accumulated = borrowed;
     }
 
     private static void FoldSide(IReadOnlyList<CombatantState> units, UnitChannel[]? selfDelta, in CombatFactDelta delta)
@@ -227,7 +260,7 @@ internal sealed class CombatBoundaryWakeSystem : YuoSystem<CombatEncounterCompon
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
-        context.BoundaryWake!.Wake(host, context);
+        context.BoundaryWake!.Wake(context);
         context.PhaseConsumed = true;
     }
 }
@@ -240,6 +273,8 @@ internal sealed class ReferenceCombatConsumableWindow(PlayerAggregate player, Ga
     AssetWallet wallet, SimulationEngine.LiveCombatBattle? live, bool panelFrozen, SimulationEventTail events,
     Dictionary<AssetKey, double> deltas, Guid actionInstanceId, ActionId actionId, double initialBattleSeconds)
 {
+    private readonly CombatConsumableSubscriptions _subscriptions = new();
+
     /// <summary>本窗口内已对持续消耗品槽完成时长扣减的战斗内时钟游标。</summary>
     internal double SustainedDrainedUntil { get; set; } = initialBattleSeconds;
     /// <summary>离线模拟窗口关联的玩家聚合，供时间冻结顺延消耗品冷却。</summary>
@@ -247,7 +282,7 @@ internal sealed class ReferenceCombatConsumableWindow(PlayerAggregate player, Ga
 
     /// <summary>查询离线模拟窗口中消耗品「剩余读条时间」条件最早阈值跨越时刻（战斗时钟秒）。</summary>
     internal double NextCastingWakeSeconds(CombatEncounterState battle, double nowUnix)
-        => ActionExecutionRules.NextSoloConsumableCastingWakeSeconds(player, catalog, wallet, battle, nowUnix, deltas);
+        => ActionExecutionRules.NextSoloConsumableCastingWakeSeconds(player, catalog, wallet, battle, nowUnix, deltas, subscriptions: _subscriptions);
 
     /// <summary>以双向级联循环（上限 256 趟防异常配表死循环）依次评估持续消耗品耗尽补能与即时消耗品触发，并累加资产差量。</summary>
     internal void Evaluate(DateTimeOffset at, CombatEncounterState battle, CombatFactDelta? wake = null)
@@ -268,7 +303,7 @@ internal sealed class ReferenceCombatConsumableWindow(PlayerAggregate player, Ga
             }
             // 首趟且持续槽未注入新状态时按边界事实增量定向唤醒；后续趟为级联自触发，执行全量条件复查。
             var spent = ActionExecutionRules.ActivateInstantConsumables(player, catalog, wallet, at, events, out var activated, live, battle, deltas,
-                pass == 0 && !progressed ? wake : null);
+                pass == 0 && !progressed ? wake : null, _subscriptions);
             if (spent.Count > 0)
             {
                 foreach (var delta in spent) deltas[delta.Asset] = deltas.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;

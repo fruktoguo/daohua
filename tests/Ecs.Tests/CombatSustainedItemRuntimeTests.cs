@@ -181,7 +181,7 @@ public sealed class CombatSustainedItemRuntimeTests
         public override void Run(EcsActionExecutionComponent execution)
         {
             if (Phases is not { } phases) return;
-            var input = execution.CombatSustainedItemWork.Input;
+            var input = execution.Entity.GetComponent<ActionSettlementInboxComponent>()!.Sustained.Input.Work;
             phases.Add((input.WindowCombatSeconds, input.Battle.Player.EntityId, execution.Entity.ID));
         }
     }

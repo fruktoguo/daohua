@@ -364,12 +364,12 @@ public sealed class Round39FixesRegressionTests
         var unit = encounter.SideA[0];
         var foe = encounter.SideB[0];
 
-        // 1) (0, 1) 小数残血血煞阵维持：0.35 HP 保持 0.35 HP，XueshaUpkeep == 0
+        // 1) (0, 1) 小数残血血煞阵维持：0.35 HP 保持 0.35 HP，不产生维持费记录
         unit.Hitpoints = 0.35d;
         var xueshaCtx = new CombatPhaseContext { Encounter = encounter, EffectAt = 5.0, BuffTick = new CombatBuffTickWork(unit) };
         CombatXueshaUpkeepSystem.Apply(xueshaCtx);
         Assert.Equal(0.35d, unit.Hitpoints, 9);
-        Assert.Equal(0d, xueshaCtx.BuffTick.XueshaUpkeep, 9);
+        Assert.Empty(xueshaCtx.Upkeep ?? []);
 
         // 2) 负回复致死清零残留正护盾与擎天层数
         unit.Hitpoints = 8d;

@@ -2,14 +2,14 @@
 
 本文档是**在《道化太初》全局唯一执行架构（ECS + System Tag）上开发业务逻辑的权威规约**。架构总览见 `docs/backend/logic-development-guide.md`、`docs/backend/domain-data-architecture.md` 与 [正式运行时 ECS System Tag 架构规约](../decisions/production-system-tag-port.md)；本文只管"怎么在 ECS 上正确写业务"。
 
-> **全局唯一实现硬规则**：`src/Ecs` 的 ECS + System Tag 架构（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 84 种 `ISystemTag` 段内精确派发的业务 System，含 11 个 `YuoHybridSystem` 命中与承伤反应）是《道化太初》全部玩法、行动、组队、PVE/PVP 战斗与冷挂机补算的唯一实现。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**禁止新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
+> **全局唯一实现硬规则**：`src/Ecs` 的 ECS + System Tag 架构（142 个独立 System：13 个 `IUpdate` 帧主骨架 + 129 个经 93 种 `ISystemTag` 段内精确派发的业务 System，含 17 个 `YuoHybridSystem2C1S` 战斗反应）是《道化太初》全部玩法、行动、组队、PVE/PVP 战斗与冷挂机补算的唯一实现。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**禁止新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
 
 ## 0. 分层定位速查
 
 | 层 | 位置 | 职责 | 禁止 |
 | --- | --- | --- | --- |
 | 领域原语 | `src/Domain` | POCO 状态、配表、公式、编解码、聚合、持久化 DTO、触发器契约（`PendingCombatTrigger`/`ICombatTriggerSink` 接口） | ASP.NET/DB/宿主/`YuoEntity` 等运行时对象 |
-| ECS 执行 | `src/Ecs` | 全局唯一执行层：组件、分片、行动管线与 122 个独立 System（13 个 `IUpdate` 主骨架 + 109 个经 84 种 `ISystemTag` 派发的业务 System，含 11 个 `YuoHybridSystem` 命中与承伤反应）；行动与战斗规则本体全部驻留于此 | DB/网络/宿主引用、非-ECS 过程式旁路 |
+| ECS 执行 | `src/Ecs` | 全局唯一执行层：组件、分片、行动管线与 142 个独立 System（13 个 `IUpdate` 主骨架 + 129 个经 93 种 `ISystemTag` 派发的业务 System，含 17 个 `YuoHybridSystem2C1S` 战斗反应）；行动与战斗规则本体全部驻留于此 | DB/网络/宿主引用、非-ECS 过程式旁路 |
 | 宿主适配 | `src/Server`（`EcsPlayerRuntimeAdapter`、`Program`）| 命令路由、会话、持久化边界 | 直接持有 `PlayerAggregate`/`YuoEntity` |
 | 共享边界 | `src/Server.Clean`（编译 `src/Server/Clean/**`）| 仓储、DTO 映射、Worker | 领域规则 |
 | 内核 | `vendor/YuoCore`（唯一生产运行时内核 submodule）| ECS/Fiber/HybridSystem/Tag 框架原语 | 本仓任务默认不改 |
@@ -43,7 +43,8 @@
 
 ## 2. 并发与所有权铁律
 
-1. **分片单写者**：玩家按 `PlayerId` 稳定哈希路由到唯一 `EcsWorldShard`；该分片的一切变更必须经 `ExecuteOwned`/`ExecutePlayerOwned` 在其 `YuoFiber` 内执行。**禁止在 Fiber 外读写组件。**
+1. **分片单写者**。玩家按 `PlayerId` 稳定路由到 `EcsWorldShard`。同步命令和导出在 `ExecuteOwned` 中持有分片，推进及邮箱工作在同一份所有权下进入 `YuoFiber`。不要从外部直接读写组件，也不要在回调里再次向本分片申请所有权。System 直接使用传入的组件，命令回调使用传入的聚合。需要后续操作时等本次调用返回，再从外部投递。
+   仅在分片已被占用时判断重入。同步所有者按线程识别，异步工作按当前 Fiber 识别。独立排空邮箱时若分片空闲，当前 Fiber 仍可同步建战。遇到自行等待时，在排队前失败。整服推进和释放前先检查涉及的分片，避免执行到一半才发现重入。释放所有权只通知等待者，恢复执行并成功领取分片后才能访问实体。
 2. **跨边界不持引用**：`EcsPlayerRuntimeAdapter`、WS/HTTP 层、其它分片不得缓存 `YuoEntity`/`YuoComponent`/`PlayerAggregate` 引用；跨边界一律传数据（DTO、快照、值）。
 3. **玩家级 gate**：适配器对同一 `playerId` 的命令与推进以 `SemaphoreSlim` 串行；分片所有权 gate 为兜底，不得依赖 Fiber 调度巧合。批次取得 gate 后必须重新确认玩家仍已加载且目标时刻晚于当前时钟；只能推进实际持有 gate 的玩家，不能用全世界 Tick 包含本批开始后新加载的实体。装载失败必须清理部分建立的缓存/实体并归还已知未隔离的租约，提交结局未知的 fenced 玩家例外保留恢复证据。
 4. **多实例租约闸门**：`IPlayerOwnershipStore`/`game.player_runtime_leases` 是跨实例写保护——加载 `Acquire`、命令/推进/刷盘前去抖 `Renew`（lease/3）、卸载 `Release`；丢失即 `PlayerOwnershipLostException` fail-closed 并逐出实体。新增"加载玩家/遍历已加载玩家"的路径都必须走同一闸门，不得绕过。
@@ -121,7 +122,7 @@ public sealed class MySystem : YuoSystem<MyComponent>, IUpdate
 
 ```text
 ResolveAttack 落账
-  → encounter.PendingTriggers 入队（攻击方/受击方各一条）
+  → encounter.PendingTriggers 入队（先攻击者，再受击者。友伤仅入队攻击者）
   → EcsCombatTriggerSink.Drain：RunSystem<IOnHitTrigger>(unitEntity)
   → 按 SystemOrder 同步消费，敌方受击按持有者逐人响应
   → 主事件灵力回填 + 衍生事件按序并入
@@ -129,10 +130,10 @@ ResolveAttack 落账
 ```
 
 - **唯一实体派发口径**：个人战斗、组队会话、PVP 斗法与冷挂机补算统一在所属 `YuoWorld` 内经 `EcsCombatTriggerSink` 与 `RunSystem<IOnHitTrigger>` 派发；主事件补写与衍生事件顺序由 `CombatHitEventSettlement` 统一维护，禁止任何非-ECS 旁路或过程式回调。
-- **命中值标记与动态阵盘**：无状态命中能力标记（`OnHitLeechComponent`、`ManaLeechComponent`、`ThornsComponent`、`ThreatOnTakenComponent`、`FormationReactiveStrikeComponent`、`TraitReactionComponent`、`EquipmentReactionComponent`）由 `CombatTriggerSurface.Attach/Sync` 按需挂摘，命中和敌方受击的 9 个 `YuoHybridSystem` 在值列上按单位与能力交集匹配。汲取随静态面板挂摘；战中 Buff 可临时赋予反伤，`ThornsComponent` 伴随遭遇常驻并读取命中当刻的有效双抗。拥有者与战态保持引用组件语义；值标记不带参数、不入存档。
-- **共享事件的边界**：阵容逐人播种与第零秒开战分开；出手后先震击，再对主动术法末跳结算完成奖励。受击者在反伤、威胁之后通知敌方逐人响应 `ICombatEnemyHit`，最后自身镇岳反震。承伤走 `ICombatDamageSettled`，含盾受击与实扣气血分开，使用 `XuyiDamageComponent`、`JianjueDamageComponent`。周期维持、整秒末、阵法执行在各自相位按单位共享派发。写入用 `ICombatStackBuff`，即时和波末共用叠层命令。
-- **条件特质按需监听**：入战时定格特质 ID/等级并挂接 `CombatTraitListeners`；战中修改不改变本场特质与监听，下一场入战才生效。存活人数变化只触发已挂检查器，无监听者直接旁路。单人战斗面板刷新与快照恢复统一使用本场 `CombatTraitState` 参与属性解析，恢复时从持久化定格重建绑定；新增条件特质按入战激活 ID 注册，不往死亡/复活入口追加全员 ID 检查。
-- **新增触发器检查**：优先复用同规则的消费者与固定时点；新增效果不新增专属 Tag；仅独立时点、作用域或通用命令新增强类型 `ISystemTag`，禁止中央效果名单与单效果二次派发。命中效果使用 `PendingCombatTrigger`、无引用值标记组件与 `SystemOrder` 固定顺序，并同步登记消费位与回执；其余效果由对应相位或写入信箱派发。测试须验证启用真实效果，以及缺指定消费者时立即失败。
+- **命中值标记与动态阵盘。** 每个独立反应在 `CombatReactionSystem<TMarker>` 中声明 `Side`、`Applies`、`React` 及对应 Tag。稳定资格在挂接、面板刷新和恢复时同步。天雷、血煞、镇岳各有标记，按作用侧更新。反伤可能被战中状态临时授予，订阅读取当时的有效面板。值标记不复制数值，不进存档。
+- **共享事件的边界**：阵容逐人播种与第零秒开战分开；出手后先震击，再对主动术法末跳结算完成奖励。受击者在反伤、威胁之后通知敌方逐人响应 `ICombatEnemyHit`，最后自身镇岳反震。承伤走 `ICombatDamageSettled`，实扣气血、含盾外来受击与对侧有效受击分开，使用 `XuyiDamageComponent`、`JianjueDamageComponent`、`QingtianDamageComponent`。周期维持、整秒末、阵法执行在各自相位按单位共享派发。写入用 `ICombatStackBuff`，即时和波末共用叠层命令。
+- **条件特质按需监听**：入战时定格特质 ID/等级并挂接 `CombatTraitListeners`；战中修改不改变本场特质与监听，下一场入战才生效。已挂接的遭遇始终发布实际存活人数变化，特质消费者仅通知已挂检查器，无绑定时不统计人数。单人战斗面板刷新与快照恢复统一使用本场 `CombatTraitState` 参与属性解析，恢复时从持久化定格重建绑定；新增条件特质按入战激活 ID 注册，不往死亡/复活入口追加全员 ID 检查。
+- **新增触发器检查。** 先复用同一机制的规则与配表。已有时机和范围能表达的独立响应，增加匹配的 System 与组件即可。需要强制确认时使用该范围已有的回执机制。无需在派发点维护类型清单、资格枚举或固定位号。用真实效果、移除能力和禁用具体 System 的用例证明行为。
 - **RNG 与顺序**：触发器随机数走 `context.NextRoll()`（通道 64+，与核心结算 0~15 隔离）；消费顺序 = 入队顺序 + `SystemOrder`，无字典序。
 - **负载传递**：`CombatTriggerInboxComponent.Trigger` 是命中派发的唯一通道，`finally` 恢复外层负载与消费位。触发器不得直接改变边界时刻表（只可改数值与队列内容）。
 - **`CombatEvent` 字段语义**：主事件在触发器结算完成后补写灵力，独立治疗事件由结算点写入。反伤与气血汲取事件按序跟在主事件之后，反伤记录结算时的灵力与护盾且不回流触发；气血汲取携带治疗量与原技能标识。
@@ -197,7 +198,7 @@ PlayerActionQueueMutationComponent.Work.Begin
 | 新行动类型 | `config/game-data` 配表 + `ActionKind`/`ExecutionKind` → 管线边界接入 → bulk 资格评估 → parity/金色测试 |
 | 新玩家持久化状态 | `PlayerSectionKind` 归属 → 组件字段 → 聚合映射双向 → `MarkDirty` 点 → 快照编码 → roundtrip 测试 |
 | 新系统 | 组件归属 → `YuoSystem<T>`（优先走 `ISystemTag` 段内派发，非主骨架不进 `IUpdate`）+ `SystemOrder` → 埋点 → `Ecs.Tests` 系统级用例 |
-| 新战斗触发器 | `CombatTriggerKind` + 引擎入队点 → `ISystemTag` + `TagTypeOf` → 无引用值标记组件 + `YuoHybridSystem` + `CombatTriggerMath` → `CombatTriggerSurface.Sync` → `Ecs.Tests` 确定性与缺消费者失败回归 |
+| 新战斗触发器 | 先核对[时机和接收者](../decisions/production-system-tag-port.md)，再选择已有 Tag、状态组件、顺序和回执。参考 [SystemTagContractTests](../../tests/Ecs.Tests/SystemTagContractTests.cs) 验证按能力响应、遗漏和重入。 |
 | 新实体类别 | 组件组合 + `CreateXxx`/`RemoveXxx` 分片 API + 生命周期测试 |
 | 性能改动 | 先测 baseline（`bench-verify.sh`/`bench-matrix.sh`），结论必须附数据；热路径改动跑 `Ecs.Tests` 全量 |
 

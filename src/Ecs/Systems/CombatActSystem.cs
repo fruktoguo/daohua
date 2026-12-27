@@ -13,7 +13,7 @@ namespace DaoHua.Ecs.Systems;
 /// 玩家与怪物出手 System 共用的规则基类：承载技能起手决策、技能施放结算、普攻落账与命中触发器派发。
 /// 双方阵营只通过派发上下文选择各自的友敌集合与确定性随机侧位，全仓共享唯一 ECS 结算管线。
 /// </summary>
-public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
+public abstract class CombatActSystem : CombatUnitPhaseSystem
 {
     /// <summary>技能随机侧位与普攻隔离，偏移保持既有确定性流。</summary>
     private const ulong SkillSideOffset = 0x1000;
@@ -77,7 +77,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
 
     private static void DecideInitialActionsCore(CombatEncounterState encounter)
     {
-        CombatTraitReactions.ApplyBattleStartReactions(encounter);
+        CombatMomentTags.OpenRoster(encounter);
         DecideInitialActionsAfterReactions(encounter);
     }
 
@@ -571,7 +571,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             if (encounter?.ArenaEffectiveDamage is not null) unit.ArenaHpCost += hpLoss;
             unit.SyncDerivedStacks();
             if (hpLoss > 0 && encounter is not null)
-                CombatFormationReactions.OnUnitHpLost(encounter, unit, hpLoss, encounter.ElapsedSeconds, allowXuejiAccumulate: true);
+                CombatHealthLossBatch.Record(encounter, unit, hpLoss, encounter.ElapsedSeconds);
         }
         unit.PendingSkillIndex = plan.SkillIndex;
         unit.NextAttackAtSeconds = plan.NextAttackAtSeconds;
@@ -611,47 +611,32 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         CombatBuffTags.Remove(encounter, caster, CombatTraitRules.JianyiBuffId);
     }
 
-    /// <summary>
-    /// 独立敌对攻击行为通知（普攻/进攻技能/进攻符箓每个被攻击目标调用 1 次，不受多段连击或衍生伤害次数影响）：
-    /// 若受击目标正在吟唱配置了 <c>channelingAttackedBuff</c> 的技能（如「天罡断岳」），为其叠 1 层对应增益。
-    /// </summary>
-    internal static void NotifyUnitAttacked(CombatEncounterState encounter, CombatantState attacker,
+    /// <summary>每次敌对攻击对每个吟唱目标只发布一次，不受命中、连击和配置增益数影响。</summary>
+    internal static void NotifyUnitAttacked(CombatEncounterState? encounter, CombatantState attacker,
         CombatantState target, double at)
     {
         if (!CombatDamageSettlement.IsTargetAlive(encounter, target)) return;
         var pending = target.PendingSkillIndex;
         if (pending < 0 || pending >= target.Skills.Count) return;
-        var slot = target.Skills[pending];
-        var buffSpecs = CombatBuffSpec.ReadAbilityGroup(slot.Ability, "channelingAttackedBuff", "channelingAttackedBuffs");
-        if (buffSpecs.Count == 0) return;
-        var abilityId = AbilityText(slot.Ability, "id") ?? string.Empty;
-        var levelGrowth = CombatGrowthCurve.AbilityLevelGrowth(slot.Level);
-        if (encounter.TriggerSink is { } sink)
-        {
-            DispatchChannelingAttacked(sink, encounter, attacker, target, buffSpecs, at, levelGrowth, abilityId);
-            return;
-        }
-        if (target.EntityId != -1 || encounter.HasAnyAttachedEntity)
-            throw new InvalidOperationException("已挂接战斗缺少吟唱受袭派发器。");
-        CombatEventAdvanceSystem.RunInIsolatedHost(encounter, _ =>
-            DispatchChannelingAttacked(encounter.TriggerSink!, encounter, attacker, target, buffSpecs, at, levelGrowth, abilityId));
-    }
-
-    private static void DispatchChannelingAttacked(ICombatTriggerSink sink, CombatEncounterState encounter,
-        CombatantState attacker, CombatantState target, IReadOnlyList<JsonElement> buffSpecs,
-        double at, double levelGrowth, string abilityId)
-    {
-        foreach (var buffSpec in buffSpecs)
-        {
-            var reaction = new CombatChannelingAttacked(encounter, attacker, target, buffSpec, at, levelGrowth, abilityId);
+        var reaction = new CombatChannelingAttacked(encounter, attacker, target, target.Skills[pending], at);
+        if (encounter?.TriggerSink is { } sink)
             sink.ChannelingAttacked(in reaction);
-        }
+        else
+            CombatUnitDispatch.Send(encounter, target, reaction,
+                static (inbox, _, fact) => EcsCombatTriggerSink.DispatchChannelingAttacked(inbox, in fact));
     }
 
-    /// <summary>消费吟唱受袭反应并向目标授予对应增益；由 <see cref="CombatChannelingAttackedSystem"/> 调用，对称波次下经 <see cref="GrantBuff"/> 延后写回。</summary>
+    /// <summary>由受袭响应按配表序授予增益，对称波次下仍延后写回。</summary>
     internal static void ApplyChannelingAttacked(in CombatChannelingAttacked reaction)
-        => GrantBuff(reaction.BuffSpec, reaction.Target, reaction.Target, reaction.AtSeconds,
-            reaction.LevelGrowth, reaction.AbilityId, reaction.Encounter);
+    {
+        var slot = reaction.Slot;
+        var buffs = CombatBuffSpec.ReadAbilityGroup(slot.Ability, "channelingAttackedBuff", "channelingAttackedBuffs");
+        if (buffs.Count == 0) return;
+        var abilityId = AbilityText(slot.Ability, "id") ?? string.Empty;
+        var growth = CombatGrowthCurve.AbilityLevelGrowth(slot.Level);
+        for (var i = 0; i < buffs.Count; i++)
+            GrantBuff(buffs[i], reaction.Target, reaction.Target, reaction.AtSeconds, growth, abilityId, reaction.Encounter);
+    }
 
     /// <summary>
     /// 技能施放统一结算：伤害/治疗/支援（护盾、威胁修正与战内 Buff）走同一条管线，玩家、怪物与斗法镜像完全同构。
@@ -666,7 +651,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         // 身化五岳也必须使用归零后的攻击，不能在技能命中时补回固定物攻。
         var conversionActive = CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.ShenhuaWuyueTraitId)
             || caster.Buffs.Count > 0 && AttackConversionRules.IsActive(caster);
-        var firstEvent = events?.Count ?? 0;
         var work = new CombatSkillCast(encounter, caster, allies, opponents, target, ability, slotIndex, side, events)
         {
             Id = AbilityText(ability, "id") ?? string.Empty,
@@ -706,9 +690,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 CombatSkillTags.Cast<ICombatSkillStrike>(ref work);
         }
         events = work.Events;
-        if ((caster.Stats.EquipmentPassives & EquipmentPassives.Mingmie) != 0 && events?.Count > firstEvent
-            && (CombatBuffSpec.ReadChannel(ability) is not { } channel || caster.BuffStacks(channel.BuffId) == channel.Ticks))
-            CombatEquipmentReactions.ReleaseMingmie(encounter, caster, opponents, events, firstEvent, work.Id);
     }
 
     /// <summary>直接威胁和后续威胁点数在治疗、支援或攻击之前入原通道。</summary>
@@ -799,7 +780,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             recipients = 1;
         }
         if (recipients > 0 && output > 1e-9)
-            CombatTraitReactions.AddShengjiZhanfangStacks(encounter, caster, output * recipients);
+            CombatDirectHealing.Record(encounter, caster, output * recipients);
     }
 
     /// <summary>结算零伤害支援技能（护盾赋予及面向自身、最低血友方或全队的战内增益 Buff）。</summary>

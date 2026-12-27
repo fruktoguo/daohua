@@ -15,7 +15,7 @@ internal sealed class CombatTraitListeners(CombatEncounterState encounter)
     private List<Listener>? _aliveCountListeners;
     private List<(CombatantState Unit, CombatAliveCountTraitChecker[] Checkers)>? _unboundBuffOwners;
 
-    /// <summary>没有定格监听者时，战中不派发人数变化事件且不统计两侧存活数。</summary>
+    /// <summary>没有定格监听者时，特质规则无需统计两侧存活数。</summary>
     internal bool HasAliveCountListeners => _aliveCountListeners is { Count: > 0 };
 
     /// <summary>入场与恢复还需要清除携带载荷里无资格的条件 Buff，即使没有定格监听者。</summary>

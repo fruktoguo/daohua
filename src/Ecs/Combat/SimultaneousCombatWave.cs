@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Domain.Combat;
 
 namespace DaoHua.Ecs;
@@ -20,11 +21,11 @@ internal sealed class SimultaneousCombatWave
         CombatantState Attacker,
         CombatantState Target,
         double Damage,
-        bool AccumulateXuyi,
+        bool AccumulateLoss,
         bool BypassShield,
         bool RageFollowup,
-        bool CountQingtian,
-        bool AccumulateXueji,
+        bool CountOpposingHit,
+        bool PropagateHealthLoss,
         bool IsHealthCost,
         bool Elemental,
         bool BasicHit,
@@ -65,10 +66,10 @@ internal sealed class SimultaneousCombatWave
     private readonly List<CombatBuffWrite> _buffWrites = [];
     private readonly Dictionary<UnitBuffKey, PreviewBuffEntry> _previewBuffStacks = new(UnitBuffKeyComparer.Instance);
     private readonly HashSet<CombatantState> _xuyiConsumed = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<CombatantState, double> _shengjizhanfangGains = new(ReferenceEqualityComparer.Instance);
+    private Dictionary<CombatantState, (double First, List<double>? Further)>? _directHealing;
     private readonly HashSet<CombatantState> _downedRecorded = new(ReferenceEqualityComparer.Instance);
     private readonly int _eventsStartIndex;
-    private double _xuejiExternalGain;
+    private double _externalHealthLoss;
 
     private sealed class PreviewBuffEntry(bool basePresent, double baseStacks)
     {
@@ -118,12 +119,12 @@ internal sealed class SimultaneousCombatWave
         CombatantState attacker,
         CombatantState target,
         double damage,
-        bool accumulateXuyi,
+        bool accumulateLoss,
         bool bypassShield = false,
         bool rageFollowup = false,
-        bool countQingtian = true,
+        bool countOpposingHit = true,
         bool isDirectHit = true,
-        bool accumulateXueji = true,
+        bool propagateHealthLoss = true,
         bool isHealthCost = false, ArenaEventDetail? arena = null, bool elemental = true, bool basicHit = false)
     {
         var virtualHp = GetLocalVirtualHp(target);
@@ -161,8 +162,8 @@ internal sealed class SimultaneousCombatWave
         _localVirtualHp[target] = nextVirtualHp;
         var totalDealt = shieldAbsorbed + limitedHp;
         var handle = (encounter.ActionRecorder as DuelActionRecorder)?.CaptureActiveAction();
-        _damages.Add(new PendingDamageEntry(attacker, target, totalDealt, accumulateXuyi, bypassShield,
-            rageFollowup, countQingtian, accumulateXueji, isHealthCost, elemental, basicHit, arena, handle));
+        _damages.Add(new PendingDamageEntry(attacker, target, totalDealt, accumulateLoss, bypassShield,
+            rageFollowup, countOpposingHit, propagateHealthLoss, isHealthCost, elemental, basicHit, arena, handle));
         var localDowned = virtualHp > 1e-12 && nextVirtualHp <= 1e-12;
         if (localDowned) _downedRecorded.Add(target);
         return (totalDealt, actual, localDowned);
@@ -270,27 +271,46 @@ internal sealed class SimultaneousCombatWave
     /// <summary>同一单位在同刻波次内至多消费一次「蓄意」爆发，防止多段连击重复触发。</summary>
     public bool TryConsumeXuyi(CombatantState attacker) => _xuyiConsumed.Add(attacker);
 
-    /// <summary>登记本波次直接治疗为施法者产生的「生机绽放」新增层数，波末统一落给仍存活者。</summary>
-    public void AddShengjiZhanfangGain(CombatantState caster, double stacks)
+    /// <summary>按施疗者保留每次直接治疗的额定量。先合计再取整会改变独立响应的结果。</summary>
+    internal void RecordDirectHealing(CombatantState source, double nominal)
     {
-        if (!double.IsFinite(stacks) || stacks <= 0) return;
-        _shengjizhanfangGains[caster] = _shengjizhanfangGains.GetValueOrDefault(caster) + stacks;
+        _directHealing ??= new(ReferenceEqualityComparer.Instance);
+        ref var amounts = ref CollectionsMarshal.GetValueRefOrAddDefault(_directHealing, source, out var exists);
+        if (!exists) amounts.First = nominal;
+        else (amounts.Further ??= []).Add(nominal);
     }
 
-    /// <summary>登记同刻波次内非伤害路径产生的实际掉血层数（如技能自损气血），波末一并计入血祭阵。</summary>
-    public void AddXuejiGain(double stacks)
+    /// <summary>技能自损等非伤害路径的逐笔整点损失，波末与伤害造成的失血一起提交。</summary>
+    public void AddExternalHealthLoss(double stacks)
     {
         if (!double.IsFinite(stacks) || stacks <= 0) return;
-        _xuejiExternalGain += stacks;
+        _externalHealthLoss += stacks;
+    }
+
+    // 外来受击按首次有效受击排序。自伤与追击吸收的盾量归入损失批，不占用受击批的先后位置。
+    private struct LossBatch
+    {
+        internal double Health, Shield;
+        internal double First;
+        internal List<double>? Further;
+
+        internal void Add(in CombatDamageSettled hit)
+        {
+            Health += hit.HealthLost;
+            if (hit.ExternalHits == 0) Shield += hit.ShieldAbsorbed;
+            if (hit.FirstAccumulatingLoss <= 0) return;
+            if (First == 0) First = hit.FirstAccumulatingLoss;
+            else (Further ??= []).Add(hit.FirstAccumulatingLoss);
+        }
     }
 
     /// <summary>波末原子提交：先落全部伤害 → 再对存活者落治疗/吸血 → 落灵力/威胁/Buff → 刷新派生层数与事件尾帧。</summary>
     public void Commit(CombatEncounterState encounter, ref List<CombatEvent>? events)
     {
         var recorder = encounter.ActionRecorder as DuelActionRecorder;
-        var xuyiGains = new Dictionary<CombatantState, double>(ReferenceEqualityComparer.Instance);
-        var jianjueHits = new Dictionary<CombatantState, double>(ReferenceEqualityComparer.Instance);
-        Dictionary<CombatantState, int>? qingtianHits = null;
+        Dictionary<CombatantState, LossBatch>? losses = null;
+        Dictionary<CombatantState, (double Shield, double Hits)>? impacts = null;
+        Dictionary<CombatantState, (double Hits, Dictionary<string, double>? Before)>? opposing = null;
         var wasAliveBefore = new Dictionary<CombatantState, bool>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < encounter.SideA.Count; i++) wasAliveBefore[encounter.SideA[i]] = encounter.SideA[i].IsAlive;
         for (var i = 0; i < encounter.SideB.Count; i++) wasAliveBefore[encounter.SideB[i]] = encounter.SideB[i].IsAlive;
@@ -301,7 +321,7 @@ internal sealed class SimultaneousCombatWave
         foreach (var blockedUnit in _blockBuffConsumed)
             blockedUnit.RemoveBuffsWhere(static b => b.EffectValue(BuffEffectChannel.NextHitDamageBlockRatio) > 0);
 
-        var xuejiDamageGain = 0d;
+        var damageHealthLoss = 0d;
         for (var i = 0; i < _damages.Count; i++)
         {
             var entry = _damages[i];
@@ -318,25 +338,32 @@ internal sealed class SimultaneousCombatWave
             var before = entry.Target.Hitpoints;
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
-            if (!entry.IsHealthCost) JindanReactions.Zhenhai(entry.Attacker, entry.Target, actual);
-            if (entry.BasicHit && actual > 0) CombatEquipmentReactions.LightMingmie(entry.Attacker, actual);
+            CombatHitpointDeduction.Publish(encounter, entry.Attacker, entry.Target, actual, entry.BasicHit, entry.IsHealthCost);
             ArenaBattle.Record(encounter, entry.Attacker, entry.Target, actual, absorbed, entry.Arena);
             if (!entry.IsHealthCost)
-                FabaoCombat.OnDamage(encounter, entry.Attacker, entry.Target, actual, entry.Elemental && !entry.RageFollowup, this, entry.RecorderActionHandle);
-            if (entry.AccumulateXueji && actual > 0)
-                xuejiDamageGain += CombatBuffState.NormalizeStacks(actual);
+                CombatRecordedDamage.Publish(encounter, entry.Attacker, entry.Target, actual, entry.Elemental && !entry.RageFollowup, this, entry.RecorderActionHandle);
+            if (entry.PropagateHealthLoss && actual > 0)
+                damageHealthLoss += CombatBuffState.NormalizeStacks(actual);
             if (!entry.Target.IsAlive) entry.Target.Shield = 0;
-            var settled = CombatDamageReactions.Measure(entry.Attacker, entry.Target, actual, absorbed + applied,
-                entry.AccumulateXuyi, entry.RageFollowup);
+            var settled = CombatDamageReactions.Measure(entry.Attacker, entry.Target, actual, absorbed, absorbed + applied,
+                entry.AccumulateLoss, entry.RageFollowup, entry.CountOpposingHit);
             if (settled.ExternalHits > 0)
-                jianjueHits[entry.Target] = jianjueHits.GetValueOrDefault(entry.Target) + settled.ExternalHits;
-            if (entry.CountQingtian && CombatQingtianRules.CountsHit(entry.Attacker, entry.Target, absorbed + actual))
             {
-                qingtianHits ??= new(ReferenceEqualityComparer.Instance);
-                qingtianHits[entry.Target] = qingtianHits.GetValueOrDefault(entry.Target) + 1;
+                impacts ??= new(ReferenceEqualityComparer.Instance);
+                ref var impact = ref CollectionsMarshal.GetValueRefOrAddDefault(impacts, entry.Target, out _);
+                impact.Shield += settled.ShieldAbsorbed;
+                impact.Hits += settled.ExternalHits;
             }
-            if (settled.LossStacks > 0)
-                xuyiGains[entry.Target] = xuyiGains.GetValueOrDefault(entry.Target) + settled.LossStacks;
+            if (settled.OpposingHits > 0)
+            {
+                opposing ??= new(ReferenceEqualityComparer.Instance);
+                CollectionsMarshal.GetValueRefOrAddDefault(opposing, entry.Target, out _).Hits += settled.OpposingHits;
+            }
+            if (settled.HealthLost > 0 || (settled.ShieldAbsorbed > 0 && settled.ExternalHits == 0))
+            {
+                losses ??= new(ReferenceEqualityComparer.Instance);
+                CollectionsMarshal.GetValueRefOrAddDefault(losses, entry.Target, out _).Add(settled);
+            }
             if (before > 1e-12 && !entry.Target.IsAlive && _downedRecorded.Add(entry.Target))
                 recorder?.AppendDeferredDowned(entry.RecorderActionHandle, entry.Attacker, entry.Target);
         }
@@ -471,19 +498,22 @@ internal sealed class SimultaneousCombatWave
         for (var i = 0; i < _buffWrites.Count; i++)
         {
             var write = _buffWrites[i];
-            if (write.Kind is CombatBuffWriteKind.Remove or CombatBuffWriteKind.ConsumeStack)
-                CombatBuffTags.Commit(encounter, in write);
-        }
-        // 擎天受击叠层经 GrantAbility 排入 _buffWrites 第二遍提交并同步写入回放账本：
-        // 置于第一遍清除/消耗之后、第二遍授予之前，既避免被同波清除误抹，又保留最新层数阈值与战报登记。
-        if (qingtianHits is not null)
-        {
-            foreach (var (unit, hits) in qingtianHits)
+            if (write.Kind is not (CombatBuffWriteKind.Remove or CombatBuffWriteKind.ConsumeStack)) continue;
+            if (opposing is not null && opposing.TryGetValue(write.Target, out var batch))
             {
-                if (unit.IsAlive && hits > 0)
-                    CombatQingtianRules.AddGuard(encounter, unit, hits);
+                // 只记录本次确实会改写的键。多次清除或扣层均保留受击时的首值。
+                batch.Before ??= new(StringComparer.Ordinal);
+                batch.Before.TryAdd(write.BuffId!, write.Target.BuffStacks(write.BuffId));
+                opposing[write.Target] = batch;
             }
+            CombatBuffTags.Commit(encounter, in write);
         }
+        // 对侧受击在旧层消耗后、新授予前响应。各响应自行决定是否叠层、如何封顶和记录战报。
+        if (opposing is not null)
+            foreach (var (unit, batch) in opposing)
+                if (unit.IsAlive)
+                    CombatDamageReactions.Publish(encounter, unit,
+                        new(0, 0, 0, 0, OpposingHits: batch.Hits) { StacksBeforeClear = batch.Before });
         // 第二遍：再执行本波新产生的增益/燃烧/移形/天枢/擎天叠层（仅落给结算后仍存活的目标）。
         for (var i = 0; i < _buffWrites.Count; i++)
         {
@@ -519,21 +549,18 @@ internal sealed class SimultaneousCombatWave
         }
         // 本波受击直接走 TriggerSink 落账的蓄意、坚决与直接治疗产生的生机绽放叠层置于 _buffWrites 两遍结算之后，
         // 避免同波自身施放蓄意/生机绽放爆发（Remove）或吞噬把本波新积累的层数误清。
-        foreach (var (unit, gain) in xuyiGains)
-        {
-            if (!unit.IsAlive || gain <= 0) continue;
-            CombatDamageReactions.Publish(encounter, unit, new(gain, 0));
-        }
-        foreach (var (unit, gain) in _shengjizhanfangGains)
-        {
-            if (!unit.IsAlive || gain <= 0) continue;
-            CombatTraitReactions.ApplyShengjiZhanfangStacks(encounter, unit, gain);
-        }
-        foreach (var (unit, hits) in jianjueHits)
-        {
-            if (unit.IsAlive && hits > 0)
-                CombatDamageReactions.Publish(encounter, unit, new(0, hits));
-        }
+        if (losses is not null)
+            foreach (var (unit, loss) in losses)
+                if (unit.IsAlive)
+                    CombatDamageReactions.Publish(encounter, unit, new(loss.Health, loss.Shield, 0, loss.First, loss.Further));
+        if (_directHealing is not null)
+            foreach (var (unit, amounts) in _directHealing)
+                if (unit.IsAlive)
+                    new CombatDirectHealing(encounter, amounts.First, amounts.Further).Publish(unit);
+        if (impacts is not null)
+            foreach (var (unit, impact) in impacts)
+                if (unit.IsAlive)
+                    CombatDamageReactions.Publish(encounter, unit, new(0, impact.Shield, impact.Hits, 0));
 
         var aliveChanged = false;
         for (var i = 0; i < encounter.SideA.Count; i++)
@@ -544,8 +571,7 @@ internal sealed class SimultaneousCombatWave
             {
                 if (!u.IsAlive)
                 {
-                    CombatQingtianRules.ClearStacks(encounter, u);
-                    CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, u);
+                    CombatDownedCleanup.Run(encounter, u);
                 }
                 aliveChanged = true;
             }
@@ -558,17 +584,14 @@ internal sealed class SimultaneousCombatWave
             {
                 if (!u.IsAlive)
                 {
-                    CombatQingtianRules.ClearStacks(encounter, u);
-                    CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, u);
+                    CombatDownedCleanup.Run(encounter, u);
                 }
                 aliveChanged = true;
             }
         }
         if (aliveChanged) encounter.NotifyAliveCountsChanged();
 
-        var totalXuejiGain = xuejiDamageGain + _xuejiExternalGain;
-        if (totalXuejiGain > 0)
-            CombatFormationReactions.CommitWaveXueji(encounter, totalXuejiGain, encounter.ElapsedSeconds, ref events);
+        CombatHealthLossBatch.CommitWave(encounter, damageHealthLoss + _externalHealthLoss, ref events);
 
         // 4. 回填本波次事件的气血与灵力终态快照，保证回放资源条精确收敛至落账真值。
         if (events is not null)
