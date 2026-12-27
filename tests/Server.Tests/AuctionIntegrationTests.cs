@@ -128,7 +128,8 @@ public sealed class AuctionIntegrationTests
         clear.Parameters.AddWithValue(a);
         clear.Parameters.AddWithValue(clock.UtcNow);
         await clear.ExecuteNonQueryAsync();
-        Assert.Equal(201 + catalog.AuctionOffers.Count, next.Count);
+        // 玩家拍品查询上限 200 条（bulk 插入 201 条触发截断），商会拍品须全部保留。
+        Assert.Equal(200 + catalog.AuctionOffers.Count, next.Count);
         Assert.Equal(catalog.AuctionOffers.Count, next.Count(x => x.SellerPlayerId is null));
         Assert.All(next, x => Assert.Null(x.HighestBidderId));
         Assert.DoesNotContain(next, x => x.LotId == lot.LotId);
