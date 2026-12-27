@@ -70,27 +70,28 @@ public sealed class AuctionIntegrationTests
         var lists = await Task.WhenAll(service.GetActiveLotsAsync(default).AsTask(), Service().GetActiveLotsAsync(default).AsTask());
         var offers = lists[0].Where(x => x.SellerPlayerId is null).ToArray();
         Assert.Equal(offers, lists[1].Where(x => x.SellerPlayerId is null));
-        Assert.Equal([16000d, 10000d], offers.Select(x => x.StartingPrice));
+        Assert.Equal([2000d, 2000d, 2000d, 2000d, 2000d, 4000d, 4000d, 4000d, 4000d], offers.Select(x => x.StartingPrice));
+        // 首组商会拍品为 2 个装、起拍 2000：首口 2000，次口最低 NextBid(2000)=2050。
         var lot = offers[0];
         Assert.Equal(start, lot.StartsAt);
         Assert.Equal(start.AddHours(21), lot.EndsAt);
         async Task<bool> FirstBid(Guid bidder)
         {
-            try { await service.BidAsync(bidder, lot.LotId, 16000, default); return true; }
+            try { await service.BidAsync(bidder, lot.LotId, 2000, default); return true; }
             catch (DomainException) { return false; }
         }
         var bids = await Task.WhenAll(FirstBid(a), FirstBid(b));
         Assert.NotEqual(bids[0], bids[1]);
         var (first, second) = bids[0] ? (a, b) : (b, a);
-        await Balance(first, coins, 34000);
+        await Balance(first, coins, 48000);
         await Balance(second, coins, 50000);
         await Assert.ThrowsAsync<EconomyInsufficientBalanceException>(() => service.BidAsync(second, lot.LotId, 52000, default).AsTask());
-        foreach (var invalid in new[] { 16001, 16501 })
+        foreach (var invalid in new[] { 2051, 2101 })
             await Assert.ThrowsAsync<DomainException>(() => service.BidAsync(second, lot.LotId, invalid, default).AsTask());
-        await service.BidAsync(second, lot.LotId, 16500, default);
-        await service.BidAsync(first, lot.LotId, 16000, default);
+        await service.BidAsync(second, lot.LotId, 2050, default);
+        await service.BidAsync(first, lot.LotId, 2000, default);
         await Balance(first, coins, 50000);
-        await Balance(second, coins, 33500);
+        await Balance(second, coins, 47950);
         var requestId = Guid.NewGuid();
         Task<AuctionLotRecord> ListAsync(int hours) => service.CreateAsync(first, requestId, stone, "", 1, 100, hours, default).AsTask();
         var receipts = await Task.WhenAll(ListAsync(1), ListAsync(1));
@@ -108,8 +109,9 @@ public sealed class AuctionIntegrationTests
         Assert.Equal("failed", (await repository.LoadLotAsync(offers[1].LotId, default))!.Status);
         Assert.Equal(listed, await ListAsync(1));
         await Balance(first, coins, 49097);
-        await Balance(second, coins, 33400);
-        await Balance(second, stone, 23);
+        await Balance(second, coins, 47850);
+        // 初始 2 个 + 首组商会 2 个 + 玩家拍品 1 个。
+        await Balance(second, stone, 5);
         clock.Advance(TimeSpan.FromHours(3));
         // 玩家拍品先于商会到期且超过列表上限，仍须完整展示商会。
         await using var bulk = source.CreateCommand("""
@@ -126,8 +128,8 @@ public sealed class AuctionIntegrationTests
         clear.Parameters.AddWithValue(a);
         clear.Parameters.AddWithValue(clock.UtcNow);
         await clear.ExecuteNonQueryAsync();
-        Assert.Equal(202, next.Count);
-        Assert.Equal(2, next.Count(x => x.SellerPlayerId is null));
+        Assert.Equal(201 + catalog.AuctionOffers.Count, next.Count);
+        Assert.Equal(catalog.AuctionOffers.Count, next.Count(x => x.SellerPlayerId is null));
         Assert.All(next, x => Assert.Null(x.HighestBidderId));
         Assert.DoesNotContain(next, x => x.LotId == lot.LotId);
     }
