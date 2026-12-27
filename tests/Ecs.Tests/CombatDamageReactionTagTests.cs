@@ -20,7 +20,7 @@ public sealed class CombatDamageReactionTagTests
         using var runtime = new EcsGameRuntime(catalog, start);
         var owner = runtime.CreatePlayer(PlayerAggregate.Create(left.PlayerId, AccountId.New(), "派发回归", start, catalog.Fingerprint));
         var world = runtime.GetWorld(owner);
-        var burn = Assert.Single(world.GetAllSystem.OfType<CombatRanhunAppliedSystem>());
+        var burn = Assert.Single(world.GetAllSystem.OfType<CombatStackBuffSystem>());
         var xuyi = Assert.Single(world.GetAllSystem.OfType<CombatXuyiDamageTakenSystem>());
 
         var baseline = await runtime.ResolveSelectedDuelAsync(owner, [left], [right], 7);
@@ -28,12 +28,12 @@ public sealed class CombatDamageReactionTagTests
         burn.Enabled = false;
         var lacksBurn = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runtime.ResolveSelectedDuelAsync(owner, [left], [right], 7).AsTask());
-        Assert.Equal("燃魂生效 Tag 未被消费。", lacksBurn.Message);
+        Assert.Equal("战斗 Buff Tag ICombatStackBuff 未被消费。", lacksBurn.Message);
         burn.Enabled = true;
         xuyi.Enabled = false;
         var lacksXuyi = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runtime.ResolveSelectedDuelAsync(owner, [left], [right], 7).AsTask());
-        Assert.Equal("蓄意受击 Tag 未被消费。", lacksXuyi.Message);
+        Assert.Equal("承伤结算 Tag 未被消费：CombatXuyiDamageTakenSystem。", lacksXuyi.Message);
         xuyi.Enabled = true;
         var replay = await runtime.ResolveSelectedDuelAsync(owner, [left], [right], 7);
         Assert.Equal(DuelTagFixture.Fingerprint(baseline), DuelTagFixture.Fingerprint(replay));

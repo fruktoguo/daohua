@@ -13,13 +13,16 @@ namespace DaoHua.Ecs;
 /// </summary>
 public interface IOnHitTrigger : ISystemTag;
 
+/// <summary>敌方受到有效命中，按阵容序向各存活响应者派发同一次命中的上下文。</summary>
+internal interface ICombatEnemyHit : ISystemTag;
+
 /// <summary>
 /// 命中反应业务系统的回执位掩码。
 /// 用于校验当前实体声明开启的全部命中消费者是否在单次 <see cref="IOnHitTrigger"/> 派发中全部完成回执，
 /// 不包含纯观测探针或非命中类系统。
 /// </summary>
 [Flags]
-internal enum CombatHitConsumers : byte
+internal enum CombatHitConsumers : ushort
 {
     /// <summary>无命中消费者。</summary>
     None = 0,
@@ -33,14 +36,19 @@ internal enum CombatHitConsumers : byte
     ThornsSystem = 1 << 3,
     /// <summary>受击涨威胁系统。</summary>
     ThreatOnTakenSystem = 1 << 4,
-    /// <summary>阵盘受击反击系统。</summary>
-    FormationReactiveStrikeSystem = 1 << 5,
+    /// <summary>受击方通知敌方响应者。</summary>
+    CombatEnemyHitDispatchSystem = 1 << 5,
     /// <summary>装备命中被动系统（如恶雷）。</summary>
     EquipmentReactionSystem = 1 << 6,
+    CombatZhenyueCounterstrikeSystem = 1 << 7,
+    CombatTianleiCounterstrikeSystem = 1 << 8,
+    CombatXueshaCounterstrikeSystem = 1 << 9,
+    EnemyHit = CombatTianleiCounterstrikeSystem | CombatXueshaCounterstrikeSystem,
+    Formations = EnemyHit | CombatZhenyueCounterstrikeSystem,
     /// <summary>攻击方侧可能消费的全部命中反应集合。</summary>
     Attacker = TraitReactionSystem | EquipmentReactionSystem | OnHitLeechSystem | ManaLeechSystem,
     /// <summary>受击方侧可能消费的全部命中反应集合。</summary>
-    Target = ThornsSystem | ThreatOnTakenSystem | FormationReactiveStrikeSystem,
+    Target = ThornsSystem | ThreatOnTakenSystem | CombatEnemyHitDispatchSystem | CombatZhenyueCounterstrikeSystem,
 }
 
 /// <summary>
@@ -65,23 +73,10 @@ public sealed class CombatTriggerInboxComponent : YuoComponent
     /// <summary>吟唱受袭反应消费回执标记。</summary>
     internal bool ChannelingAttackedConsumed;
 
-    /// <summary>「坚决」受击叠层反应的同步负载；非派发期间为 <see langword="null"/>。</summary>
-    internal (CombatEncounterState Encounter, int Hits)? JianjueDamage;
-
-    /// <summary>「坚决」受击叠层消费回执标记。</summary>
-    internal bool JianjueDamageConsumed;
-
-    /// <summary>「蓄意」受击待追加层数的同步负载。</summary>
-    internal double XuyiGain;
-
-    /// <summary>「蓄意」受击叠层消费回执标记。</summary>
-    internal bool XuyiDamageConsumed;
-
-    /// <summary>「燃魂」燃烧施加反应的同步负载；非派发期间为 <see langword="null"/>。</summary>
-    internal CombatRanhunApplication? RanhunApplication;
-
-    /// <summary>「燃魂」燃烧施加消费回执标记。</summary>
-    internal bool RanhunConsumed;
+    /// <summary>承伤能力按实伤及外来受击分别订阅，波末可分批校验。</summary>
+    internal (CombatDamageConsumers Loss, CombatDamageConsumers ExternalHit) DamageSubscriptions;
+    internal (CombatEncounterState? Encounter, CombatDamageSettled Facts) Damage;
+    internal CombatDamageConsumers DamageCompleted;
 }
 
 /// <summary>气血汲取能力标记组件：命中后按实伤比例回血；具体点数实时读取 <see cref="CombatantStats.Effects"/>。</summary>
@@ -96,7 +91,7 @@ public readonly struct ThornsComponent : IYuoStructComponent;
 /// <summary>受击涨威胁能力标记组件：受击时按攻击方面板原始威力累积自身威胁（如力微饭否类嘲讽）。</summary>
 public readonly struct ThreatOnTakenComponent : IYuoStructComponent;
 
-/// <summary>阵盘受击反击能力标记组件：单位受击后驱动己方存活天雷阵、血煞阵及自身镇岳阵的反击判定。</summary>
+/// <summary>阵盘反击持有者标记；按实际战内 Buff 挂摘，具体响应侧由能力位区分。</summary>
 public readonly struct FormationReactiveStrikeComponent : IYuoStructComponent;
 
 /// <summary>特质命中反应能力标记组件：标识单位装备了蓄意或燃魂等命中反应特质。</summary>
@@ -150,6 +145,7 @@ public static class CombatTriggerSurface
     {
         // 能力掩码与 Struct 组件在同一处原子更新，派发阶段直接按掩码校验，无需逐击查询组件存在性。
         var inbox = entity.GetComponent<CombatTriggerInboxComponent>()!;
+        CombatDamageReactions.Sync(entity, unit, inbox);
         inbox.HitCapabilities = SyncMarker<OnHitLeechComponent>(entity, unit.Stats.Effects.HpDrainPoints > 0
                 || unit.Skills.Any(static slot => DeterministicCombatEngine.AbilityText(slot.Ability, "id") == "ability.zhuyingjue")
                 || unit.BuffStacks("buff.zhuyingjue") > 0,
@@ -158,13 +154,25 @@ public static class CombatTriggerSurface
             // 「负岳」等战内 Buff 可在战中动态授予反伤，故订阅常驻，实际点数由系统读取实时有效面板。
             | SyncMarker<ThornsComponent>(entity, true, CombatHitConsumers.ThornsSystem)
             | SyncMarker<ThreatOnTakenComponent>(entity, unit.Stats.Effects.ThreatOnTakenPoints > 0, CombatHitConsumers.ThreatOnTakenSystem)
-            // 己方阵盘可随时由友军激活或过期，故受击反击订阅常驻，由系统实时检查阵盘 Buff。
-            | SyncMarker<FormationReactiveStrikeComponent>(entity, true, CombatHitConsumers.FormationReactiveStrikeSystem)
+            | CombatHitConsumers.CombatEnemyHitDispatchSystem
             | SyncMarker<TraitReactionComponent>(entity,
                 CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XuyiTraitId)
                 || CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.RanhunTraitId), CombatHitConsumers.TraitReactionSystem)
             | SyncMarker<EquipmentReactionComponent>(entity, (unit.Stats.EquipmentPassives & EquipmentPassives.Elei) != 0,
                 CombatHitConsumers.EquipmentReactionSystem);
+        SyncFormations(entity, unit, inbox);
+    }
+
+    // 阵盘可能在两次面板刷新之间启用或到期，在实际响应前同步持有者，而不是给所有受击者挂阵盘标记。
+    internal static void SyncFormations(YuoEntity entity, CombatantState unit, CombatTriggerInboxComponent inbox)
+    {
+        var active = CombatHitConsumers.None;
+        if (unit.BuffStacks("formation.tianlei") > 0) active |= CombatHitConsumers.CombatTianleiCounterstrikeSystem;
+        if (unit.BuffStacks("formation.xuesha") > 0) active |= CombatHitConsumers.CombatXueshaCounterstrikeSystem;
+        if (unit.BuffStacks("formation.zhenyue") > 0) active |= CombatHitConsumers.CombatZhenyueCounterstrikeSystem;
+        if ((active != 0) != entity.HasStructComponent<FormationReactiveStrikeComponent>())
+            SyncMarker<FormationReactiveStrikeComponent>(entity, active != 0, active);
+        inbox.HitCapabilities = (inbox.HitCapabilities & ~CombatHitConsumers.Formations) | active;
     }
 
     private static CombatHitConsumers SyncMarker<T>(YuoEntity entity, bool enabled, CombatHitConsumers consumer)
@@ -255,64 +263,11 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         }
     }
 
-    /// <summary>在受击目标单位实体上派发 <see cref="ICombatJianjueDamageTaken"/>，结算「坚决」受击叠层与「参天决意」激活。</summary>
-    public void JianjueDamageTaken(CombatEncounterState encounter, CombatantState target, int hits)
+    /// <summary>按承伤目标派发已提交的实伤与外来受击事实。</summary>
+    public void DamageSettled(CombatEncounterState encounter, CombatantState target, in CombatDamageSettled damage)
     {
         var (entity, inbox) = RequireReactionTarget(encounter, target);
-        var previous = inbox.JianjueDamage;
-        var consumed = inbox.JianjueDamageConsumed;
-        inbox.JianjueDamage = (encounter, hits);
-        inbox.JianjueDamageConsumed = false;
-        try
-        {
-            YuoWorld.RunSystem<ICombatJianjueDamageTaken>(entity);
-            if (!inbox.JianjueDamageConsumed) throw new InvalidOperationException("坚决受击 Tag 未被消费。");
-        }
-        finally
-        {
-            inbox.JianjueDamage = previous;
-            inbox.JianjueDamageConsumed = consumed;
-        }
-    }
-
-    /// <summary>在受击目标单位实体上派发 <see cref="ICombatXuyiDamageTaken"/>，写入已裁决的「蓄意」受击层数。</summary>
-    public void XuyiDamageTaken(CombatEncounterState encounter, CombatantState target, double stacks)
-    {
-        var (entity, inbox) = RequireReactionTarget(encounter, target);
-        var previous = inbox.XuyiGain;
-        var consumed = inbox.XuyiDamageConsumed;
-        inbox.XuyiGain = stacks;
-        inbox.XuyiDamageConsumed = false;
-        try
-        {
-            YuoWorld.RunSystem<ICombatXuyiDamageTaken>(entity);
-            if (!inbox.XuyiDamageConsumed) throw new InvalidOperationException("蓄意受击 Tag 未被消费。");
-        }
-        finally
-        {
-            inbox.XuyiGain = previous;
-            inbox.XuyiDamageConsumed = consumed;
-        }
-    }
-
-    /// <summary>在承受单位实体上派发 <see cref="ICombatRanhunApplied"/>，完成燃烧层数叠加与刷新。</summary>
-    public void RanhunApplied(in CombatRanhunApplication application)
-    {
-        var (entity, inbox) = RequireReactionTarget(application.Encounter, application.Target);
-        var previous = inbox.RanhunApplication;
-        var consumed = inbox.RanhunConsumed;
-        inbox.RanhunApplication = application;
-        inbox.RanhunConsumed = false;
-        try
-        {
-            YuoWorld.RunSystem<ICombatRanhunApplied>(entity);
-            if (!inbox.RanhunConsumed) throw new InvalidOperationException("燃魂生效 Tag 未被消费。");
-        }
-        finally
-        {
-            inbox.RanhunApplication = previous;
-            inbox.RanhunConsumed = consumed;
-        }
+        CombatDamageReactions.Dispatch(entity, inbox, encounter, damage);
     }
 
     private (YuoEntity Entity, CombatTriggerInboxComponent Inbox) RequireReactionTarget(CombatEncounterState encounter, CombatantState target)
@@ -355,43 +310,58 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
             throw new DomainException(DomainErrorCode.InvariantViolation, "战斗单位实体缺失或已销毁。");
         var inbox = entity.GetComponent<CombatTriggerInboxComponent>()
             ?? throw new DomainException(DomainErrorCode.InvariantViolation, "战斗单位缺少触发器信箱组件。");
+        if (trigger.Kind != CombatTriggerKind.OnHit)
+            throw new DomainException(DomainErrorCode.InvariantViolation, "未知战斗触发器种类。");
+        if (!ReferenceEquals(entity.GetComponent<CombatantComponent>()?.State, trigger.Unit))
+            throw new InvalidOperationException("命中参加实体与当前战斗单位不一致。");
         var expected = CombatHitConsumers.None;
-        if (trigger.Kind == CombatTriggerKind.OnHit)
+        if (ReferenceEquals(trigger.Unit, trigger.Context.Attacker)) expected |= inbox.HitCapabilities & CombatHitConsumers.Attacker;
+        if (ReferenceEquals(trigger.Unit, trigger.Context.Target))
         {
-            if (!ReferenceEquals(entity.GetComponent<CombatantComponent>()?.State, trigger.Unit))
-                throw new InvalidOperationException("命中参加实体与当前战斗单位不一致。");
-            // 按当前实体在本次命中的攻守角色，从能力掩码中计算必须回执的消费者集合。
-            if (ReferenceEquals(trigger.Unit, trigger.Context.Attacker)) expected |= inbox.HitCapabilities & CombatHitConsumers.Attacker;
-            if (ReferenceEquals(trigger.Unit, trigger.Context.Target)) expected |= inbox.HitCapabilities & CombatHitConsumers.Target;
+            CombatTriggerSurface.SyncFormations(entity, trigger.Unit, inbox);
+            expected |= inbox.HitCapabilities & CombatHitConsumers.Target;
         }
+        RunHit<IOnHitTrigger>(entity, inbox, trigger, expected);
+        CombatHitEventSettlement.Append(trigger);
+    }
+
+    internal void DispatchEnemyHit(PendingCombatTrigger trigger)
+    {
+        var hit = trigger.Context;
+        if (!hit.Hit || hit.Damage <= 0 || hit.FriendlyFire) return;
+        var encounter = hit.Encounter;
+        var opponents = encounter.OpponentsOf(hit.Target);
+        for (var i = 0; i < opponents.Count; i++)
+        {
+            if (!CombatDamageSettlement.IsTargetAlive(encounter, hit.Target)) break;
+            var owner = opponents[i];
+            if (owner.IsTimeFrozen || !CombatDamageSettlement.IsTargetAlive(encounter, owner)) continue;
+            var (entity, inbox) = RequireReactionTarget(encounter, owner);
+            CombatTriggerSurface.SyncFormations(entity, owner, inbox);
+            var expected = inbox.HitCapabilities & CombatHitConsumers.EnemyHit;
+            if (expected != 0) RunHit<ICombatEnemyHit>(entity, inbox, trigger, expected);
+        }
+    }
+
+    // 敌方受击借用原始命中条目，响应者由当前实体给出；只有外层派发合并衍生事件。
+    private static void RunHit<TTag>(YuoEntity entity, CombatTriggerInboxComponent inbox,
+        PendingCombatTrigger trigger, CombatHitConsumers expected) where TTag : ISystemTag
+    {
         var previous = inbox.Trigger;
         var completed = inbox.HitCompleted;
         inbox.Trigger = trigger;
         inbox.HitCompleted = CombatHitConsumers.None;
         try
         {
-            DispatchTriggerTag(trigger.Kind, entity);
+            YuoWorld.RunSystem<TTag>(entity);
             var missing = expected & ~inbox.HitCompleted;
             if (missing != CombatHitConsumers.None)
-                throw new InvalidOperationException($"命中反应 Tag 消费不全：{missing}（{trigger.Unit.Id}）。");
+                throw new InvalidOperationException($"命中反应 Tag 消费不全：{missing}（{entity.GetComponent<CombatantComponent>()!.State!.Id}）。");
         }
         finally
         {
             inbox.Trigger = previous;
             inbox.HitCompleted = completed;
-        }
-        CombatHitEventSettlement.Append(trigger);
-    }
-
-    private static void DispatchTriggerTag(CombatTriggerKind kind, YuoEntity entity)
-    {
-        switch (kind)
-        {
-            case CombatTriggerKind.OnHit:
-                YuoWorld.RunSystem<IOnHitTrigger>(entity);
-                break;
-            default:
-                throw new DomainException(DomainErrorCode.InvariantViolation, "未知战斗触发器种类。");
         }
     }
 }

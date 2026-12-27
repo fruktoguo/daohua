@@ -133,33 +133,6 @@ public static class CombatTriggerMath
     }
 
     /// <summary>
-    /// 阵盘受击反击反应：任意单位受到有效伤害时，敌对阵营在场存活且持有天雷阵/血煞阵的单位
-    /// 各自独立判定 20% 概率触发天雷或血煞反击（通过 OpponentsOf 原生支持双侧对称触发）。
-    /// </summary>
-    public static void FormationReactiveStrike(CombatHitContext context)
-    {
-        var encounter = context.Encounter;
-        if (!context.Hit || context.Damage <= 0 || context.FriendlyFire || !CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) return;
-        var allies = encounter.OpponentsOf(context.Target);
-        for (var i = 0; i < allies.Count; i++)
-        {
-            var ally = allies[i];
-            if (ally.IsTimeFrozen || !CombatDamageSettlement.IsTargetAlive(encounter, ally) || !CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) continue;
-            if (ally.BuffStacks("formation.tianlei") > 0)
-                CombatMomentTags.TianleiCounterstrike(context, ally);
-            // 第一种反击可能击倒目标；不能提前掷第二种或把不同成员的阵盘分批执行。
-            if (!CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) break;
-            if (ally.BuffStacks("formation.xuesha") > 0)
-                CombatMomentTags.XueshaCounterstrike(context, ally);
-        }
-        var defender = context.Target;
-        if (!defender.IsTimeFrozen && CombatDamageSettlement.IsTargetAlive(encounter, defender) && defender.BuffStacks("formation.zhenyue") > 0
-            && !ReferenceEquals(defender, context.Attacker)
-            && CombatDamageSettlement.IsTargetAlive(encounter, context.Attacker))
-            CombatMomentTags.ZhenyueCounterstrike(context);
-    }
-
-    /// <summary>
     /// 结算天雷阵受击反击：1 秒内置冷却、消耗 1% 最大灵力并判定 20% 触发概率，
     /// 以法攻与阵法增伤造成木行法术伤害并触发燃魂与威胁累积。
     /// </summary>
@@ -340,7 +313,8 @@ public static class CombatTriggerMath
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
         var defender = context.Target;
         var attacker = context.Attacker;
-        if (CombatDamageSettlement.IsTargetAlive(encounter, defender)
+        if (context.Hit && context.Damage > 0 && !context.FriendlyFire && !defender.IsTimeFrozen
+            && CombatDamageSettlement.IsTargetAlive(encounter, defender)
             && defender.BuffStacks("formation.zhenyue") > 0
             && !ReferenceEquals(defender, attacker)
             && CombatDamageSettlement.IsTargetAlive(encounter, attacker))

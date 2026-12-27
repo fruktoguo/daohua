@@ -21,7 +21,7 @@ public sealed class CombatPostActionTagTests
             {"id":"test.cantian-heal","category":"spell","effectType":"heal","flatHealing":10,
              "castMilliseconds":1000,"cooldownMilliseconds":5000,"targetType":"self"}
             """);
-        var wearer = CombatantStats.Create(10_000, 30, 100, 1) with { MagicResistance = 50 };
+        var wearer = CombatantStats.Create(10_000, 30, 100, 1) with { MagicResistance = 50, EquipmentPassives = EquipmentPassives.XuanshuYanfa };
         var foe = CombatantStats.Create(10_000, 10, 0, 100);
         var template = new CombatantTemplate(wearer, useSkill ? [new SkillSlot(skill.RootElement, Triggers: [])] : []);
         CombatEncounterState Create()
@@ -40,6 +40,7 @@ public sealed class CombatPostActionTagTests
             var active = Create();
             var events = AdvancePve(MountPve(owner.World, active));
             Assert.Equal(expected.ToArray(), events.ToArray());
+            Assert.Equal(useSkill ? 1 : 0, active.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
             Assert.Equal([useSkill ? "test.cantian-heal" : null, CombatEquipmentRules.CantianJueyiBuffId,
                 CombatEquipmentRules.CantianJueyiBuffId], events.Select(e => e.AbilityId));
             Assert.Equal(active.Enemies.Select(e => e.Id), events.Skip(1).Select(e => e.TargetId));
@@ -49,9 +50,9 @@ public sealed class CombatPostActionTagTests
             var blocked = Create();
             var host = MountPve(owner.World, blocked);
             var error = Assert.Throws<InvalidOperationException>(() => AdvancePve(host));
-            Assert.Equal("参天决意出手完成 Tag 未被消费。", error.Message);
+            Assert.Equal("出手完成 Tag 未被消费。", error.Message);
             var inbox = owner.World.GetEntity(blocked.Player.EntityId)!.GetComponent<CombatPostActionInboxComponent>()!;
-            Assert.Null(inbox.CantianJueyi);
+            Assert.Null(inbox.Completion);
         });
     }
 
@@ -86,8 +87,8 @@ public sealed class CombatPostActionTagTests
                 var incoming = events.Where(e => e.TargetId == active.Player.Id).ToArray();
                 Assert.Equal(2, incoming.Length);
                 Assert.All(incoming, e => Assert.False(e.Hit));
-                Assert.Equal([(typeof(IOnHitTrigger), -1d, 0d), (typeof(ICombatShanshenbuDodged), 1d, 0d),
-                    (typeof(IOnHitTrigger), 1d, 0d)], trace.Orders);
+                Assert.Equal([(typeof(IOnHitTrigger), -1d, 0d), (typeof(ICombatDodged), 1d, 0d),
+                    (typeof(IOnHitTrigger), 1d, 0d), (typeof(ICombatDodged), 1d, 0d)], trace.Orders);
                 var shifted = Assert.Single(active.Player.Buffs, b => b.BuffId == CombatTraitRules.YixingBuffId);
                 Assert.Equal((1d, 6d), (shifted.Stacks, shifted.ExpiresAtSeconds));
                 Assert.Equal(inline.Player.LastShanshenbuTriggerAtSeconds, active.Player.LastShanshenbuTriggerAtSeconds);
@@ -99,11 +100,11 @@ public sealed class CombatPostActionTagTests
             var blocked = Create();
             using var attached = new DuelTagBattle(owner, blocked);
             var error = Assert.Throws<InvalidOperationException>(() => CombatEventAdvanceSystem.AdvanceDuelTo(attached.Battle, 1));
-            Assert.Equal("闪身步闪避 Tag 未被消费。", error.Message);
+            Assert.Equal("成功闪避 Tag 未被消费。", error.Message);
             Assert.Equal(-1, blocked.Player.LastShanshenbuTriggerAtSeconds);
             Assert.Equal(0, blocked.Player.BuffStacks(CombatTraitRules.YixingBuffId));
             var inbox = owner.World.GetEntity(blocked.Player.EntityId)!.GetComponent<CombatPostActionInboxComponent>()!;
-            Assert.Null(inbox.Shanshenbu);
+            Assert.Null(inbox.Dodge);
         });
     }
 
@@ -139,7 +140,7 @@ public sealed class CombatPostActionTagTests
 
     [SystemOrder(1000)]
     internal sealed class CombatPostActionOrderProbe : YuoSystem<DuelActorComponent, CombatantComponent>,
-        IOnHitTrigger, ICombatShanshenbuDodged
+        IOnHitTrigger, ICombatDodged
     {
         internal List<(Type Tag, double CooldownAt, double Stacks)>? Orders;
 

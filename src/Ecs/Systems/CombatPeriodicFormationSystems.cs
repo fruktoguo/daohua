@@ -5,12 +5,8 @@ using YuoCore.Ecs;
 
 namespace DaoHua.Ecs.Systems;
 
-/// <summary>庚金阵 5 秒单体飞剑周期打击相位。</summary>
-internal interface ICombatGengjinTickPhase : ISystemTag;
-/// <summary>焚天阵 5 秒全体火焰周期打击相位。</summary>
-internal interface ICombatFentianTickPhase : ISystemTag;
-/// <summary>镇岳阵 5 秒周期自盾相位。</summary>
-internal interface ICombatZhenyueShieldTickPhase : ISystemTag;
+/// <summary>单个布阵者执行全部周期阵法；自然五秒与额外引动共享消费顺序。</summary>
+internal interface ICombatExecuteFormations : ISystemTag;
 
 /// <summary>单个布阵者的额外引动，不推进五秒时钟，也不模拟受击。</summary>
 internal interface ICombatTriggerActiveFormations : ISystemTag;
@@ -36,6 +32,20 @@ internal sealed class CombatTriggerActiveFormationsSystem : YuoSystem<CombatEnco
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
+        CombatPeriodicFormations.DispatchForUnit(context.BuffTick.Unit, host, context,
+            EcsCombatPhaseDispatcher.Instance, externallyTriggered: true);
+        context.PhaseConsumed = true;
+    }
+}
+
+/// <summary>额外引动只按本次指定目标或最高威胁选敌，不占用自然反击冷却。前一次打击后重新选敌。</summary>
+internal abstract class CombatDirectedFormationSystem : CombatBuffEffectSystem
+{
+    protected abstract string ItemId { get; }
+    protected abstract void Strike(CombatPhaseContext context, CombatantState target);
+
+    protected sealed override void Consume(CombatPhaseContext context)
+    {
         var encounter = context.Encounter;
         var caster = context.BuffTick.Unit;
         var opponents = encounter.OpponentsOf(caster);
@@ -47,21 +57,29 @@ internal sealed class CombatTriggerActiveFormationsSystem : YuoSystem<CombatEnco
             return CombatGengjinTickSystem.PickHighestThreatAlive(encounter, opponents);
         }
 
-        if (caster.BuffStacks("formation.tianlei") > 0 && SelectTarget() is { } lightning)
-        {
-            encounter.ActionRecorder?.BeginAction(context.EffectAt, caster, DuelRecordActionKind.Formation, "item.tianlei-formation-disk");
-            try { CombatTriggerMath.StrikeTianlei(encounter, caster, lightning, context.EffectAt, ref context.Events); }
-            finally { encounter.ActionRecorder?.EndAction(); }
-        }
-        if (caster.BuffStacks("formation.xuesha") > 0 && SelectTarget() is { } blood)
-        {
-            encounter.ActionRecorder?.BeginAction(context.EffectAt, caster, DuelRecordActionKind.Formation, "item.xuesha-formation-disk");
-            try { CombatTriggerMath.StrikeXuesha(encounter, caster, blood, context.EffectAt, ref context.Events); }
-            finally { encounter.ActionRecorder?.EndAction(); }
-        }
-        CombatPeriodicFormations.DispatchForUnit(caster, host, context, EcsCombatPhaseDispatcher.Instance, externallyTriggered: true);
-        context.PhaseConsumed = true;
+        if (SelectTarget() is not { } target) return;
+        encounter.ActionRecorder?.BeginAction(context.EffectAt, caster, DuelRecordActionKind.Formation, ItemId);
+        try { Strike(context, target); }
+        finally { encounter.ActionRecorder?.EndAction(); }
     }
+}
+
+[SystemOrder(50)]
+internal sealed class CombatTianleiDirectedSystem : CombatDirectedFormationSystem, ICombatExecuteFormations
+{
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Tianlei;
+    protected override string ItemId => "item.tianlei-formation-disk";
+    protected override void Strike(CombatPhaseContext context, CombatantState target)
+        => CombatTriggerMath.StrikeTianlei(context.Encounter, context.BuffTick.Unit, target, context.EffectAt, ref context.Events);
+}
+
+[SystemOrder(60)]
+internal sealed class CombatXueshaDirectedSystem : CombatDirectedFormationSystem, ICombatExecuteFormations
+{
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Xuesha;
+    protected override string ItemId => "item.xuesha-formation-disk";
+    protected override void Strike(CombatPhaseContext context, CombatantState target)
+        => CombatTriggerMath.StrikeXuesha(context.Encounter, context.BuffTick.Unit, target, context.EffectAt, ref context.Events);
 }
 
 /// <summary>5 秒周期阵法调度器：按种子奇偶决定阵营先后序收集施放者；对称斗法多施放者并入同刻波次，不在途中裁决胜负。</summary>
@@ -108,14 +126,12 @@ internal static class CombatPeriodicFormations
         context.BuffTick = new(caster)
         {
             ExternallyTriggered = externallyTriggered,
+            FormationTargets = externallyTriggered ? context.BuffTick.FormationTargets : null,
             FormationMultiplier = PercentValue.Multiplier(caster.Stats.FormationDamageBonusPoints, PercentCurveMode.Linear)
         };
-        if (caster.BuffStacks("formation.gengjin") > 0)
-            dispatcher.Dispatch<ICombatGengjinTickPhase>(host, context);
-        if (caster.BuffStacks("formation.fentian") > 0)
-            dispatcher.Dispatch<ICombatFentianTickPhase>(host, context);
-        if (caster.BuffStacks("formation.zhenyue") > 0)
-            dispatcher.Dispatch<ICombatZhenyueShieldTickPhase>(host, context);
+        CombatPeriodicDispatch.Run<ICombatExecuteFormations>(host, context, dispatcher,
+            CombatPeriodicEligibility.Formations(caster)
+            | (externallyTriggered ? CombatPeriodicEligibility.Upkeep(caster) : CombatPeriodicConsumer.None));
     }
 
     private static void CollectPeriodicFormationCasters(IReadOnlyList<CombatantState> units, ref List<CombatantState>? casters)
@@ -124,9 +140,7 @@ internal static class CombatPeriodicFormations
         {
             var unit = units[i];
             if (!unit.IsAlive || unit.IsTimeFrozen) continue;
-            if (unit.BuffStacks("formation.gengjin") > 0
-                || unit.BuffStacks("formation.fentian") > 0
-                || unit.BuffStacks("formation.zhenyue") > 0)
+            if (CombatPeriodicEligibility.Formations(unit) != CombatPeriodicConsumer.None)
             {
                 (casters ??= new List<CombatantState>(2)).Add(unit);
             }
@@ -135,8 +149,10 @@ internal static class CombatPeriodicFormations
 }
 
 /// <summary>庚金按最高威胁选一个存活敌人，实际落账后触发燃魂与威胁。</summary>
-internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatGengjinTickPhase
+[SystemOrder(100)]
+internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatExecuteFormations
 {
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Gengjin;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
@@ -224,8 +240,10 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
 }
 
 /// <summary>焚天阵按敌方阵容顺序逐个结算火行法术群攻，并合并记录为单条周期动作。</summary>
-internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatFentianTickPhase
+[SystemOrder(200)]
+internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatExecuteFormations
 {
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Fentian;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
@@ -306,8 +324,10 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
 }
 
 /// <summary>镇岳的周期自盾与受击反震是两件事，按五秒网格扣蓝后授盾。</summary>
-internal sealed class CombatZhenyueShieldTickSystem : CombatBuffEffectSystem, ICombatZhenyueShieldTickPhase
+[SystemOrder(300)]
+internal sealed class CombatZhenyueShieldTickSystem : CombatBuffEffectSystem, ICombatExecuteFormations
 {
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Zhenyue;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)

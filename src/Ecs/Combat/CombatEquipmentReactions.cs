@@ -1,4 +1,3 @@
-using DaoHua.Ecs.Systems;
 using Domain.Combat;
 
 namespace DaoHua.Ecs;
@@ -122,34 +121,8 @@ internal static class CombatEquipmentReactions
         };
     }
 
-    /// <summary>
-    /// 受击叠层入口：金背撼岳甲【坚决】每次受击叠加层数（上限 30 层），满 30 层同步授予【参天决意】。
-    /// 在有效遭遇上下文中统一经 <see cref="EcsCombatTriggerSink.JianjueDamageTaken"/> 走实体 Tag 消费；
-    /// 仅无遭遇快照运算（<paramref name="encounter"/> 为 <see langword="null"/>）直接执行纯状态叠层。
-    /// </summary>
-    internal static void AddJianjueStacks(CombatEncounterState? encounter, CombatantState target, int addedStacks)
-    {
-        if (addedStacks <= 0 || !target.IsAlive
-            || (target.Stats.EquipmentPassives & EquipmentPassives.Jianjue) == 0)
-            return;
-        if (encounter is null)
-        {
-            ApplyJianjueStacks(null, target, addedStacks);
-            return;
-        }
-        if (encounter.TriggerSink is { } sink)
-        {
-            sink.JianjueDamageTaken(encounter, target, addedStacks);
-            return;
-        }
-        if (target.EntityId != -1 || encounter.HasAnyAttachedEntity)
-            throw new InvalidOperationException("已挂接战斗缺少坚决受击派发器。");
-        CombatEventAdvanceSystem.RunInIsolatedHost(encounter,
-            _ => encounter.TriggerSink!.JianjueDamageTaken(encounter, target, addedStacks));
-    }
-
     /// <summary>执行【坚决】层数递增与满层【参天决意】授予；由 <see cref="JianjueDamageTakenSystem"/> 消费调用。</summary>
-    internal static void ApplyJianjueStacks(CombatEncounterState? encounter, CombatantState target, int addedStacks)
+    internal static void ApplyJianjueStacks(CombatEncounterState? encounter, CombatantState target, double addedStacks)
     {
         var existing = target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatEquipmentRules.JianjueBuffId);
         var cur = existing?.Stacks ?? 0;

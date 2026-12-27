@@ -175,14 +175,14 @@ public sealed class Round45EcsFixesTests
 
     /// <summary>
     /// 验证 <c>FreezeUnitClock</c> 时间冻结期间：
-    /// 1. 玩家持有的天雷阵不触发 <see cref="CombatTriggerMath.FormationReactiveStrike"/> 受击反击；
+    /// 1. 玩家持有的天雷阵不触发 <see cref="CombatTriggerPipelineTests.DispatchTarget"/> 受击反击；
     /// 2. 战斗持续阵盘槽位 <c>RemainingDurationSeconds</c> 在冻结窗口内零扣减；
     /// 3. 冻结解除同刻到期的常规 Buff 随冻结解除同步清除，未到期的常规 Buff 顺延保留。
     /// </summary>
     [Fact]
     public async Task FreezeUnitClock_BlocksFormationCounterstrike_PreservesFormationDuration_AndExpiresSameTickRegularBuffOnUnfreeze()
     {
-        // 1) 验证 FormationReactiveStrike 在时间冻结期间不触发天雷反击
+        // 1) 验证敌方受击响应 在时间冻结期间不触发天雷反击
         {
             var playerStats = CombatantStats.Create(10_000, 100, 50, 2.0) with
             {
@@ -218,7 +218,7 @@ public sealed class Round45EcsFixesTests
                     ActualDamage = 50d,
                     RawDamage = 50d,
                 };
-                CombatTriggerMath.FormationReactiveStrike(ctx);
+                CombatTriggerPipelineTests.DispatchTarget(ctx);
             }
             Assert.True(enemyUnit.Hitpoints < 50_000d);
 
@@ -249,7 +249,7 @@ public sealed class Round45EcsFixesTests
                     ActualDamage = 50d,
                     RawDamage = 50d,
                 };
-                CombatTriggerMath.FormationReactiveStrike(ctx);
+                CombatTriggerPipelineTests.DispatchTarget(ctx);
             }
             Assert.Equal(50_000d, enemyUnit.Hitpoints, 6);
             Assert.Equal(2_000d, playerUnit.Manapoints, 6);

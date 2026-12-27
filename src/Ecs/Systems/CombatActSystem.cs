@@ -312,9 +312,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 }
             }
             unit.SkillCastCount += 1;
-            CombatPostActionTags.CantianJueyiCompleted(encounter, unit, opponents, ref events);
-            if (castCompleted && AbilityText(slot.Ability, "category") == "spell")
-                CombatBuffTags.StackXuanshu(encounter, unit);
+            CombatPostActionTags.ActionCompleted(encounter, unit, opponents, ref events,
+                spellCompleted: castCompleted && AbilityText(slot.Ability, "category") == "spell");
             return;
         }
         if (target is not null && !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.CangfengTraitId))
@@ -360,7 +359,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                         Effects: [new BuffEffect(BuffEffectChannel.BasicAttackDamageTakenBonusPoints, 2.0)]));
                 }
             }
-            CombatPostActionTags.CantianJueyiCompleted(encounter, unit, opponents, ref events);
+            CombatPostActionTags.ActionCompleted(encounter, unit, opponents, ref events);
         }
 
         void MarkDuelAction(List<CombatEvent>? settled)
@@ -1223,7 +1222,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         if (rage > 0 && CombatDamageSettlement.IsTargetAlive(encounter, attacker))
             CombatQingtianRules.AddRage(encounter, attacker);
         if (!context.Hit && !friendlyFire)
-            CombatPostActionTags.ShanshenbuAfterDodge(encounter, target, at);
+            CombatPostActionTags.Dodged(encounter, target, at);
         if (context.Hit && extraRanhunStacks > 0)
             CombatTraitReactions.AddRanhunStacks(attacker, target, extraRanhunStacks, at, encounter);
         if (context.Hit && CombatDamageSettlement.IsTargetAlive(encounter, target) && onHitBuffs is { Count: > 0 })

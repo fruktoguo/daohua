@@ -55,17 +55,21 @@ public sealed class ExplicitEncounterLifecycleTests
         var encounter = fiber.World.GetEntity(hostId)!.GetComponent<CombatEncounterComponent>()!.State;
         await fiber.PostAsync(_ =>
         {
+            player.GetOrAddStructComponent<XuyiDamageComponent>();
+            player.GetOrAddStructComponent<JianjueDamageComponent>();
             encounter.Player.SetBuff(new(CombatEquipmentRules.CantianJueyiBuffId, CombatTraitRules.BattleLifetimeSeconds,
                 1, "参天决意", ResetOnWave: true));
             List<CombatEvent>? events = null;
-            CombatPostActionTags.CantianJueyiCompleted(encounter, encounter.Player, encounter.Enemies, ref events);
+            CombatPostActionTags.ActionCompleted(encounter, encounter.Player, encounter.Enemies, ref events);
         });
         await fiber.DrainMailboxAsync();
-        Assert.Null(Assert.IsType<CombatPostActionInboxComponent>(player.GetComponent<CombatPostActionInboxComponent>()).CantianJueyi);
+        Assert.Null(Assert.IsType<CombatPostActionInboxComponent>(player.GetComponent<CombatPostActionInboxComponent>()).Completion);
 
         Assert.True(runtime.RemoveAction(id, Assert.Single(runtime.ExportSnapshot(id).State.Actions).Id));
         Assert.Same(player, fiber.World.GetEntity(player.ID));
         Assert.Null(player.GetComponent<CombatPostActionInboxComponent>());
+        Assert.False(player.HasStructComponent<XuyiDamageComponent>());
+        Assert.False(player.HasStructComponent<JianjueDamageComponent>());
         Assert.Null(fiber.World.GetEntity(hostId));
     }
 
@@ -92,6 +96,21 @@ public sealed class ExplicitEncounterLifecycleTests
         Assert.Null(failure);
         Assert.NotNull(fiber.World.GetEntity(created)?.GetComponent<CombatEncounterComponent>());
         Assert.Equal(0, fiber.PendingMessageCount);
+    }
+
+    [Theory]
+    [InlineData(typeof(CombatGrantHasteSystem), "单位特质播种缺少回执：Haste。")]
+    [InlineData(typeof(CombatQingmingOpeningSystem), "战斗时机 ICombatUnitOpening 消费不全：Qingming。")]
+    public void SharedOpeningCannotHideMissingSibling(Type consumer, string expected)
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var player = CreatePlayer(runtime, catalog);
+        var world = runtime.GetWorld(player);
+        Assert.Single(world.GetAllSystem, system => system.GetType() == consumer).Enabled = false;
+        var error = Assert.Throws<InvalidOperationException>(() => runtime.CreateEncounter(player, Encounter, seed: 12));
+        Assert.Equal(expected, error.Message);
+        Assert.Empty(world.GetAllComponents<CombatEncounterComponent>());
     }
 
     [Theory]
@@ -179,7 +198,11 @@ public sealed class ExplicitEncounterLifecycleTests
         var before = runtime.ExportSnapshot(playerId);
         var player = world.GetEntity(before.EntityId)!;
         var encounterId = runtime.CreateEncounter(playerId, Encounter, seed: 11);
-        var formation = Assert.Single(world.GetAllSystem.OfType<FormationReactiveStrikeSystem>());
+        var formation = Assert.Single(world.GetAllSystem.OfType<CombatTianleiCounterstrikeSystem>());
+        Assert.False(player.HasStructComponent<FormationReactiveStrikeComponent>());
+        var unit = player.GetComponent<CombatantComponent>()!.State!;
+        unit.SetBuff(new CombatBuffState("formation.tianlei", 300, 1));
+        CombatTriggerSurface.Sync(player, unit);
         Assert.True(player.HasStructComponent<FormationReactiveStrikeComponent>());
         Assert.True(player.TryGetStructComponent<FormationReactiveStrikeComponent>(out _));
         Assert.Contains(player, formation.Entities);

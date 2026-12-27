@@ -24,7 +24,7 @@
 - `src/DataTool`：游戏数据 JSON 校验与指纹工具；独立命令行项目，无项目引用。
 - `frontend`：唯一正式 React/Vite 前端。
 - `../DaoHua-Private`（兄弟私有仓库，非 submodule）：反多开等不适合开源的扩展模块实现——`server/` 经 `Server.Clean.csproj` 条件 `Compile Include` 注入 `DaoHua.Server.Clean` 程序集，`frontend/antiMulti` 经 junction 挂载 `frontend/src/private-impl/`（.gitignore）后由 vite alias 切换，`tests/` 为私有回归门禁。主仓库对其零 Git 引用；存在即完整版构建、缺失即开源版，真源 `docs/backend/private-modules.md`。
-- `src/Ecs`：全局唯一游戏执行层——基于 `YuoCore` 单内核 `YuoWorld` 的组件、分片、行动管线（`EcsGameRuntime`/`EcsWorldShard`/`EcsActionPipeline`）与 124 个独立 System（13 个 `IUpdate` 帧主骨架 + 111 个经 99 种强类型 `ISystemTag` 段内精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应、5 个 `IPlayerActionQueueMutation` 队列变更 System 与 3 个 `IRecordPlayerStats` 账本统计 System）；统一承担角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算，无任何内联非-ECS 旁路。
+- `src/Ecs`：全局唯一游戏执行层——基于 `YuoCore` 单内核 `YuoWorld` 的组件、分片、行动管线（`EcsGameRuntime`/`EcsWorldShard`/`EcsActionPipeline`）与 122 个独立 System（13 个 `IUpdate` 帧主骨架 + 109 个经 84 种强类型 `ISystemTag` 段内精确派发的业务 System，含 11 个 `YuoHybridSystem` 命中与承伤反应、5 个 `IPlayerActionQueueMutation` 队列变更 System 与 3 个 `IRecordPlayerStats` 账本统计 System）；统一承担角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算，无任何内联非-ECS 旁路。
 - `tests/Ecs.Tests`：ECS 运行时与适配器边界回归门禁（`EcsGameRuntime`/`EcsWorldShard`/`EcsPlayerRuntimeAdapter`）。
 - `tests/Domain.Tests`：领域和协议回归门禁。
 - `tests/Server.Tests`：服务端装配、持久化与跨边界协议回归门禁。
@@ -220,8 +220,9 @@ docker compose -f deploy/compose.prod.yaml down
 - **协议快照映射与配表透传**：`ProtocolSnapshotMapper` 转换快照与增量 DTO 时必须显式透传当前激活的 `GameDataCatalog`，以保证动作指纹与动态实体上下文完整一致，禁止脱离配表单独伪造协议载荷。
 - 不得为性能优化改变战斗结果、掉落、市场撮合、队列完成边界或快照语义。
 - 玩家并发所有权模型为「YuoCore 单内核 ECS（`EcsGameRuntime`/`EcsWorldShard`/`YuoFiber`）+ 玩家级 `SemaphoreSlim` 单写者 + 命令边界 `PlayerAggregate` 视图」：所有玩家命令与模拟推进在其哈希路由的 ECS 分片 Fiber 内串行执行，`EcsPlayerRuntimeAdapter` 的玩家级 gate 保证跨边界串行；跨边界访问不得直接持有聚合或 `YuoEntity` 引用。
-- **ECS + System Tag 全局唯一实现（硬规则）**：`src/Ecs` 的 ECS + System Tag 架构（124 个独立 System：13 个 `IUpdate` 帧主骨架 + 111 个经 99 种 `ISystemTag` 精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应、5 个队列变更 System 与 3 个账本统计 System）是《道化太初》全部玩法、行动、资源、旅行、组队、PVE/PVP 战斗与冷挂机补算的**唯一实现**。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**严禁新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
+- **ECS + System Tag 全局唯一实现（硬规则）**：`src/Ecs` 的 ECS + System Tag 架构（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 84 种 `ISystemTag` 精确派发的业务 System，含 11 个 `YuoHybridSystem` 命中与承伤反应、5 个队列变更 System 与 3 个账本统计 System）是《道化太初》全部玩法、行动、资源、旅行、组队、PVE/PVP 战斗与冷挂机补算的**唯一实现**。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**严禁新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
 - **ECS 业务开发唯一权威规约见 `docs/backend/ecs-development-guide.md`**：新增命令/行动/组件/系统/持久化字段必须先对照其中的通道与不变量清单（`MutatePlayer` 通道、脏标记差集、`CanBulkAdvance` 资格、`ShouldUpdate` 闸门、组件视图与单调修订号）。
+- **事件职责**：遵循[总纲 §18](docs/design/总纲/18-服务端ECS化执行架构与触发器规约.md)，已有时机和作用域下的效果复用事件，禁止按效果新增 Tag、中央名单分发或嵌套单效果派发。共享事件按消费者独立验收。
 - **特殊效果统一工作流**：新增、修改、修复或评审装备被动、技能附加效果、Buff/Debuff、怪物特性及其他玩法特殊效果时，必须使用仓库级 [special-effects Skill](.agents/skills/special-effects/SKILL.md)，对齐触发时序、轻量处理器接入、共享结算、状态生命周期与确定性验证；涉及效果数值时配合 `data-designer`。纯视觉特效不属于此 Skill。
 - 玩家快照写回失败必须保留可恢复证据；不得为了降噪降低持久化错误等级。
 - 健康端点不得泄露 token、连接串、玩家数据或内部异常。

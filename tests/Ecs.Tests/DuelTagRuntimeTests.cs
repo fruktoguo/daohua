@@ -185,7 +185,7 @@ public sealed class DuelTagRuntimeTests
 
     [Theory]
     [InlineData(typeof(EquipmentReactionSystem), "EquipmentReactionSystem")]
-    [InlineData(typeof(JianjueDamageTakenSystem), "坚决受击 Tag 未被消费")]
+    [InlineData(typeof(JianjueDamageTakenSystem), "承伤结算 Tag 未被消费：JianjueDamageTakenSystem")]
     public async Task Remembrance_DisablingActualGearSubscriberRejectsTheSelectedDuel(Type subscriber, string expected)
     {
         var (left, right, seed) = DuelTagFixture.Build("remembrance-odd");

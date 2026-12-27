@@ -58,7 +58,7 @@ internal sealed class CombatSkillInboxComponent : YuoComponent
     internal bool Consumed;
 }
 
-/// <summary>战斗技能 Tag 派发门面：已挂接实体的遭遇经 ECS System 消费，纯内存遭遇直接回退至同一规则实现。</summary>
+/// <summary>战斗技能 Tag 派发门面：已挂接实体的遭遇经 ECS System 消费，未挂接遭遇经隔离宿主消费相同 Tag。</summary>
 internal static class CombatSkillTags
 {
     /// <summary>派发技能起手规划（预扣资源与排定吟唱/出手时刻）。</summary>
@@ -66,7 +66,7 @@ internal static class CombatSkillTags
     {
         if (FindOwner(encounter) is not { } owner)
         {
-            CombatActSystem.ApplySkillStart(in plan, encounter);
+            StartIsolated(encounter, plan);
             return;
         }
         var inbox = owner.GetOrAddComponent<CombatSkillInboxComponent>();
@@ -77,16 +77,17 @@ internal static class CombatSkillTags
         finally { (inbox.Start, inbox.StartEncounter, inbox.Consumed) = previous; }
     }
 
+    private static void StartIsolated(CombatEncounterState encounter, CombatActSystem.ActionDecisionPlan plan)
+        => CombatEventAdvanceSystem.RunInIsolatedHost(encounter, _ => Start(encounter, in plan));
+
     /// <summary>按指定技能结算子相位 Tag（威胁/治疗/辅助/打击）派发施放工作区并回传新产生的事件列表引用。</summary>
     internal static void Cast<TTag>(ref CombatSkillCast work) where TTag : ISystemTag
     {
         if (FindOwner(work.Encounter) is not { } owner)
         {
-            if (typeof(TTag) == typeof(ICombatSkillThreat)) CombatActSystem.ApplySkillThreat(in work);
-            else if (typeof(TTag) == typeof(ICombatSkillHeal)) CombatActSystem.ApplySkillHeal(ref work);
-            else if (typeof(TTag) == typeof(ICombatSkillSupport)) CombatActSystem.ApplySkillSupport(ref work);
-            else if (typeof(TTag) == typeof(ICombatSkillStrike)) CombatActSystem.ApplySkillStrike(ref work);
-            else throw new InvalidOperationException($"未知技能 Tag {typeof(TTag).Name}。");
+            var copy = work;
+            CombatEventAdvanceSystem.RunInIsolatedHost(work.Encounter, _ => Cast<TTag>(ref copy));
+            work.Events = copy.Events;
             return;
         }
         var inbox = owner.GetOrAddComponent<CombatSkillInboxComponent>();

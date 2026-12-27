@@ -107,15 +107,9 @@ internal static class CombatDamageSettlement
         target.SyncDerivedStacks();
         if (!isHealthCost && encounter is not null)
             FabaoCombat.OnDamage(encounter, attacker, target, actual, elemental && !rageFollowup);
-        if (accumulateXuyi && actual > 0 && target.IsAlive
-            && CombatTraitRules.ContainsTrait(target.Stats.Traits, CombatTraitRules.XuyiTraitId))
-        {
-            var gain = CombatBuffState.NormalizeStacks(actual * CombatTraitRules.LevelScale(target, CombatTraitRules.XuyiTraitId));
-            if (gain > 0) CombatTraitReactions.AddXuyiStacks(encounter, target, gain);
-        }
         var totalDealt = dan is null ? shieldAbsorbed + hpDamage : actual;
-        if (!rageFollowup && !ReferenceEquals(attacker, target) && totalDealt > 0 && target.IsAlive)
-            CombatEquipmentReactions.AddJianjueStacks(encounter, target, 1);
+        var settled = CombatDamageReactions.Measure(attacker, target, actual, totalDealt, accumulateXuyi, rageFollowup);
+        if (settled != default) CombatDamageReactions.Publish(encounter, target, settled);
         if (countQingtian && CombatQingtianRules.CountsHit(attacker, target, shieldAbsorbed + actual))
             CombatQingtianRules.AddGuard(encounter, target, 1);
         if (!target.IsAlive)

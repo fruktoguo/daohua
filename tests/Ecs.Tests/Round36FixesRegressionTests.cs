@@ -122,7 +122,7 @@ public sealed class Round36FixesRegressionTests
                     Hit = true,
                     Damage = 10
                 };
-                CombatTriggerMath.FormationReactiveStrike(ctx);
+                CombatTriggerPipelineTests.DispatchTarget(ctx);
             }
             Assert.True(ally0.LastTianleiTriggerAtSeconds < 0);
             Assert.True(ally0.LastXueshaTriggerAtSeconds < 0);
@@ -145,7 +145,7 @@ public sealed class Round36FixesRegressionTests
                 Hit = true,
                 Damage = 50
             };
-            CombatTriggerMath.FormationReactiveStrike(deadDefenderCtx);
+            CombatTriggerPipelineTests.DispatchTarget(deadDefenderCtx);
             CombatTriggerMath.ApplyZhenyueCounterstrike(deadDefenderCtx);
             Assert.True(foe0.LastZhenyueTriggerAtSeconds < 0);
         });

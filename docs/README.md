@@ -47,8 +47,8 @@ docs/
 | [domain-data-architecture.md](backend/domain-data-architecture.md) | 服务端领域数据架构规约：`PlayerAggregate` 聚合 + `PlayerSectionKind` 八分段、`MarkDirty` 脏标记、`SectionCodec` 编解码与强类型 ID。 |
 | [db-version-changes.md](backend/db-version-changes.md) | **数据库与存档版本变更台账（`vX -> vY`）**：日常开发涉及 DDL、存档载荷及破档配表变更时的强制登记簿与发版迁移指引。 |
 | [logic-development-guide.md](backend/logic-development-guide.md) | 服务端业务逻辑开发指南：ECS 运行时 + `PlayerAggregate` 文档往返的命令路由、`SimulationEngine` 推进与 `MarkDirty` 分段标记 SOP 与红线。 |
-| [ecs-development-guide.md](backend/ecs-development-guide.md) | **ECS 业务开发规约（权威）**：全局唯一 ECS + System Tag 执行架构（124 个独立 System、13 个 `IUpdate` 主骨架 + 99 种 `ISystemTag`、7 个 `YuoHybridSystem` 值标记命中反应）、`MutatePlayer` 通道、`CanBulkAdvance` 资格、脏标记差集与落地 checklist。 |
-| [production-system-tag-port.md](decisions/production-system-tag-port.md) | **正式运行时 ECS System Tag 与内核布局架构规约**：单内核 `YuoWorld`、124 个 System 调度分层、值标记与引用组件布局边界、零旁路与回归守门约束。 |
+| [ecs-development-guide.md](backend/ecs-development-guide.md) | **ECS 业务开发规约（权威）**：全局唯一 ECS + System Tag 执行架构（122 个独立 System、13 个 `IUpdate` 主骨架 + 84 种 `ISystemTag`、11 个 `YuoHybridSystem` 命中与承伤反应）、`MutatePlayer` 通道、`CanBulkAdvance` 资格、脏标记差集与落地 checklist。 |
+| [production-system-tag-port.md](decisions/production-system-tag-port.md) | **正式运行时 ECS System Tag 与内核布局架构规约**：单内核 `YuoWorld`、122 个 System 调度分层、值标记与引用组件布局边界、零旁路与回归守门约束。 |
 | [ws-login-capacity.md](decisions/ws-login-capacity.md) | **登录收发与后台展示刷新分离**：WebSocket 登录关键路径、存在感投影、风控取池顺序与容量复验边界。 |
 | [game-data.md](backend/game-data.md) | `config/game-data` 配置架构：权威源、文档拓扑、版本与发布校验。 |
 | [performance-baseline.md](backend/performance-baseline.md) | 性能基线现行入口：当前支持的重测场景与参数口径；2026-08-06 历史样本已归档至 `archive/perf-baseline-20260806.md`。 |

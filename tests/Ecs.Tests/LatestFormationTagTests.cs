@@ -13,10 +13,10 @@ namespace Ecs.Tests;
 public sealed class LatestFormationTagTests
 {
     [Theory]
-    [InlineData("item.gengjin-formation-disk", typeof(CombatGengjinTickSystem), "战斗相位 ICombatGengjinTickPhase 未被消费。")]
-    [InlineData("item.fentian-formation-disk", typeof(CombatFentianTickSystem), "战斗相位 ICombatFentianTickPhase 未被消费。")]
-    [InlineData("item.zhenyue-formation-disk", typeof(CombatZhenyueShieldTickSystem), "战斗相位 ICombatZhenyueShieldTickPhase 未被消费。")]
-    [InlineData("item.zhenyue-formation-disk", typeof(CombatZhenyueCounterstrikeSystem), "战斗效果 Tag ICombatZhenyueCounterstrike 未被消费。")]
+    [InlineData("item.gengjin-formation-disk", typeof(CombatGengjinTickSystem), "战斗相位 ICombatExecuteFormations 未被消费。")]
+    [InlineData("item.fentian-formation-disk", typeof(CombatFentianTickSystem), "战斗相位 ICombatExecuteFormations 未被消费。")]
+    [InlineData("item.zhenyue-formation-disk", typeof(CombatZhenyueShieldTickSystem), "战斗相位 ICombatExecuteFormations 未被消费。")]
+    [InlineData("item.zhenyue-formation-disk", typeof(CombatZhenyueCounterstrikeSystem), "命中反应 Tag 消费不全：CombatZhenyueCounterstrikeSystem（")]
     [InlineData("item.xuandun-talisman", typeof(CombatGrantItemShieldSystem), "战斗用品 Tag ICombatGrantItemShield 未被消费。")]
     [InlineData("item.jian-talisman", typeof(CombatPayTalismanSystem), "战斗用品 Tag ICombatPayTalisman 未被消费。")]
     [InlineData("item.shenxing-talisman", typeof(CombatTriggerActiveFormationsSystem), "战斗相位 ICombatTriggerActiveFormations 未被消费。")]
@@ -40,7 +40,8 @@ public sealed class LatestFormationTagTests
         await runtime.GetFiber(owner).PostAsync(_ => system.Enabled = false);
         var failed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runtime.ResolveSelectedDuelAsync(owner, [left], [right], 42).AsTask());
-        Assert.Equal(error, failed.Message);
+        if (systemType == typeof(CombatZhenyueCounterstrikeSystem)) Assert.StartsWith(error, failed.Message);
+        else Assert.Equal(error, failed.Message);
         Assert.Empty(world.GetAllComponents<DuelBattleComponent>());
     }
 }

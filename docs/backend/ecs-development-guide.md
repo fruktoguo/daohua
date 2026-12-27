@@ -2,14 +2,14 @@
 
 本文档是**在《道化太初》全局唯一执行架构（ECS + System Tag）上开发业务逻辑的权威规约**。架构总览见 `docs/backend/logic-development-guide.md`、`docs/backend/domain-data-architecture.md` 与 [正式运行时 ECS System Tag 架构规约](../decisions/production-system-tag-port.md)；本文只管"怎么在 ECS 上正确写业务"。
 
-> **全局唯一实现硬规则**：`src/Ecs` 的 ECS + System Tag 架构（124 个独立 System：13 个 `IUpdate` 帧主骨架 + 111 个经 99 种 `ISystemTag` 段内精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应）是《道化太初》全部玩法、行动、组队、PVE/PVP 战斗与冷挂机补算的唯一实现。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**禁止新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
+> **全局唯一实现硬规则**：`src/Ecs` 的 ECS + System Tag 架构（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 84 种 `ISystemTag` 段内精确派发的业务 System，含 11 个 `YuoHybridSystem` 命中与承伤反应）是《道化太初》全部玩法、行动、组队、PVE/PVP 战斗与冷挂机补算的唯一实现。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**禁止新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
 
 ## 0. 分层定位速查
 
 | 层 | 位置 | 职责 | 禁止 |
 | --- | --- | --- | --- |
 | 领域原语 | `src/Domain` | POCO 状态、配表、公式、编解码、聚合、持久化 DTO、触发器契约（`PendingCombatTrigger`/`ICombatTriggerSink` 接口） | ASP.NET/DB/宿主/`YuoEntity` 等运行时对象 |
-| ECS 执行 | `src/Ecs` | 全局唯一执行层：组件、分片、行动管线与 124 个独立 System（13 个 `IUpdate` 主骨架 + 111 个经 99 种 `ISystemTag` 派发的业务 System，含 7 个 `YuoHybridSystem` 命中反应）；行动与战斗规则本体全部驻留于此 | DB/网络/宿主引用、非-ECS 过程式旁路 |
+| ECS 执行 | `src/Ecs` | 全局唯一执行层：组件、分片、行动管线与 122 个独立 System（13 个 `IUpdate` 主骨架 + 109 个经 84 种 `ISystemTag` 派发的业务 System，含 11 个 `YuoHybridSystem` 命中与承伤反应）；行动与战斗规则本体全部驻留于此 | DB/网络/宿主引用、非-ECS 过程式旁路 |
 | 宿主适配 | `src/Server`（`EcsPlayerRuntimeAdapter`、`Program`）| 命令路由、会话、持久化边界 | 直接持有 `PlayerAggregate`/`YuoEntity` |
 | 共享边界 | `src/Server.Clean`（编译 `src/Server/Clean/**`）| 仓储、DTO 映射、Worker | 领域规则 |
 | 内核 | `vendor/YuoCore`（唯一生产运行时内核 submodule）| ECS/Fiber/HybridSystem/Tag 框架原语 | 本仓任务默认不改 |
@@ -123,15 +123,16 @@ public sealed class MySystem : YuoSystem<MyComponent>, IUpdate
 ResolveAttack 落账
   → encounter.PendingTriggers 入队（攻击方/受击方各一条）
   → EcsCombatTriggerSink.Drain：RunSystem<IOnHitTrigger>(unitEntity)
-  → 7 个 YuoHybridSystem 按 SystemOrder 同步消费
+  → 按 SystemOrder 同步消费，敌方受击按持有者逐人响应
   → 主事件灵力回填 + 衍生事件按序并入
 （UpdateOutcome 永远在触发器结算之后 → OnHitHeal 可救活自己）
 ```
 
 - **唯一实体派发口径**：个人战斗、组队会话、PVP 斗法与冷挂机补算统一在所属 `YuoWorld` 内经 `EcsCombatTriggerSink` 与 `RunSystem<IOnHitTrigger>` 派发；主事件补写与衍生事件顺序由 `CombatHitEventSettlement` 统一维护，禁止任何非-ECS 旁路或过程式回调。
-- **7 个 `YuoHybridSystem` + 无引用值标记**：无状态命中能力标记（`OnHitLeechComponent`、`ManaLeechComponent`、`ThornsComponent`、`ThreatOnTakenComponent`、`FormationReactiveStrikeComponent`、`TraitReactionComponent`、`EquipmentReactionComponent`）由 `CombatTriggerSurface.Attach/Sync` 按需挂摘，7 个对应 `YuoHybridSystem` 在值列上按单位与能力交集匹配。汲取随静态面板挂摘；战中 Buff 可临时赋予反伤，`ThornsComponent` 伴随遭遇常驻并读取命中当刻的有效双抗。拥有者与战态保持引用组件语义；值标记不带参数、不入存档。
+- **命中值标记与动态阵盘**：无状态命中能力标记（`OnHitLeechComponent`、`ManaLeechComponent`、`ThornsComponent`、`ThreatOnTakenComponent`、`FormationReactiveStrikeComponent`、`TraitReactionComponent`、`EquipmentReactionComponent`）由 `CombatTriggerSurface.Attach/Sync` 按需挂摘，命中和敌方受击的 9 个 `YuoHybridSystem` 在值列上按单位与能力交集匹配。汲取随静态面板挂摘；战中 Buff 可临时赋予反伤，`ThornsComponent` 伴随遭遇常驻并读取命中当刻的有效双抗。拥有者与战态保持引用组件语义；值标记不带参数、不入存档。
+- **共享事件的边界**：阵容逐人播种与第零秒开战分开；出手后先震击，再对主动术法末跳结算完成奖励。受击者在反伤、威胁之后通知敌方逐人响应 `ICombatEnemyHit`，最后自身镇岳反震。承伤走 `ICombatDamageSettled`，含盾受击与实扣气血分开，使用 `XuyiDamageComponent`、`JianjueDamageComponent`。周期维持、整秒末、阵法执行在各自相位按单位共享派发。写入用 `ICombatStackBuff`，即时和波末共用叠层命令。
 - **条件特质按需监听**：入战时定格特质 ID/等级并挂接 `CombatTraitListeners`；战中修改不改变本场特质与监听，下一场入战才生效。存活人数变化只触发已挂检查器，无监听者直接旁路。单人战斗面板刷新与快照恢复统一使用本场 `CombatTraitState` 参与属性解析，恢复时从持久化定格重建绑定；新增条件特质按入战激活 ID 注册，不往死亡/复活入口追加全员 ID 检查。
-- **新增触发器检查**：优先复用同规则的消费者与固定时点；仅在需要不同副作用或独立相位时新增强类型 `ISystemTag`。命中效果使用 `PendingCombatTrigger`、无引用值标记组件与 `SystemOrder` 固定顺序，并同步登记消费位与回执；其余效果由对应相位或写入信箱派发。测试须验证启用真实效果，以及缺指定消费者时立即失败。
+- **新增触发器检查**：优先复用同规则的消费者与固定时点；新增效果不新增专属 Tag；仅独立时点、作用域或通用命令新增强类型 `ISystemTag`，禁止中央效果名单与单效果二次派发。命中效果使用 `PendingCombatTrigger`、无引用值标记组件与 `SystemOrder` 固定顺序，并同步登记消费位与回执；其余效果由对应相位或写入信箱派发。测试须验证启用真实效果，以及缺指定消费者时立即失败。
 - **RNG 与顺序**：触发器随机数走 `context.NextRoll()`（通道 64+，与核心结算 0~15 隔离）；消费顺序 = 入队顺序 + `SystemOrder`，无字典序。
 - **负载传递**：`CombatTriggerInboxComponent.Trigger` 是命中派发的唯一通道，`finally` 恢复外层负载与消费位。触发器不得直接改变边界时刻表（只可改数值与队列内容）。
 - **`CombatEvent` 字段语义**：主事件在触发器结算完成后补写灵力，独立治疗事件由结算点写入。反伤与气血汲取事件按序跟在主事件之后，反伤记录结算时的灵力与护盾且不回流触发；气血汲取携带治疗量与原技能标识。

@@ -716,6 +716,8 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             player.RemoveStructComponent<FormationReactiveStrikeComponent>();
             player.RemoveStructComponent<TraitReactionComponent>();
             player.RemoveStructComponent<EquipmentReactionComponent>();
+            player.RemoveStructComponent<XuyiDamageComponent>();
+            player.RemoveStructComponent<JianjueDamageComponent>();
             player.RemoveComponent<CombatTriggerInboxComponent>();
             player.RemoveComponent<CombatPostActionInboxComponent>();
             player.RemoveComponent<CombatInitialTraitsInboxComponent>();

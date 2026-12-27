@@ -136,9 +136,8 @@ public readonly record struct CombatChannelingAttacked(
     CombatEncounterState Encounter, CombatantState Attacker, CombatantState Target,
     JsonElement BuffSpec, double AtSeconds, double LevelGrowth, string AbilityId);
 
-/// <summary>燃魂生效：层数已经按来源及资格折算，保留原施加时刻和伤害归属。</summary>
-public readonly record struct CombatRanhunApplication(
-    CombatEncounterState Encounter, CombatantState Attacker, CombatantState Target, double Stacks, double AtSeconds);
+/// <summary>存活受击者的结算事实：实伤按逐击折算取整，来自他者的有效受击次数含护盾。波末两类事实分序提交。</summary>
+public readonly record struct CombatDamageSettled(double LossStacks, double ExternalHits);
 
 /// <summary>固定战斗事件的同步消费口；事件各有自己的强类型负载。</summary>
 public interface ICombatTriggerSink
@@ -152,12 +151,6 @@ public interface ICombatTriggerSink
     /// <summary>完成一次对合格目标的攻击行为；消费原吟唱增益。</summary>
     void ChannelingAttacked(in CombatChannelingAttacked reaction);
 
-    /// <summary>存活的坚决持有者经实际受伤结算；同刻波末传入该单位的合计命中数。</summary>
-    void JianjueDamageTaken(CombatEncounterState encounter, CombatantState target, int hits);
-
-    /// <summary>受击者按实际扣血获得蓄意；同刻波末传入已按逐击取整累积的层数。</summary>
-    void XuyiDamageTaken(CombatEncounterState encounter, CombatantState target, double stacks);
-
-    /// <summary>向指定承受者实际施加燃魂，不重复执行攻击或命中。</summary>
-    void RanhunApplied(in CombatRanhunApplication application);
+    /// <summary>同步消费已落账的伤害，与命中反应相互独立。</summary>
+    void DamageSettled(CombatEncounterState encounter, CombatantState target, in CombatDamageSettled damage);
 }

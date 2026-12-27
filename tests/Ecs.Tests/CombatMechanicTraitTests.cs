@@ -406,7 +406,7 @@ public sealed class CombatMechanicTraitTests
     }
 
     [Fact]
-    public async Task OpponentsFormationUsesUnconditionalTargetMarkerAndActualTag()
+    public async Task OpponentsFormationUsesHolderMarkerAndActualTag()
     {
         const string formation = "formation.tianlei";
         const string item = "item.tianlei-formation-disk";
@@ -431,8 +431,8 @@ public sealed class CombatMechanicTraitTests
         try
         {
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => AdvanceHosted(Start(), 30, world =>
-                Assert.Single(world.GetAllSystem.OfType<FormationReactiveStrikeSystem>()).Enabled = false));
-            Assert.Contains(nameof(FormationReactiveStrikeSystem), error.Message);
+                Assert.Single(world.GetAllSystem.OfType<CombatEnemyHitDispatchSystem>()).Enabled = false));
+            Assert.Contains(nameof(CombatEnemyHitDispatchSystem), error.Message);
         }
         finally { EcsWorldShard.ExitCloseSystemTry(); }
     }
@@ -892,7 +892,7 @@ public sealed class CombatMechanicTraitTests
                 Damage = 10,
                 RawDamage = 10
             };
-            CombatTriggerMath.FormationReactiveStrike(hitCtx);
+            CombatTriggerPipelineTests.DispatchTarget(hitCtx);
             if (hitCtx.DerivedEvents is { Count: > 0 })
                 diskEvents.AddRange(hitCtx.DerivedEvents);
             if (diskEvents.Any(e => e.AbilityId == "item.tianlei-formation-disk")

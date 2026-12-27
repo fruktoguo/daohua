@@ -52,7 +52,7 @@ public sealed class CombatFormationDiskTests
         };
 
         // 第一次派发阵盘反击（第 1 秒）
-        CombatTriggerMath.FormationReactiveStrike(context);
+        CombatTriggerPipelineTests.DispatchTarget(context);
 
         // 验证：
         // 1. 产生衍生事件
@@ -84,7 +84,7 @@ public sealed class CombatFormationDiskTests
             Damage = 50,
             RawDamage = 50
         };
-        CombatTriggerMath.FormationReactiveStrike(context2);
+        CombatTriggerPipelineTests.DispatchTarget(context2);
         Assert.Null(context2.DerivedEvents); // 未触发
         Assert.Equal(198, player.Manapoints); // 法力未多扣
 
@@ -102,7 +102,7 @@ public sealed class CombatFormationDiskTests
             Damage = 50,
             RawDamage = 50
         };
-        CombatTriggerMath.FormationReactiveStrike(context3);
+        CombatTriggerPipelineTests.DispatchTarget(context3);
         Assert.NotNull(context3.DerivedEvents);
         Assert.Equal(196, player.Manapoints); // 再次扣 2 点蓝
     }
@@ -133,7 +133,7 @@ public sealed class CombatFormationDiskTests
             RawDamage = 30
         };
 
-        CombatTriggerMath.FormationReactiveStrike(context);
+        CombatTriggerPipelineTests.DispatchTarget(context);
 
         // 验证：伤害与自疗分帧发出（伤害打敌方、自疗归施放者，与气血汲取同口径）
         Assert.NotNull(context.DerivedEvents);
@@ -204,7 +204,7 @@ public sealed class CombatFormationDiskTests
                 AttackStats = encounter.Player.EffectiveStats, Side = 0, Count = count, AtSeconds = atSeconds,
                 Hit = true, Damage = 50, RawDamage = 50
             };
-            CombatTriggerMath.FormationReactiveStrike(context);
+            CombatTriggerPipelineTests.DispatchTarget(context);
             return context;
         }
     }
@@ -237,7 +237,7 @@ public sealed class CombatFormationDiskTests
             RawDamage = 50
         };
 
-        CombatTriggerMath.FormationReactiveStrike(context);
+        CombatTriggerPipelineTests.DispatchTarget(context);
 
         // 法力不足，不触发雷击
         Assert.Null(context.DerivedEvents);
@@ -314,7 +314,7 @@ public sealed class CombatFormationDiskTests
             Damage = 50,
             RawDamage = 50
         };
-        CombatTriggerMath.FormationReactiveStrike(hitContext);
+        CombatTriggerPipelineTests.DispatchTarget(hitContext);
         var counter = Assert.Single(hitContext.DerivedEvents!);
         Assert.Equal("item.zhenyue-formation-disk", counter.AbilityId);
         Assert.Equal(enemy.Id, counter.TargetId);
@@ -334,7 +334,7 @@ public sealed class CombatFormationDiskTests
             Damage = 50,
             RawDamage = 50
         };
-        CombatTriggerMath.FormationReactiveStrike(hitContext2);
+        CombatTriggerPipelineTests.DispatchTarget(hitContext2);
         Assert.Null(hitContext2.DerivedEvents);
     }
 

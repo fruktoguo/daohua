@@ -267,10 +267,6 @@ internal sealed class SimultaneousCombatWave
         return stacks;
     }
 
-    /// <summary>累加同刻波次内目标的燃烧预览层数，返回叠加后的累计总层数供战报记录与技能 Buff 口径保持一致。</summary>
-    public double AddPreviewRanhunStacks(CombatantState target, double addedStacks)
-        => PreviewGrantBuffStacks(target, CombatTraitRules.RanhunBuffId, addedStacks, double.PositiveInfinity, keepMax: false);
-
     /// <summary>同一单位在同刻波次内至多消费一次「蓄意」爆发，防止多段连击重复触发。</summary>
     public bool TryConsumeXuyi(CombatantState attacker) => _xuyiConsumed.Add(attacker);
 
@@ -293,7 +289,7 @@ internal sealed class SimultaneousCombatWave
     {
         var recorder = encounter.ActionRecorder as DuelActionRecorder;
         var xuyiGains = new Dictionary<CombatantState, double>(ReferenceEqualityComparer.Instance);
-        var jianjueHits = new Dictionary<CombatantState, int>(ReferenceEqualityComparer.Instance);
+        var jianjueHits = new Dictionary<CombatantState, double>(ReferenceEqualityComparer.Instance);
         Dictionary<CombatantState, int>? qingtianHits = null;
         var wasAliveBefore = new Dictionary<CombatantState, bool>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < encounter.SideA.Count; i++) wasAliveBefore[encounter.SideA[i]] = encounter.SideA[i].IsAlive;
@@ -330,23 +326,17 @@ internal sealed class SimultaneousCombatWave
             if (entry.AccumulateXueji && actual > 0)
                 xuejiDamageGain += CombatBuffState.NormalizeStacks(actual);
             if (!entry.Target.IsAlive) entry.Target.Shield = 0;
-            if (!entry.RageFollowup && !ReferenceEquals(entry.Attacker, entry.Target) && absorbed + applied > 0
-                && (entry.Target.Stats.EquipmentPassives & EquipmentPassives.Jianjue) != 0)
-            {
-                jianjueHits[entry.Target] = jianjueHits.GetValueOrDefault(entry.Target) + 1;
-            }
+            var settled = CombatDamageReactions.Measure(entry.Attacker, entry.Target, actual, absorbed + applied,
+                entry.AccumulateXuyi, entry.RageFollowup);
+            if (settled.ExternalHits > 0)
+                jianjueHits[entry.Target] = jianjueHits.GetValueOrDefault(entry.Target) + settled.ExternalHits;
             if (entry.CountQingtian && CombatQingtianRules.CountsHit(entry.Attacker, entry.Target, absorbed + actual))
             {
                 qingtianHits ??= new(ReferenceEqualityComparer.Instance);
                 qingtianHits[entry.Target] = qingtianHits.GetValueOrDefault(entry.Target) + 1;
             }
-            if (entry.AccumulateXuyi && actual > 0
-                && CombatTraitRules.ContainsTrait(entry.Target.Stats.Traits, CombatTraitRules.XuyiTraitId))
-            {
-                var gain = CombatBuffState.NormalizeStacks(actual * CombatTraitRules.LevelScale(entry.Target, CombatTraitRules.XuyiTraitId));
-                if (gain > 0)
-                    xuyiGains[entry.Target] = xuyiGains.GetValueOrDefault(entry.Target) + gain;
-            }
+            if (settled.LossStacks > 0)
+                xuyiGains[entry.Target] = xuyiGains.GetValueOrDefault(entry.Target) + settled.LossStacks;
             if (before > 1e-12 && !entry.Target.IsAlive && _downedRecorded.Add(entry.Target))
                 recorder?.AppendDeferredDowned(entry.RecorderActionHandle, entry.Attacker, entry.Target);
         }
@@ -500,7 +490,7 @@ internal sealed class SimultaneousCombatWave
             var write = _buffWrites[i];
             if (write.Kind is CombatBuffWriteKind.Remove or CombatBuffWriteKind.ConsumeStack)
                 continue;
-            if (!write.Target.IsAlive && write.Kind is CombatBuffWriteKind.AbilityGrant or CombatBuffWriteKind.Burn or CombatBuffWriteKind.Yixing or CombatBuffWriteKind.Xuanshu)
+            if (!write.Target.IsAlive && write.Kind is CombatBuffWriteKind.AbilityGrant or CombatBuffWriteKind.Stack)
                 continue;
             var actualStacks = CombatBuffTags.Commit(encounter, in write);
             if (recorder is not null && actualStacks > 0)
@@ -519,17 +509,10 @@ internal sealed class SimultaneousCombatWave
                             isQingtian ? CombatTraitRules.QingtianZhinuTraitId : null);
                         break;
                     }
-                    case CombatBuffWriteKind.Burn:
-                        var appliedId = write.Target.BuffTotal(BuffEffectChannel.FireDamageReductionPoints) > 0
-                            ? "buff.ganlu" : CombatTraitRules.RanhunBuffId;
+                    case CombatBuffWriteKind.Stack:
+                        var appliedId = CombatBuffTags.RecordedStackId(write.Target, write.Buff!.BuffId);
                         recorder.AppendDeferredBuff(write.RecorderActionHandle, write.Source!, write.Target,
-                            appliedId, write.Target.BuffStacks(appliedId),
-                            DuelRecordActionKind.Trait, write.At, CombatTraitRules.RanhunTraitId);
-                        break;
-                    case CombatBuffWriteKind.Yixing:
-                        recorder.AppendDeferredBuff(write.RecorderActionHandle, write.Target, write.Target,
-                            CombatTraitRules.YixingBuffId, actualStacks,
-                            DuelRecordActionKind.Trait, write.At, CombatTraitRules.ShanshenbuTraitId);
+                            appliedId, write.Target.BuffStacks(appliedId), DuelRecordActionKind.Trait, write.At, write.RecordSourceId);
                         break;
                 }
             }
@@ -539,7 +522,7 @@ internal sealed class SimultaneousCombatWave
         foreach (var (unit, gain) in xuyiGains)
         {
             if (!unit.IsAlive || gain <= 0) continue;
-            CombatTraitReactions.AddXuyiStacks(encounter, unit, gain);
+            CombatDamageReactions.Publish(encounter, unit, new(gain, 0));
         }
         foreach (var (unit, gain) in _shengjizhanfangGains)
         {
@@ -549,7 +532,7 @@ internal sealed class SimultaneousCombatWave
         foreach (var (unit, hits) in jianjueHits)
         {
             if (unit.IsAlive && hits > 0)
-                CombatEquipmentReactions.AddJianjueStacks(encounter, unit, hits);
+                CombatDamageReactions.Publish(encounter, unit, new(0, hits));
         }
 
         var aliveChanged = false;

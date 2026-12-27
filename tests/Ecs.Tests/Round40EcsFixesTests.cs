@@ -30,7 +30,7 @@ public sealed class Round40EcsFixesTests
 
     /// <summary>
     /// <c>GA-FIX-20261212-44</c>：验证目标单位实体已 <c>Dispose</c> 时，<see cref="EcsCombatTriggerSink.ChannelingAttacked"/> 与
-    /// <see cref="EcsCombatTriggerSink.JianjueDamageTaken"/> 统一由 <c>RequireReactionTarget</c> 拦截抛错（无空引用风险）；
+    /// <see cref="EcsCombatTriggerSink.DamageSettled"/> 统一由 <c>RequireReactionTarget</c> 拦截抛错（无空引用风险）；
     /// 且 <see cref="EcsCombatTriggerSink.Drain"/> 在派发途中命中已销毁单位或宿主失效抛错后，<c>PendingTriggers</c> 均被清空不留残帧。
     /// </summary>
     [Fact]
@@ -76,13 +76,13 @@ public sealed class Round40EcsFixesTests
             var sink = new EcsCombatTriggerSink(host);
             encounter.TriggerSink = sink;
 
-            // 销毁敌方单位实体后，ChannelingAttacked 与 JianjueDamageTaken 均须由 RequireReactionTarget 拦截
+            // 销毁敌方单位实体后，ChannelingAttacked 与 DamageSettled 均须由 RequireReactionTarget 拦截
             enemyEntity.Dispose();
             using var buffDoc = JsonDocument.Parse("""{"buffId":"buff.test-channel","name":"护体","durationSeconds":5}""");
             var channelingReaction = new CombatChannelingAttacked(
                 encounter, playerUnit, enemyUnit, buffDoc.RootElement, 1.0, 0.0, "ability.test");
             Assert.Throws<InvalidOperationException>(() => sink.ChannelingAttacked(in channelingReaction));
-            Assert.Throws<InvalidOperationException>(() => sink.JianjueDamageTaken(encounter, enemyUnit, 1));
+            Assert.Throws<InvalidOperationException>(() => sink.DamageSettled(encounter, enemyUnit, new(0, 1)));
 
             // Drain 派发途中遇到已销毁单位实体抛出 DomainException，finally 必须清空整个 PendingTriggers 队列
             var hitEvents = new List<CombatEvent>

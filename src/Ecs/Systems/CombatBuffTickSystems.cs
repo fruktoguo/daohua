@@ -11,22 +11,18 @@ internal interface ICombatBuffThreatTickPhase : ISystemTag;
 internal interface ICombatBuffHealTickPhase : ISystemTag;
 /// <summary>5 秒气血与灵力自然回复相位。</summary>
 internal interface ICombatBuffRecoveryPhase : ISystemTag;
-/// <summary>天雷阵 5 秒灵力维持扣费相位。</summary>
-internal interface ICombatTianleiUpkeepPhase : ISystemTag;
-/// <summary>血煞阵 5 秒气血维持扣费相位。</summary>
-internal interface ICombatXueshaUpkeepPhase : ISystemTag;
-/// <summary>「血气化盾」特质 5 秒溢血转盾相位。</summary>
-internal interface ICombatXueqihuadunTickPhase : ISystemTag;
-/// <summary>燃魂/燃烧整秒持续伤害相位。</summary>
-internal interface ICombatBurnTickPhase : ISystemTag;
-/// <summary>「养剑术」特质整秒蓄势叠层相位。</summary>
-internal interface ICombatYangjianshuTickPhase : ISystemTag;
+/// <summary>五秒自然回复后、供婴和法宝前的逐人阵法维持。</summary>
+internal interface ICombatFormationUpkeepPhase : ISystemTag;
+/// <summary>五秒周期资源与回放记录完成后，存活变化通知前。</summary>
+internal interface ICombatAfterRecoveryPhase : ISystemTag;
+/// <summary>逐人整秒末尾，所有单位自然减层前。</summary>
+internal interface ICombatUnitSecondEndPhase : ISystemTag;
 /// <summary>战内 Buff 逐秒自然减层相位。</summary>
 internal interface ICombatBuffDecayPhase : ISystemTag;
-/// <summary>「生机绽放」特质整秒消耗叠层术法群伤相位。</summary>
-internal interface ICombatShengjizhanfangTickPhase : ISystemTag;
-/// <summary>「星陨」装备定时触发相位。</summary>
-internal interface ICombatXingyunTickPhase : ISystemTag;
+/// <summary>双方整秒减层完成后、五秒阵法波之前。</summary>
+internal interface ICombatAfterDecayPhase : ISystemTag;
+/// <summary>自然边界全部周期波次和供婴完成后、移除到期状态前。</summary>
+internal interface ICombatBeforeExpiryPhase : ISystemTag;
 /// <summary>战内 Buff 到期移除相位。</summary>
 internal interface ICombatBuffExpiryPhase : ISystemTag;
 
@@ -34,6 +30,7 @@ internal interface ICombatBuffExpiryPhase : ISystemTag;
 internal struct CombatBuffTickWork(CombatantState unit)
 {
     internal readonly CombatantState Unit = unit;
+    internal CombatPeriodicConsumer Pending;
     internal double ThreatPoints;
     internal double HealPerSecond;
     internal double Healed;
@@ -45,7 +42,7 @@ internal struct CombatBuffTickWork(CombatantState unit)
     internal IReadOnlyList<CombatantState>? FormationTargets;
 }
 
-/// <summary>只编排战内效果的自然边界；具体效果由专用 Tag 消费。</summary>
+/// <summary>只编排战内自然边界；同一时点的效果按 SystemOrder 有序消费。</summary>
 [SystemOrder(100)]
 public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, ICombatBuffTickPhase
 {
@@ -87,7 +84,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                 {
                     DecaySide(firstSide, host, context, dispatcher);
                     DecaySide(secondSide, host, context, dispatcher);
-                    AdvanceShengjiZhanfang(firstSide, secondSide, host, context, dispatcher);
+                    dispatcher.Dispatch<ICombatAfterDecayPhase>(host, context);
                 }
                 // 两侧的回复、燃烧与减层先完成；新阵盘保留独立的同刻阵法波，仍在星陨和到期之前。
                 if (regenTick)
@@ -100,8 +97,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
             // 转场可能在非整秒；独立供婴网格与自然回复网格重合时，先在单位回复后、法宝前处理。
             if (encounter.PoJing is { Stage: PoJingTrial.JieYing } gate && at >= PoJingCombat.NextBoundary(gate))
                 PoJingCombat.Supply(encounter, gate);
-            if (at >= CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9)
-                dispatcher.Dispatch<ICombatXingyunTickPhase>(host, context);
+            dispatcher.Dispatch<ICombatBeforeExpiryPhase>(host, context);
             // 到期同刻的最后一跳仍然有效，包括该时刻的星陨反应。
             dispatcher.Dispatch<ICombatBuffExpiryPhase>(host, context);
         }
@@ -136,10 +132,9 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
             {
                 if (unit.Stats.HpRegen != 0 || unit.Stats.MpRegen != 0 || unit.BuffRegenTickPending)
                     dispatcher.Dispatch<ICombatBuffRecoveryPhase>(host, context);
-                if (unit.IsAlive && unit.BuffStacks("formation.tianlei") > 0)
-                    dispatcher.Dispatch<ICombatTianleiUpkeepPhase>(host, context);
-                if (unit.IsAlive && unit.BuffStacks("formation.xuesha") > 0)
-                    dispatcher.Dispatch<ICombatXueshaUpkeepPhase>(host, context);
+                if (unit.IsAlive)
+                    CombatPeriodicDispatch.Run<ICombatFormationUpkeepPhase>(host, context, dispatcher,
+                        CombatPeriodicEligibility.Upkeep(unit));
             }
             if (unit == context.Encounter.Player && context.Encounter.PoJing is { Stage: PoJingTrial.JieYing } trial
                 && context.EffectAt >= PoJingCombat.NextBoundary(trial))
@@ -157,15 +152,12 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                 }
             }
             RecordPeriodic(context.Encounter.ActionRecorder, context.EffectAt, in context.BuffTick);
-            if (regenTick && CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XueqihuadunTraitId))
-                dispatcher.Dispatch<ICombatXueqihuadunTickPhase>(host, context);
+            if (regenTick)
+                dispatcher.Dispatch<ICombatAfterRecoveryPhase>(host, context);
             if (alive != unit.IsAlive) context.Encounter.NotifyAliveCountsChanged();
-            if (!secondTick) continue;
-
-            if (unit.IsAlive && unit.Buffs.Count > 0)
-                dispatcher.Dispatch<ICombatBurnTickPhase>(host, context);
-            if (unit.IsAlive && CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.YangjianshuTraitId))
-                dispatcher.Dispatch<ICombatYangjianshuTickPhase>(host, context);
+            if (secondTick && unit.IsAlive)
+                CombatPeriodicDispatch.Run<ICombatUnitSecondEndPhase>(host, context, dispatcher,
+                    CombatPeriodicEligibility.SecondEnd(unit));
         }
         context.BuffTick = default;
     }
@@ -181,63 +173,6 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
             dispatcher.Dispatch<ICombatBuffDecayPhase>(host, context);
         }
         context.BuffTick = default;
-    }
-
-    private static void AdvanceShengjiZhanfang(IReadOnlyList<CombatantState> firstSide,
-        IReadOnlyList<CombatantState> secondSide, CombatEncounterComponent? host,
-        CombatPhaseContext context, ICombatPhaseDispatcher dispatcher)
-    {
-        var encounter = context.Encounter;
-        List<CombatantState>? casters = null;
-        CollectShengjiCasters(encounter, firstSide, ref casters);
-        CollectShengjiCasters(encounter, secondSide, ref casters);
-        if (casters is null) return;
-
-        // 对称斗法多名施放者同刻引爆生机绽放时开启同刻波次，保证互杀判平且无阵营先手偏向。
-        if (encounter.IsSymmetric && casters.Count > 1 && encounter.ActiveWave is null)
-        {
-            var wave = new SimultaneousCombatWave(context.Events?.Count ?? 0);
-            encounter.ActiveWave = wave;
-            try
-            {
-                for (var i = 0; i < casters.Count; i++)
-                {
-                    wave.BeginActor();
-                    context.BuffTick = new(casters[i]);
-                    dispatcher.Dispatch<ICombatShengjizhanfangTickPhase>(host, context);
-                }
-            }
-            finally
-            {
-                encounter.ActiveWave = null;
-            }
-            wave.Commit(encounter, ref context.Events);
-            context.BuffTick = default;
-            return;
-        }
-
-        for (var i = 0; i < casters.Count; i++)
-        {
-            context.BuffTick = new(casters[i]);
-            dispatcher.Dispatch<ICombatShengjizhanfangTickPhase>(host, context);
-        }
-        context.BuffTick = default;
-    }
-
-    private static void CollectShengjiCasters(CombatEncounterState encounter, IReadOnlyList<CombatantState> units,
-        ref List<CombatantState>? casters)
-    {
-        for (var i = 0; i < units.Count; i++)
-        {
-            var unit = units[i];
-            if (!unit.IsAlive || unit.IsTimeFrozen || unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId) <= 0) continue;
-            if (!CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
-            {
-                CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, unit);
-                continue;
-            }
-            (casters ??= new List<CombatantState>(2)).Add(unit);
-        }
     }
 
     private static void RecordPeriodic(ICombatActionRecorder? recorder, double at, in CombatBuffTickWork tick)
@@ -446,10 +381,15 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
 /// <summary>每个具体周期消费者只给自己的同步派发回执，不持有战态。</summary>
 internal abstract class CombatBuffEffectSystem : YuoSystem<CombatEncounterComponent>
 {
+    protected virtual CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.None;
+
     public sealed override void Run(CombatEncounterComponent encounter)
     {
         var context = encounter.PhaseContext!;
+        var receipt = Receipt;
+        if (receipt != CombatPeriodicConsumer.None && (context.BuffTick.Pending & receipt) == 0) return;
         Consume(context);
+        context.BuffTick.Pending &= ~receipt;
         context.PhaseConsumed = true;
     }
 
@@ -569,8 +509,10 @@ internal static class CombatBuffTickResources
 }
 
 /// <summary>天雷阵按五秒从存活持有者扣灵力。</summary>
-internal sealed class CombatTianleiUpkeepSystem : CombatBuffEffectSystem, ICombatTianleiUpkeepPhase
+[SystemOrder(100)]
+internal sealed class CombatTianleiUpkeepSystem : CombatBuffEffectSystem, ICombatFormationUpkeepPhase
 {
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Tianlei;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
@@ -584,8 +526,10 @@ internal sealed class CombatTianleiUpkeepSystem : CombatBuffEffectSystem, IComba
 }
 
 /// <summary>血煞阵按五秒从存活持有者扣气血，保底一气血。</summary>
-internal sealed class CombatXueshaUpkeepSystem : CombatBuffEffectSystem, ICombatXueshaUpkeepPhase
+[SystemOrder(200)]
+internal sealed class CombatXueshaUpkeepSystem : CombatBuffEffectSystem, ICombatFormationUpkeepPhase
 {
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Xuesha;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
@@ -608,7 +552,8 @@ internal sealed class CombatXueshaUpkeepSystem : CombatBuffEffectSystem, ICombat
 }
 
 /// <summary>五秒回复与阵盘维持都落账后，才转换超过门槛的气血。</summary>
-internal sealed class CombatXueqihuadunTickSystem : CombatBuffEffectSystem, ICombatXueqihuadunTickPhase
+[SystemOrder(100)]
+internal sealed class CombatXueqihuadunTickSystem : CombatBuffEffectSystem, ICombatAfterRecoveryPhase
 {
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
@@ -617,8 +562,10 @@ internal sealed class CombatXueqihuadunTickSystem : CombatBuffEffectSystem, ICom
 }
 
 /// <summary>整秒燃烧落账，不制造新的命中反应。</summary>
-internal sealed class CombatBurnTickSystem : CombatBuffEffectSystem, ICombatBurnTickPhase
+[SystemOrder(100)]
+internal sealed class CombatBurnTickSystem : CombatBuffEffectSystem, ICombatUnitSecondEndPhase
 {
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Burn;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
@@ -626,8 +573,10 @@ internal sealed class CombatBurnTickSystem : CombatBuffEffectSystem, ICombatBurn
 }
 
 /// <summary>养剑术等本秒伤害实际落账后，再读取存活与停手时长。</summary>
-internal sealed class CombatYangjianshuTickSystem : CombatBuffEffectSystem, ICombatYangjianshuTickPhase
+[SystemOrder(200)]
+internal sealed class CombatYangjianshuTickSystem : CombatBuffEffectSystem, ICombatUnitSecondEndPhase
 {
+    protected override CombatPeriodicConsumer Receipt => CombatPeriodicConsumer.Yangjianshu;
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
@@ -643,16 +592,67 @@ internal sealed class CombatBuffDecaySystem : CombatBuffEffectSystem, ICombatBuf
 }
 
 /// <summary>整秒结算「生机绽放」全部蓄能层数，对全体存活敌方造成等额术法威力伤害。</summary>
-internal sealed class CombatShengjizhanfangTickSystem : CombatBuffEffectSystem, ICombatShengjizhanfangTickPhase
+[SystemOrder(100)]
+internal sealed class CombatShengjizhanfangTickSystem : CombatBuffEffectSystem, ICombatAfterDecayPhase
 {
-    protected override void Consume(CombatPhaseContext context) => Apply(context);
+    protected override void Consume(CombatPhaseContext context)
+    {
+        var encounter = context.Encounter;
+        var flipSides = encounter.IsSymmetric && (encounter.Seed & 1L) != 0;
+        var firstSide = flipSides ? encounter.Enemies : encounter.PlayerAllies;
+        var secondSide = flipSides ? encounter.PlayerAllies : encounter.Enemies;
+        List<CombatantState>? casters = null;
+        CollectShengjiCasters(encounter, firstSide, ref casters);
+        CollectShengjiCasters(encounter, secondSide, ref casters);
+        if (casters is null) return;
 
-    internal static void Apply(CombatPhaseContext context)
-        => CombatTraitReactions.TickShengjiZhanfang(context.Encounter, context.BuffTick.Unit, context.EffectAt, ref context.Events);
+        // 对称斗法多名施放者同刻引爆生机绽放时开启同刻波次，保证互杀判平且无阵营先手偏向。
+        if (encounter.IsSymmetric && casters.Count > 1 && encounter.ActiveWave is null)
+        {
+            var wave = new SimultaneousCombatWave(context.Events?.Count ?? 0);
+            encounter.ActiveWave = wave;
+            try
+            {
+                for (var i = 0; i < casters.Count; i++)
+                {
+                    wave.BeginActor();
+                    CombatTraitReactions.TickShengjiZhanfang(encounter, casters[i], context.EffectAt, ref context.Events);
+                }
+            }
+            finally
+            {
+                encounter.ActiveWave = null;
+            }
+            wave.Commit(encounter, ref context.Events);
+            return;
+        }
+
+        for (var i = 0; i < casters.Count; i++)
+        {
+            CombatTraitReactions.TickShengjiZhanfang(encounter, casters[i], context.EffectAt, ref context.Events);
+        }
+    }
+
+    private static void CollectShengjiCasters(CombatEncounterState encounter, IReadOnlyList<CombatantState> units,
+        ref List<CombatantState>? casters)
+    {
+        for (var i = 0; i < units.Count; i++)
+        {
+            var unit = units[i];
+            if (!unit.IsAlive || unit.IsTimeFrozen || unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId) <= 0) continue;
+            if (!CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
+            {
+                CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, unit);
+                continue;
+            }
+            (casters ??= new List<CombatantState>(2)).Add(unit);
+        }
+    }
 }
 
 /// <summary>星陨独立的定时装备反应，读取本时刻已完成的单位周期效果。</summary>
-internal sealed class CombatXingyunTickSystem : CombatBuffEffectSystem, ICombatXingyunTickPhase
+[SystemOrder(100)]
+internal sealed class CombatXingyunTickSystem : CombatBuffEffectSystem, ICombatBeforeExpiryPhase
 {
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 

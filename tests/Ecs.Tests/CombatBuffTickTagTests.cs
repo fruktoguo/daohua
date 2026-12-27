@@ -17,6 +17,25 @@ public sealed class CombatBuffTickTagTests
     private static readonly DateTimeOffset From = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
 
     [Fact]
+    public void SharedFormationExecutionSpendsManaInCasterOrderBeforeGrantingShield()
+    {
+        var stats = CombatantStats.Create(50_000, 100, 0, 99) with { MaxManapoints = 1_000, SpellAttack = 100 };
+        var battle = CombatEncounterState.Create("periodic-order", 42, new(stats), [new(stats)]);
+        var caster = battle.Player;
+        // 只够庚金和焚天，镇岳必须看到已经扣除的灵力；挂载顺序不能决定消费顺序。
+        caster.Manapoints = 60;
+        caster.SetBuff(new("formation.zhenyue", 5, 1));
+        caster.SetBuff(new("formation.fentian", 5, 1));
+        caster.SetBuff(new("formation.gengjin", 5, 1));
+
+        var result = DeterministicCombatEngine.AdvanceTo(battle, 5);
+        Assert.Equal(new[] { "item.gengjin-formation-disk", "item.fentian-formation-disk" },
+            result.Events.Select(e => e.AbilityId).Where(id => id?.EndsWith("-formation-disk", StringComparison.Ordinal) == true));
+        Assert.Equal(0, caster.Manapoints);
+        Assert.Equal(0, caster.Shield);
+    }
+
+    [Fact]
     public async Task LowestDungeonPartyRunsActualPeriodicConsumersInOrderAndExpiresAfterTheFinalTick()
     {
         const string dungeon = "dungeon.qingyun-secret-gorge";
@@ -74,9 +93,19 @@ public sealed class CombatBuffTickTagTests
         await runtime.Fiber.PostAsync(_ => burn.Enabled = false);
         var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.AdvanceParticipationAsync(
             doc, [], openedAt.AddSeconds(1), ending: false).AsTask());
-        Assert.Equal($"战斗相位 {nameof(ICombatBurnTickPhase)} 未被消费。", failed.Message);
+        Assert.Equal($"战斗相位 {nameof(ICombatUnitSecondEndPhase)} 缺少消费回执：Burn。", failed.Message);
         Assert.Empty(runtime.World.GetAllComponents<ParticipationSessionComponent>());
         await runtime.Fiber.PostAsync(_ => burn.Enabled = true);
+        probe.Frames.Clear();
+
+        // 另一名消费者已真实扣蓝，不能用它的回执替代血煞扣血。
+        var blood = Assert.Single(runtime.World.GetAllSystem.OfType<CombatXueshaUpkeepSystem>());
+        await runtime.Fiber.PostAsync(_ => blood.Enabled = false);
+        var missingBlood = await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.AdvanceParticipationAsync(
+            doc, [], openedAt.AddSeconds(5), ending: false).AsTask());
+        Assert.Equal($"战斗相位 {nameof(ICombatFormationUpkeepPhase)} 缺少消费回执：Xuesha。", missingBlood.Message);
+        Assert.Empty(runtime.World.GetAllComponents<ParticipationSessionComponent>());
+        await runtime.Fiber.PostAsync(_ => blood.Enabled = true);
         probe.Frames.Clear();
 
         var wake = Assert.Single(runtime.World.GetAllSystem.OfType<CombatBoundaryWakeSystem>());
@@ -93,14 +122,17 @@ public sealed class CombatBuffTickTagTests
         Assert.Equal(new (Type, string?)[]
         {
             (typeof(ICombatBuffThreatTickPhase), "player"), (typeof(ICombatBuffHealTickPhase), "player"),
-            (typeof(ICombatBuffRecoveryPhase), "player"), (typeof(ICombatTianleiUpkeepPhase), "player"),
-            (typeof(ICombatXueshaUpkeepPhase), "player"), (typeof(ICombatXueqihuadunTickPhase), "player"),
-            (typeof(ICombatBurnTickPhase), "player"), (typeof(ICombatYangjianshuTickPhase), "player"),
-            (typeof(ICombatBuffRecoveryPhase), "ally:1"), (typeof(ICombatBuffDecayPhase), "player"),
-            (typeof(ICombatXingyunTickPhase), null), (typeof(ICombatBuffExpiryPhase), null)
+            (typeof(ICombatBuffRecoveryPhase), "player"), (typeof(ICombatFormationUpkeepPhase), "player"),
+            (typeof(ICombatAfterRecoveryPhase), "player"), (typeof(ICombatUnitSecondEndPhase), "player"),
+            (typeof(ICombatBuffRecoveryPhase), "ally:1"), (typeof(ICombatAfterRecoveryPhase), "ally:1"),
+            (typeof(ICombatBuffDecayPhase), "player"), (typeof(ICombatAfterDecayPhase), null),
+            (typeof(ICombatBeforeExpiryPhase), null), (typeof(ICombatBuffExpiryPhase), null)
         }, atTen.Select(f => (f.Tag, f.Unit)));
         Assert.Equal(3, atTen[1].Healed);
-        Assert.Equal(10, atTen[9].DecayStacks);
+        Assert.Equal(1, atTen[3].ManaCost);
+        Assert.Equal(10, atTen[3].HealthCost);
+        Assert.Equal(10, atTen[5].SwordStacks);
+        Assert.Equal(10, atTen[8].DecayStacks);
         Assert.Equal(3, atTen[^2].GanluStacks);
         Assert.Equal(0, atTen[^1].GanluStacks);
         var end = resumed.Export().Expedition!;
@@ -159,9 +191,9 @@ public sealed class CombatBuffTickTagTests
 /// <summary>只观察生产消费者执行后的状态，故意不写业务消费回执。</summary>
 [SystemOrder(1000)]
 internal sealed class PeriodicBuffProbe : YuoSystem<CombatEncounterComponent>,
-    ICombatBuffThreatTickPhase, ICombatBuffHealTickPhase, ICombatBuffRecoveryPhase, ICombatTianleiUpkeepPhase,
-    ICombatXueshaUpkeepPhase, ICombatXueqihuadunTickPhase, ICombatBurnTickPhase, ICombatYangjianshuTickPhase,
-    ICombatBuffDecayPhase, ICombatXingyunTickPhase, ICombatBuffExpiryPhase
+    ICombatBuffThreatTickPhase, ICombatBuffHealTickPhase, ICombatBuffRecoveryPhase, ICombatFormationUpkeepPhase,
+    ICombatAfterRecoveryPhase, ICombatUnitSecondEndPhase, ICombatBuffDecayPhase, ICombatAfterDecayPhase,
+    ICombatBeforeExpiryPhase, ICombatBuffExpiryPhase
 {
     internal List<Frame>? Frames;
 
@@ -170,8 +202,10 @@ internal sealed class PeriodicBuffProbe : YuoSystem<CombatEncounterComponent>,
         if (Frames is not { } frames) return;
         var work = host.PhaseContext!;
         frames.Add(new(RunType, work.EffectAt, work.BuffTick.Unit?.Id, work.BuffTick.Healed,
-            host.State.Player.BuffStacks("buff.ganlu"), host.State.Player.BuffStacks("buff.shibukedang")));
+            host.State.Player.BuffStacks("buff.ganlu"), host.State.Player.BuffStacks("buff.shibukedang"),
+            work.BuffTick.TianleiUpkeep, work.BuffTick.XueshaUpkeep, host.State.Player.BuffStacks(CombatTraitRules.JianyiBuffId)));
     }
 
-    internal sealed record Frame(Type Tag, double At, string? Unit, double Healed, double GanluStacks, double DecayStacks);
+    internal sealed record Frame(Type Tag, double At, string? Unit, double Healed, double GanluStacks, double DecayStacks,
+        double ManaCost, double HealthCost, double SwordStacks);
 }

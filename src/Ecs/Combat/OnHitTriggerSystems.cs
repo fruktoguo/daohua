@@ -65,18 +65,59 @@ public sealed class ThreatOnTakenSystem : YuoHybridSystem<CombatantComponent, Th
     }
 }
 
-/// <summary>阵盘受击反击系统（order 400）：单位受到有效伤害后触发敌对阵营天雷阵/血煞阵及自身镇岳阵的反击判定。</summary>
-[SystemOrder(400)]
-public sealed class FormationReactiveStrikeSystem : YuoHybridSystem<CombatantComponent, FormationReactiveStrikeComponent>, IOnHitTrigger
+/// <summary>受击方结算反伤和威胁后，先由敌方逐人响应，最后才轮到自身反击。</summary>
+[SystemOrder(350)]
+public sealed class CombatEnemyHitDispatchSystem : YuoSystem<CombatantComponent, CombatTriggerInboxComponent>, IOnHitTrigger
 {
-    /// <summary>命中 Tag 消费入口：仅当信箱负载宿主为受击方时驱动阵盘反击判定并回执。</summary>
+    public override void Run(CombatantComponent unit, CombatTriggerInboxComponent inbox)
+    {
+        var trigger = inbox.Trigger;
+        if (trigger is null || !ReferenceEquals(trigger.Context.Target, unit.State)) return;
+        ((EcsCombatTriggerSink)trigger.Context.Encounter.TriggerSink!).DispatchEnemyHit(trigger);
+        inbox.HitCompleted |= CombatHitConsumers.CombatEnemyHitDispatchSystem;
+    }
+}
+
+/// <summary>敌方受击：当前持有者先判天雷，再判血煞。</summary>
+[SystemOrder(100)]
+internal sealed class CombatTianleiCounterstrikeSystem : YuoHybridSystem<CombatantComponent, FormationReactiveStrikeComponent>, ICombatEnemyHit
+{
     public override void Run(CombatantComponent unit, ref FormationReactiveStrikeComponent marker)
     {
-        var inbox = unit.Entity.GetComponent<CombatTriggerInboxComponent>();
-        var trigger = inbox?.Trigger;
-        if (trigger is null || !ReferenceEquals(trigger.Context.Target, unit.State)) return;
-        CombatTriggerMath.FormationReactiveStrike(trigger.Context);
-        inbox!.HitCompleted |= CombatHitConsumers.FormationReactiveStrikeSystem;
+        var inbox = unit.Entity.GetComponent<CombatTriggerInboxComponent>()!;
+        if ((inbox.HitCapabilities & CombatHitConsumers.CombatTianleiCounterstrikeSystem) == 0) return;
+        CombatTriggerMath.ApplyTianleiCounterstrike(inbox.Trigger!.Context, unit.State!);
+        inbox.HitCompleted |= CombatHitConsumers.CombatTianleiCounterstrikeSystem;
+    }
+}
+
+/// <summary>天雷可能已经击倒受击者；此时仍回执，但不掷血煞随机数。</summary>
+[SystemOrder(110)]
+internal sealed class CombatXueshaCounterstrikeSystem : YuoHybridSystem<CombatantComponent, FormationReactiveStrikeComponent>, ICombatEnemyHit
+{
+    public override void Run(CombatantComponent unit, ref FormationReactiveStrikeComponent marker)
+    {
+        var inbox = unit.Entity.GetComponent<CombatTriggerInboxComponent>()!;
+        if ((inbox.HitCapabilities & CombatHitConsumers.CombatXueshaCounterstrikeSystem) == 0) return;
+        var hit = inbox.Trigger!.Context;
+        if (CombatDamageSettlement.IsTargetAlive(hit.Encounter, hit.Target))
+            CombatTriggerMath.ApplyXueshaCounterstrike(hit, unit.State!);
+        inbox.HitCompleted |= CombatHitConsumers.CombatXueshaCounterstrikeSystem;
+    }
+}
+
+/// <summary>自身受击：敌方响应结束后，镇岳持有者再按当前存活状态反震。</summary>
+[SystemOrder(400)]
+internal sealed class CombatZhenyueCounterstrikeSystem : YuoHybridSystem<CombatantComponent, FormationReactiveStrikeComponent>, IOnHitTrigger
+{
+    public override void Run(CombatantComponent unit, ref FormationReactiveStrikeComponent marker)
+    {
+        var inbox = unit.Entity.GetComponent<CombatTriggerInboxComponent>()!;
+        var hit = inbox.Trigger?.Context;
+        if (hit is null || !ReferenceEquals(hit.Target, unit.State)
+            || (inbox.HitCapabilities & CombatHitConsumers.CombatZhenyueCounterstrikeSystem) == 0) return;
+        CombatTriggerMath.ApplyZhenyueCounterstrike(hit);
+        inbox.HitCompleted |= CombatHitConsumers.CombatZhenyueCounterstrikeSystem;
     }
 }
 
@@ -107,20 +148,5 @@ public sealed class EquipmentReactionSystem : YuoHybridSystem<CombatantComponent
         if (trigger is null || !ReferenceEquals(trigger.Context.Attacker, unit.State)) return;
         CombatEquipmentReactions.OnHit(trigger.Context);
         inbox!.HitCompleted |= CombatHitConsumers.EquipmentReactionSystem;
-    }
-}
-
-/// <summary>「坚决」受击叠层 Tag：独立于 <see cref="IOnHitTrigger"/>，衍生伤害与护盾承伤也在伤害落账点触发。</summary>
-internal interface ICombatJianjueDamageTaken : ISystemTag;
-
-/// <summary>消费 <see cref="ICombatJianjueDamageTaken"/>，在存活受击者实体上写入「坚决」层数并在满层时授予「参天决意」。</summary>
-internal sealed class JianjueDamageTakenSystem : YuoSystem<CombatantComponent, CombatTriggerInboxComponent>, ICombatJianjueDamageTaken
-{
-    /// <summary>执行坚决叠层逻辑并回执完成；对称同刻波次下仅在波末提交时消费。</summary>
-    public override void Run(CombatantComponent unit, CombatTriggerInboxComponent inbox)
-    {
-        var (encounter, hits) = inbox.JianjueDamage!.Value;
-        CombatEquipmentReactions.ApplyJianjueStacks(encounter, unit.State!, hits);
-        inbox.JianjueDamageConsumed = true;
     }
 }

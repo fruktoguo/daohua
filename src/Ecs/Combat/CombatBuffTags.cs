@@ -26,14 +26,8 @@ internal interface ICombatRemoveBuff : ISystemTag;
 /// <summary>按 BuffId 扣减 1 层（归零则移除）的 ECS 写入 Tag。</summary>
 internal interface ICombatConsumeBuffStack : ISystemTag;
 
-/// <summary>提交燃烧（燃魂）叠层与来源归属的 ECS 写入 Tag。</summary>
-internal interface ICombatCommitBurnBuff : ISystemTag;
-
-/// <summary>提交「移形」叠层与 5 秒保高刷新的 ECS 写入 Tag。</summary>
-internal interface ICombatCommitYixingBuff : ISystemTag;
-
-/// <summary>主动术法完成后为玄枢衍法持有者叠加「天枢」层数的 ECS 写入 Tag。</summary>
-internal interface ICombatStackXuanshu : ISystemTag;
+/// <summary>增量叠层；在真正提交时读取旧层数与到期时刻。</summary>
+internal interface ICombatStackBuff : ISystemTag;
 
 /// <summary>战斗 Buff 写入操作种类，用于在同步派发与对称同刻波次延迟队列之间无闭包传递意图。</summary>
 internal enum CombatBuffWriteKind : byte
@@ -52,12 +46,8 @@ internal enum CombatBuffWriteKind : byte
     Remove,
     /// <summary>按 ID 消耗 1 层 Buff。</summary>
     ConsumeStack,
-    /// <summary>叠加并刷新燃烧（燃魂）Buff。</summary>
-    Burn,
-    /// <summary>叠加并刷新移形 Buff。</summary>
-    Yixing,
-    /// <summary>叠加玄枢衍法「天枢」Buff。</summary>
-    Xuanshu
+    /// <summary>增量叠层，并保留来源与记录归属。</summary>
+    Stack
 }
 
 /// <summary>
@@ -67,7 +57,7 @@ internal enum CombatBuffWriteKind : byte
 internal readonly record struct CombatBuffWrite(CombatBuffWriteKind Kind, CombatantState Target,
     string? BuffId = null, CombatBuffState? Buff = null, CombatantState? Source = null,
     double Number = 0, double At = 0, bool KeepMax = false, PlayerCombatBuffState? Carry = null,
-    object? RecorderActionHandle = null, string? RecordedBuffId = null);
+    object? RecorderActionHandle = null, string? RecordedBuffId = null, string? RecordSourceId = null, bool RecordOnCommit = false);
 
 /// <summary>
 /// 遭遇宿主或入场实体的 Buff 写入同步信箱组件：承载单次 Buff Tag 派发的指令、写入结果层数与消费回执。
@@ -142,45 +132,27 @@ internal static class CombatBuffTags
     internal static void ConsumeOne(CombatEncounterState encounter, CombatantState target, string id)
         => ApplyOrQueue(encounter, new(CombatBuffWriteKind.ConsumeStack, target, id));
 
-    /// <summary>施加燃烧（燃魂）层数并刷新 5 秒保高持续时间与来源归属。</summary>
-    internal static double Burn(CombatEncounterState? encounter, CombatantState source, CombatantState target, double at, double stacks)
+    /// <summary>已裁决的叠层命令。波内仅预览，波末读取清除、消耗后的实际存量。</summary>
+    internal static double Stack(CombatEncounterState? encounter, CombatantState source, CombatantState target,
+        CombatBuffState grant, double cap, double at, string recordSourceId)
     {
         var recorder = encounter?.ActionRecorder as DuelActionRecorder;
-        var write = new CombatBuffWrite(CombatBuffWriteKind.Burn, target, Source: source, Number: stacks, At: at,
-            RecorderActionHandle: recorder?.CaptureActiveAction(),
-            RecordedBuffId: CombatTraitRules.RanhunBuffId);
+        var write = new CombatBuffWrite(CombatBuffWriteKind.Stack, target, Buff: grant, Source: source,
+            Number: cap, At: at, RecorderActionHandle: recorder?.CaptureActiveAction(), RecordSourceId: recordSourceId);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
-            var preview = wave.AddPreviewRanhunStacks(target, stacks);
+            var preview = wave.PreviewGrantBuffStacks(target, grant.BuffId, grant.Stacks, cap, keepMax: false);
             wave.QueueBuffWrite(in write);
             return recorder is not null ? 0 : preview;
         }
         return Commit(encounter, in write);
     }
 
-    /// <summary>为目标单位叠加 1 层「移形」并按 5 秒保高刷新持续时间（上限 99 层）。</summary>
-    internal static double Yixing(CombatEncounterState encounter, CombatantState target, double at)
-    {
-        var recorder = encounter.ActionRecorder as DuelActionRecorder;
-        var write = new CombatBuffWrite(CombatBuffWriteKind.Yixing, target, At: at,
-            RecorderActionHandle: recorder?.CaptureActiveAction(),
-            RecordedBuffId: CombatTraitRules.YixingBuffId);
-        if (encounter.ActiveWave is SimultaneousCombatWave wave)
-        {
-            var preview = wave.PreviewGrantBuffStacks(target, CombatTraitRules.YixingBuffId, 1, 99, keepMax: false);
-            wave.QueueBuffWrite(in write);
-            return recorder is not null ? 0 : preview;
-        }
-        return Commit(encounter, in write);
-    }
-
-    /// <summary>主动术法完成后为玄枢衍法持有者叠「天枢」；对称同刻波次内先排队，波末再由专用系统按序消费。</summary>
-    internal static void StackXuanshu(CombatEncounterState encounter, CombatantState caster)
-    {
-        if ((caster.Stats.EquipmentPassives & EquipmentPassives.XuanshuYanfa) == 0
-            || !CombatDamageSettlement.IsTargetAlive(encounter, caster)) return;
-        ApplyOrQueue(encounter, new(CombatBuffWriteKind.Xuanshu, caster));
-    }
+    /// <summary>永久增益由提交时的独立动作记录，满层不刷新也不重复记录。</summary>
+    internal static void StackPermanent(CombatEncounterState encounter, CombatantState caster,
+        CombatBuffState grant, double cap, string recordSourceId)
+        => ApplyOrQueue(encounter, new(CombatBuffWriteKind.Stack, caster, Buff: grant, Source: caster,
+            Number: cap, RecordSourceId: recordSourceId, RecordOnCommit: true));
 
     private static void ApplyOrQueue(CombatEncounterState encounter, in CombatBuffWrite write, YuoEntity? entryOwner = null)
     {
@@ -217,9 +189,7 @@ internal static class CombatBuffTags
         CombatBuffWriteKind.ImportCarry => Dispatch<ICombatImportCarriedBuffs>(owner, in write),
         CombatBuffWriteKind.Remove => Dispatch<ICombatRemoveBuff>(owner, in write),
         CombatBuffWriteKind.ConsumeStack => Dispatch<ICombatConsumeBuffStack>(owner, in write),
-        CombatBuffWriteKind.Burn => Dispatch<ICombatCommitBurnBuff>(owner, in write),
-        CombatBuffWriteKind.Yixing => Dispatch<ICombatCommitYixingBuff>(owner, in write),
-        CombatBuffWriteKind.Xuanshu => Dispatch<ICombatStackXuanshu>(owner, in write),
+        CombatBuffWriteKind.Stack => Dispatch<ICombatStackBuff>(owner, in write),
         _ => throw new InvalidOperationException("未知战斗 Buff 写入类型。")
     };
 
@@ -297,31 +267,35 @@ internal static class CombatBuffTags
             : Math.Min(write.Number, existing.Stacks + initial);
     }
 
-    /// <summary>执行燃烧（燃魂）叠层、5 秒保高刷新与最新伤害来源归属，由 <see cref="CombatCommitBurnBuffSystem"/> 调用。</summary>
-    internal static double ApplyBurn(in CombatBuffWrite write)
+    /// <summary>叠层与到期合并共用一次写入；永久增益到上限后不再产生战报。</summary>
+    internal static double ApplyStack(CombatBuffInboxComponent inbox)
     {
+        ref readonly var write = ref inbox.Write;
         var target = write.Target;
-        var existing = Find(target, CombatTraitRules.RanhunBuffId);
-        var next = write.Number + (existing?.Stacks ?? 0);
-        var expires = CombatTraitRules.MergeBuffExpiry(existing?.ExpiresAtSeconds, write.At + 5);
-        target.SetBuff(new CombatBuffState(CombatTraitRules.RanhunBuffId, expires, next, "燃烧", ResetOnWave: true,
-            Effects: [new(BuffEffectChannel.FireSpellDamagePerSecond, 1)], SourceUnitId: write.Source!.Id));
-        FabaoCombat.ConvertBurn(target);
-        return next;
+        var grant = write.Buff!;
+        var existing = Find(target, grant.BuffId);
+        var current = existing?.Stacks ?? 0;
+        var next = Math.Min(write.Number, current + grant.Stacks);
+        var permanent = write.RecordOnCommit;
+        if (permanent && (!target.IsAlive || next <= current)) return 0;
+        target.SetBuff(grant with
+        {
+            Stacks = next,
+            ExpiresAtSeconds = permanent ? grant.ExpiresAtSeconds
+                : CombatTraitRules.MergeBuffExpiry(existing?.ExpiresAtSeconds, grant.ExpiresAtSeconds)
+        });
+        if (grant.BuffId == CombatTraitRules.RanhunBuffId) FabaoCombat.ConvertBurn(target);
+        if (!permanent) return next;
+        var encounter = inbox.Entity.GetComponent<CombatEncounterComponent>()!.State;
+        encounter.ActionRecorder?.RecordBuff(write.Source!, target, grant.BuffId, next,
+            DuelRecordActionKind.Trait, encounter.ElapsedSeconds, write.RecordSourceId);
+        return 0;
     }
 
-    /// <summary>执行「移形」叠层（上限 99 层）与 5 秒保高刷新，由 <see cref="CombatCommitYixingBuffSystem"/> 调用。</summary>
-    internal static double ApplyYixing(CombatantState target, double at)
-    {
-        var existing = Find(target, CombatTraitRules.YixingBuffId);
-        var next = NextYixingStacks(existing);
-        var expires = CombatTraitRules.MergeBuffExpiry(existing?.ExpiresAtSeconds, at + 5.0);
-        target.SetBuff(new CombatBuffState(CombatTraitRules.YixingBuffId, expires, next, "移形", ResetOnWave: true,
-            Effects: [new(BuffEffectChannel.EvasionPostRatio, 1.0)]));
-        return next;
-    }
-
-    private static double NextYixingStacks(CombatBuffState? current) => Math.Min(99, (current?.Stacks ?? 0) + 1);
+    /// <summary>避火罩可在叠层提交时把燃烧转为甘露，同步与波末记录均指向实际状态。</summary>
+    internal static string RecordedStackId(CombatantState target, string buffId)
+        => buffId == CombatTraitRules.RanhunBuffId && target.BuffTotal(BuffEffectChannel.FireDamageReductionPoints) > 0
+            ? "buff.ganlu" : buffId;
 
     private static double Merge(CombatantState target, string id, double proposed)
         => CombatTraitRules.MergeBuffExpiry(Find(target, id)?.ExpiresAtSeconds, proposed);
@@ -414,45 +388,9 @@ internal sealed class CombatConsumeBuffStackSystem : YuoSystem<CombatBuffInboxCo
     }
 }
 
-/// <summary>消费 <see cref="ICombatCommitBurnBuff"/>，叠加燃烧层数并回传总层数。</summary>
+/// <summary>按提交顺序叠层，返回需要归入触发动作的实际层数。</summary>
 [SystemOrder(100)]
-internal sealed class CombatCommitBurnBuffSystem : YuoSystem<CombatBuffInboxComponent>, ICombatCommitBurnBuff
+internal sealed class CombatStackBuffSystem : YuoSystem<CombatBuffInboxComponent>, ICombatStackBuff
 {
-    /// <summary>执行燃烧写入并写回总层数与回执。</summary>
-    public override void Run(CombatBuffInboxComponent inbox) => inbox.Complete(CombatBuffTags.ApplyBurn(in inbox.Write));
-}
-
-/// <summary>消费 <see cref="ICombatCommitYixingBuff"/>，叠加「移形」层数并回传总层数。</summary>
-[SystemOrder(100)]
-internal sealed class CombatCommitYixingBuffSystem : YuoSystem<CombatBuffInboxComponent>, ICombatCommitYixingBuff
-{
-    /// <summary>执行移形写入并写回总层数与回执。</summary>
-    public override void Run(CombatBuffInboxComponent inbox) => inbox.Complete(CombatBuffTags.ApplyYixing(inbox.Write.Target, inbox.Write.At));
-}
-
-/// <summary>消费 <see cref="ICombatStackXuanshu"/>，为存活的玄枢衍法持有者叠加「天枢」层数并写入战报。</summary>
-[SystemOrder(100)]
-internal sealed class CombatStackXuanshuSystem : YuoSystem<CombatEncounterComponent, CombatBuffInboxComponent>, ICombatStackXuanshu
-{
-    /// <summary>校验遭遇与施法者存活状态后叠加 1 层天枢并回执完成。</summary>
-    public override void Run(CombatEncounterComponent battle, CombatBuffInboxComponent inbox)
-    {
-        Apply(battle.State, inbox.Write.Target);
-        inbox.Complete();
-    }
-
-    /// <summary>执行天枢叠层（上限由配表决定）；波末阵亡者不写层数。</summary>
-    internal static void Apply(CombatEncounterState encounter, CombatantState caster)
-    {
-        // 波初虽已满足施法条件，但波末若已阵亡则不再写层数，避免影响尸体状态或误记战报。
-        if (!caster.IsAlive) return;
-        var current = caster.BuffStacks(CombatEquipmentRules.TianshuBuffId);
-        var next = Math.Min(CombatEquipmentRules.XuanshuMaxStacks, current + 1);
-        if (next <= current) return;
-        caster.SetBuff(new CombatBuffState(CombatEquipmentRules.TianshuBuffId,
-            CombatTraitRules.BattleLifetimeSeconds, next, "天枢", ResetOnWave: true,
-            Effects: [new(BuffEffectChannel.SkillBonusPoints, CombatEquipmentRules.XuanshuPerStackSkillBonusPoints)]));
-        encounter.ActionRecorder?.RecordBuff(caster, caster, CombatEquipmentRules.TianshuBuffId, next,
-            DuelRecordActionKind.Trait, encounter.ElapsedSeconds, CombatEquipmentRules.CangwuTianshuStaffId);
-    }
+    public override void Run(CombatBuffInboxComponent inbox) => inbox.Complete(CombatBuffTags.ApplyStack(inbox));
 }

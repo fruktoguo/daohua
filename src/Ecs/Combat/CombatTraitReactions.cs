@@ -21,7 +21,7 @@ internal static class CombatTraitReactions
         // 蓄意严格要求层数超过最大生命值（> MaxHitpoints）才触发爆发。
         if (buff is null || buff.Stacks <= attacker.Stats.MaxHitpoints) return;
         if (context.Encounter.ActiveWave is SimultaneousCombatWave wave && !wave.TryConsumeXuyi(attacker)) return;
-        CombatMomentTags.ReleaseXuyi(context, buff.Stacks);
+        ApplyXuyiRelease(context, buff.Stacks);
     }
 
     /// <summary>结算蓄意爆发：清零蓄意层数，对主目标造成真实伤害并按敌方阵容顺序溅射物理伤害，爆发本身不重新积蓄意。</summary>
@@ -72,28 +72,6 @@ internal static class CombatTraitReactions
         }
     }
 
-    /// <summary>
-    /// 蓄意受击叠层入口：在有效遭遇上下文中经 <see cref="EcsCombatTriggerSink.XuyiDamageTaken"/> 走实体 Tag 消费；
-    /// 仅无遭遇快照运算（<paramref name="encounter"/> 为 <see langword="null"/>）直接执行纯状态叠层。
-    /// </summary>
-    internal static void AddXuyiStacks(CombatEncounterState? encounter, CombatantState target, double stacks)
-    {
-        if (encounter is null)
-        {
-            ApplyXuyiStacks(target, stacks);
-            return;
-        }
-        if (encounter.TriggerSink is { } sink)
-        {
-            sink.XuyiDamageTaken(encounter, target, stacks);
-            return;
-        }
-        if (target.EntityId != -1 || encounter.HasAnyAttachedEntity)
-            throw new InvalidOperationException("已挂接战斗缺少蓄意受击派发器。");
-        CombatEventAdvanceSystem.RunInIsolatedHost(encounter,
-            _ => encounter.TriggerSink!.XuyiDamageTaken(encounter, target, stacks));
-    }
-
     /// <summary>向目标累加「蓄意」层数；由 <see cref="CombatXuyiDamageTakenSystem"/> 消费调用。</summary>
     internal static void ApplyXuyiStacks(CombatantState target, double stacks)
     {
@@ -102,39 +80,19 @@ internal static class CombatTraitReactions
             (existing?.Stacks ?? 0) + stacks, "蓄意", ResetOnWave: true));
     }
 
-    /// <summary>
-    /// 燃魂燃烧叠层入口：先将层数规范化为整数并校验目标存活，再在有效遭遇内经 <see cref="EcsCombatTriggerSink.RanhunApplied"/> 走实体 Tag 消费；
-    /// 无遭遇上下文时直接经 <see cref="CombatBuffTags.Burn"/> 在隔离实体上提交燃烧状态。
-    /// </summary>
+    /// <summary>燃烧按实际来源叠层，复用即时及同刻波的通用叠层命令。</summary>
     internal static void AddRanhunStacks(CombatantState attacker, CombatantState target, double stacks, double at,
         CombatEncounterState? encounter = null)
     {
         stacks = CombatBuffState.NormalizeStacks(stacks);
         if (stacks <= 0 || !CombatDamageSettlement.IsTargetAlive(encounter, target)) return;
-        if (encounter is null)
-        {
-            ApplyRanhunStacks(attacker, target, stacks, at, null);
-            return;
-        }
-        if (encounter.TriggerSink is { } sink)
-        {
-            sink.RanhunApplied(new(encounter, attacker, target, stacks, at));
-            return;
-        }
-        if (target.EntityId != -1 || encounter.HasAnyAttachedEntity)
-            throw new InvalidOperationException("已挂接战斗缺少燃魂生效派发器。");
-        CombatEventAdvanceSystem.RunInIsolatedHost(encounter,
-            _ => encounter.TriggerSink!.RanhunApplied(new(encounter, attacker, target, stacks, at)));
-    }
-
-    /// <summary>提交燃烧层数并刷新伤害来源归属与 5 秒持续时间；对称同刻波次下自动保留预览与波末延迟写入语义。</summary>
-    internal static void ApplyRanhunStacks(CombatantState attacker, CombatantState target, double stacks, double at,
-        CombatEncounterState? encounter)
-    {
-        var stacksAfter = CombatBuffTags.Burn(encounter, attacker, target, at, stacks);
+        var stacksAfter = CombatBuffTags.Stack(encounter, attacker, target,
+            new CombatBuffState(CombatTraitRules.RanhunBuffId, at + 5, stacks, "燃烧", ResetOnWave: true,
+                Effects: [new(BuffEffectChannel.FireSpellDamagePerSecond, 1)], SourceUnitId: attacker.Id),
+            double.PositiveInfinity, at, CombatTraitRules.RanhunTraitId);
         if (stacksAfter > 0)
         {
-            var appliedId = target.BuffTotal(BuffEffectChannel.FireDamageReductionPoints) > 0 ? "buff.ganlu" : CombatTraitRules.RanhunBuffId;
+            var appliedId = CombatBuffTags.RecordedStackId(target, CombatTraitRules.RanhunBuffId);
             encounter?.ActionRecorder?.RecordBuff(attacker, target, appliedId, target.BuffStacks(appliedId),
                 DuelRecordActionKind.Trait, at, CombatTraitRules.RanhunTraitId);
         }

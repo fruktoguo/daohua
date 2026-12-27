@@ -825,7 +825,7 @@ public sealed class ActionParticipationRuntimeTests
         var world = fixture.Ecs.World;
         var thorns = Assert.Single(world.GetAllSystem.OfType<ThornsSystem>());
         Assert.True(Assert.Single(world.GetAllSystem.OfType<ThreatOnTakenSystem>()).Enabled);
-        Assert.True(Assert.Single(world.GetAllSystem.OfType<FormationReactiveStrikeSystem>()).Enabled);
+        Assert.True(Assert.Single(world.GetAllSystem.OfType<CombatEnemyHitDispatchSystem>()).Enabled);
         var observer = Assert.Single(world.GetAllSystem.OfType<ParticipationHitReceiptObserver>());
         observer.Observe = true;
         var host = fixture.NewRuntime();

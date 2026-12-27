@@ -65,9 +65,9 @@ public sealed class CombatSkillRoutingTests
     }
 
     [Theory]
-    [InlineData("item.tianlei-formation-disk", typeof(CombatTianleiCounterstrikeSystem), nameof(ICombatTianleiCounterstrike))]
-    [InlineData("item.xuesha-formation-disk", typeof(CombatXueshaCounterstrikeSystem), nameof(ICombatXueshaCounterstrike))]
-    public async Task RealFormationCounterstrikeRequiresItsOwnConsumer(string itemId, Type consumerType, string tag)
+    [InlineData("item.tianlei-formation-disk", typeof(CombatTianleiCounterstrikeSystem))]
+    [InlineData("item.xuesha-formation-disk", typeof(CombatXueshaCounterstrikeSystem))]
+    public async Task RealFormationCounterstrikeRequiresItsOwnConsumer(string itemId, Type consumerType)
     {
         var embedded = DuelTagFixture.Catalog;
         var catalog = new GameDataCatalog("阵盘对照", "formation-counterstrike-duel", ActionCatalog.Default,
@@ -85,7 +85,7 @@ public sealed class CombatSkillRoutingTests
         await fiber.PostAsync(_ => system.Enabled = false);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runtime.ResolveSelectedDuelAsync(owner, [left], [right], 42).AsTask());
-        Assert.Equal($"战斗效果 Tag {tag} 未被消费。", error.Message);
+        Assert.StartsWith($"命中反应 Tag 消费不全：{consumerType.Name}（", error.Message);
         Assert.Empty(fiber.World.GetAllComponents<DuelBattleComponent>());
         await fiber.PostAsync(_ => system.Enabled = true);
         Assert.Contains((await runtime.ResolveSelectedDuelAsync(owner, [left], [right], 42)).Events, e => e.Damage > 0);
