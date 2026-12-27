@@ -87,6 +87,8 @@
 
 ## 5. 状态管理与交互稳定性红线
 
+- 同一父级下的 React `key` 必须唯一。多个弹窗、引导层按同一角色重置时，各自使用稳定的业务前缀（如 `tutorial:${playerId}`、`realm:${playerId}`），否则重渲染可能留下旧遮罩。`src/game/siblingKeys.test.mjs` 检查直接兄弟的显式键与 `||`、`??` 候选值；动态列表仍需按实际数据保证唯一。
+
 - **Store 行为落地红线**：禁止在状态管理器（Zustand、React Context 等）中声明仅有空函数体 `() => {}` 的虚空方法。任何对外暴露的操作方法必须具备实际的状态流转、数据变更或明确的报错抛出。
 - **高频更新不丢状态**：行动推进、即时通讯或行情推送等高频更新，必须使用 `memo` 隔离卡片渲染粒度（如 `MarketBrowseCardItem` 单独抽离并使用 `memo`），严禁全量重建列表导致用户丢失滚动条位置（`scrollTop`）、文字选区或输入焦点。
 - **React Rules of Hooks 静态红线**：严禁在条件分支语句（`if`）、循环或早期 `return` 之后调用任何 React Hook（`useMemo`/`useCallback`/`useEffect`/`useState`）。仓库门禁已配置静态 AST 扫描，违规代码直接阻断构建（防 `Minified React error #300`）。
