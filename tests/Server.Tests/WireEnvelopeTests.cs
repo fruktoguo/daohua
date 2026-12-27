@@ -25,6 +25,49 @@ public sealed class WireEnvelopeTests
         Assert.Equal("player.presence", command!.Command);
     }
 
+    private sealed class NestedValue(Func<int> read)
+    {
+        public int Value => read();
+    }
+
+    [Fact]
+    public void JsonEncodingKeepsNestedAndQueuedFramesIndependent()
+    {
+        var id = Guid.NewGuid();
+        var prefix = new string('道', 4096);
+        var pending = WireEnvelopeCodec.EncodeJson(WireMessageType.Ping, id, 1, new { prefix });
+        byte[]? nested = null;
+        var payload = new
+        {
+            prefix,
+            item = new NestedValue(() =>
+            {
+                nested = WireEnvelopeCodec.EncodeJson(WireMessageType.Pong, id, 3, new { text = "内层" });
+                return 7;
+            })
+        };
+        var frame = WireEnvelopeCodec.EncodeJson(WireMessageType.SocialState, id, 2, payload);
+        Assert.Equal(WireEnvelopeCodec.Encode(WireEnvelope.Json(WireMessageType.Ping, id, 1, new { prefix })), pending);
+        Assert.NotNull(nested);
+        Assert.Equal(WireEnvelopeCodec.Encode(WireEnvelope.Json(WireMessageType.Pong, id, 3, new { text = "内层" })), nested);
+        Assert.Equal(WireEnvelopeCodec.Encode(WireEnvelope.Json(WireMessageType.SocialState, id, 2,
+            new { prefix, item = new { value = 7 } })), frame);
+    }
+
+    [Fact]
+    public void JsonEncodingPreservesByteLimitAndClearsFailedWrites()
+    {
+        var id = Guid.NewGuid();
+        var limit = new string('x', ProtocolConstants.MaxFrameBytes - 2); // JSON 字符串的双引号也计入负载。
+        var full = WireEnvelopeCodec.EncodeJson(WireMessageType.LogBatch, id, 4, limit);
+        Assert.Equal(ProtocolConstants.MaxFrameBytes, WireEnvelopeCodec.Decode(full).Payload.Length);
+        Assert.Throws<ProtocolException>(() => WireEnvelopeCodec.EncodeJson(WireMessageType.LogBatch, id, 5, limit + "x"));
+        var failing = new { prefix = new string('x', 8192), item = new NestedValue(() => throw new JsonException("中断写入")) };
+        Assert.Throws<JsonException>(() => WireEnvelopeCodec.EncodeJson(WireMessageType.LogBatch, id, 6, failing));
+        var next = WireEnvelopeCodec.EncodeJson(WireMessageType.Ping, id, 7, new { });
+        Assert.Equal(WireEnvelopeCodec.Encode(WireEnvelope.Json(WireMessageType.Ping, id, 7, new { })), next);
+    }
+
     [Fact]
     public void BorrowedEnvelope_UsesOnlyTheValidBufferSlice()
     {

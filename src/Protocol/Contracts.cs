@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -160,6 +161,10 @@ public sealed class ProtocolException(string message) : Exception(message);
 /// </summary>
 public static class WireEnvelopeCodec
 {
+    // 同步编码复用本线程的临时空间。最终帧仍独占字节数组，发送队列不持有借来的内存。
+    [ThreadStatic] private static ArrayBufferWriter<byte>? _jsonBuffer;
+
+    private const int MaxRetainedBufferBytes = 256 * 1024;
     private const uint Magic = 0x44485731; // DHW1
     private const int HeaderBytes = 4 + 2 + 1 + 1 + 16 + 8 + 4;
 
@@ -179,6 +184,11 @@ public static class WireEnvelopeCodec
             throw new ProtocolException("协议帧参数无效。");
         }
 
+        return WriteFrame(envelope);
+    }
+
+    private static byte[] WriteFrame(in WireEnvelope envelope)
+    {
         var output = new byte[HeaderBytes + envelope.Payload.Length];
         BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan(0, 4), Magic);
         BinaryPrimitives.WriteUInt16BigEndian(output.AsSpan(4, 2), envelope.ProtocolVersion);
@@ -192,8 +202,7 @@ public static class WireEnvelopeCodec
     }
 
     /// <summary>
-    /// 高性能下发路径：在单次缓冲区内直接就地序列化 JSON 并预留报头空间，
-    /// 消除先 JsonSerializer.SerializeToUtf8Bytes 再二次包装产生的双重内存堆分配。
+    /// 在可复用的临时空间写入 JSON，再由统一的信封编码器交付完整帧。
     /// </summary>
     /// <param name="messageType">信封消息类型</param>
     /// <param name="requestId">请求唯一标识</param>
@@ -212,27 +221,26 @@ public static class WireEnvelopeCodec
             throw new ProtocolException("协议帧参数无效。");
         }
 
-        var bufferWriter = new System.Buffers.ArrayBufferWriter<byte>(512);
-        bufferWriter.Advance(HeaderBytes);
-        using (var jsonWriter = new Utf8JsonWriter(bufferWriter))
+        var buffer = _jsonBuffer ?? new ArrayBufferWriter<byte>(4096);
+        _jsonBuffer = null; // 自定义转换器或属性读取可以同步编码另一条消息。
+        try
         {
-            JsonSerializer.Serialize(jsonWriter, value, ProtocolJson.Options);
+            using (var writer = new Utf8JsonWriter(buffer))
+                JsonSerializer.Serialize(writer, value, ProtocolJson.Options);
+            if (buffer.WrittenCount > ProtocolConstants.MaxFrameBytes)
+                throw new ProtocolException("协议帧超过最大大小。");
+
+            return WriteFrame(new WireEnvelope(version, messageType, requestId, sequence, WireCodec.Json, buffer.WrittenMemory));
         }
-
-        var payloadLength = bufferWriter.WrittenCount - HeaderBytes;
-        if (payloadLength > ProtocolConstants.MaxFrameBytes)
-            throw new ProtocolException("协议帧超过最大大小。");
-
-        var output = new byte[bufferWriter.WrittenCount];
-        BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan(0, 4), Magic);
-        BinaryPrimitives.WriteUInt16BigEndian(output.AsSpan(4, 2), version);
-        output[6] = (byte)messageType;
-        output[7] = (byte)WireCodec.Json;
-        requestId.TryWriteBytes(output.AsSpan(8, 16));
-        BinaryPrimitives.WriteInt64BigEndian(output.AsSpan(24, 8), sequence);
-        BinaryPrimitives.WriteInt32BigEndian(output.AsSpan(32, 4), payloadLength);
-        bufferWriter.WrittenSpan[HeaderBytes..].CopyTo(output.AsSpan(HeaderBytes));
-        return output;
+        finally
+        {
+            // 覆盖常规快照和 500 人附近列表。偶发超大帧不应长期占住每条工作线程的内存。
+            if (buffer.Capacity <= MaxRetainedBufferBytes)
+            {
+                buffer.Clear();
+                _jsonBuffer = buffer;
+            }
+        }
     }
 
     /// <summary>
