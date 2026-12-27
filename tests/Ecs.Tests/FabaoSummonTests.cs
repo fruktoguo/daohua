@@ -17,6 +17,50 @@ public sealed class FabaoSummonTests
     private static readonly CombatantTemplate Enemy = new(Panel with { Defense = 0, AttackIntervalSeconds = 100 });
 
     [Fact]
+    public void FallenEnemySummonKeepsItsPveRosterPositionWithoutSchedulingExpiration()
+    {
+        var battle = DeterministicCombatEngine.Start("fallen-enemy-crow", 17, Panel, Panel);
+        var owner = battle.Enemies[0];
+        FabaoSummons.Summon(battle, owner, Crow);
+        var fallen = Assert.Single(owner.Summons!);
+        fallen.Hitpoints = 0;
+        var result = DeterministicCombatEngine.AdvanceTo(battle, 13);
+        Assert.Equal(13, battle.ElapsedSeconds);
+        Assert.Same(fallen, battle.Enemies[1]);
+        Assert.Equal(fallen.Id, Assert.Single(CombatEncounterState.Snapshot(owner).Summons!).Id);
+        Assert.DoesNotContain(result.Events, e => e.AttackerId == fallen.Id);
+        FabaoSummons.Summon(battle, owner, Crow);
+        Assert.Equal(2, battle.Enemies.Count);
+        Assert.NotSame(fallen, battle.Enemies[1]);
+        Assert.Same(battle.Enemies[1], Assert.Single(owner.Summons!));
+    }
+
+    [Fact]
+    public void EnemySummonLeavesBeforeItsLastSwingAndReleasesTheNextPveBoundary()
+    {
+        var summoner = new CombatantTemplate(Panel, [Skill(Crab)]);
+        var battle = DeterministicCombatEngine.Start("enemy-crab", 17, new CombatantTemplate(Panel), [summoner]);
+        DeterministicCombatEngine.AdvanceTo(battle, 2);
+        var owner = battle.Enemies[0];
+        var crab = Assert.Single(owner.Summons!);
+        var expiry = crab.SummonExpiresAtSeconds;
+        Assert.Equal(13.5, expiry, 8);
+        Assert.Same(crab, battle.Enemies[1]);
+
+        // 恰好停在到期边界，旧实现若留下召唤物会再次选中本时刻，不能等十万次循环才检出。
+        var result = DeterministicCombatEngine.AdvanceTo(battle, expiry);
+        Assert.Same(owner, Assert.Single(battle.Enemies));
+        Assert.Empty(owner.Summons!);
+        Assert.Null(CombatEncounterState.Snapshot(owner).Summons);
+        Assert.Equal(-1, crab.EntityId);
+        Assert.Contains(result.Events, e => e.AttackerId == crab.Id && e.AtSeconds < expiry);
+        Assert.DoesNotContain(result.Events, e => e.AttackerId == crab.Id && e.AtSeconds >= expiry);
+        Assert.True(DeterministicCombatEngine.NextBoundarySeconds(battle, 16) > expiry);
+        DeterministicCombatEngine.AdvanceTo(battle, 16);
+        Assert.Equal(16, battle.ElapsedSeconds);
+    }
+
+    [Fact]
     public void CastsCoexistAndResumeFromLockedPanelUntilExpiry()
     {
         var caster = new CombatantTemplate(Panel, [Skill(Crab), Skill(Crow)]);

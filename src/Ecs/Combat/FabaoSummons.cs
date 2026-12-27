@@ -89,17 +89,20 @@ internal static class FabaoSummons
     internal static void Expire(CombatEncounterState encounter, bool ending = false)
     {
         var changed = false;
-        Sweep(encounter.SideA);
-        if (encounter.IsSymmetric) Sweep(encounter.SideB);
+        // 两侧的临时召唤物都会提供自然边界，必须在该时刻一起退场，否则会反复选中同一到期点。
+        Sweep(encounter.SideA, keepFallen: false);
+        Sweep(encounter.SideB, keepFallen: !encounter.IsSymmetric);
         if (changed && !ending) encounter.NotifyAliveCountsChanged();
 
-        void Sweep(IReadOnlyList<CombatantState> units)
+        void Sweep(IReadOnlyList<CombatantState> units, bool keepFallen)
         {
             for (var i = units.Count - 1; i >= 0; i--)
             {
                 var unit = units[i];
                 if (unit.SummonSourceId is null) break;
-                if (!ending && unit.IsAlive && unit.SummonExpiresAtSeconds > encounter.ElapsedSeconds + 1e-12) continue;
+                // 阵亡的 PvE 敌人仍占原阵容下标，不再提供自然到期点。同源替换时由 Enter 统一摘除。
+                if (!ending && (unit.IsAlive ? unit.SummonExpiresAtSeconds > encounter.ElapsedSeconds + 1e-12 : keepFallen))
+                    continue;
                 changed |= unit.IsAlive;
                 Leave(encounter, unit);
             }
