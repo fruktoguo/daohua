@@ -117,6 +117,8 @@ scripts/verify.sh --full
 
 该入口同时覆盖 Release 构建、Domain/ECS/Server、配表、Compose 和前端门禁。容量另跑 `scripts/capacity-target.sh --link-regression`；本地链路证据不可代替目标硬件实测。禁止将集成测试或链路回归指向正在使用的数据库。
 
+API 默认每个数据库连接自动预备最多 64 条高频语句，同一语句从第三次使用起预备。显式设置 `Max Auto Prepare` 时沿用连接串配置，包括设置为 0 关闭。持久化 Worker 不改变连接参数。API 的角色初次装载每个宿主最多并发 12 份，登录观测的并发按数据源连接池上限的一半分配（最少 1、最多 16），未调整连接池大小。容量复验时同时关注数据库内存、握手和首快照，详见[登录装载对照](../decisions/ws-login-capacity.md#本机对照)。
+
 直接源码烟测且没有静态 `wwwroot` 时：
 
 ```bash

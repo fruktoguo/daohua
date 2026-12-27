@@ -118,6 +118,18 @@ public sealed record ServerOptions(
     public bool ComputeNodeConfigured =>
         ComputeNodeEnabled && (!string.IsNullOrWhiteSpace(ComputeNodeToken) || ComputeNodeTokens.Count > 0);
 
+    /// <summary>API 上的装载、推进与补算反复执行相同语句。复用预备语句，每次仍在当前事务读取实际数据。</summary>
+    internal string BuildRuntimeConnectionString()
+    {
+        if (ProcessRole != ServerProcessRole.Api) return ConnectionString;
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionString);
+        // ContainsKey 会把驱动支持的所有选项都算进去。这里只认连接串显式指定的值，尤其是 0。
+        if (builder.ShouldSerialize("Max Auto Prepare")) return ConnectionString;
+        builder.MaxAutoPrepare = 64;
+        if (!builder.ShouldSerialize("Auto Prepare Min Usages")) builder.AutoPrepareMinUsages = 3;
+        return builder.ConnectionString;
+    }
+
     /// <summary>
     /// 从 IConfiguration 绑定并校验全量服务端配置。
     /// 校验失败时抛出 InvalidOperationException 阻止服务启动。

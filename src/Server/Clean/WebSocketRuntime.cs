@@ -354,6 +354,9 @@ public sealed class SessionRegistry
 {
     private readonly ConcurrentDictionary<Guid, WebSocketSession> _sessions = new();
     private readonly ConcurrentDictionary<WebSocketSession, byte> _trackedSessions = new(ReferenceEqualityComparer.Instance);
+    // 已准入角色的并发装载须为后到连接、在线命令和冷补算保留数据库处理能力。
+    internal SemaphoreSlim RuntimeLoadGate { get; } = new(12, 12);
+
     /// <summary>当前在线会话数。</summary>
     public int Count => _sessions.Count;
     internal void TrackSession(WebSocketSession session) => _trackedSessions.TryAdd(session, 0);
@@ -1018,8 +1021,10 @@ public static class WebSocketEndpoint
                                         data.tabGuardConfig, data.initialStats, data.evictedAccounts)));
                             }, cancellationToken);
                         PlayerRuntimeSnapshot initial;
-                        await using (await social.PrepareConnectionAsync(session.PlayerId, cancellationToken))
+                        await sessions.RuntimeLoadGate.WaitAsync(cancellationToken);
+                        try
                         {
+                            await using var participation = await social.PrepareConnectionAsync(session.PlayerId, cancellationToken);
                             initial = await runtime.AttachConnectionAsync(session.PlayerId, cancellationToken);
                             session.RuntimeAttached = true;
                             session.PriorDisconnectAt = null;
@@ -1028,6 +1033,7 @@ public static class WebSocketEndpoint
                                 initial.State.World.EdgeId is null ? initial.State.World.NodeId : null,
                                 initial.State.Progression.RealmLevel, 0, initial.State.Settings.Avatar, isBot, cancellationToken);
                         }
+                        finally { sessions.RuntimeLoadGate.Release(); }
 
                         // 握手帧先提交权威初态，再处理任何指令。
                         var handshakeInspect = session.PendingInspectedUnit;

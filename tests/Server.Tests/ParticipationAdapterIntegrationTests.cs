@@ -1268,7 +1268,14 @@ public sealed partial class ParticipationAdapterIntegrationTests
 
     /// <summary>真实社交库阻塞时也能回心跳、收玩法命令；解锁后仍补齐首份社交视图。</summary>
     [Fact]
-    public async Task WebSocketAcceptsBusinessWhileInitialSocialReadIsBlocked()
+    public Task WebSocketAcceptsBusinessWhileInitialSocialReadIsBlocked()
+        => ExerciseInitialLoadAsync(cancelWhileQueued: false);
+
+    [Fact]
+    public Task CancelledConnectionCannotReleaseAnotherPlayersLoadSlot()
+        => ExerciseInitialLoadAsync(cancelWhileQueued: true);
+
+    private static async Task ExerciseInitialLoadAsync(bool cancelWhileQueued)
     {
         await using var fixture = await Fixture.CreateAsync(startSession: false);
         var player = fixture.Players[0];
@@ -1306,12 +1313,31 @@ public sealed partial class ParticipationAdapterIntegrationTests
         await using var blocked = await connection.BeginTransactionAsync(token);
         await using (var hold = new NpgsqlCommand("LOCK TABLE social.friendships IN ACCESS EXCLUSIVE MODE", connection, blocked))
             await hold.ExecuteNonQueryAsync(token);
+        // 占住全部装载位置。先验证准入回执可到达，角色和快照仍须等到有可用位置。
+        var slots = sessions.RuntimeLoadGate;
+        var count = slots.CurrentCount;
+        for (var i = 0; i < count; i++) await slots.WaitAsync(token);
         var endpoint = WebSocketEndpoint.HandleAsync(context);
         try
         {
             socket.Send(WireMessageType.Hello, Guid.NewGuid(), 1, new HelloRequest("test", DeviceId: Guid.NewGuid().ToString("D")));
             await socket.ReadUntilAsync(WireMessageType.HelloAck, token);
+            var session = Assert.Single(sessions.SnapshotSessions(player));
+            Assert.False(session.RuntimeAttached);
+            Assert.True(session.HandshakeSnapshotPending);
+            if (cancelWhileQueued)
+            {
+                await timeout.CancelAsync();
+                await endpoint.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.False(session.RuntimeAttached);
+                Assert.Empty(sessions.SnapshotSessions(player));
+                Assert.Equal(0, slots.CurrentCount);
+                return;
+            }
+            slots.Release();
             await socket.ReadUntilAsync(WireMessageType.Snapshot, token);
+            Assert.True(session.RuntimeAttached);
+            Assert.Equal(1, slots.CurrentCount);
             var ping = Guid.NewGuid();
             socket.Send(WireMessageType.Ping, ping, 2, new { });
             Assert.Equal(ping, (await socket.ReadUntilAsync(WireMessageType.Pong, token)).RequestId);
@@ -1331,6 +1357,8 @@ public sealed partial class ParticipationAdapterIntegrationTests
         {
             await timeout.CancelAsync();
             await endpoint.WaitAsync(TimeSpan.FromSeconds(5));
+            var held = cancelWhileQueued ? count : count - 1;
+            if (held > 0) slots.Release(held);
         }
     }
 

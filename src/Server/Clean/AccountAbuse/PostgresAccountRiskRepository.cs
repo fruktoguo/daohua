@@ -15,10 +15,17 @@ public sealed partial class PostgresAccountRiskRepository(
     // 各风控入口共享数据源内的等待门；跨进程仍以数据库事务锁为准。
     private static readonly ConditionalWeakTable<NpgsqlDataSource, RefCountedGateMap<string>> SignalGates = new();
     private readonly ConcurrentDictionary<(string Key, int Threshold), byte> _saturatedNetworks = new();
-    // 共享锁恢复并行后，风控仍给装载、心跳等共池操作保留连接。
-    private readonly SemaphoreSlim _observeIo = new(8, 8);
+    private readonly SemaphoreSlim _observeIo = CreateObservationGate(dataSource);
     private readonly object _policyStateGate = new();
     private DateTimeOffset? _appliedPolicyAt;
+    // 登录观测和 ECS 装载使用同一数据源。给装载与在线命令保留容量，限制的是并发读写数。
+    private static SemaphoreSlim CreateObservationGate(NpgsqlDataSource source)
+    {
+        var poolSize = new NpgsqlConnectionStringBuilder(source.ConnectionString).MaxPoolSize;
+        var slots = Math.Clamp(poolSize / 2, 1, 16);
+        return new SemaphoreSlim(slots, slots);
+    }
+
     /// <summary>最近一次从数据库读取的策略快照。</summary>
     public AccountRiskPolicy CurrentPolicy => policyRegistry.Current;
 

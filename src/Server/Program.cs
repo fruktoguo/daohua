@@ -195,7 +195,7 @@ using var benchmarkTelemetry = benchmark is null ? null : new BenchmarkTelemetry
 if (benchmarkTelemetry is not null) builder.Services.AddSingleton(benchmarkTelemetry);
 // schema 必须先于 Data Protection/认证服务解析，避免首次请求在建表 HostedService
 // 之前触发 key ring 查询。worker 角色在 bootstrap 关闭时也会 fail-fast 校验版本。
-var dataSource = NpgsqlDataSource.Create(options.ConnectionString);
+var dataSource = NpgsqlDataSource.Create(options.BuildRuntimeConnectionString());
 // 启动阶段数据库不可达时快速失败，避免容器探针长期卡在 starting 状态且无法自动恢复。
 using (var bootstrapTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
     await PostgresSchemaBootstrap.EnsureAsync(dataSource, options.EnableSchemaBootstrap, bootstrapTimeout.Token);
