@@ -319,27 +319,29 @@ export const MarketOrderModal = memo(function MarketOrderModal({
   const quantityLimit = side === 'sell' ? availableAmount : Math.floor(spiritAmount / price)
 
   /**
-   * 本价位可立即成交的卖盘总量：限价买单只吃报价不高于自身的卖档。
-   * 盘口深度被截断时得到的只是下界，方向安全——宁可少算，绝不会多冻结灵石。
+   * 本价位可立即成交的对手盘总量：
+   * - 限价买单只吃报价不高于自身的卖档；
+   * - 限价卖单只吃报价不低于自身的买档。
+   * 盘口深度被截断时得到的只是下界，方向安全——宁可少算，绝不会多冻结灵石或误挂超额卖单。
    */
   const fillableQuantity = useMemo(() => {
-    if (side !== 'buy') return 0
-    const asks = activeBook?.asks
-    if (!asks || asks.length === 0) return 0
+    const levels = side === 'buy' ? activeBook?.asks : activeBook?.bids
+    if (!levels || levels.length === 0) return 0
     let total = 0
-    for (const level of asks) {
-      if (level.price <= price) total += level.quantity
+    for (const entry of levels) {
+      if (side === 'buy' ? entry.price <= price : entry.price >= price) total += entry.quantity
     }
     return Math.max(0, Math.floor(total))
   }, [activeBook, price, side])
 
   /**
-   * 「最大」快捷钮取值：买入侧收敛到本价位可成交卖盘量，避免一键把余额全额冻结成排队求购单。
-   * 该价位没有任何卖盘（报价低于卖一或盘口为空）时回退到余额可买量——此时整单排队本就是唯一结果。
+   * 「最大」快捷钮取值：买卖双向均优先收敛到本价位可立即成交的对手盘总量，
+   * 避免一键把多余余额冻结成排队求购单或把多余持仓自动挂成排队卖单。
+   * 该价位没有任何对手盘（盘口为空或未触及对手价）时回退到余额可买量/背包可卖量。
    */
   const maxShortcutValue = side === 'buy'
     ? Math.max(1, Math.min(quantityLimit, fillableQuantity > 0 ? fillableQuantity : quantityLimit))
-    : quantityLimit
+    : (fillableQuantity > 0 ? Math.min(quantityLimit, fillableQuantity) : quantityLimit)
 
   /** 买入侧成交拆分：立即撮合量 / 留在求购列表排队的剩余量。 */
   const immediateQuantity = side === 'buy' ? Math.min(quantity, fillableQuantity) : quantity
