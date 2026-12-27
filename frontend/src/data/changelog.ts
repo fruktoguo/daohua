@@ -34,6 +34,34 @@ export const CHANGELOG_DISMISSED_STORAGE_KEY = 'daohua.changelog.dismissedNotice
  */
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    date: '2026-12-27',
+    versionLabel: 'v0.3.36',
+    title: '商会觉醒石小份开拍，金丹道途加成翻倍',
+    summary: '商会觉醒石拆成更多小份整包供全服竞拍，金丹道途每品加成翻倍；奇物与法宝分栏并支持同时穿戴载具与普通奇物。',
+    sections: [
+      {
+        category: 'feature',
+        items: [
+          '拍卖行商会每日觉醒石改为 5 组 × 2 个（起拍总价 2000 灵石）和 4 组 × 5 个（起拍总价 4000 灵石），每日仍共 30 个，按北京时间 00:00 刷新、21:00 截标，不再生成 10 个与 20 个整大包。',
+          '奇物与法宝分行展示，载具与普通奇物可同时穿戴，换配装互不冲突。',
+        ],
+      },
+      {
+        category: 'balance',
+        items: [
+          '九条金丹道途的每品加成翻倍，金丹品级带来的道途收益更显著。',
+        ],
+      },
+      {
+        category: 'optimize',
+        items: [
+          '法宝详情只列可用库存并新增灵力条，获取与使用条件移至悬停入口查看。',
+          '修复手机端好友与队伍聊天会话区高度异常导致输入框被顶出屏幕的问题。',
+        ],
+      },
+    ],
+  },
+  {
     date: '2026-12-24',
     versionLabel: 'v0.3.35',
     title: '渡九重劫，结金丹，御法宝，妖兽立绘焕新',
