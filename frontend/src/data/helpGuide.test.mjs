@@ -192,6 +192,15 @@ test('帮助指南：富文本标记剥离与多关键字搜索过滤逻辑正�
   assert.equal(mod.filterHelpChapters(mod.HELP_CHAPTERS, '不存在的奇门术语xyz', t).length, 0)
 })
 
+test('新手引导：与破境提示分开按角色挂载，回退收拢弹窗不依赖模拟点击', () => {
+  const app = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
+  assert.match(app, /<TutorialOverlay key=\{`tutorial:\$\{zongmenPlayerId/)
+  assert.match(app, /<RealmMilestoneModal key=\{`realm:\$\{zongmenPlayerId/)
+  const src = fs.readFileSync(new URL('../tutorial/TutorialOverlay.tsx', import.meta.url), 'utf8')
+  assert.match(src, /requestModalClose\(shell\)/)
+  assert.doesNotMatch(src, /\.click\(\)/)
+})
+
 test('新手引导：无步骤时不挂空遮罩，签到互斥、键盘与弹层渲染共用可见态', () => {
   const src = fs.readFileSync(new URL('../tutorial/TutorialOverlay.tsx', import.meta.url), 'utf8')
   assert.match(src, /const overlayVisible = hasSnapshot && \(phase === 'finished' \|\| \(phase === 'guiding' && uiStep !== null\)\)/)

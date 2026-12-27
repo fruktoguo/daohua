@@ -4619,11 +4619,11 @@ export default function App(): React.JSX.Element {
           {!mobileLayout && <aside className="right-column"><RightSidebar /></aside>}
         </div>
         {mobileLayout && <><BottomNav onMenuOpenChange={setMobileNavMenuOpen} /><MobileChatBubble hidden={mobileNavMenuOpen} /></>}
-        <TutorialOverlay key={zongmenPlayerId || currentAccount?.playerId || 'anon'} />
+        <TutorialOverlay key={`tutorial:${zongmenPlayerId || currentAccount?.playerId || 'anon'}`} />
         <PlayerCardModal />
         <ItemCodexModal />
         <AwakenResultModal />
-        <RealmMilestoneModal key={zongmenPlayerId} hidden={showIdleOverlay} />
+        <RealmMilestoneModal key={`realm:${zongmenPlayerId}`} hidden={showIdleOverlay} />
         {changelogNoticeOpen && (
           <Suspense fallback={null}>
             <ChangelogNoticeModal

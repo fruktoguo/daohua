@@ -49,6 +49,13 @@ interface ModalStackEntry {
 }
 
 const openModalStack: ModalStackEntry[] = []
+const dismissibleDialogs = new WeakMap<HTMLElement, () => void>()
+
+/** 引导回退时按弹窗实例请求关闭，不模拟用户点击或绕过不可关闭约束。 */
+export function requestModalClose(dialog: HTMLElement): void {
+  dismissibleDialogs.get(dialog)?.()
+}
+
 /** 全局已打开且支持 Escape 关闭的浮层栈：嵌套浮层按 Esc 仅关闭最内层栈顶浮层。 */
 const openEscPopoverStack: symbol[] = []
 let savedBodyOverflow: string | null = null
@@ -192,6 +199,13 @@ export function Modal({
         ? document.fullscreenElement
         : document.body,
   )
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!open || !dismissible || !dialog) return
+    dismissibleDialogs.set(dialog, () => onCloseRef.current())
+    return () => { dismissibleDialogs.delete(dialog) }
+  }, [open, dismissible, portalTarget])
 
   useEffect(() => {
     if (!open || typeof document === 'undefined') return undefined

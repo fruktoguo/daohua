@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ItemReference } from '../components/ItemDisplay'
-import { hasOpenEscPopover, hasOpenModalLayer, isImeComposingKeyEvent } from '../components/Modal'
+import { hasOpenEscPopover, hasOpenModalLayer, isImeComposingKeyEvent, requestModalClose } from '../components/Modal'
 import { useDocumentVisible } from '../game/combatVfxStore'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
@@ -58,8 +58,7 @@ function findVisibleTarget(selector: string): HTMLElement | null {
 /**
  * 收拢游离弹窗：业务 Modal/ConfirmDialog 层级低于引导遮罩，残留弹窗既点不到
  * 又会挡住镂空目标形成死锁（如「上一步」回退后 ActionModal 仍开着、跨页签
- * portal 残留）。凡是不包含当前引导目标的 `.modal-backdrop` 一律程序点击其
- * `.modal-close` 关闭；dismissible=false 的弹窗无关闭钮，跳过不处理。
+ * portal 残留）。仅请求关闭不含当前目标且允许关闭的弹窗，避免模拟点击被拦截。
  * 宽限期：刚出现不足 800ms 的弹窗不视为残留——「点行动卡→弹窗挂载→推进到下
  * 一子步」之间存在一拍竞态，旧步的轮询 tick 撞上该窗口会误关刚开的目标弹窗。
  */
@@ -74,7 +73,7 @@ function dismissForeignModals(target: HTMLElement | null): void {
     const now = Date.now()
     if (seen === undefined) { modalSeenAt.set(backdrop, now); continue }
     if (now - seen < MODAL_GRACE_MS) continue
-    shell.querySelector<HTMLButtonElement>('.modal-close')?.click()
+    requestModalClose(shell)
   }
 }
 
@@ -383,10 +382,10 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
       if (!focusOnly) {
         // disabled 目标点了无反应、遮挡目标空洞点击落在挡板上：均按定位失败计数，
         // 让逃生「下一步」如期出现；遮挡源在下一 tick 通常已被上一步治理收拢。
-        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-        // 引导层自身元素（气泡卡/箭头/拦截层）不算遮挡源：极端小屏卡片可能压到目标中心，
-        // 命中它们不代表目标被业务元素挡住。
-        const occluded = hit !== null && hit !== element && !element.contains(hit) && hit.closest('.tutorial-layer') === null
+        // 穿过引导自身的透明拦截层检查真实命中，避免每轮在遮挡与放行之间反复切换。
+        const hit = document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+          .find(candidate => !candidate.closest('.tutorial-layer'))
+        const occluded = !hit || !element.contains(hit)
         const blocked = element.matches(':disabled, [aria-disabled="true"]') || occluded
         if (blocked) {
           // 遮挡态不再立刻撤掉镂空：元素仍在（多半只是被滚动裁边/短暂盖住），
