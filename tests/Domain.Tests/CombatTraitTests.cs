@@ -115,9 +115,15 @@ public sealed class CombatTraitTests
         player.Progression.UnlockedTraits[CombatTraitRules.ThreatOnTakenTraitId] = new(CombatTraitRules.ThreatOnTakenTraitId, 3, 0);
         var entry = PlayerAttributeResolver.Resolve(player, catalog);
         var frozen = CombatTraitState.Capture(entry.ToCombatant(0));
+        Assert.Same(entry, PlayerAttributeResolver.ResolveForCombat(player, catalog, frozen));
+
+        // 仅提升已装备特质的等级时，ID 和顺序未变，仍不能把场外的新等级带入当前波。
+        player.Progression.UnlockedTraits[CombatTraitRules.ThreatOnTakenTraitId] = new(CombatTraitRules.ThreatOnTakenTraitId, 10, 0);
+        var upgraded = PlayerAttributeResolver.Resolve(player, catalog);
+        Assert.Equal(145, upgraded.Effects.ThreatOnTakenPoints, 8);
+        Assert.Equal(110, PlayerAttributeResolver.ResolveForCombat(player, catalog, frozen).Effects.ThreatOnTakenPoints, 8);
 
         player.Progression.TraitIds.Clear();
-        player.Progression.UnlockedTraits[CombatTraitRules.ThreatOnTakenTraitId] = new(CombatTraitRules.ThreatOnTakenTraitId, 10, 0);
         var current = PlayerAttributeResolver.Resolve(player, catalog);
         var inBattle = PlayerAttributeResolver.ResolveForCombat(player, catalog, frozen);
 

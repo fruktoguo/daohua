@@ -250,13 +250,37 @@ public static class PlayerAttributeResolver
     /// <summary>战斗跨步刷新或恢复时沿用本场定格特质，其余属性输入仍读取当前分段。</summary>
     public static PlayerAttributes ResolveForCombat(Domain.Simulation.IPlayerResourceContext player,
         GameDataCatalog catalog, CombatTraitState traits)
-        => Resolve(player.Progression.RealmLevel, player.Loadout.EquippedItemIds, player.Loadout.Export(), player.Buffs.Active,
+    {
+        // 只有入战特质与当前输入完全相同，才能复用聚合或 ECS 组件原有的面板修订缓存。
+        if (catalog.BaseAttributes is not null && MatchesEquippedTraits(player.Progression, traits))
+            return player.ResolveAttributes(catalog);
+        return Resolve(player.Progression.RealmLevel, player.Loadout.EquippedItemIds, player.Loadout.Export(), player.Buffs.Active,
             new(player.Resources.Hitpoints, player.Resources.MaxHitpoints, player.Resources.Manapoints,
                 player.Resources.MaxManapoints, player.Combat.AttackPower, player.Combat.Defense), catalog,
             player.World.EffectiveNodeBuildingEffects, traits.Ids, traits.Levels, player.Progression.HeavenGate.EffectiveValues,
             player.Progression.Genji.Points,
             player.Progression.Jindan.ActivePathId,
             player.Progression.Jindan.ActiveGrade, player.World.IsYuanshen);
+    }
+
+    private static bool MatchesEquippedTraits(PlayerProgression progression, CombatTraitState traits)
+    {
+        var ids = progression.TraitIds;
+        if (ids.Count != traits.Ids.Count) return false;
+        // 与 ExtractEquippedTraitLevels 的空表语义一致，快照中的 null 与空字典不能互换。
+        if ((ids.Count == 0 || progression.UnlockedTraits.Count == 0) != (traits.Levels is null)) return false;
+        var levels = 0;
+        for (var i = 0; i < ids.Count; i++)
+        {
+            var id = ids[i];
+            if (id != traits.Ids[i]) return false;
+            if (!progression.UnlockedTraits.TryGetValue(id, out var current)) continue;
+            if (traits.Levels is null || !traits.Levels.TryGetValue(id, out var level) || level != current.Level)
+                return false;
+            levels++;
+        }
+        return levels == (traits.Levels?.Count ?? 0);
+    }
 
     /// <summary>只读快照没有执行作用域，需按本轮定格的装备、内功和道途计算；成长与增益仍取实时值。</summary>
     public static PlayerAttributes ResolveForCombat(PlayerAggregateState state,
