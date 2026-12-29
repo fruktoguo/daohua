@@ -680,23 +680,10 @@ public sealed class SocialRuntime
         PlayerCardAutoUseSlotDto[]? combatSlots = null;
         if (canViewLoadout)
         {
-            var availableBalances = _players?.TryGetLoaded(targetId) is { } loadedTarget
-                ? loadedTarget.Assets
-                : (_assetBalances is null
-                    ? []
-                    : await _assetBalances.LoadBalancesAsync(targetId, cancellationToken));
-            var offlineReserves = _participation is null
-                ? [] : await _participation.LoadOfflineReservesAsync(targetId, cancellationToken);
-            var availableByItem = availableBalances.GroupBy(balance => balance.AssetId, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.Sum(balance => balance.Quantity), StringComparer.Ordinal);
-            var reservesByItem = offlineReserves.GroupBy(reserve => reserve.ItemId, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.Sum(reserve => reserve.Quantity), StringComparer.Ordinal);
+            // 获准查看配装仅公开栏位配置，不能借名片查询玩家资产或会话储备。
             combatSlots = (state.Settings.AutoUseSlots ?? [])
-                .Where(slot => slot.ActionType == AutoUseBar.Combat)
-                .Select(slot => new PlayerCardAutoUseSlotDto(slot.SlotIndex, slot.ItemId,
-                    slot.ItemId is { } itemId ? availableByItem.GetValueOrDefault(itemId) : 0,
-                    slot.Enabled, slot.Group,
-                    slot.ItemId is { } reserveItemId ? reservesByItem.GetValueOrDefault(reserveItemId) : 0))
+                .Where(static slot => slot.ActionType == AutoUseBar.Combat)
+                .Select(static slot => new PlayerCardAutoUseSlotDto(slot.SlotIndex, slot.ItemId, slot.Enabled, slot.Group))
                 .ToArray();
         }
 

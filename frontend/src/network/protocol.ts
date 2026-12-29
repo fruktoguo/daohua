@@ -1009,16 +1009,12 @@ export interface PlayerCardEquipmentDto {
   enhancementLevel: number
 }
 
-/** 角色信息卡中的战斗自动使用栏位条目 */
+/** 名片仅返回战斗自动使用栏位的配置，不包含库存和离线储备数量。 */
 export interface PlayerCardAutoUseSlotDto {
   /** 栏内槽位下标（0~2） */
   slotIndex: number
   /** 配置物品 ID；null 为空槽 */
   itemId: string | null
-  /** 普通钱包可用数量，不含离线储备 */
-  quantity: number
-  /** 唯一会话检查点中的离线储备余量，不可出售 */
-  offlineReserveQuantity: number
   enabled: boolean
   /** 栏位分组：potion（丹药栏）/general（通用栏） */
   group: string

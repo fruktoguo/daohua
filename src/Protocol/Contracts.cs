@@ -1511,14 +1511,12 @@ public sealed record PlayerCardAbilitySlotDto(string? AbilityId, double Level);
 /// <param name="EnhancementLevel">强化等级</param>
 public sealed record PlayerCardEquipmentDto(string ItemId, double EnhancementLevel);
 
-/// <summary>角色信息卡战斗栏域消耗品槽位（settings.autoUseSlots 中 ActionType=combat 的子集）。</summary>
+/// <summary>名片仅公开战斗消耗品的配置，钱包和离线储备数量不属于配装信息。</summary>
 /// <param name="SlotIndex">栏内槽位下标（0~2）</param>
 /// <param name="ItemId">配置物品 ID；null 为空槽</param>
-/// <param name="Quantity">普通钱包当前可用数量，不含离线储备</param>
 /// <param name="Enabled">是否启用自动使用</param>
 /// <param name="Group">栏位分组：<c>potion</c> 药品栏 / <c>general</c> 通用栏</param>
-/// <param name="OfflineReserveQuantity">唯一会话检查点中的离线储备余量，不可出售</param>
-public sealed record PlayerCardAutoUseSlotDto(int SlotIndex, string? ItemId, double Quantity, bool Enabled, string Group, double OfflineReserveQuantity);
+public sealed record PlayerCardAutoUseSlotDto(int SlotIndex, string? ItemId, bool Enabled, string Group);
 
 /// <summary>
 /// 角色信息卡应答（总纲 §21.14）。

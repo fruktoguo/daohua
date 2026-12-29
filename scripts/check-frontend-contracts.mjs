@@ -126,16 +126,15 @@ try {
     assert.equal(decoded.fabao.maxFabaoMana, fixture.fabao.maxFabaoMana)
     assert.ok(decoded.combatAttributes.hpRegenPerFiveSeconds > 0)
   }
-  // 角色卡沿用真实信封解析路径；普通钱包数量不可与不可售的离线储备相加。
+  // 角色卡仅公开自动使用栏位配置，不能把普通钱包或离线储备数量当作配装信息公开。
   const cardRequestId = createRequestId()
   const playerCard = { requestId: cardRequestId, playerId: 'player.test', autoUseSlots: [
-    { slotIndex: 0, itemId: 'item.qi-gathering-pill', quantity: 3, enabled: true, group: 'potion', offlineReserveQuantity: 7 },
+    { slotIndex: 0, itemId: 'item.qi-gathering-pill', enabled: true, group: 'potion' },
   ] }
   const cardEnvelope = decodeEnvelope(encodeJsonEnvelope(WireMessageType.PlayerCard, cardRequestId, 1, playerCard))
   assert.equal(cardEnvelope.messageType, WireMessageType.PlayerCard)
   const decodedCard = decodeJsonPayload(cardEnvelope)
-  // 整包 deepEqual 已覆盖「数量 3 / 离线储备 7」两个标量：普通钱包数量与不可售的离线储备
-  // 被求和或互相覆盖都会让结构不等，无需再单独断言两个字段。
+  assert.deepEqual(Object.keys(decodedCard.autoUseSlots[0]).sort(), ['enabled', 'group', 'itemId', 'slotIndex'])
   assert.deepEqual(decodedCard, playerCard)
   const mailSummary = { unreadCount: 2, claimableCount: 1, forceRedDot: true }
   const mailEnvelope = decodeEnvelope(encodeJsonEnvelope(WireMessageType.MailSummary, createRequestId(), 2, mailSummary))

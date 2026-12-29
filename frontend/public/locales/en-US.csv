@@ -8126,7 +8126,6 @@ social.arenaProfile.title,参赛角色卡,Competitor card
 social.arenaProfile.traits,特质,Traits
 social.card.abilities,技能,Abilities
 social.card.abilityLevel,Lv.{level},Lv.{level}
-social.card.availableQuantity,可用 {quantity},Available {quantity}
 social.card.combatAttributes,战斗属性,Combat Stats
 social.card.combatEquipment,战斗装备,Combat Gear
 social.card.combatExp,战斗经验,Combat EXP
@@ -8149,8 +8148,6 @@ social.card.loadoutHiddenTitle,该道友已将配装设为私密,This Fellow Dao
 social.card.loadoutPaidDesc,该道友开启了付费观摩配装，支付灵石后可在今日零点前随时查看其完整装备、功法、特质与消耗品配置。,"This fellow allows paid loadout inspection. Pay Spirit Stones to view their full equipment, skills, traits, and consumables until 00:00."
 social.card.noAbility,未装配功法,No ability equipped
 social.card.noEquipment,未装备,Unequipped
-social.card.offlineReserveHint,离线储备用于全队离线战斗，不可出售；成员上线或散场时退回未用余量。,Offline reserves are used for party offline combat and cannot be sold; unused amounts are returned when members come online or the session ends.
-social.card.offlineReserveQuantity,离线储备 {quantity},Offline Reserve {quantity}
 social.card.openCardHint,点击查看该道友的角色名片,Click to view this Fellow Daoist's profile
 social.card.payInspectBtn,支付 {price} 灵石查看配装（至今日 0 点）,Pay {price} Spirit Stones to View (Until 00:00)
 social.card.potionGroup,丹药,Pills

@@ -1120,6 +1120,14 @@ public sealed partial class ParticipationAdapterIntegrationTests
         Assert.NotEmpty(publicNonTeammateCard.LearnedAbilityIds ?? []);
         Assert.Contains(publicNonTeammateCard.AbilitySlots ?? [], s => s.AbilityId == "ability.palm-lightning");
         Assert.NotEmpty(publicNonTeammateCard.AutoUseSlots ?? []);
+        var publicSlots = JsonSerializer.SerializeToElement(publicNonTeammateCard.AutoUseSlots, ProtocolJson.Options);
+        Assert.Contains(publicSlots.EnumerateArray(), slot =>
+            slot.TryGetProperty("itemId", out var item) && item.GetString() == "item.zhixue-powder");
+        Assert.All(publicSlots.EnumerateArray(), slot =>
+        {
+            Assert.False(slot.TryGetProperty("quantity", out _));
+            Assert.False(slot.TryGetProperty("offlineReserveQuantity", out _));
+        });
         var publicAttrs = System.Text.Json.JsonSerializer.SerializeToElement(publicNonTeammateCard.Attributes);
         Assert.True(publicAttrs.TryGetProperty("traits", out var publicTraits) && publicTraits.GetArrayLength() > 0);
 
