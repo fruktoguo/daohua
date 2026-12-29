@@ -711,7 +711,6 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         DateTimeOffset clockBefore = default;
         var backups = new Dictionary<Guid, (PlayerAggregateState State, AssetBalance[] Assets, PlayerSectionKind[] Dirty, KeyValuePair<PlayerSectionKind, long>[] DirtyMarks, SimulationResult? PendingResult, SimulationEvent[]? PendingEvents)>();
         var executions = new Dictionary<(Guid Id, bool Secondary), EcsActionExecutionComponent>();
-        var aborted = false;
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -810,11 +809,10 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                 cursor = executions.Values.Min(EcsActionSession.Current);
             }
             }
-            using (RuntimeInstrumentation.Measure("ecs.mailbox.post", scenario))
-            await _fiber.PostAsync((_, _) =>
+            await Tick(target, preparation: false, commit: true).ConfigureAwait(false);
+
+            void Commit()
             {
-                if (aborted) return ValueTask.CompletedTask;
-                using var callbackMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.mailbox.callback");
                 _clock.Current = _clock.Target = target;
                 _clock.SkipWorldUpdate = executions.Count > 0;
                 _clock.SkipWorldUpdateEntities = executions.Count;
@@ -833,42 +831,33 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                     if (execution.Entity is not null)
                         SyncNodeMembership(execution.Entity);
                 }
-                return ValueTask.CompletedTask;
-            }, cancellationToken).ConfigureAwait(false);
-            using var scenarioScope = RuntimeInstrumentation.BeginScenario(scenario);
-            using (RuntimeInstrumentation.Measure("ecs.system_tick", scenario))
-            {
-                SetActiveEntities(playerId);
-                try
-                {
-                    await _fiber.TickAsync(cancellationToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    ClearActiveEntities();
-                }
             }
 
-            async Task Tick(DateTimeOffset at, bool preparation)
+            async ValueTask Tick(DateTimeOffset at, bool preparation, bool commit = false)
             {
-                using (RuntimeInstrumentation.Measure("ecs.mailbox.post", scenario))
-                await _fiber.PostAsync((_, _) =>
-                {
-                    if (aborted) return ValueTask.CompletedTask;
-                    using var callbackMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.mailbox.callback");
-                    _clock.Target = _clock.Current = at;
-                    _clock.RequestTarget = target;
-                    _clock.DeltaSeconds = preparation ? 0 : (at - cursor).TotalSeconds;
-                    _clock.ActivePlayerId = playerId;
-                    _clock.PreparationOnly = preparation;
-                    return ValueTask.CompletedTask;
-                }, cancellationToken).ConfigureAwait(false);
                 using var scenarioScope = RuntimeInstrumentation.BeginScenario(scenario);
                 using (RuntimeInstrumentation.Measure("ecs.system_tick", scenario))
                 {
                     SetActiveEntities(playerId);
                     try
                     {
+                        // 普通邮箱只记录回调异常，单次 Tick 也可能停在上一批消息。
+                        // 先等本帧命令成功，再驱动 World；提交失败时由同一请求回滚整个分片。
+                        await CallOwnedMailboxAsync(() =>
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            using var callbackMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.mailbox.callback");
+                            if (commit) Commit();
+                            else
+                            {
+                                _clock.Target = _clock.Current = at;
+                                _clock.RequestTarget = target;
+                                _clock.DeltaSeconds = preparation ? 0 : (at - cursor).TotalSeconds;
+                                _clock.ActivePlayerId = playerId;
+                                _clock.PreparationOnly = preparation;
+                            }
+                            return true;
+                        }, scenario).ConfigureAwait(false);
                         await _fiber.TickAsync(cancellationToken).ConfigureAwait(false);
                     }
                     finally
@@ -880,11 +869,10 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         }
         catch (Exception primaryException)
         {
-            aborted = true;
             List<Exception>? rollbackFailures = null;
             if (!_fiber.IsDisposed)
             {
-                await _fiber.PostAsync((_, _) =>
+                await CallOwnedMailboxAsync(() =>
                 {
                     foreach (var (id, backup) in backups)
                     {
@@ -919,11 +907,9 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                     _clock.Current = _clock.Target = clockBefore;
                     _clock.SkipWorldUpdate = false;
                     _clock.SkipWorldUpdateEntities = 0;
-                    return ValueTask.CompletedTask;
-                }, CancellationToken.None).ConfigureAwait(false);
-                await _fiber.DrainMailboxAsync(CancellationToken.None).ConfigureAwait(false);
+                    return true;
+                }).ConfigureAwait(false);
             }
-            foreach (var execution in executions.Values) execution.Detach();
             if (rollbackFailures is { Count: > 0 })
                 throw new AggregateException("模拟回滚恢复失败，玩家内存快照可能已损坏。",
                     new[] { primaryException }.Concat(rollbackFailures));
@@ -992,13 +978,13 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     }
 
     /// <summary>在持有分片所有权期间消费自己的邮箱请求，不推进世界帧。</summary>
-    private async ValueTask<T> CallOwnedMailboxAsync<T>(Func<T> action)
+    private async ValueTask<T> CallOwnedMailboxAsync<T>(Func<T> action, string scenario = "all")
     {
         // 当前调用者就是邮箱的唯一消费者。用同一条同步消息带回结果，避免持有分片等待跨线程回传。
         var consumed = false;
         T? result = default;
         ExceptionDispatchInfo? failure = null;
-        using (RuntimeInstrumentation.Measure("ecs.mailbox.post"))
+        using (RuntimeInstrumentation.Measure("ecs.mailbox.post", scenario))
             await _fiber.PostAsync(_ =>
             {
                 try { result = action(); }

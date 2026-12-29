@@ -131,6 +131,49 @@ public sealed class EcsShardOwnershipTests
         }).WaitAsync(TimeSpan.FromSeconds(10));
 
     [Fact]
+    public async Task CommitFailureRollsBackEveryPlayerAndPropagatesTheOriginalError()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var first = runtime.CreatePlayer(PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "提交回滚", SeedTime, catalog.Fingerprint));
+        var faulted = runtime.CreatePlayer(PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "提交异常", SeedTime, catalog.Fingerprint));
+        runtime.EnqueueAction(first, new("cultivation.draw-qi"), -1);
+        runtime.EnqueueAction(faulted, new("cultivation.draw-qi"), -1);
+        var version = runtime.ExportSnapshot(faulted).State.StateVersion;
+        runtime.MutatePlayer(faulted, player => player.StateVersion = long.MaxValue);
+        var target = SeedTime.AddSeconds(10);
+        await Assert.ThrowsAsync<OverflowException>(() => runtime.RunOnceAsync(target).AsTask());
+        foreach (var id in new[] { first, faulted })
+        {
+            Assert.Equal(SeedTime, runtime.ExportSnapshot(id).State.LastSimulatedAt);
+            Assert.Null(runtime.DrainSimulationResult(id));
+            Assert.Empty(runtime.DrainSimulationEvents(id));
+        }
+        runtime.MutatePlayer(faulted, player => player.StateVersion = version);
+        await runtime.RunOnceAsync(target);
+        Assert.Equal(target, runtime.DrainSimulationResult(first)!.To);
+        Assert.Equal(target, runtime.DrainSimulationResult(faulted)!.To);
+        Assert.Equal(0, runtime.Fiber.PendingMessageCount);
+    }
+
+    [Fact]
+    public async Task FullMailboxBatchCannotDelayCommitUntilAfterDetach()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var player = runtime.CreatePlayer(PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "批量结算", SeedTime, catalog.Fingerprint));
+        var fiber = runtime.GetFiber(player);
+        var count = 0;
+        for (var i = 0; i < fiber.Options.MaxMailboxMessagesPerTick; i++)
+            await fiber.PostAsync(_ => count++);
+        // 零时长请求没有准备帧，第一条分片消息就是提交。
+        await runtime.RunOnceAsync(SeedTime);
+        Assert.Equal(fiber.Options.MaxMailboxMessagesPerTick, count);
+        Assert.NotNull(runtime.DrainSimulationResult(player));
+        Assert.Equal(0, fiber.PendingMessageCount);
+    }
+
+    [Fact]
     public async Task LocalMailboxPreservesOrderAcrossBatchesAndRethrowsTheOriginalFailure()
     {
         using var shard = new EcsWorldShard(DuelTagFixture.Catalog, SeedTime, setWorldAsDefault: false);
