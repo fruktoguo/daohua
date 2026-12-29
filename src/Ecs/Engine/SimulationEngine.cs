@@ -57,7 +57,7 @@ public static partial class SimulationEngine
         /// <summary>尾窗保底保留条数：下游日志消费只取末尾 200 条，256 条留出余量。</summary>
         public const int TailCapacity = 256;
         /// <summary>触发整段裁剪的水位（2×容量），摊销 RemoveRange 搬迁成本。</summary>
-        private const int TrimThreshold = TailCapacity * 2;
+        internal const int TrimThreshold = TailCapacity * 2;
 
         private readonly List<SimulationEvent> _events = [];
 
@@ -67,6 +67,9 @@ public static partial class SimulationEngine
         public int Count => _events.Count;
         /// <summary>驻留事件视图；调用方追加完成后直接作为结果列表，不再回写。</summary>
         public IReadOnlyList<SimulationEvent> View => _events;
+
+        /// <summary>请求结束后仅转交一次，结算和日志读取方共享只读视图。</summary>
+        internal IReadOnlyList<SimulationEvent> Publish() => _events.Count == 0 ? [] : _events.AsReadOnly();
 
         /// <summary>按原追加语义推入一条事件；越过水位时先整段折叠最旧的 TailCapacity 条。</summary>
         public void Add(SimulationEvent entry)

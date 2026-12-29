@@ -21,7 +21,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     private readonly ShardOwnerGate _ownerGate = new();
     private readonly ConcurrentDictionary<Guid, long> _players = new();
     private readonly ConcurrentDictionary<string, long> _nodes = new(StringComparer.Ordinal);
-    private readonly Dictionary<Guid, List<SimulationEvent>> _simulationEvents = [];
+    private readonly Dictionary<Guid, IReadOnlyList<SimulationEvent>> _simulationEvents = [];
     private readonly Dictionary<Guid, SimulationResult> _simulationResults = [];
     private readonly List<YuoEntity> _activeEntities = new(4);
     private readonly EcsClockComponent _clock;
@@ -152,23 +152,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
 
     /// <summary>取出并清空玩家模拟事件；顺序与领域原语和战斗边界产生顺序一致。</summary>
     public IReadOnlyList<SimulationEvent> DrainSimulationEvents(Guid playerId)
-        => ExecuteOwned(() =>
-        {
-            if (!_simulationEvents.Remove(playerId, out var events) || events.Count == 0)
-                return Array.Empty<SimulationEvent>();
-            return events.ToArray();
-        });
-
-    private void AppendSimulationEvents(Guid playerId, IReadOnlyList<SimulationEvent> events)
-    {
-        if (events.Count == 0) return;
-        if (!_simulationEvents.TryGetValue(playerId, out var buffer))
-            _simulationEvents[playerId] = buffer = [];
-        buffer.AddRange(events);
-        const int maxEvents = 512;
-        if (buffer.Count > maxEvents)
-            buffer.RemoveRange(0, buffer.Count - maxEvents);
-    }
+        => ExecuteOwned(() => _simulationEvents.Remove(playerId, out var events) ? events : Array.Empty<SimulationEvent>());
 
     /// <summary>宿主消费完整推进结果，以领域原始增量原序提交经济事务。</summary>
     public SimulationResult? DrainSimulationResult(Guid playerId)
@@ -709,7 +693,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             await _ownerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var ownerHoldMeasurement = RuntimeInstrumentation.Measure("ecs.owner_hold");
         DateTimeOffset clockBefore = default;
-        var backups = new Dictionary<Guid, (PlayerAggregateState State, AssetBalance[] Assets, PlayerSectionKind[] Dirty, KeyValuePair<PlayerSectionKind, long>[] DirtyMarks, SimulationResult? PendingResult, SimulationEvent[]? PendingEvents)>();
+        var backups = new Dictionary<Guid, (PlayerAggregateState State, AssetBalance[] Assets, PlayerSectionKind[] Dirty, KeyValuePair<PlayerSectionKind, long>[] DirtyMarks, SimulationResult? PendingResult, IReadOnlyList<SimulationEvent>? PendingEvents)>();
         var executions = new Dictionary<(Guid Id, bool Secondary), EcsActionExecutionComponent>();
         try
         {
@@ -739,10 +723,8 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                 foreach (var (key, quantity) in inventory)
                     assets[row++] = new AssetBalance(new PlayerId(id), key, quantity, 0);
                 var identity = entity.GetComponent<PlayerIdentityComponent>()!;
-                var pendingResult = _simulationResults.TryGetValue(id, out var prevResult) ? prevResult : null;
-                var pendingEvents = _simulationEvents.TryGetValue(id, out var prevEvents) && prevEvents.Count > 0
-                    ? prevEvents.ToArray() : null;
-                backups[id] = (state, assets, identity.DirtySections.ToArray(), identity.DirtyMarks.ToArray(), pendingResult, pendingEvents);
+                backups[id] = (state, assets, identity.DirtySections.ToArray(), identity.DirtyMarks.ToArray(),
+                    _simulationResults.GetValueOrDefault(id), _simulationEvents.GetValueOrDefault(id));
                 executions[(id, false)] = EcsActionExecutionComponent.Attach(entity, GameData, target, assets, _duelAdvance, allowOfflineDuelMatching);
                 if (state.World.Yuanshen is { Actions.Count: > 0 } && target > state.LastSimulatedAt)
                 {
@@ -860,13 +842,18 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                     if (secondary) continue;
                     var result = EcsActionSession.Commit(execution);
                     if (result is null) continue;
+                    var backup = backups[id];
                     if (_yuanshen.TryGetValue(id, out var unit))
-                        result = CommitYuanshen(GetPlayer(id), unit, result, backups[id].State.Progression.RealmLevel);
-                    // 若调用方在单次命令内分段推进却尚未提取上一笔结果，则合并差量与事件，严禁覆盖丢失。
-                    _simulationResults[id] = _simulationResults.TryGetValue(id, out var existing)
+                        result = CommitYuanshen(GetPlayer(id), unit, result, backup.State.Progression.RealmLevel);
+                    var merged = backup.PendingResult is { } existing
                         ? MergeSimulationResults(existing, result)
                         : result;
-                    AppendSimulationEvents(id, result.Events);
+                    _simulationResults[id] = merged;
+                    // 日志与结算独立提取。只在两者已消费的范围不一致时单独合并日志尾窗。
+                    if (result.Events.Count > 0)
+                        _simulationEvents[id] = backup.PendingEvents is not { } prior ? result.Events
+                            : ReferenceEquals(prior, backup.PendingResult?.Events) ? merged.Events
+                            : MergeSimulationEvents(prior, result.Events, out _);
                     if (execution.Entity is not null)
                         SyncNodeMembership(execution.Entity);
                 }
@@ -916,7 +903,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                             foreach (var (section, mark) in backup.DirtyMarks)
                                 identity.DirtyMarks[section] = mark;
                             if (backup.PendingEvents is { } pendingEvents)
-                                _simulationEvents[id] = [.. pendingEvents];
+                                _simulationEvents[id] = pendingEvents;
                             else
                                 _simulationEvents.Remove(id);
                             if (backup.PendingResult is { } pendingResult)
@@ -1043,6 +1030,19 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         }
     }
 
+    private static IReadOnlyList<SimulationEvent> MergeSimulationEvents(
+        IReadOnlyList<SimulationEvent> previous, IReadOnlyList<SimulationEvent> current, out int dropped)
+    {
+        var retained = Math.Min(previous.Count, SimulationEngine.SimulationEventTail.TrimThreshold - current.Count);
+        dropped = previous.Count - retained;
+        if (current.Count == 0) return previous;
+        if (retained == 0) return current;
+        var events = new SimulationEvent[retained + current.Count];
+        for (var i = 0; i < retained; i++) events[i] = previous[i + dropped];
+        for (var i = 0; i < current.Count; i++) events[i + retained] = current[i];
+        return Array.AsReadOnly(events);
+    }
+
     private static SimulationResult MergeSimulationResults(SimulationResult prev, SimulationResult next)
     {
         IReadOnlyList<AssetDelta> mergedDeltas;
@@ -1068,13 +1068,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             mergedDeltas = list;
         }
 
-        const int maxEvents = 512;
-        var totalEvents = prev.Events.Count + next.Events.Count;
-        var overflow = Math.Max(0, totalEvents - maxEvents);
-        var events = totalEvents == 0 ? Array.Empty<SimulationEvent>()
-            : prev.Events.Count == 0 ? next.Events
-            : next.Events.Count == 0 ? prev.Events
-            : prev.Events.Concat(next.Events).TakeLast(maxEvents).ToArray();
+        var events = MergeSimulationEvents(prev.Events, next.Events, out var overflow);
 
         IReadOnlyList<LingtianConsumptionDelta>? mergedLingtian = null;
         if (prev.LingtianConsumptions is { Count: > 0 } prevLt || next.LingtianConsumptions is { Count: > 0 } nextLt)

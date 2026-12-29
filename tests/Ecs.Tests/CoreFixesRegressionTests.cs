@@ -10,6 +10,7 @@ using Domain.Economy;
 using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
+using Domain.Simulation;
 using Xunit;
 using YuoCore.Ecs;
 
@@ -774,15 +775,52 @@ public sealed class CoreFixesRegressionTests
         var playerId = runtime.CreatePlayer(player);
 
         var cursor = SeedTime;
+        var history = new List<SimulationEvent>();
         for (var step = 0; step < 30; step++)
         {
             cursor = cursor.AddMinutes(5);
             await runtime.RunPlayerOnceAsync(playerId, cursor);
-            _ = runtime.DrainSimulationResult(playerId);
+            history.AddRange(runtime.DrainSimulationResult(playerId)!.Events);
         }
 
         var drainedEvents = runtime.DrainSimulationEvents(playerId);
-        Assert.InRange(drainedEvents.Count, 1, 512);
+        Assert.True(history.Count > 512);
+        Assert.Equal(history.TakeLast(512), drainedEvents);
         Assert.Empty(runtime.DrainSimulationEvents(playerId));
+    }
+
+    [Fact]
+    public async Task EcsWorldShard_ResultAndEventDrainsShareOnlyAnUnchangedReadOnlyTail()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var id = runtime.CreatePlayer(PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "事件订阅", SeedTime, catalog.Fingerprint));
+        runtime.EnqueueAction(id, new("cultivation.draw-qi"), -1);
+        await runtime.RunPlayerOnceAsync(id, SeedTime.AddMinutes(1));
+        var first = runtime.DrainSimulationEvents(id);
+        Assert.NotEmpty(first);
+        var firstList = Assert.IsAssignableFrom<IList<SimulationEvent>>(first);
+        Assert.Throws<NotSupportedException>(() => firstList[0] = first[0]);
+        await runtime.RunPlayerOnceAsync(id, SeedTime.AddMinutes(2));
+        var second = runtime.DrainSimulationEvents(id);
+        var combined = runtime.DrainSimulationResult(id)!;
+        Assert.NotEmpty(second);
+        Assert.Equal(first.Concat(second), combined.Events);
+        Assert.Equal(0, combined.DroppedEventCount);
+
+        await runtime.RunPlayerOnceAsync(id, SeedTime.AddHours(1));
+        await runtime.RunPlayerOnceAsync(id, SeedTime.AddHours(2));
+        await Assert.ThrowsAsync<DomainException>(() => runtime.RunPlayerOnceAsync(id, SeedTime).AsTask());
+        var merged = runtime.DrainSimulationResult(id)!;
+        var shared = runtime.DrainSimulationEvents(id);
+        Assert.Same(merged.Events, shared);
+        Assert.Equal(512, shared.Count);
+        Assert.True(merged.DroppedEventCount > 0);
+        Assert.Equal(merged.CompletedRepeats, (double)shared.Count + merged.DroppedEventCount);
+        var mergedList = Assert.IsAssignableFrom<IList<SimulationEvent>>(shared);
+        Assert.Throws<NotSupportedException>(() => mergedList[0] = shared[0]);
+        Assert.Equal(first.Concat(second), combined.Events);
+        Assert.Empty(runtime.DrainSimulationEvents(id));
+        Assert.Null(runtime.DrainSimulationResult(id));
     }
 }
