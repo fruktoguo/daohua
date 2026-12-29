@@ -17,6 +17,33 @@ namespace Server.Tests;
 public sealed class MarketItemStatsTests
 {
     [Fact]
+    public async Task ConcurrentStatsReads_ShareOneRefreshAndCancelledWaitersDoNotBlockIt()
+    {
+        var connectionString = PostgresTestSchema.RequireConnectionString("坊市行情并发刷新");
+        var settings = new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 1, MinPoolSize = 0 };
+        await using var source = NpgsqlDataSource.Create(settings.ConnectionString);
+        await PostgresTestSchema.EnsureAsync(source);
+        var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Storage:ConnectionString"] = connectionString,
+        }).Build());
+        var store = new PostgresMarketRepository(source, options, NullLogger<PostgresMarketRepository>.Instance);
+        var cache = new MarketStatsCache();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        // 占住唯一连接，确保所有读者都遇到同一空缓存，避免靠延时碰运气。
+        await using var held = await source.OpenConnectionAsync(timeout.Token);
+        var readers = Enumerable.Range(0, 16).Select(_ => cache.GetPayloadAsync(store, timeout.Token).AsTask()).ToArray();
+        using var cancelled = new CancellationTokenSource();
+        var waiter = cache.GetPayloadAsync(store, cancelled.Token).AsTask();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiter);
+        await held.CloseAsync();
+        var snapshots = await Task.WhenAll(readers);
+        Assert.All(snapshots, snapshot => Assert.Same(snapshots[0], snapshot));
+        Assert.Same(snapshots[0], await cache.GetPayloadAsync(store, timeout.Token));
+    }
+
+    [Fact]
     public async Task PlacementFillsAndCancellationMaintainItemStatsAccurately()
     {
         var connectionString = PostgresTestSchema.RequireConnectionString("坊市行情卡集成测试");
