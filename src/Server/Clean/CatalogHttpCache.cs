@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Domain.GameData;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -13,6 +15,7 @@ namespace Server.Clean;
 public static class CatalogHttpCache
 {
     internal const string FingerprintHeader = "X-Game-Data-Fingerprint";
+    internal const string RevisionHeader = "X-Game-Data-Revision";
     private const string CachePolicy = "public, max-age=300, stale-while-revalidate=60";
 
     /// <summary>按 UTF-8 JSON 正文计算弱 ETag，兼容 Caddy 的 identity/gzip/zstd 编码表示。</summary>
@@ -20,7 +23,7 @@ public static class CatalogHttpCache
         => new($"\"{Convert.ToHexString(SHA256.HashData(body))}\"", isWeak: true);
 
     /// <summary>写出带弱 ETag 协商的预序列化 JSON 响应；命中 If-None-Match 时返回 304 空体。</summary>
-    public static IResult WriteConditionalJson(HttpContext context, EntityTagHeaderValue tag, byte[] body, string cacheControl)
+    public static IResult WriteConditionalJson(HttpContext context, EntityTagHeaderValue tag, ReadOnlyMemory<byte> body, string cacheControl)
     {
         context.Response.Headers.CacheControl = cacheControl;
         context.Response.Headers.Vary = "Accept-Encoding";
@@ -47,14 +50,13 @@ public static class CatalogHttpCache
         return Results.Bytes(body, "application/json; charset=utf-8");
     }
 
-    internal static RouteHandlerBuilder MapCatalogGet<T>(this RouteGroupBuilder group, string route,
-        Func<Domain.GameData.GameDataCatalog, T> select)
+    internal static RouteHandlerBuilder MapCatalogGet<T>(this RouteGroupBuilder group, string route, Func<GameDataCatalog, T> select)
     {
         // GameDataCatalog 和 Web JSON 配置均为宿主单例；Lazy 缓存归属当前端点而非全局。
         var services = ((IEndpointRouteBuilder)group).ServiceProvider;
         var representation = new Lazy<CatalogResponse>(() =>
         {
-            var data = services.GetRequiredService<Domain.GameData.GameDataCatalog>();
+            var data = services.GetRequiredService<GameDataCatalog>();
             var options = services.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
             var body = JsonSerializer.SerializeToUtf8Bytes(select(data), options);
             var etag = ComputeWeakETag(body);
@@ -64,11 +66,71 @@ public static class CatalogHttpCache
         return group.MapGet(route, (HttpContext context) => representation.Value.Write(context));
     }
 
-    private sealed record CatalogResponse(string Fingerprint, EntityTagHeaderValue Tag, byte[] Body)
+    /// <summary>启动配表按宿主生成一次。分表端点直接引用整包中的原始 JSON 切片，不再常驻第二份正文。</summary>
+    internal sealed class StartupCatalog(RouteGroupBuilder routes)
+    {
+        private readonly Dictionary<string, Action<Utf8JsonWriter, GameDataCatalog, JsonSerializerOptions>> _sections = new(StringComparer.Ordinal);
+
+        internal void Add<T>(string name, Func<GameDataCatalog, T> select) =>
+            _sections.Add(name, (writer, data, options) => JsonSerializer.Serialize(writer, select(data), options));
+
+        internal void MapEndpoints()
+        {
+            var responses = new Lazy<Dictionary<string, CatalogResponse>>(() => Build(((IEndpointRouteBuilder)routes).ServiceProvider));
+            foreach (var name in _sections.Keys.Append("manifest").Append("bootstrap"))
+                routes.MapGet("/" + name, (HttpContext context) => responses.Value[name].Write(context));
+        }
+
+        private Dictionary<string, CatalogResponse> Build(IServiceProvider services)
+        {
+            var data = services.GetRequiredService<GameDataCatalog>();
+            var options = services.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+            var buffer = new ArrayBufferWriter<byte>();
+            using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = options.Encoder });
+            var parts = new Dictionary<string, (Range Range, EntityTagHeaderValue Tag)>(StringComparer.Ordinal);
+            var revisions = new Dictionary<string, string>(StringComparer.Ordinal);
+            writer.WriteStartObject();
+            writer.WriteStartObject("sections");
+            foreach (var (name, serialize) in _sections)
+            {
+                writer.WritePropertyName(name);
+                writer.Flush();
+                int start = buffer.WrittenCount;
+                serialize(writer, data, options);
+                writer.Flush();
+                var tag = ComputeWeakETag(buffer.WrittenSpan[start..]);
+                parts.Add(name, (start..buffer.WrittenCount, tag));
+                revisions.Add(name, tag.ToString());
+            }
+            writer.WriteEndObject();
+            var manifest = JsonSerializer.SerializeToUtf8Bytes(new { fingerprint = data.Fingerprint, revisions }, options);
+            var manifestTag = ComputeWeakETag(manifest);
+            writer.WritePropertyName("manifest");
+            writer.WriteRawValue(manifest, skipInputValidation: true);
+            writer.WriteString("manifestTag", manifestTag.ToString());
+            writer.WriteEndObject();
+            writer.Flush();
+
+            // 缓冲区在写入时可能扩容，全部写完后才可持有切片。
+            var body = buffer.WrittenMemory;
+            var responses = new Dictionary<string, CatalogResponse>(StringComparer.Ordinal)
+            {
+                ["bootstrap"] = new(data.Fingerprint, ComputeWeakETag(body.Span), body),
+                ["manifest"] = new(data.Fingerprint, manifestTag, manifest)
+            };
+            foreach (var (name, part) in parts)
+                responses.Add(name, new(data.Fingerprint, part.Tag, body[part.Range], revisions[name]));
+            return responses;
+        }
+    }
+
+    private sealed record CatalogResponse(string Fingerprint, EntityTagHeaderValue Tag, ReadOnlyMemory<byte> Body, string? Revision = null)
     {
         public IResult Write(HttpContext context)
         {
             context.Response.Headers[FingerprintHeader] = Fingerprint;
+            // 压缩代理可能重写 HTTP ETag；分表修订号必须与清单中未压缩的表示一致。
+            if (Revision is not null) context.Response.Headers[RevisionHeader] = Revision;
             return WriteConditionalJson(context, Tag, Body, CachePolicy);
         }
     }

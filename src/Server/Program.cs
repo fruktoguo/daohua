@@ -508,18 +508,19 @@ if (processRole == ServerProcessRole.Api)
         return CatalogHttpCache.WriteConditionalJson(context, current.Tag, current.Body, "no-cache, max-age=0, must-revalidate");
     });
 
-    var catalog = app.MapGroup("/api/v1/catalog");
-    catalog.MapCatalogGet("/abilities", (GameDataCatalog gameData) =>
+    var catalogRoutes = app.MapGroup("/api/v1/catalog");
+    var catalog = new CatalogHttpCache.StartupCatalog(catalogRoutes);
+    catalog.Add("abilities", (GameDataCatalog gameData) =>
     {
         var result = gameData.Abilities.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => ToAbilityDto(pair.Key, pair.Value)).ToArray();
         return result;
     });
-    catalog.MapCatalogGet("/base-attributes", (GameDataCatalog gameData) =>
+    catalog.Add("base-attributes", (GameDataCatalog gameData) =>
     {
         return gameData.BaseAttributes!.Anchors;
     });
-    catalog.MapCatalogGet("/actions", (GameDataCatalog gameData) =>
+    catalog.Add("actions", (GameDataCatalog gameData) =>
     {
         return gameData.Actions.All
             .OrderBy(action => action.Id.Value, StringComparer.Ordinal)
@@ -568,13 +569,13 @@ if (processRole == ServerProcessRole.Api)
                 excludedNodeIds = action.ExcludedNodeIds?.OrderBy(value => value, StringComparer.Ordinal).ToArray()
             });
     });
-    catalog.MapCatalogGet("/items", (GameDataCatalog gameData) =>
+    catalog.Add("items", (GameDataCatalog gameData) =>
     {
         return StaticGameCatalogMapper.Items(gameData);
     });
-    catalog.MapCatalogGet("/traits", _ => TraitAwakeningCatalog.Value);
+    catalogRoutes.MapCatalogGet("/traits", _ => TraitAwakeningCatalog.Value);
     // 触发条件候选：实际授予的 Buff 以及可观察的护盾状态，命令校验读取同一词表。
-    catalog.MapCatalogGet("/buffs", (GameDataCatalog gameData) =>
+    catalog.Add("buffs", (GameDataCatalog gameData) =>
     {
         return gameData.TriggerBuffs
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -582,7 +583,7 @@ if (processRole == ServerProcessRole.Api)
             .ToArray();
     });
     // 触发条件判定规约常量：条数上限与等值容差由领域层单源给出，前端不得另写一份。
-    catalog.MapCatalogGet("/triggers", (GameDataCatalog gameData) =>
+    catalog.Add("triggers", (GameDataCatalog gameData) =>
     {
         return new
         {
@@ -590,26 +591,27 @@ if (processRole == ServerProcessRole.Api)
             equalTolerance = SkillTriggerEvaluator.EqualTolerance
         };
     });
-    catalog.MapCatalogGet("/equipment", (GameDataCatalog gameData) =>
+    catalog.Add("equipment", (GameDataCatalog gameData) =>
     {
         return StaticGameCatalogMapper.Equipments(gameData);
     });
-    catalog.MapCatalogGet("/maps", (GameDataCatalog gameData) =>
+    catalog.Add("maps", (GameDataCatalog gameData) =>
     {
         return StaticGameCatalogMapper.Maps(gameData);
     });
-    catalog.MapCatalogGet("/encounters", (GameDataCatalog gameData) =>
+    catalog.Add("encounters", (GameDataCatalog gameData) =>
     {
         return StaticGameCatalogMapper.Encounters(gameData);
     });
-    catalog.MapCatalogGet("/dungeons", (GameDataCatalog gameData) =>
+    catalog.Add("dungeons", (GameDataCatalog gameData) =>
     {
         return StaticGameCatalogMapper.Dungeons(gameData);
     });
-    catalog.MapCatalogGet("/buildings", (GameDataCatalog gameData) =>
+    catalog.Add("buildings", (GameDataCatalog gameData) =>
     {
         return StaticGameCatalogMapper.Buildings(gameData);
     });
+    catalog.MapEndpoints();
 
     // 全图节点公共建筑索引：地图地点详情合并展示玩家建筑；
     // 数据来自注册表读路径（含惰性完工结算），不落任何玩家分段。

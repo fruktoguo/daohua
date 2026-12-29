@@ -1,6 +1,11 @@
 using System.Text;
+using System.Text.Json;
+using Domain.GameData;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Protocol;
 using Server.Clean;
 using Xunit;
@@ -10,6 +15,66 @@ namespace Server.Tests;
 /// <summary>验证只读缓存端点（配表、版本探针、全表行情统计）复用的弱 ETag 条件响应协商。</summary>
 public sealed class CatalogHttpCacheTests
 {
+    [Fact]
+    public async Task StartupCatalog_ServesOneConsistentBatchAndItsExactSections_WhileTraitsStayLazy()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        var data = GameDataCatalog.LoadEmbedded();
+        builder.Services.AddSingleton(data);
+        await using var app = builder.Build();
+        var routes = app.MapGroup("/api/v1/catalog");
+        int maps = 0, items = 0, traits = 0;
+        var startup = new CatalogHttpCache.StartupCatalog(routes);
+        startup.Add("maps", _ => new[] { new { id = Interlocked.Increment(ref maps), name = "山门" } });
+        // 迫使缓冲区在写入前一分表后扩容。
+        startup.Add("items", _ => new[] { new { id = Interlocked.Increment(ref items), text = new string('a', 128 * 1024) } });
+        startup.MapEndpoints();
+        routes.MapCatalogGet("/traits", _ => Interlocked.Increment(ref traits));
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single() + "/api/v1/catalog/") };
+
+        async Task<string> ReadAsync(string name)
+        {
+            using var response = await client.GetAsync(name);
+            response.EnsureSuccessStatusCode();
+            var body = await response.Content.ReadAsByteArrayAsync();
+            var tag = CatalogHttpCache.ComputeWeakETag(body).ToString();
+            Assert.Equal(tag, response.Headers.ETag!.ToString());
+            Assert.Equal(data.Fingerprint, Assert.Single(response.Headers.GetValues(CatalogHttpCache.FingerprintHeader)));
+            using var request = new HttpRequestMessage(HttpMethod.Get, name);
+            request.Headers.IfNoneMatch.Add(response.Headers.ETag);
+            using var hit = await client.SendAsync(request);
+            Assert.Equal(304, (int)hit.StatusCode);
+            Assert.Empty(await hit.Content.ReadAsByteArrayAsync());
+            Assert.Equal(data.Fingerprint, Assert.Single(hit.Headers.GetValues(CatalogHttpCache.FingerprintHeader)));
+            if (name is "maps" or "items")
+            {
+                Assert.Equal(tag, Assert.Single(response.Headers.GetValues(CatalogHttpCache.RevisionHeader)));
+                Assert.Equal(tag, Assert.Single(hit.Headers.GetValues(CatalogHttpCache.RevisionHeader)));
+            }
+            return Encoding.UTF8.GetString(body);
+        }
+
+        var result = await Task.WhenAll(ReadAsync("bootstrap"), ReadAsync("manifest"), ReadAsync("maps"), ReadAsync("items"));
+        using var bootstrap = JsonDocument.Parse(result[0]);
+        var root = bootstrap.RootElement;
+        Assert.Equal(result[1], root.GetProperty("manifest").GetRawText());
+        Assert.Equal(data.Fingerprint, root.GetProperty("manifest").GetProperty("fingerprint").GetString());
+        Assert.Equal(CatalogHttpCache.ComputeWeakETag(Encoding.UTF8.GetBytes(result[1])).ToString(), root.GetProperty("manifestTag").GetString());
+        foreach (var (name, text) in new[] { ("maps", result[2]), ("items", result[3]) })
+        {
+            Assert.Equal(text, root.GetProperty("sections").GetProperty(name).GetRawText());
+            Assert.Equal(CatalogHttpCache.ComputeWeakETag(Encoding.UTF8.GetBytes(text)).ToString(),
+                root.GetProperty("manifest").GetProperty("revisions").GetProperty(name).GetString());
+        }
+        Assert.False(root.GetProperty("sections").TryGetProperty("traits", out _));
+        Assert.Equal((1, 1, 0), (maps, items, traits));
+        Assert.Equal("1", await ReadAsync("traits"));
+        Assert.Equal(1, traits);
+    }
+
     [Fact]
     public async Task PrivateMarketPolling_UsesActualDepthAndRows_NotVersionOnly_AndSkipsTinyBodies()
     {

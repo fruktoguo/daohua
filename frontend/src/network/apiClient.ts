@@ -45,74 +45,143 @@ function stopTimeout(id: ReturnType<typeof globalThis.setTimeout>): void {
   else globalThis.clearTimeout(id)
 }
 
-/**
- * 最近一批通过一致性校验的配表指纹，与 HTTP 表示的 ETag 独立。
- * WebSocket Hello 握手回传该值，服务端不一致时以 GAME_DATA_MISMATCH 拒绝并触发配表重载。
- */
-let catalogFingerprint: string | null = null
-
-/** 当前客户端持有的游戏数据指纹；未拉取过配表时为 null。 */
-export function getCatalogFingerprint(): string | null {
-  return catalogFingerprint
-}
-
-/**
- * 拉取游戏静态配表全集（行动/地图/遭遇/物品/装备/基础属性锚点/功法/可建造建筑/Buff 词表/触发规约）。
- * 副作用：baseAttributes 拉取后注册进 combatConstants 锚点表，境界/属性推算依赖其结果。
- * 任一端点失败，或整批重拉后指纹仍缺失或不一致，均不发布新指纹。
- */
-export async function fetchGameCatalog(signal?: AbortSignal): Promise<{
+interface CatalogSections {
   actions: ActionDefinition[]
   maps: WorldMapDefinition[]
   encounters: CombatEncounterDefinition[]
   dungeons: DungeonDefinition[]
   items: ItemDefinition[]
   equipment: CombatEquipmentDefinition[]
+  'base-attributes': BaseAttributeAnchor[]
   abilities: CombatAbilityDefinition[]
   buildings: BuildingDefinition[]
   buffs: TriggerBuffOption[]
-  triggerSpec: TriggerSpec
-}> {
-  const load = (cache: RequestCache) => {
-    // catalog 为公开静态数据：不发 Cookie；首轮允许浏览器条件验证，冲突时整批 reload。
-    const init: RequestInit = { signal, cache, credentials: 'omit' }
-    return Promise.all([
-      requestJsonDetailed<ActionDefinition[]>('/api/v1/catalog/actions', init),
-      requestJsonDetailed<WorldMapDefinition[]>('/api/v1/catalog/maps', init),
-      requestJsonDetailed<CombatEncounterDefinition[]>('/api/v1/catalog/encounters', init),
-      requestJsonDetailed<DungeonDefinition[]>('/api/v1/catalog/dungeons', init),
-      requestJsonDetailed<ItemDefinition[]>('/api/v1/catalog/items', init),
-      requestJsonDetailed<CombatEquipmentDefinition[]>('/api/v1/catalog/equipment', init),
-      requestJsonDetailed<BaseAttributeAnchor[]>('/api/v1/catalog/base-attributes', init),
-      requestJsonDetailed<CombatAbilityDefinition[]>('/api/v1/catalog/abilities', init),
-      requestJsonDetailed<BuildingDefinition[]>('/api/v1/catalog/buildings', init),
-      // Buff 词表与触发条件规约常量：服务端单一权威，前端条件编辑器不得另写一份。
-      requestJsonDetailed<TriggerBuffOption[]>('/api/v1/catalog/buffs', init),
-      requestJsonDetailed<TriggerSpec>('/api/v1/catalog/triggers', init),
-    ])
+  triggers: TriggerSpec
+}
+
+const sectionNames = [
+  'actions', 'maps', 'encounters', 'dungeons', 'items', 'equipment',
+  'base-attributes', 'abilities', 'buildings', 'buffs', 'triggers',
+] as const satisfies readonly (keyof CatalogSections)[]
+
+interface CatalogManifest {
+  fingerprint: string
+  revisions: Record<keyof CatalogSections, string>
+}
+
+interface CatalogBatch {
+  manifest: CatalogManifest
+  manifestTag: string
+  sections: CatalogSections
+}
+
+const fingerprintHeader = 'X-Game-Data-Fingerprint'
+let catalogBatch: CatalogBatch | null = null
+let catalogRequest: AbortController | null = null
+
+/** Hello 只使用最近一批通过校验的配表指纹，不从 HTTP 缓存验证器推断逻辑版本。 */
+export function getCatalogFingerprint(): string | null {
+  return catalogBatch?.manifest.fingerprint ?? null
+}
+
+function alignedManifest(manifest: CatalogManifest, fingerprint: string | null): boolean {
+  return !!fingerprint && manifest?.fingerprint === fingerprint && sectionNames.every(name =>
+    typeof manifest.revisions?.[name] === 'string' && manifest.revisions[name].length > 0)
+}
+
+function validSection(name: keyof CatalogSections, data: CatalogSections[keyof CatalogSections]): boolean {
+  if (name !== 'triggers') return Array.isArray(data)
+  return !!data && !Array.isArray(data) && Number.isInteger(data.maxTriggersPerList) && Number.isFinite(data.equalTolerance)
+}
+
+function loadCatalog(signal: AbortSignal, cache: 'no-cache' | 'reload'): Promise<CatalogBatch | null> {
+  return requestWithTimeout('/api/v1/catalog/bootstrap', { signal, cache, credentials: 'omit' }, async response => {
+    if (!response.ok) throw await parseError(response)
+    const batch = await response.json() as CatalogBatch
+    return alignedManifest(batch?.manifest, response.headers.get(fingerprintHeader))
+      && typeof batch.manifestTag === 'string' && batch.manifestTag.length > 0
+      && sectionNames.every(name => validSection(name, batch.sections?.[name])) ? batch : null
+  })
+}
+
+/** 同页重登只校验清单。内存里的公开原表按修订号复用，不保存角色、驻地或本地化投影。 */
+async function refreshCatalog(previous: CatalogBatch, signal: AbortSignal): Promise<CatalogBatch | null> {
+  const update = await requestWithTimeout('/api/v1/catalog/manifest', {
+    signal, cache: 'no-store', credentials: 'omit', headers: { 'If-None-Match': previous.manifestTag },
+  }, async response => {
+    const fingerprint = response.headers.get(fingerprintHeader)
+    const manifestTag = response.headers.get('ETag')
+    if (response.status === 304) return manifestTag && fingerprint === previous.manifest.fingerprint ? previous : null
+    if (!response.ok) throw await parseError(response)
+    const manifest = await response.json() as CatalogManifest
+    return manifestTag && alignedManifest(manifest, fingerprint) ? { manifest, manifestTag } : null
+  })
+  if (!update) return null
+  if (update === previous) return previous
+  signal.throwIfAborted()
+  const { manifest, manifestTag } = update
+  const changed = sectionNames.filter(name => manifest.revisions[name] !== previous.manifest.revisions[name])
+  // 全部失效也交给外层唯一一次整包重载，避免再发一轮逐表请求。
+  if (changed.length === sectionNames.length) return null
+  const sections = { ...previous.sections }
+  const valid = await Promise.all(changed.map(name => requestWithTimeout(`/api/v1/catalog/${name}`, {
+    signal, cache: 'no-cache', credentials: 'omit',
+  }, async response => {
+    if (!response.ok) throw await parseError(response)
+    const data = await response.json() as CatalogSections[typeof name]
+    if (response.headers.get(fingerprintHeader) !== manifest.fingerprint
+      || response.headers.get('X-Game-Data-Revision') !== manifest.revisions[name]
+      || !validSection(name, data)) return false
+    Object.assign(sections, { [name]: data })
+    return true
+  })))
+  return valid.every(Boolean) ? { manifest, manifestTag, sections } : null
+}
+
+// 原表跨登录复用，防止改名或插入个人节点污染下次登录。直接遍历 JSON，避免为每层对象再分配值数组。
+function freezeCatalog(value: unknown): void {
+  if (value === null || typeof value !== 'object') return
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) freezeCatalog(value[i])
+  } else {
+    const fields = value as Record<string, unknown>
+    for (const key in fields) if (Object.hasOwn(fields, key)) freezeCatalog(fields[key])
   }
-  const getAlignedFingerprint = (batch: Awaited<ReturnType<typeof load>>) => {
-    const fingerprint = batch[0].fingerprint
-    return fingerprint && batch.every(entry => entry.fingerprint === fingerprint) ? fingerprint : null
-  }
-  let batch = await load('no-cache')
-  let fingerprint = getAlignedFingerprint(batch)
-  // 并发请求可能跨越发版窗口；缺头（含未正确暴露的跨域响应）或混版都不能通过握手。
-  if (!fingerprint) {
-    batch = await load('reload')
-    fingerprint = getAlignedFingerprint(batch)
-    if (!fingerprint) throw new Error(getT()('common.net.catalogVersionMismatch'))
-  }
+  Object.freeze(value)
+}
+
+/** 首登整包；缺头或混版仅强制重载一次，锚点、清单与配表全部就绪后才允许 Hello 使用新指纹。 */
+export async function fetchGameCatalog(signal?: AbortSignal) {
   signal?.throwIfAborted()
-  const [actions, maps, encounters, dungeons, items, equipment, baseAttributes, abilities, buildings, buffs, triggerSpec]
-    = batch.map(entry => entry.data) as [
-      ActionDefinition[], WorldMapDefinition[], CombatEncounterDefinition[], DungeonDefinition[], ItemDefinition[],
-      CombatEquipmentDefinition[], BaseAttributeAnchor[], CombatAbilityDefinition[],
-      BuildingDefinition[], TriggerBuffOption[], TriggerSpec,
-    ]
-  registerBaseAttributeAnchors(baseAttributes)
-  catalogFingerprint = fingerprint
-  return { actions, maps, encounters, dungeons, items, equipment, abilities, buildings, buffs, triggerSpec }
+  catalogRequest?.abort()
+  const request = new AbortController()
+  catalogRequest = request
+  const abort = () => request.abort()
+  signal?.addEventListener('abort', abort, { once: true })
+  try {
+    let batch = catalogBatch ? await refreshCatalog(catalogBatch, request.signal) : await loadCatalog(request.signal, 'no-cache')
+    request.signal.throwIfAborted()
+    if (!batch) {
+      batch = await loadCatalog(request.signal, 'reload')
+      request.signal.throwIfAborted()
+      if (!batch) throw new Error(getT()('common.net.catalogVersionMismatch'))
+    }
+    const { 'base-attributes': anchors, triggers, ...tables } = batch.sections
+    if (batch !== catalogBatch) {
+      for (const name of sectionNames) {
+        if (batch.sections[name] !== catalogBatch?.sections[name]) freezeCatalog(batch.sections[name])
+      }
+      registerBaseAttributeAnchors(anchors)
+      catalogBatch = batch
+    }
+    return { ...tables, triggerSpec: triggers }
+  } catch (error) {
+    request.abort()
+    throw error
+  } finally {
+    signal?.removeEventListener('abort', abort)
+    if (catalogRequest === request) catalogRequest = null
+  }
 }
 
 /**
@@ -229,18 +298,9 @@ export function resolveApiErrorMessage(
  * 并转发调用方 AbortSignal；非 2xx 解析错误体抛出可读 Error，204 返回 undefined。
  */
 export async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return (await requestJsonDetailed<T>(path, init)).data
-}
-
-/**
- * requestJson 的明细变体：返回配表指纹响应头供批次校验，不用 HTTP 缓存验证器作为指纹。
- */
-async function requestJsonDetailed<T>(path: string, init: RequestInit = {}): Promise<{ data: T; fingerprint: string | null }> {
   return requestWithTimeout(path, init, async response => {
     if (!response.ok) throw await parseError(response)
-    const fingerprint = path.startsWith('/api/v1/catalog/') ? response.headers.get('X-Game-Data-Fingerprint') : null
-    if (response.status === 204) return { data: undefined as T, fingerprint }
-    return { data: await response.json() as T, fingerprint }
+    return response.status === 204 ? undefined as T : await response.json() as T
   })
 }
 

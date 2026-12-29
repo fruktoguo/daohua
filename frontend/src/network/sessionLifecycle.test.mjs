@@ -891,55 +891,124 @@ test('退出完成前不发出下一次登录；真实 HTTP 失败进入可恢�
   assert.equal(getSessionAccount()?.playerId, account('b').playerId)
 })
 
-// 使用不同表示的 ETag 模拟真实服务端/代理，不从 ETag 推断整批配表的逻辑版本。
-test('配表仅在整批指纹一致并校验成功后发布，混版整批 reload，缺头不回退到 ETag', async t => {
+// 独立的 HTTP 验证器可被压缩代理重写，不能替代批次指纹或分表修订号。
+test('配表首登一个整包，重登校验清单，变更只取指定分表；混版、迟到和取消不发布半批', async t => {
   const calls = []
-  const lastBody = deferred()
-  const readingLastBody = deferred()
-  const anchors = [Object.fromEntries('level hp mp ad ap armor mr acc eva crit cavoid breakPt parry hpRegen mpRegen'.split(' ').map(key => [key, 1]))]
-  let mode = 'base'
+  const queued = []
   const env = setup(t, async (input, init) => {
     const path = new URL(input).pathname
     assert.ok(path.startsWith('/api/v1/catalog/'))
     assert.equal(init.credentials, 'omit')
-    calls.push({ path, cache: init.cache })
-    const headers = new Headers({ ETag: mode === 'missing' ? 'W/"legacy"' : `W/"${path}-gzip"` })
-    const last = path.endsWith('/triggers')
-    const data = path.endsWith('/base-attributes') && mode !== 'bad-body' ? anchors : []
-    if (mode !== 'missing') {
-      const fingerprint = mode === 'base' || (mode === 'mixed' && init.cache !== 'reload' && last)
-        ? 'base' : mode === 'bad-body' ? 'broken' : 'next'
-      headers.set('X-Game-Data-Fingerprint', fingerprint)
-    }
-    if (mode === 'mixed' && init.cache === 'reload' && last) {
-      return { ok: true, status: 200, headers, json: () => { readingLastBody.resolve(); return lastBody.promise } }
-    }
-    return Response.json(data, { headers })
+    calls.push([path.split('/').at(-1), init.cache, init.headers.get('If-None-Match')])
+    const reply = queued.shift()
+    assert.ok(reply, '收到多余的配表请求')
+    return reply
   })
-  await fetchGameCatalog()
+  function expect(...expected) {
+    assert.deepEqual(calls.splice(0), expected)
+    assert.equal(queued.length, 0)
+  }
+  const anchors = [Object.fromEntries('level hp mp ad ap armor mr acc eva crit cavoid breakPt parry hpRegen mpRegen'.split(' ').map(key => [key, 1]))]
+  const sections = {
+    actions: [], maps: [{ nodes: [{ name: '山门' }] }], encounters: [], dungeons: [], items: [], equipment: [],
+    'base-attributes': anchors, abilities: [], buildings: [], buffs: [], triggers: { maxTriggersPerList: 4, equalTolerance: 1e-6 },
+  }
+  const revisions = Object.fromEntries(Object.keys(sections).map(name => [name, name + '-1']))
+  const snapshot = (fingerprint, changed = {}, data = {}) => ({
+    manifest: { fingerprint, revisions: { ...revisions, ...changed } },
+    manifestTag: 'W/"manifest-' + fingerprint + '"',
+    sections: { ...sections, ...data },
+  })
+  function headers(fingerprint, revision) {
+    const result = new Headers({ ETag: 'W/"http-gzip"' })
+    if (fingerprint) result.set('X-Game-Data-Fingerprint', fingerprint)
+    if (revision) result.set('X-Game-Data-Revision', revision)
+    return result
+  }
+  const reply = (body, fingerprint, revision) => Response.json(body, { headers: headers(fingerprint, revision) })
+  function pending(fingerprint, revision) {
+    const read = deferred()
+    const body = deferred()
+    queued.push({ ok: true, status: 200, headers: headers(fingerprint, revision), json() { read.resolve(); return body.promise } })
+    return { reading: read.promise, resolve: body.resolve }
+  }
+  const manifest = tag => ['manifest', 'no-store', tag]
+  const bootstrap = ['bootstrap', 'reload', null]
+  const initial = snapshot('base')
+  queued.push(reply(initial, 'base'))
+  const first = await fetchGameCatalog()
+  expect(['bootstrap', 'no-cache', null])
   assert.equal(getCatalogFingerprint(), 'base')
-  assert.equal(calls.length, 11)
-  assert.ok(calls.every(call => call.cache === 'no-cache'))
-  calls.length = 0
-  mode = 'mixed'
+  assert.throws(() => { first.maps[0].nodes[0].name = '个人驻地' }, TypeError)
+  setSessionAccount(account('b'))
+  queued.push(new Response(null, { status: 304, headers: headers('base') }))
+  const repeated = await fetchGameCatalog()
+  expect(manifest(initial.manifestTag))
+  for (const key of Object.keys(first)) assert.equal(repeated[key], first[key])
+  assert.equal(repeated.maps[0].nodes[0].name, '山门')
+
+  const changed = snapshot('changed', { items: 'items-2', triggers: 'triggers-2' })
+  queued.push(reply(changed.manifest, 'changed'), reply([{ id: 'new' }], 'changed', 'items-2'))
+  const late = pending('changed', 'triggers-2')
   const loading = fetchGameCatalog()
-  await readingLastBody.promise
-  assert.equal(getCatalogFingerprint(), 'base', '等待迟到响应体时不能将新指纹交给 Hello')
-  const initialPaths = calls.filter(call => call.cache === 'no-cache').map(call => call.path)
-  assert.equal(initialPaths.length, 11)
-  assert.deepEqual(calls.filter(call => call.cache === 'reload').map(call => call.path), initialPaths)
-  lastBody.resolve({})
-  await loading
+  await late.reading
+  assert.equal(getCatalogFingerprint(), 'base')
+  late.resolve({ maxTriggersPerList: 5, equalTolerance: 1e-6 })
+  const updated = await loading
+  expect(manifest(initial.manifestTag), ['items', 'no-cache', null], ['triggers', 'no-cache', null])
+  assert.equal(updated.items[0].id, 'new')
+  assert.equal(updated.triggerSpec.maxTriggersPerList, 5)
+  assert.equal(updated.maps, first.maps)
+  assert.equal(getCatalogFingerprint(), 'changed')
+
+  const replaced = snapshot('all', Object.fromEntries(Object.keys(sections).map(name => [name, name + '-new'])))
+  queued.push(reply(replaced.manifest, 'all'), reply(replaced, 'wrong'))
+  await assert.rejects(fetchGameCatalog(), /游戏数据版本已更新/)
+  expect(manifest('W/"http-gzip"'), bootstrap)
+  assert.equal(getCatalogFingerprint(), 'changed')
+
+  queued.push(reply(replaced.manifest, 'all'), reply(replaced, 'all'))
+  await fetchGameCatalog()
+  expect(manifest('W/"http-gzip"'), bootstrap)
+  assert.equal(getCatalogFingerprint(), 'all')
+
+  const next = snapshot('next', { ...replaced.manifest.revisions, triggers: 'triggers-3' })
+  queued.push(reply(next.manifest, 'next'), reply(sections.triggers, 'next', 'other-revision'))
+  const retry = pending('next')
+  const mixed = fetchGameCatalog()
+  await retry.reading
+  assert.equal(getCatalogFingerprint(), 'all')
+  retry.resolve(next)
+  await mixed
+  expect(manifest(replaced.manifestTag), ['triggers', 'no-cache', null], bootstrap)
   assert.equal(getCatalogFingerprint(), 'next')
 
-  mode = 'missing'
-  calls.length = 0
+  queued.push(new Response(null, { status: 304, headers: headers(null) }), reply(next, null))
   await assert.rejects(fetchGameCatalog(), /游戏数据版本已更新/)
-  assert.equal(calls.length, 22)
-  assert.equal(getCatalogFingerprint(), 'next', '失败批次不覆盖最后一次有效指纹')
-  mode = 'bad-body'
+  expect(manifest(next.manifestTag), bootstrap)
+  queued.push(reply(initial.manifest, 'next'), reply(initial, 'next'))
+  await assert.rejects(fetchGameCatalog(), /游戏数据版本已更新/)
+  expect(manifest(next.manifestTag), bootstrap)
+  queued.push(reply(initial.manifest, null), reply(snapshot('broken', {}, { 'base-attributes': [] }), 'broken'))
   await assert.rejects(fetchGameCatalog(), /锚点无效/)
+  expect(manifest(next.manifestTag), bootstrap)
   assert.equal(getCatalogFingerprint(), 'next')
+
+  // 即使底层读取忽略 abort 并迟到，也不能覆盖已生效的配表。
+  for (const superseded of [false, true]) {
+    const controller = new AbortController()
+    const slow = pending('late')
+    const old = fetchGameCatalog(controller.signal)
+    await slow.reading
+    if (superseded) {
+      queued.push(new Response(null, { status: 304, headers: headers('next') }))
+      await fetchGameCatalog()
+    } else controller.abort()
+    slow.resolve({ ...next.manifest, fingerprint: 'late' })
+    await assert.rejects(old, { name: 'AbortError' })
+    expect(...(superseded ? [manifest(next.manifestTag), manifest(next.manifestTag)] : [manifest(next.manifestTag)]))
+    assert.equal(getCatalogFingerprint(), 'next')
+  }
   const socket = env.login()
   const hello = await socket.sendHello()
   assert.equal(JSON.parse(new TextDecoder().decode(hello.payload)).gameDataFingerprint, 'next')
