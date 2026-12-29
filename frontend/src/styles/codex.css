@@ -4,26 +4,32 @@
  */
 
 .codex-page {
+  container: codex / size;
   display: flex;
   flex-direction: column;
   height: 100%;
   max-height: 100%;
   min-height: 0;
   overflow: hidden;
-  padding: 16px;
-  gap: 14px;
+  padding: clamp(8px, 1vw, 14px);
+  gap: 8px;
 }
 
 .codex-header {
   flex-shrink: 0;
+  /* 保留至少一排图鉴条目，窄窗多组筛选在标题区内滚动。 */
+  max-height: calc(100% - 90px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   background: var(--bg-raised);
   border: 1px solid var(--gold-faint);
   border-radius: 6px;
-  padding: 14px 16px 8px 16px;
+  padding: 8px;
 }
+
+.codex-header > * { flex-shrink: 0; }
 
 .codex-hero-row {
   display: flex;
@@ -35,8 +41,9 @@
 
 .codex-title-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 8px;
 }
 
 .codex-title {
@@ -61,17 +68,19 @@
 
 .codex-tabs {
   display: flex;
-  gap: 6px;
+  gap: 3px;
   border-bottom: 1px solid rgba(201, 180, 109, 0.15);
-  padding-bottom: 8px;
+  padding-bottom: 4px;
   overflow-x: auto;
 }
 
 .codex-tab-btn {
   display: inline-flex;
+  flex: 1 0 auto;
+  justify-content: center;
   align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
+  gap: 4px;
+  padding: 5px 6px;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -96,7 +105,6 @@
 
 .codex-tab-count {
   font-size: var(--text-xs);
-  opacity: 0.8;
   padding: 1px 5px;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.3);
@@ -111,9 +119,55 @@
 
 /* 图鉴筛选栏：嵌在顶栏卡片内，去掉坊市版本的下边框与下外边距，收紧与内容区的间距 */
 .codex-header .codex-filter-bar {
+  gap: 4px 8px;
   margin-bottom: 0;
   padding-bottom: 0;
   border-bottom: none;
+}
+
+.codex-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.codex-filter-group .option-toggle-group {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.codex-filter-group .option-toggle-btn { padding-inline: 6px; }
+.codex-filter-group .option-toggle-count { margin-left: 0; }
+
+@container codex (max-width: 525px) {
+  .codex-title { font-size: 16px; }
+  .codex-progress-badge { padding: 3px 6px; }
+  .codex-header { padding: 6px; gap: 4px; }
+  .codex-tabs { gap: 2px; }
+  .codex-tab-btn { flex-direction: column; gap: 1px; padding: 3px; }
+  .codex-tab-count { padding: 0 2px; }
+  .codex-filter-group .option-toggle-btn { gap: 2px; padding-inline: 4px; }
+}
+
+@container codex (min-width: 526px) and (max-height: 340px) {
+  .codex-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .codex-header .codex-filter-bar { grid-column: 1 / -1; }
+  .codex-tabs { padding-bottom: 0; border: 0; }
+  .codex-tab-btn { padding-inline: 3px; }
+}
+
+@container codex (min-width: 526px) and (max-width: 730px) and (max-height: 340px) {
+  .codex-title { font-size: 16px; }
+  .codex-progress-badge { padding: 3px 6px; }
+  .codex-tab-btn { flex-direction: column; gap: 0; padding: 2px; }
+  .codex-tab-count { padding: 0 2px; }
 }
 
 .codex-grid {

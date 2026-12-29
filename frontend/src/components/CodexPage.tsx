@@ -619,7 +619,7 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
         {/* 分类多维筛选栏：与坊市同款「全部 + 互斥选项」Toggle 组，维度之间 AND 联合 */}
         <div className="filter-bar codex-filter-bar" role="toolbar" aria-label={t('app.codex.filterAria')}>
           {codexCategory === 'material' && (
-            <>
+            <div className="codex-filter-group">
               <span className="filter-label">{t('app.codex.filterCategoryLabel')}</span>
               <OptionToggle
                 ariaLabel={t('app.codex.filterCategoryAria')}
@@ -627,11 +627,11 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
                 options={materialTabOptions}
                 value={filters.materialSubTab}
               />
-            </>
+            </div>
           )}
 
           {codexCategory === 'crafting' && (
-            <>
+            <div className="codex-filter-group">
               <span className="filter-label">{t('app.codex.filterCategoryLabel')}</span>
               <OptionToggle
                 ariaLabel={t('app.codex.filterCategoryAria')}
@@ -639,11 +639,11 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
                 options={craftingTabOptions}
                 value={filters.craftingSubTab}
               />
-            </>
+            </div>
           )}
 
           {codexCategory === 'building' && (
-            <>
+            <div className="codex-filter-group">
               <span className="filter-label">{t('app.codex.filterCategoryLabel')}</span>
               <OptionToggle
                 ariaLabel={t('app.codex.filterCategoryAria')}
@@ -651,11 +651,11 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
                 options={buildingGroupOptions}
                 value={filters.buildingGroup}
               />
-            </>
+            </div>
           )}
 
           {codexCategory === 'ability' && (
-            <>
+            <div className="codex-filter-group">
               <span className="filter-label">{t('app.codex.filterDisciplineLabel')}</span>
               <OptionToggle
                 ariaLabel={t('app.codex.filterDisciplineAria')}
@@ -663,6 +663,11 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
                 options={abilityDisciplineOptions}
                 value={filters.abilityDiscipline}
               />
+            </div>
+          )}
+
+          {codexCategory === 'ability' && (
+            <div className="codex-filter-group">
               <span className="filter-label">{t('app.codex.filterDamageLabel')}</span>
               <OptionToggle
                 ariaLabel={t('app.codex.filterDamageAria')}
@@ -670,11 +675,11 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
                 options={abilityDamageOptions}
                 value={filters.abilityDamage}
               />
-            </>
+            </div>
           )}
 
           {codexCategory === 'monster' && (
-            <>
+            <div className="codex-filter-group">
               <span className="filter-label">{t('app.codex.filterRankLabel')}</span>
               <OptionToggle
                 ariaLabel={t('app.codex.filterRankAria')}
@@ -682,11 +687,11 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
                 options={monsterRankOptions}
                 value={filters.monsterRank}
               />
-            </>
+            </div>
           )}
 
           {codexCategory === 'trait' && (
-            <>
+            <div className="codex-filter-group">
               <span className="filter-label">{t('app.codex.filterTraitGradeLabel')}</span>
               <OptionToggle
                 ariaLabel={t('app.codex.filterTraitGradeAria')}
@@ -694,24 +699,24 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
                 options={traitGradeOptions}
                 value={filters.traitGrade}
               />
-              {traitCatalog && (
-                <>
-                  <label className="filter-grade-field">
-                    <span className="filter-label">{t('app.traitTags.mainLabel')}</span>
-                    <select className="filter-grade-select" value={mainTag} onChange={event => updateFilters({ traitMainTag: event.target.value })}>
-                      <option value="all">{t('app.codex.filterAll')}</option>
-                      {traitCatalog.activeMainTagIds.map(id => <option key={id} value={id}>{traitMainTagLabel(t, id)}</option>)}
-                    </select>
-                  </label>
-                  <label className="filter-grade-field">
-                    <span className="filter-label">{t('app.traitTags.secondaryLabel')}</span>
-                    <select className="filter-grade-select" value={secondaryTag} onChange={event => updateFilters({ traitSecondaryTag: event.target.value })}>
-                      <option value="all">{t('app.codex.filterAll')}</option>
-                      {traitCatalog.secondaryTags.map(tag => <option key={tag.id} value={tag.id}>{traitSecondaryTagLabel(t, tag)}</option>)}
-                    </select>
-                  </label>
-                </>
-              )}
+            </div>
+          )}
+          {codexCategory === 'trait' && traitCatalog && (
+            <>
+              <label className="filter-grade-field">
+                <span className="filter-label">{t('app.traitTags.mainLabel')}</span>
+                <select className="filter-grade-select" value={mainTag} onChange={event => updateFilters({ traitMainTag: event.target.value })}>
+                  <option value="all">{t('app.codex.filterAll')}</option>
+                  {traitCatalog.activeMainTagIds.map(id => <option key={id} value={id}>{traitMainTagLabel(t, id)}</option>)}
+                </select>
+              </label>
+              <label className="filter-grade-field">
+                <span className="filter-label">{t('app.traitTags.secondaryLabel')}</span>
+                <select className="filter-grade-select" value={secondaryTag} onChange={event => updateFilters({ traitSecondaryTag: event.target.value })}>
+                  <option value="all">{t('app.codex.filterAll')}</option>
+                  {traitCatalog.secondaryTags.map(tag => <option key={tag.id} value={tag.id}>{traitSecondaryTagLabel(t, tag)}</option>)}
+                </select>
+              </label>
             </>
           )}
 
@@ -733,13 +738,15 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
             </label>
           )}
 
-          <span className="filter-label">{t('app.codex.filterCollectLabel')}</span>
-          <OptionToggle
-            ariaLabel={t('app.codex.filterCollectAria')}
-            onChange={next => updateFilters({ collect: next })}
-            options={collectOptions}
-            value={filters.collect}
-          />
+          <div className="codex-filter-group">
+            <span className="filter-label">{t('app.codex.filterCollectLabel')}</span>
+            <OptionToggle
+              ariaLabel={t('app.codex.filterCollectAria')}
+              onChange={next => updateFilters({ collect: next })}
+              options={collectOptions}
+              value={filters.collect}
+            />
+          </div>
         </div>
       </header>
 
