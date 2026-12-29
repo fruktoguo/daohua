@@ -909,24 +909,20 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       }
     }, [])
 
-    // 原生捕获阶段点击拦截：长按手势触发后，彻底在捕获阶段掐灭随后的模拟 click 事件，
-    // 绝不让点击事件穿透到子元素（如装备槽更换、背包使用、购买按钮等）
-    useEffect(() => {
-      const el = anchorRef.current
-      if (!el) return
-      const handleCaptureClick = (e: MouseEvent) => {
-        if (isLongPressActiveRef.current || Date.now() < suppressClickUntilRef.current) {
-          e.preventDefault()
-          e.stopPropagation()
-          e.stopImmediatePropagation()
-          isLongPressActiveRef.current = false
-        }
-      }
-      el.addEventListener('click', handleCaptureClick, true)
-      return () => {
-        el.removeEventListener('click', handleCaptureClick, true)
-      }
-    }, [])
+    // 长按展开的可滚动浮层可能覆盖原触点，松手时浏览器会把模拟点击发给 Portal 内的新元素。
+    // 两处共用 React 捕获阶段，避免触发购买或立即关卡，也不为每个背包格挂原生点击监听。
+    const resetLongPressClick = () => {
+      isLongPressActiveRef.current = false
+      suppressClickUntilRef.current = 0
+    }
+    const handleCaptureClick = (e: React.MouseEvent) => {
+      if (!isLongPressActiveRef.current && (!suppressClickUntilRef.current || Date.now() >= suppressClickUntilRef.current)) return
+      if (e.detail === 0) return
+      resetLongPressClick()
+      e.preventDefault()
+      e.stopPropagation()
+      e.nativeEvent.stopImmediatePropagation()
+    }
 
     // 交互事件处理：智能兼容 Touch / Mouse，绝不破坏业务点击
     const handleTriggerMouseEnter = () => {
@@ -950,18 +946,17 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
     const handleTriggerPointerDown = (e: React.PointerEvent) => {
       if (disabled) return
+      resetLongPressClick()
       // 仅对触屏输入启动长按检测，鼠标输入保留桌面原生 hover 语义
       if (e.pointerType !== 'touch') return
       if (trigger !== 'hover') return
 
       touchStartPosRef.current = { x: e.clientX, y: e.clientY }
-      isLongPressActiveRef.current = false
       clearLongPress()
 
       longPressTimerRef.current = window.setTimeout(() => {
         longPressTimerRef.current = null
         isLongPressActiveRef.current = true
-        suppressClickUntilRef.current = Date.now() + 600
         handleOpen()
         if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
           try {
@@ -988,7 +983,9 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       if (e.pointerType !== 'touch') return
       clearLongPress()
       if (isLongPressActiveRef.current) {
-        // 抑制可能伴随的默认行为
+        // 从松手开始计时，长时间按住也只抑制本手势派生的点击。
+        isLongPressActiveRef.current = false
+        suppressClickUntilRef.current = Date.now() + 600
         e.preventDefault()
       }
     }
@@ -996,16 +993,11 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     const handleTriggerPointerCancel = (e: React.PointerEvent) => {
       if (e.pointerType !== 'touch') return
       clearLongPress()
+      resetLongPressClick()
     }
 
     const handleTriggerClick = (e: React.MouseEvent) => {
       if (disabled) return
-      if (isLongPressActiveRef.current || Date.now() < suppressClickUntilRef.current) {
-        e.preventDefault()
-        e.stopPropagation()
-        isLongPressActiveRef.current = false
-        return
-      }
       if (stopClickPropagation) {
         e.stopPropagation()
       }
@@ -1096,6 +1088,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       'data-floating-trigger': trigger,
       'data-floating-placement': fitAnchorSide ? pos.actualPlacement : undefined,
       onClick: handleTriggerClick,
+      onClickCapture: trigger === 'hover' ? handleCaptureClick : undefined,
       onContextMenu: handleTriggerContextMenu,
       onKeyDown: handleTriggerKeyDown,
       onMouseEnter: handleTriggerMouseEnter,
@@ -1214,6 +1207,8 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
             data-placement={pos.actualPlacement}
             id={id}
             onClick={handleFloatingContentClick}
+            onClickCapture={trigger === 'hover' ? handleCaptureClick : undefined}
+            onPointerDownCapture={trigger === 'hover' ? resetLongPressClick : undefined}
             onMouseEnter={handleFloatingMouseEnter}
             onMouseLeave={handleFloatingMouseLeave}
             ref={floatingRef}
