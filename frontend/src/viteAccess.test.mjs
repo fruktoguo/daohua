@@ -4,9 +4,9 @@ import test from 'node:test'
 import { isFileLoadingAllowed, normalizePath, resolveConfig } from 'vite'
 import { build } from 'esbuild'
 
-test('公共入口和运维页面的静态依赖不会带入玩家会话、战场或图片清单', async () => {
+async function staticModules(entryPoints) {
   const { metafile } = await build({
-    entryPoints: ['frontend/src/main.tsx', 'frontend/src/ops/OpsApp.tsx'],
+    entryPoints,
     outdir: 'dist',
     write: false,
     bundle: true,
@@ -22,11 +22,23 @@ test('公共入口和运维页面的静态依赖不会带入玩家会话、战�
       },
     }],
   })
-  const modules = Object.keys(metafile.inputs).map(normalizePath)
+  return Object.keys(metafile.inputs).map(normalizePath)
+}
+
+test('公共入口和运维页面的静态依赖不会带入玩家会话、战场或图片清单', async () => {
+  const modules = await staticModules(['frontend/src/main.tsx', 'frontend/src/ops/OpsApp.tsx'])
   assert.ok(modules.some(path => path.endsWith('/network/versionManager.ts')))
   for (const path of modules) {
-    assert.doesNotMatch(path, /\/(?:gameEntry\.ts|App\.tsx|game\/(?:gameStore|cdnAssets)\.ts|network\/(?:gameClient|account)\.ts|components\/CombatArena\.tsx)$/)
+    assert.doesNotMatch(path, /\/(?:gameEntry\.ts|GameSession\.tsx|App\.tsx|game\/(?:gameStore|cdnAssets)\.ts|network\/(?:gameClient|account)\.ts|components\/CombatArena\.tsx)$/)
   }
+})
+
+test('登录入口保留会话恢复和连接页，未认证时不静态加载主界面与玩家功能', async () => {
+  const modules = await staticModules(['frontend/src/gameEntry.ts'])
+  for (const entry of ['GameSession.tsx', 'network/account.ts', 'components/LoginPage.tsx', 'components/ConnectingPage.tsx'])
+    assert.ok(modules.some(path => path.endsWith('/' + entry)), entry)
+  for (const path of modules)
+    assert.doesNotMatch(path, /\/(?:App|components\/(?:CombatArena|MarketPage|RightSidebar|WorldMapPanel)|tutorial\/TutorialOverlay)\.tsx$/)
 })
 
 test('开发服务器只读取前端与确实引入的外部资源，不开放仓库根目录', async () => {

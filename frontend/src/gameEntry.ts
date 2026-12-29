@@ -1,22 +1,8 @@
-import App from './App'
+import { GameSession as App } from './GameSession'
 import { useGameStore } from './game/gameStore'
 import { installCdnImageFallbackWatcher } from './game/cdnAssets'
 import { getT } from './i18n'
-import './styles/item-atlas.css'
-import './styles/selection-grid.css'
-import './styles/expedition.css'
-import './styles/dungeon.css'
-import './styles/floating-popover.css'
-import './styles/vfx.css'
 import './styles/theme.css'
-import './styles/tutorial.css'
-import './styles/codex.css'
-import './styles/checkin.css'
-import './styles/help.css'
-import './styles/mail.css'
-import './styles/queue-location-picker.css'
-import './styles/terminal-idle.css'
-import './styles/jindan.css'
 
 // 仅玩家端初始化游戏状态与 CDN 兜底，运维面板不接入玩家会话。
 installCdnImageFallbackWatcher()

@@ -16,7 +16,7 @@ import { HelpPromptModal } from './components/HelpPromptModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { PartyLoadoutLock, useCombatLoadoutLocked } from './components/PartyLoadoutLock'
 import { AbilityGridPicker } from './components/AbilityGridPicker'
-import { dismissFloatingHint, FloatingHint } from './components/FloatingHint'
+import { dismissFloatingHint } from './components/FloatingHint'
 import { prepareQueueHint } from './components/QueueHints'
 import { hintDuration, hintDuplicate } from './components/LoadoutHints'
 import { resolveSustainedDurationClock } from './game/sustainedConsumables'
@@ -46,7 +46,6 @@ import { QueueLocationPicker } from './components/QueueLocationPicker'
 import { MAX_ACTION_REPEATS } from './network/protocol'
 import { getSessionGeneration } from './network/sessionState'
 import { WorldMapPanel } from './components/WorldMapPanel'
-import { LoginPage } from './components/LoginPage'
 import { ConnectingPage, ConnectionErrorPage } from './components/ConnectingPage'
 import { RightSidebar } from './components/RightSidebar'
 import { previewSustainedSlots, resolvePresetCandidateEquipment } from './game/loadoutPresets'
@@ -97,16 +96,30 @@ import {
 } from './game/queueTimeEstimate'
 import { useSmoothProgressRef } from './game/useSmoothProgress'
 import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, CombatTrigger, EquipmentSlot, EquippedItem, InventoryItem, LingtianPoolView, QueueEntry, WorldMapDefinition, WorldState } from './game/types'
-import { gameClient, GAME_DATA_MISMATCH_EVENT } from './network/gameClient'
-import { installAntiMultiOpen, disposeAntiMultiOpen, useAntiMultiOpenStore, MultiTabBlockedPage, SessionNoticeModal } from './private'
+import { gameClient } from './network/gameClient'
+import { useAntiMultiOpenStore, MultiTabBlockedPage, SessionNoticeModal } from './private'
 import { useAccountStore } from './network/account'
-import { fetchGameCatalog, fetchMarketNpcOfferSummary, resolveApiErrorMessage } from './network/apiClient'
+import { fetchMarketNpcOfferSummary } from './network/apiClient'
 import { useUiStore, type TabId, type CraftingMode, type AlchemySubTab, type ForgingSubTab, type EnhancementSubTab, type SocialSubTab } from './uiStore'
 import { useMascotStore } from './mascot/mascotStore'
 import { MOBILE_NAV_GROUPS, TAB_ICON, type MobileNavGroup, type MobileNavGroupId } from './mobileNav'
 import { MobileChatBubble } from './components/MobileChatBubble'
 import { useLogUnreadStore } from './logging/logUnreadStore'
 import { useT, getT } from './i18n'
+import './styles/item-atlas.css'
+import './styles/selection-grid.css'
+import './styles/expedition.css'
+import './styles/dungeon.css'
+import './styles/floating-popover.css'
+import './styles/vfx.css'
+import './styles/tutorial.css'
+import './styles/codex.css'
+import './styles/checkin.css'
+import './styles/help.css'
+import './styles/mail.css'
+import './styles/queue-location-picker.css'
+import './styles/terminal-idle.css'
+import './styles/jindan.css'
 
 // 非首屏页面按首次进入时拆包；页面组件仍只挂载于 activeTab，保持原有隐藏/卸载生命周期语义。
 const InsightPage = lazy(() => import('./components/InsightPage').then(module => ({ default: module.InsightPage })))
@@ -4167,28 +4180,12 @@ export const BottomNav = memo(function BottomNav({ onMenuOpenChange }: { onMenuO
   </nav>
 })
 
-/**
- * 全局浮动操作提示气泡（自动定时消失）
- */
-const Notice = memo(function Notice(): React.JSX.Element | null {
-  const notice = useGameStore(state => state.notice)
-  const noticeSeq = useGameStore(state => state.noticeSeq)
-  const setNotice = useGameStore(state => state.setNotice)
-
-  useEffect(() => {
-    if (!notice) return undefined
-    const timer = window.setTimeout(() => setNotice(null), 2600)
-    return () => window.clearTimeout(timer)
-  }, [notice, noticeSeq, setNotice])
-
-  return notice ? <div className="notice" key={noticeSeq} role="status">{notice}</div> : null
-})
-
-/**
- * 道化太初客户端顶层根组件
- * 负责应用初始化、鉴权状态路由（登录页 / 连接加载页 / 错误重试页 / 游戏主舞台）以及响应式多列布局渲染
- */
-export default function App(): React.JSX.Element {
+/** 会话确认后加载主界面，配表与首个快照可以按任意顺序先到。 */
+export default function App({ catalogReady, catalogError, retryCatalog }: {
+  catalogReady: boolean
+  catalogError: string | null
+  retryCatalog: () => void
+}): React.JSX.Element {
   useEffect(() => {
     gameClient.prepareQueueHint = prepareQueueHint
     return () => { gameClient.prepareQueueHint = undefined }
@@ -4239,11 +4236,7 @@ export default function App(): React.JSX.Element {
 
   const tabBlocked = useAntiMultiOpenStore(state => state.tabBlocked)
   const currentAccount = useAccountStore(state => state.currentAccount)
-  const sessionChecked = useAccountStore(state => state.sessionChecked)
-  const restoreSession = useAccountStore(state => state.restoreSession)
   const logout = useAccountStore(state => state.logout)
-  const [catalogAttempt, setCatalogAttempt] = useState(0)
-  const [catalogError, setCatalogError] = useState<string | null>(null)
   const simulatorOpen = useUiStore(state => state.simulatorOpen)
   const setSimulatorOpen = useUiStore(state => state.setSimulatorOpen)
   const awakenResults = useUiStore(state => state.awakenResults)
@@ -4258,7 +4251,6 @@ export default function App(): React.JSX.Element {
   const checkinSummary = useCheckinStore(state => state.summary)
   const checkinStatus = useCheckinStore(state => state.status)
   const checkinDismissedDay = useCheckinStore(state => state.dismissedDayIndex)
-  const [catalogReady, setCatalogReady] = useState(false)
   const latestNoticeEntry = useMemo(() => resolveLatestNoticeEntry(), [])
   const dismissedSessionNoticeIdsRef = useRef<Set<string>>(new Set())
   const [changelogNoticeOpen, setChangelogNoticeOpen] = useState(false)
@@ -4483,25 +4475,6 @@ export default function App(): React.JSX.Element {
   }, [latestNoticeEntry])
 
   useEffect(() => {
-    installAntiMultiOpen()
-    void restoreSession()
-    const onUnblocked = () => gameClient.connect()
-    window.addEventListener('daohua:tab-unblocked', onUnblocked)
-    return () => {
-      window.removeEventListener('daohua:tab-unblocked', onUnblocked)
-      gameClient.dispose()
-      disposeAntiMultiOpen()
-    }
-  }, [restoreSession])
-
-  // 服务端拒绝 Hello（配表指纹不匹配）时重新拉取配表：成功后经 catalogReady 路径自动重连。
-  useEffect(() => {
-    const onGameDataMismatch = () => setCatalogAttempt(attempt => attempt + 1)
-    window.addEventListener(GAME_DATA_MISMATCH_EVENT, onGameDataMismatch)
-    return () => window.removeEventListener(GAME_DATA_MISMATCH_EVENT, onGameDataMismatch)
-  }, [])
-
-  useEffect(() => {
     chatStickerService.setActivePlayer(currentAccount?.playerId ?? null)
   }, [currentAccount?.playerId])
 
@@ -4515,42 +4488,14 @@ export default function App(): React.JSX.Element {
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [currentAccount?.playerId])
 
-  useEffect(() => {
-    if (!sessionChecked || !currentAccount) return undefined
-    const controller = new AbortController()
-    setCatalogError(null)
-    setCatalogReady(false)
-    void fetchGameCatalog(controller.signal)
-      .then(catalog => {
-        useGameStore.getState().setCatalog(catalog)
-        setCatalogReady(true)
-        gameClient.connect()
-      })
-      .catch(error => {
-        if (!controller.signal.aborted) {
-          const fallbackMsg = getT()('app.messages.catalogLoadFailed')
-          const resolvedMsg = resolveApiErrorMessage(error, undefined, 'app.messages.catalogLoadFailed')
-          setCatalogError(resolvedMsg)
-          useGameStore.getState().setNotice(
-            resolvedMsg === fallbackMsg
-              ? fallbackMsg
-              : getT()('app.messages.catalogLoadFailedDetail', { message: resolvedMsg })
-          )
-        }
-      })
-    return () => controller.abort()
-  }, [currentAccount, sessionChecked, catalogAttempt])
-
   const showIdleOverlay = Boolean(currentAccount && !tabBlocked && idleModeOpen)
   const mascotEnabled = useMascotStore(state => state.enabled)
 
   let content: React.JSX.Element
   if (tabBlocked) {
     content = <MultiTabBlockedPage />
-  } else if (!currentAccount) {
-    content = <LoginPage />
   } else if (catalogError) {
-    content = <ConnectionErrorPage message={catalogError} onRetry={() => setCatalogAttempt(attempt => attempt + 1)} onLogout={logout} />
+    content = <ConnectionErrorPage message={catalogError} onRetry={retryCatalog} onLogout={logout} />
   } else if (!catalogReady) {
     content = <ConnectingPage onCancel={logout} />
   } else if (!hasReceivedSnapshot) {
@@ -4661,8 +4606,6 @@ export default function App(): React.JSX.Element {
   return (
     <>
       {content}
-      {!showIdleOverlay && <Notice />}
-      {!showIdleOverlay && <FloatingHint />}
       {showIdleOverlay && (
         <Suspense fallback={<div className="term-idle-root" />}>
           <TerminalIdleOverlay />
