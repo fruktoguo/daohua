@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DaoHua.Ecs;
+using DaoHua.Ecs.Components;
 using DaoHua.Ecs.Systems;
 using Domain.Common;
 using Domain.Combat;
@@ -17,6 +18,36 @@ namespace Ecs.Tests;
 public sealed class EcsStateRoundTripTests
 {
     private static readonly DateTimeOffset SeedTime = new(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void PlayerComponentsFollowTheLiveQueueAndLoadoutAcrossRestore()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        var source = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "装载视图", SeedTime, catalog.Fingerprint);
+        var definition = catalog.Actions.Get(new ActionId("cultivation.draw-qi"));
+        var head = source.Enqueue(new(definition.Id, 3), SeedTime, catalog.Actions);
+        ActionReportBook.EnsureActionReport(source, head.Id, definition.Id, definition.Name, SeedTime);
+        source.LearnAbility(new("ability.heavy-slash"));
+        source.Loadout.EquippedItemIds.Add(new("equipment.qingfeng-sword"));
+        var state = source.ExportState();
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var id = runtime.CreatePlayer(state);
+        var entity = runtime.World.GetEntity(runtime.ExportSnapshot(id).EntityId)!;
+        var duel = entity.GetComponent<PlayerDuelComponent>()!;
+        var loadout = entity.GetComponent<PlayerLoadoutComponent>()!;
+
+        Assert.NotNull(duel.Duel.CurrentReport);
+        Assert.Equal(head.Id, duel.Duel.CurrentReport.ActionInstanceId);
+        Assert.Same(loadout.Loadout.EquippedItemIds, loadout.EquippedItemIds);
+        Assert.Same(loadout.Loadout.LearnedAbilities, loadout.LearnedAbilityIds);
+        runtime.RemoveAction(id, head.Id);
+        Assert.Null(duel.Duel.CurrentReport);
+        runtime.RestorePlayer(id, state, []);
+        Assert.Same(duel.Duel.ActionReports[head.Id], duel.Duel.CurrentReport);
+        Assert.Same(loadout.Loadout.EquippedItemIds, loadout.EquippedItemIds);
+        Assert.Same(loadout.Loadout.LearnedAbilities, loadout.LearnedAbilityIds);
+        AssertJsonEqual(state.Duel, runtime.ExportSnapshot(id).State.Duel, "Duel");
+    }
 
     [Fact]
     public void PlayerSectionsAndAssetsRoundTripWithoutFieldLoss()

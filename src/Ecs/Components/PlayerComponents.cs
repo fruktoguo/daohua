@@ -19,8 +19,8 @@ public sealed class PlayerIdentityComponent : YuoComponent
 {
     /// <summary>玩家唯一标识；ECS 实体查找与快照归属的主键。</summary>
     public Guid PlayerId { get; set; }
-    /// <summary>所属账号 ID（Guid 的 "N" 连续格式文本）；账号与角色的归属边界。</summary>
-    public string AccountId { get; set; } = "";
+    /// <summary>所属账号 ID；账号与角色的归属边界。</summary>
+    public Guid AccountId { get; set; }
     /// <summary>角色展示名；改名命令经聚合冷却校验后由宿主命令通道回写。</summary>
     public string DisplayName { get; set; } = "";
     /// <summary>聚合状态版本号：每次业务变更 +1，供乐观并发与推送变更判定。</summary>
@@ -54,7 +54,7 @@ public sealed class PlayerIdentityComponent : YuoComponent
 public sealed class PlayerProgressionComponent : YuoComponent
 {
     /// <summary>完整领域成长分段由 ECS 单写者直接持有，保留统计、余数与击杀计数。</summary>
-    public PlayerProgression Progression { get; set; } = new();
+    public PlayerProgression Progression { get; set; } = null!;
     /// <summary>小境界等级（Lv1~127，每级一个小境界名号）；写入递增境界修订号供属性缓存失效。</summary>
     public int RealmLevel { get => Progression.RealmLevel; set => Progression.RealmLevel = value; }
     /// <summary>本层修为（突破计量条，满层截断、突破清零）。</summary>
@@ -73,7 +73,7 @@ public sealed class PlayerProgressionComponent : YuoComponent
 public sealed class PlayerWorldComponent : YuoComponent
 {
     /// <summary>完整世界分段，含边上移动与建筑投影字段。</summary>
-    public PlayerWorldState World { get; set; } = new();
+    public PlayerWorldState World { get; set; } = null!;
     /// <summary>当前所在世界节点 ID；处于边中段时仍为出发节点，以 EdgeId 非空判定离站。</summary>
     public string NodeId { get => World.NodeId; set => World.NodeId = value; }
     /// <summary>节点内或边上插值坐标 X（旅行系统按边进度写入）。</summary>
@@ -98,7 +98,7 @@ public sealed class PlayerWorldComponent : YuoComponent
 public sealed class PlayerResourcesComponent : YuoComponent
 {
     /// <summary>完整资源分段，包含回复余数。</summary>
-    public PlayerResourceState Resources { get; set; } = new();
+    public PlayerResourceState Resources { get; set; } = null!;
     /// <summary>当前气血；0 即阵亡，战斗内外同一份状态。</summary>
     public double Hitpoints { get => Resources.Hitpoints; set => Resources.Hitpoints = value; }
     /// <summary>气血上限；属性解析后由资源边界同步回写。</summary>
@@ -117,7 +117,7 @@ public sealed class PlayerResourcesComponent : YuoComponent
 public sealed class PlayerCombatComponent : YuoComponent
 {
     /// <summary>完整战斗分段，包含技能冷却与吟唱。</summary>
-    public PlayerCombatState Combat { get; set; } = new();
+    public PlayerCombatState Combat { get; set; } = null!;
     /// <summary>基础攻击威能（加成前存档值；面板真值经属性解析器合成）。</summary>
     public double AttackPower { get => Combat.AttackPower; set => Combat.AttackPower = value; }
     /// <summary>基础防御护甲（加成前存档值；面板真值经属性解析器合成）。</summary>
@@ -142,11 +142,11 @@ public sealed class PlayerCombatComponent : YuoComponent
 public sealed class PlayerLoadoutComponent : YuoComponent
 {
     /// <summary>完整装备/功法分段，保留六维、槽位、装备强化与技能经验。</summary>
-    public PlayerLoadoutState Loadout { get; set; } = new();
-    /// <summary>装备道具 ID 镜像（string 形式）；当前 ECS 运行时未维护，真值以 Loadout.EquippedItemIds 为准。</summary>
-    public List<string> EquippedItemIds { get; } = [];
-    /// <summary>已习得功法 ID 镜像（string 形式）；当前 ECS 运行时未维护，真值以 Loadout.LearnedAbilities 为准。</summary>
-    public List<string> LearnedAbilityIds { get; } = [];
+    public PlayerLoadoutState Loadout { get; set; } = null!;
+    /// <summary>随装备分段替换的物品 ID 视图。</summary>
+    public IReadOnlyList<ItemId> EquippedItemIds => Loadout.EquippedItemIds;
+    /// <summary>随装备分段替换的已习得功法 ID 视图。</summary>
+    public IReadOnlyList<AbilityId> LearnedAbilityIds => Loadout.LearnedAbilities;
 }
 
 /// <summary>
@@ -179,7 +179,7 @@ public sealed class PlayerStatsComponent : YuoComponent
 public sealed class PlayerBuffComponent : YuoComponent
 {
     /// <summary>完整战外 Buff 分段，保留版本号与所有 StatRatios。</summary>
-    public PlayerBuffState Buffs { get; set; } = new();
+    public PlayerBuffState Buffs { get; set; } = null!;
     /// <summary>战外持久 Buff 列表视图；写入递增分段版本号，战斗边界据此注入战内 Buff。</summary>
     public Domain.Common.VersionedList<ActiveBuff> Active => Buffs.Active;
 }
@@ -228,7 +228,7 @@ public sealed class PlayerEconomyComponent : YuoComponent
 public sealed class PlayerSettingsComponent : YuoComponent
 {
     /// <summary>完整设置分段（Locale/LoopEnabled/AutoTravelEnabled/QueuePaused/AutoUseSlots 等）。</summary>
-    public PlayerSettingsState Settings { get; set; } = new();
+    public PlayerSettingsState Settings { get; set; } = null!;
 }
 
 /// <summary>
@@ -239,11 +239,10 @@ public sealed class PlayerSettingsComponent : YuoComponent
 public sealed class PlayerDuelComponent : YuoComponent
 {
     /// <summary>完整斗法分段状态。</summary>
-    public PlayerDuelState Duel { get; set; } = new();
+    public PlayerDuelState Duel { get; set; } = null!;
 
     /// <summary>
-    /// 分段文档导出/恢复边界：导出时按队首行动实例投影 CurrentReport，
-    /// 恢复时就地重建账本集合（CurrentReport 为冗余导出字段，不参与恢复）。
+    /// 分段文档导出时按队首行动实例投影 CurrentReport。
     /// </summary>
     public PlayerDuelStateDocument Document
     {
@@ -252,7 +251,6 @@ public sealed class PlayerDuelComponent : YuoComponent
             var actions = Entity.GetComponent<PlayerActionQueueComponent>()!.Actions;
             return PlayerDuelStateCodec.Export(Duel, actions.Count == 0 ? null : actions[0].Id);
         }
-        set => PlayerDuelStateCodec.Restore(Duel, value);
     }
 }
 

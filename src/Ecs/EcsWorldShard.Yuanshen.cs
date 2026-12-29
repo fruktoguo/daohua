@@ -48,15 +48,7 @@ internal sealed partial class EcsWorldShard
         var unit = new YuoEntity(World, IDGenerate.GetID($"yuanshen:{state.PlayerId.Value:N}"));
         try
         {
-            var identity = unit.AddComponent<PlayerIdentityComponent>();
-            identity.PlayerId = state.PlayerId.Value;
-            identity.AccountId = state.AccountId.Value.ToString("N");
-            identity.CreatedAt = state.CreatedAt;
-            unit.AddComponent<PlayerBuffExpiryInboxComponent>();
-            unit.AddComponent<PlayerStatsInboxComponent>();
-            unit.AddComponent<PlayerActionQueueMutationComponent>().Sink =
-                new EcsPlayerActionQueueMutationSink(unit, GameData.Duel.MaxBattleReports);
-            ApplyAggregateState(unit, projection, assets);
+            AttachPlayerComponents(unit, PlayerAggregate.Restore(projection), assets);
             unit.GetComponent<PlayerWorldComponent>()!.World.YuanshenCarrySeconds = projection.Progression.SimulationCarrySeconds;
             return unit;
         }

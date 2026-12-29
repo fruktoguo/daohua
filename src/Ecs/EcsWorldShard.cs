@@ -117,7 +117,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         => ExecuteOwned(() =>
         {
             var entity = GetPlayer(playerId);
-            var world = entity.GetOrAddComponent<PlayerWorldComponent>();
+            var world = entity.GetComponent<PlayerWorldComponent>()!;
             var current = world.World;
             var same = world.NodeBuildingProjectionVersion == projection.Version
                 && string.Equals(current.NodeBuildingNodeId, projection.NodeId, StringComparison.Ordinal)
@@ -146,7 +146,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                 nodeBuilding.Effects = projection.Effects;
                 nodeBuilding.Buildings = projection.Buildings;
             }
-            entity.GetOrAddComponent<PlayerIdentityComponent>().MarkDirty(PlayerSectionKind.World);
+            entity.GetComponent<PlayerIdentityComponent>()!.MarkDirty(PlayerSectionKind.World);
             return true;
         });
 
@@ -255,108 +255,60 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             {
                 RuntimeInstrumentation.Count("lifecycle.entity_created.player");
                 entity.EntityName = $"player:{state.PlayerId}";
-            var identity = entity.AddComponent<PlayerIdentityComponent>();
-            identity.PlayerId = state.PlayerId.Value;
-            identity.AccountId = state.AccountId.Value.ToString("N");
-            identity.DisplayName = state.DisplayName;
-            identity.StateVersion = state.StateVersion;
-            identity.GameDataFingerprint = state.GameDataFingerprint;
-            identity.CreatedAt = state.CreatedAt;
-            identity.Presence = state.Presence;
-            var progression = entity.AddComponent<PlayerProgressionComponent>();
-            progression.Progression = aggregate.Progression;
-            var world = entity.AddComponent<PlayerWorldComponent>();
-            world.World = aggregate.World;
-            var resources = entity.AddComponent<PlayerResourcesComponent>();
-            resources.Resources = aggregate.Resources;
-            entity.AddComponent<PlayerStatsComponent>();
-            var combat = entity.AddComponent<PlayerCombatComponent>();
-            combat.Combat = aggregate.Combat;
-            var buffs = entity.AddComponent<PlayerBuffComponent>();
-            buffs.Buffs = aggregate.Buffs;
-            entity.AddComponent<PlayerBuffExpiryInboxComponent>();
-            var loadout = entity.AddComponent<PlayerLoadoutComponent>();
-            loadout.Loadout = aggregate.Loadout;
-            var settings = entity.AddComponent<PlayerSettingsComponent>();
-            settings.Settings = aggregate.Settings;
-            entity.AddComponent<PlayerDuelComponent>().Document = state.Duel;
-            entity.AddComponent<PlayerStatsInboxComponent>();
-            var queue = entity.AddComponent<PlayerActionQueueComponent>();
-            queue.LastAdvancedAt = state.LastSimulatedAt;
-            foreach (var action in state.Actions)
-            {
-                queue.Actions.Add(new QueuedAction(action.Id, action.Intent, action.EnqueuedAt)
+                var identity = AttachPlayerComponents(entity, aggregate, balances ?? []);
+                var queue = entity.GetComponent<PlayerActionQueueComponent>()!;
+                var progression = aggregate.Progression;
+                // 生命周期规范化（§14.1）：持久化 Online 视为崩溃残留，按断线时刻=LastSimulatedAt
+                // 转离线（与 SetPresence 同效果：重置离线账本、标脏 Duel/Settings）；
+                // 旧档缺失离线锚点时以 LastSimulatedAt 补锚。两种情形都推进版本并标脏待回写。
+                if (identity.Presence == PresenceState.Online)
                 {
-                    Status = action.Status,
-                    ProgressSeconds = action.ProgressSeconds,
-                    RemainingRepeats = action.RemainingRepeats,
-                    CompletedRepeats = action.CompletedRepeats,
-                    Expedition = action.Expedition,
-                    FrozenLoadout = action.FrozenLoadout,
-                    Travel = action.Travel,
-                    Participation = action.Participation,
-                    EnhancementCurrentLevel = action.EnhancementCurrentLevel,
-                    LockedTechniqueTraits = CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits)
-                });
-            }
-            entity.AddComponent<PlayerActionQueueMutationComponent>().Sink
-                = new EcsPlayerActionQueueMutationSink(entity, GameData.Duel.MaxBattleReports);
-            var inventory = entity.AddComponent<PlayerInventoryComponent>();
-            if (balances is not null)
-                foreach (var balance in balances)
-                    inventory.Items[balance.Asset] = balance.Quantity;
-            // 生命周期规范化（§14.1）：持久化 Online 视为崩溃残留，按断线时刻=LastSimulatedAt
-            // 转离线（与 SetPresence 同效果：重置离线账本、标脏 Duel/Settings）；
-            // 旧档缺失离线锚点时以 LastSimulatedAt 补锚。两种情形都推进版本并标脏待回写。
-            identity.OfflineSinceAt = state.OfflineSinceAt;
-            if (identity.Presence == PresenceState.Online)
-            {
-                identity.Presence = PresenceState.Offline;
-                identity.OfflineSinceAt = queue.LastAdvancedAt;
-                entity.GetComponent<PlayerDuelComponent>()!.Duel.ResetOfflineReport(
-                    queue.LastAdvancedAt.ToUnixTimeMilliseconds() / 1000d);
-                identity.MarkDirty(PlayerSectionKind.Duel);
-                identity.StateVersion = checked(identity.StateVersion + 1);
-                identity.MarkDirty(PlayerSectionKind.Settings);
-            }
-            else if (identity.OfflineSinceAt is null)
-            {
-                identity.OfflineSinceAt = queue.LastAdvancedAt;
-                identity.StateVersion = checked(identity.StateVersion + 1);
-                identity.MarkDirty(PlayerSectionKind.Settings);
-            }
-            if (progression.Progression.StagedEnhancements.Count > 0)
-            {
-                var activeActionIds = queue.Actions.Select(action => action.Id).ToHashSet();
-                if (progression.Progression.ReconcileEnhancementRecords(
-                        activeActionIds,
-                        queue.LastAdvancedAt.ToUnixTimeMilliseconds() / 1000d))
+                    identity.Presence = PresenceState.Offline;
+                    identity.OfflineSinceAt = queue.LastAdvancedAt;
+                    aggregate.Duel.ResetOfflineReport(
+                        queue.LastAdvancedAt.ToUnixTimeMilliseconds() / 1000d);
+                    identity.MarkDirty(PlayerSectionKind.Duel);
+                    identity.StateVersion = checked(identity.StateVersion + 1);
+                    identity.MarkDirty(PlayerSectionKind.Settings);
+                }
+                else if (identity.OfflineSinceAt is null)
                 {
+                    identity.OfflineSinceAt = queue.LastAdvancedAt;
+                    identity.StateVersion = checked(identity.StateVersion + 1);
+                    identity.MarkDirty(PlayerSectionKind.Settings);
+                }
+                if (progression.StagedEnhancements.Count > 0)
+                {
+                    var activeActionIds = queue.Actions.Select(action => action.Id).ToHashSet();
+                    if (progression.ReconcileEnhancementRecords(
+                            activeActionIds,
+                            queue.LastAdvancedAt.ToUnixTimeMilliseconds() / 1000d))
+                    {
+                        identity.StateVersion = checked(identity.StateVersion + 1);
+                        identity.MarkDirty(PlayerSectionKind.Progression);
+                    }
+                }
+                if (aggregate.Settings.ReconcileUniqueAutoUseSlots(GameData))
+                {
+                    identity.StateVersion = checked(identity.StateVersion + 1);
+                    identity.MarkDirty(PlayerSectionKind.Settings);
+                }
+                // 旧存档缺失追忆副本周清体力锚点（TiliUpdatedAtUnixSeconds <= 0）：按 LastSimulatedAt 一次性补锚至首日额度 240，
+                // 并推进版本标脏 Progression 落盘，确保无需消耗一次体力即可按每 360 秒 +1 点正常懒恢复（与离线只读/冷挂机同口径）。
+                if (DungeonEnergyRules.TryInitializeAnchor(
+                        progression.TiliValue,
+                        progression.TiliUpdatedAtUnixSeconds,
+                        queue.LastAdvancedAt.ToUnixTimeMilliseconds() / 1000d,
+                        out var initializedTiliValue,
+                        out var initializedTiliUpdatedAt))
+                {
+                    progression.TiliValue = initializedTiliValue;
+                    progression.TiliUpdatedAtUnixSeconds = initializedTiliUpdatedAt;
                     identity.StateVersion = checked(identity.StateVersion + 1);
                     identity.MarkDirty(PlayerSectionKind.Progression);
                 }
-            }
-            if (settings.Settings.ReconcileUniqueAutoUseSlots(GameData))
-            {
-                identity.StateVersion = checked(identity.StateVersion + 1);
-                identity.MarkDirty(PlayerSectionKind.Settings);
-            }
-            // 旧存档缺失追忆副本周清体力锚点（TiliUpdatedAtUnixSeconds <= 0）：按 LastSimulatedAt 一次性补锚至首日额度 240，
-            // 并推进版本标脏 Progression 落盘，确保无需消耗一次体力即可按每 360 秒 +1 点正常懒恢复（与离线只读/冷挂机同口径）。
-            if (DungeonEnergyRules.TryInitializeAnchor(
-                    progression.Progression.TiliValue,
-                    progression.Progression.TiliUpdatedAtUnixSeconds,
-                    queue.LastAdvancedAt.ToUnixTimeMilliseconds() / 1000d,
-                    out var initializedTiliValue,
-                    out var initializedTiliUpdatedAt))
-            {
-                progression.Progression.TiliValue = initializedTiliValue;
-                progression.Progression.TiliUpdatedAtUnixSeconds = initializedTiliUpdatedAt;
-                identity.StateVersion = checked(identity.StateVersion + 1);
-                identity.MarkDirty(PlayerSectionKind.Progression);
-            }
-            _players[state.PlayerId.Value] = entity.ID;
-            SyncNodeMembership(entity);
+                _players[state.PlayerId.Value] = entity.ID;
+                SyncNodeMembership(entity);
             }
             catch
             {
@@ -521,7 +473,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         => ExecuteOwned(() =>
         {
             var player = GetPlayer(playerId);
-            var identity = player.GetOrAddComponent<PlayerIdentityComponent>();
+            var identity = player.GetComponent<PlayerIdentityComponent>()!;
             if (!Enum.IsDefined(presence)) throw new DomainException(DomainErrorCode.InvalidArgument, "玩家在线状态无效。");
             if (identity.Presence == presence) return false;
             var wasOnline = identity.Presence == PresenceState.Online;
@@ -548,7 +500,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         => ExecuteOwned(() =>
         {
             var player = GetPlayer(playerId);
-            var identity = player.GetOrAddComponent<PlayerIdentityComponent>();
+            var identity = player.GetComponent<PlayerIdentityComponent>()!;
             var wasOnline = identity.Presence == PresenceState.Online;
             identity.Presence = PresenceState.Offline;
             identity.OfflineSinceAt = PlayerLifecycleRules.ComputeForcedCompletelyOfflineAnchor(now);
@@ -568,9 +520,13 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         => ExecuteOwned(() =>
         {
             var entity = GetPlayer(playerId);
-            if (state.PlayerId.Value != playerId) throw new DomainException(DomainErrorCode.InvalidArgument, "恢复玩家标识不一致。");
+            var identity = entity.GetComponent<PlayerIdentityComponent>()!;
+            if (state.PlayerId.Value != playerId || state.AccountId.Value != identity.AccountId || state.CreatedAt != identity.CreatedAt)
+                throw new DomainException(DomainErrorCode.InvalidArgument, "恢复玩家身份不一致。");
+            // 先完整校验，再拆除已发布的战斗。拒绝异常载荷时仍保留原实体及其派发器。
+            var restored = PlayerAggregate.Restore(state);
             DestroyPlayerEncounter(entity);
-            ApplyAggregateState(entity, state, balances);
+            ApplyAggregateState(entity, restored, balances);
             _simulationResults.Remove(playerId);
             _simulationEvents.Remove(playerId);
             SyncNodeMembership(entity);
@@ -646,7 +602,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         YuoEntity entity, PlayerIdentityComponent identity, PlayerActionQueueComponent queue)
         => PlayerAggregate.Wrap(
             new PlayerId(identity.PlayerId),
-            new AccountId(Guid.Parse(identity.AccountId)),
+            new AccountId(identity.AccountId),
             identity.DisplayName,
             identity.CreatedAt,
             identity.GameDataFingerprint,
@@ -927,7 +883,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                         {
                             var entity = GetPlayer(id);
                             DestroyPlayerEncounter(entity);
-                            ApplyAggregateState(entity, backup.State, backup.Assets);
+                            ApplyAggregateState(entity, PlayerAggregate.Restore(backup.State), backup.Assets);
                             SyncNodeMembership(entity);
                             var identity = entity.GetComponent<PlayerIdentityComponent>()!;
                             identity.DirtySections.Clear();
@@ -1485,52 +1441,43 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         }
     }
 
-    private static void ApplyAggregateState(YuoEntity entity, PlayerAggregateState state, AssetWallet wallet)
-        => ApplyAggregateState(entity, state, wallet.Balances);
+    private PlayerIdentityComponent AttachPlayerComponents(YuoEntity entity, PlayerAggregate restored, IReadOnlyCollection<AssetBalance> balances)
+    {
+        var identity = entity.AddComponent<PlayerIdentityComponent>();
+        identity.PlayerId = restored.PlayerId.Value;
+        identity.AccountId = restored.AccountId.Value;
+        identity.CreatedAt = restored.CreatedAt;
+        entity.AddComponent<PlayerBuffExpiryInboxComponent>();
+        entity.AddComponent<PlayerStatsInboxComponent>();
+        entity.AddComponent<PlayerActionQueueMutationComponent>().Sink =
+            new EcsPlayerActionQueueMutationSink(entity, GameData.Duel.MaxBattleReports);
+        ApplyAggregateState(entity, restored, balances);
+        return identity;
+    }
 
-    private static void ApplyAggregateState(YuoEntity entity, PlayerAggregateState state, IReadOnlyCollection<AssetBalance> balances)
-        => ApplyAggregateState(entity, PlayerAggregate.Restore(state), balances);
-
+    // 仅接收本次 Restore 新建的聚合。组件直接接管已校验的分段和行动，不再重复编解码或克隆。
     private static void ApplyAggregateState(YuoEntity entity, PlayerAggregate restored, IReadOnlyCollection<AssetBalance> balances)
     {
-        var identity = entity.GetOrAddComponent<PlayerIdentityComponent>();
+        var identity = entity.GetComponent<PlayerIdentityComponent>()!;
         identity.DisplayName = restored.DisplayName;
         identity.StateVersion = restored.StateVersion;
         identity.Presence = restored.Presence;
         identity.OfflineSinceAt = restored.OfflineSinceAt;
         identity.GameDataFingerprint = restored.GameDataFingerprint;
-        var progression = entity.GetOrAddComponent<PlayerProgressionComponent>();
-        progression.Progression = restored.Progression;
+        entity.GetOrAddComponent<PlayerProgressionComponent>().Progression = restored.Progression;
         entity.GetOrAddComponent<PlayerWorldComponent>().World = restored.World;
         entity.GetOrAddComponent<PlayerResourcesComponent>().Resources = restored.Resources;
         entity.GetOrAddComponent<PlayerStatsComponent>();
-        var combat = entity.GetOrAddComponent<PlayerCombatComponent>();
-        combat.Combat = restored.Combat;
+        entity.GetOrAddComponent<PlayerCombatComponent>().Combat = restored.Combat;
         entity.GetOrAddComponent<PlayerBuffComponent>().Buffs = restored.Buffs;
-        var loadout = entity.GetOrAddComponent<PlayerLoadoutComponent>();
-        loadout.Loadout = restored.Loadout;
+        entity.GetOrAddComponent<PlayerLoadoutComponent>().Loadout = restored.Loadout;
         entity.GetOrAddComponent<PlayerSettingsComponent>().Settings = restored.Settings;
-        entity.GetOrAddComponent<PlayerDuelComponent>().Document =
-            PlayerDuelStateCodec.Export(restored.Duel, restored.Actions.Count > 0 ? restored.Actions[0].Id : null);
         var queue = entity.GetOrAddComponent<PlayerActionQueueComponent>();
         queue.LastAdvancedAt = restored.LastSimulatedAt;
         queue.Actions.Clear();
-        foreach (var action in restored.Actions)
-        {
-            queue.Actions.Add(new QueuedAction(action.Id, action.Intent, action.EnqueuedAt)
-            {
-                Status = action.Status,
-                ProgressSeconds = action.ProgressSeconds,
-                RemainingRepeats = action.RemainingRepeats,
-                CompletedRepeats = action.CompletedRepeats,
-                Expedition = action.Expedition,
-                FrozenLoadout = action.FrozenLoadout,
-                Travel = action.Travel,
-                Participation = action.Participation,
-                EnhancementCurrentLevel = action.EnhancementCurrentLevel,
-                LockedTechniqueTraits = CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits)
-            });
-        }
+        queue.Actions.AddRange(restored.Actions);
+        restored.Duel.BindQueue(queue.Actions);
+        entity.GetOrAddComponent<PlayerDuelComponent>().Duel = restored.Duel;
         var inventory = entity.GetOrAddComponent<PlayerInventoryComponent>();
         inventory.Items.Clear();
         foreach (var balance in balances)
@@ -1560,7 +1507,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                 : a.Intent;
             actions[i] = new QueuedActionState(a.Id, clonedIntent, a.EnqueuedAt, a.Status, a.ProgressSeconds, a.RemainingRepeats, a.CompletedRepeats, a.Expedition, a.Travel, a.Participation, a.EnhancementCurrentLevel, CombatTraitRules.CloneLockedTechniqueTraits(a.LockedTechniqueTraits), a.FrozenLoadout);
         }
-        var state = new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(Guid.Parse(identity.AccountId)), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
+        var state = new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(identity.AccountId), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
             new PlayerProgressionState(progression.RealmLevel, progression.Experience, progression.CompletedActions, progression.Progression.SimulationCarrySeconds, progression.Progression.NormalKills, progression.Progression.EliteKills, progression.Progression.BossKills, progression.Progression.TotalDefeats, progression.Progression.CultivationSeconds, progression.AgeSeconds, progression.Progression.Foundation, progression.Progression.CombatExperience, progression.Progression.LifetimeExperience, progression.Progression.TraitIds.Count > 0 ? progression.Progression.TraitIds.ToArray() : null, progression.Progression.DefeatedMonsterIds.Count > 0 ? progression.Progression.DefeatedMonsterIds.ToArray() : null, progression.Progression.UnlockedTraits.Count > 0 ? progression.Progression.UnlockedTraits.Values.ToArray() : null, progression.Progression.HeavenGate.RolledValues, progression.Progression.HeavenGate.ConfirmedValues, progression.Progression.HeavenGate.Entered, progression.Progression.HeavenGate.RerollCount, progression.Progression.StagedEnhancements.Count > 0 ? progression.Progression.StagedEnhancements.Values.Select(r => r.Clone()).ToArray() : null, progression.Progression.DuelWins, progression.Progression.DuelLosses, progression.Progression.Genji.Points, progression.Progression.Genji.Unlocked, progression.Progression.TiliValue, progression.Progression.TiliUpdatedAtUnixSeconds, progression.Progression.Jindan.ActivePathId, progression.Progression.Jindan.ExportGrades(), progression.Progression.Jindan.SelectedPathId, progression.Progression.Jindan.ExportPendingWaves(),
                 progression.Progression.Jindan.HasStarted, progression.Progression.Jindan.FailureStacks),
             new PlayerWorldStateDocument(world.NodeId, world.X, world.Y, world.ExplorationSeed, world.World.EdgeId, world.World.EdgeProgress,

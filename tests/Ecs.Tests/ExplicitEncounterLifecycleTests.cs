@@ -20,6 +20,24 @@ public sealed class ExplicitEncounterLifecycleTests
     private static readonly DateTimeOffset At = new(2026, 11, 20, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void RejectedRestoreKeepsPublishedEncounterAndRejectsForeignIdentity()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var player = CreatePlayer(runtime, catalog);
+        var hostId = runtime.CreateEncounter(player, Encounter, seed: 11);
+        var host = runtime.World.GetEntity(hostId)!;
+        var state = runtime.ExportSnapshot(player).State;
+        var invalid = state with { Combat = state.Combat with { MaxHitpoints = 0 } };
+        Assert.Throws<DomainException>(() => runtime.RestorePlayer(player, invalid, []));
+        Assert.Same(host, runtime.World.GetEntity(hostId));
+        Assert.Throws<DomainException>(() => runtime.RestorePlayer(player, state with { AccountId = AccountId.New() }, []));
+        Assert.Throws<DomainException>(() => runtime.RestorePlayer(player, state with { CreatedAt = At.AddDays(-1) }, []));
+        Assert.Same(host, runtime.World.GetEntity(hostId));
+        Assert.NotNull(host.GetComponent<CombatEncounterComponent>()!.State.TriggerSink);
+    }
+
+    [Fact]
     public async Task ExplicitCreateDoesNotConsumeAnotherPlayersMessageOnTheSameShard()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
