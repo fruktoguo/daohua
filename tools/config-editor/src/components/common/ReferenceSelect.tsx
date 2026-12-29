@@ -3,11 +3,10 @@
 // 主要职责: 现代扁平化跨表外键 ID 引用下拉搜索组件 (Raycast/Spotlight 风格 Popover)
 // ==============================================================================
 
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useLayoutEffect, useCallback, useId } from 'react';
+import { createPortal } from 'react-dom';
+import { referenceMenuBounds, referenceOptions, type ReferenceKind } from './referenceMenu';
 import { useConfigContext } from '../../context/ConfigContext';
-
-/** 跨表引用目标种类：决定选项数据源与徽章配色，与 GlobalLookups 的索引表一一对应。 */
-export type ReferenceKind = 'item' | 'itemOnly' | 'ability' | 'monster' | 'encounter' | 'action' | 'node' | 'dungeon' | 'building';
 
 interface ReferenceSelectProps {
   kind: ReferenceKind;
@@ -36,128 +35,83 @@ export function ReferenceSelect({
   const { lookups } = useConfigContext();
   const [searchTerm, setSearchTerm] = useState('');
   const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [highlight, setHighlight] = useState(-1);
+  const { options, byId } = referenceOptions(lookups, kind);
+  const currentOption = value ? byId.get(value) : undefined;
 
-  // 点击外部关闭弹层
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
+  const close = useCallback((restore: boolean) => {
+    setIsOpen(false);
+    setSearchTerm('');
+    setHighlight(-1);
+    if (restore) triggerRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const choose = (id: string | undefined) => {
+    close(true);
+    onChange(id);
+  };
+
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    const popup = popupRef.current;
+    if (!isOpen || !trigger || !popup) return;
+    const viewport = window.visualViewport;
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const pane = trigger.closest('.overflow-y-auto')?.getBoundingClientRect();
+      if (disabled || !rect.width || (pane && (rect.bottom <= pane.top || rect.top >= pane.bottom))) return close(false);
+      const box = referenceMenuBounds(rect, viewport ?? {
+        offsetLeft: 0, offsetTop: 0, width: window.innerWidth, height: window.innerHeight,
+      });
+      Object.assign(popup.style, {
+        left: box.left + 'px', width: box.width + 'px', top: box.top + 'px',
+        maxHeight: box.maxHeight + 'px', transform: box.flip ? 'translateY(-100%)' : '',
+      });
     };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      // 延迟聚焦：弹层刚挂载时 ref 尚未绑定到 DOM，同步 focus 会落空，必须等下一帧渲染完成。
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen]);
-
-  // 跨表选项索引
-  const options = useMemo(() => {
-    switch (kind) {
-      case 'itemOnly':
-        return lookups.itemList.map(i => ({
-          id: i.id,
-          title: i.name,
-          subtitle: `T${i.tier || 1} · ${i.category || i.kind || '物品'}`,
-          badge: i.kind,
-          badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
-        }));
-      case 'item':
-        return [
-          ...lookups.itemList.map(i => ({
-            id: i.id,
-            title: i.name,
-            subtitle: `T${i.tier || 1} · ${i.category || i.kind || '物品'}`,
-            badge: i.kind,
-            badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
-          })),
-          ...lookups.equipmentList.map(eq => ({
-            id: eq.id,
-            title: eq.name,
-            subtitle: `Lv.${eq.level || 1} · ${eq.slot || '装备'}`,
-            badge: 'equipment',
-            badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20'
-          }))
-        ];
-      case 'ability':
-        return lookups.abilityList.map(a => ({
-          id: a.id,
-          title: a.name,
-          subtitle: `${a.style || '五行'} · ${a.category || '物理'} · ${a.element || '无'}`,
-          badge: a.style,
-          badgeColor: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20'
-        }));
-      case 'monster':
-        return lookups.monsterList.map(m => ({
-          id: m.id,
-          title: m.name,
-          subtitle: `Lv.${m.level || 1} · ${m.rank || 'minion'}`,
-          badge: m.rank,
-          badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20'
-        }));
-      case 'encounter':
-        return lookups.encounterList.map(e => ({
-          id: e.id,
-          title: e.name,
-          subtitle: `遭遇战 · ${e.bossCount ? `包含 ${e.bossCount} 位首领` : '普通怪物群'}`,
-          badge: '遭遇',
-          badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20'
-        }));
-      case 'action':
-        return lookups.actionList.map(a => ({
-          id: a.id,
-          title: a.name,
-          subtitle: `类型: ${a.type || '常规'}`,
-          badge: a.type,
-          badgeColor: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20'
-        }));
-      case 'node':
-        return lookups.nodeList.map(n => ({
-          id: n.id,
-          title: n.name,
-          subtitle: `${n.mapName} · (${n.x}, ${n.y})`,
-          badge: n.mapId,
-          badgeColor: 'bg-blue-500/10 text-blue-300 border-blue-500/20'
-        }));
-      case 'dungeon':
-        return lookups.dungeonList.map(d => ({
-          id: d.id,
-          title: d.name,
-          subtitle: `秘境副本${d.baseLevel ? ` · Lv.${d.baseLevel}` : ''}${d.nodeId ? ` · ${d.nodeId}` : ''}`,
-          badge: d.tier ? `T${d.tier}` : '秘境',
-          badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20'
-        }));
-      case 'building':
-        return lookups.buildingList.map(b => ({
-          id: b.id,
-          title: b.name,
-          subtitle: `公共建筑${b.category ? ` · ${b.category}` : ''}`,
-          badge: b.category || '建筑',
-          badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20'
-        }));
-      default:
-        return [];
-    }
-  }, [kind, lookups]);
-
-  const currentOption = useMemo(() => {
-    if (!value) return null;
-    return options.find(o => o.id === value);
-  }, [value, options]);
+    let frame = 0;
+    const schedule = (event: Event) => {
+      if (frame || (event.target instanceof Node && popup.contains(event.target))) return;
+      frame = requestAnimationFrame(() => { frame = 0; place(); });
+    };
+    const outside = (event: Event) => {
+      if (event.target instanceof Node && !trigger.contains(event.target) && !popup.contains(event.target)) close(false);
+    };
+    place();
+    inputRef.current?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(place);
+    observer.observe(trigger);
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('focusin', outside);
+    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    viewport?.addEventListener('resize', schedule);
+    viewport?.addEventListener('scroll', schedule);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('focusin', outside);
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+      viewport?.removeEventListener('resize', schedule);
+      viewport?.removeEventListener('scroll', schedule);
+    };
+  }, [isOpen, disabled, close]);
 
   const filteredOptions = useMemo(() => {
     if (!searchTerm.trim()) return options;
-    const term = searchTerm.toLowerCase();
+    const term = searchTerm.trim().toLowerCase();
     return options.filter(
       o => o.id.toLowerCase().includes(term) || o.title.toLowerCase().includes(term) || o.subtitle.toLowerCase().includes(term)
     );
   }, [options, searchTerm]);
 
   return (
-    <div className={`flex flex-col gap-1.5 ${className}`} ref={containerRef}>
+    <div className={`flex flex-col gap-1.5 ${className}`}>
       {label && (
         <div className="flex items-center justify-between">
           <label className="text-xs font-medium text-zinc-300 flex items-center gap-1.5 tracking-tight">
@@ -172,110 +126,108 @@ export function ReferenceSelect({
         </div>
       )}
 
-      <div className="relative">
-        <div
-          onClick={() => !disabled && setIsOpen(!isOpen)}
-          className={`w-full min-h-[34px] px-3 py-1.5 bg-zinc-900/90 border rounded-lg flex items-center justify-between cursor-pointer text-sm transition-all duration-150 ${
-            isOpen
-              ? 'border-indigo-500 ring-2 ring-indigo-500/20'
-              : !currentOption && value
-              ? 'border-rose-500/50 bg-rose-500/5'
-              : 'border-zinc-800 hover:border-zinc-700'
-          } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          aria-label={[label, currentOption?.title || value || placeholder].filter(Boolean).join('，')}
+          aria-expanded={isOpen}
+          aria-haspopup="dialog"
+          aria-controls={isOpen ? menuId : undefined}
+          ref={triggerRef}
+          disabled={disabled}
+          onClick={() => isOpen ? close(false) : setIsOpen(true)}
+          className={`editor-reference-toggle min-w-0 flex-1 min-h-[34px] px-3 py-1.5 bg-zinc-900/90 border rounded-lg flex items-center gap-2 justify-between text-left cursor-pointer text-sm disabled:opacity-50 disabled:cursor-not-allowed ${
+            isOpen ? 'border-indigo-500 ring-2 ring-indigo-500/20'
+              : !currentOption && value ? 'border-rose-500/50 bg-rose-500/5' : 'border-zinc-800 hover:border-zinc-700'
+          }`}
         >
           {currentOption ? (
-            <div className="flex items-center gap-2 truncate">
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
               <span className="font-medium text-zinc-100">{currentOption.title}</span>
-              <span className="text-xs text-zinc-500 font-mono">({currentOption.id})</span>
+              <span className="text-xs text-zinc-400 font-mono">{currentOption.id}</span>
               <span className="text-[11px] text-zinc-400 hidden sm:inline">{currentOption.subtitle}</span>
-            </div>
+            </span>
           ) : value ? (
-            <span className="text-rose-300 font-mono text-xs truncate">无效外键: {value}</span>
+            <span className="text-rose-300 font-mono text-xs">无效外键: {value}</span>
           ) : (
-            <span className="text-zinc-500 text-xs">{placeholder}</span>
+            <span className="text-zinc-400 text-xs">{placeholder}</span>
           )}
-
-          <div className="flex items-center gap-1.5 text-zinc-400 shrink-0">
-            {allowClear && value && !disabled && (
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  onChange(undefined);
-                }}
-                className="hover:text-rose-400 p-0.5 text-xs text-zinc-500 transition-colors"
-                title="清空选择"
-              >
-                ✕
-              </button>
-            )}
-            <svg className={`w-4 h-4 text-zinc-500 transition-transform duration-150 ${isOpen ? 'rotate-180 text-indigo-400' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
-        </div>
-
-        {/* 现代扁平 Popover 搜索浮层 */}
-        {isOpen && (
-          <div className="absolute z-50 left-0 right-0 top-full mt-1.5 bg-zinc-900 border border-zinc-700/80 rounded-xl shadow-2xl overflow-hidden max-h-72 flex flex-col backdrop-blur-xl animate-in fade-in-0 zoom-in-95 duration-100">
-            <div className="p-2 border-b border-zinc-800 bg-zinc-950/60 flex items-center gap-2">
-              <svg className="w-3.5 h-3.5 text-zinc-500 shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input
-                ref={inputRef}
-                type="text"
-                placeholder={`搜索名称、ID、分类 (共 ${options.length} 条)...`}
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                className="w-full bg-transparent border-none text-xs text-zinc-100 placeholder-zinc-500 outline-none"
-              />
-            </div>
-            <div className="overflow-y-auto divide-y divide-zinc-800/40 flex-1 p-1">
-              {allowClear && (
-                <div
-                  onClick={() => {
-                    onChange(undefined);
-                    setIsOpen(false);
-                  }}
-                  className="px-2.5 py-1.5 hover:bg-zinc-800/60 rounded-md cursor-pointer text-xs text-zinc-400 flex items-center justify-between transition-colors"
-                >
-                  <span>— 清空选择 (置空) —</span>
-                </div>
-              )}
-              {filteredOptions.length === 0 ? (
-                <div className="p-4 text-center text-xs text-zinc-500">未找到匹配条目</div>
-              ) : (
-                filteredOptions.map(opt => (
-                  <div
-                    key={opt.id}
-                    onClick={() => {
-                      onChange(opt.id);
-                      setIsOpen(false);
-                    }}
-                    className={`px-2.5 py-1.5 hover:bg-zinc-800/80 rounded-md cursor-pointer flex items-center justify-between text-xs transition-colors ${
-                      opt.id === value ? 'bg-indigo-500/15 border-l-2 border-indigo-500 text-indigo-200 font-medium' : 'text-zinc-200'
-                    }`}
-                  >
-                    <div className="flex flex-col gap-0.5 truncate">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-zinc-100">{opt.title}</span>
-                        <span className="font-mono text-[11px] text-zinc-500">({opt.id})</span>
-                      </div>
-                      <span className="text-[11px] text-zinc-400">{opt.subtitle}</span>
-                    </div>
-                    {opt.badge && (
-                      <span className={`px-2 py-0.5 text-[10px] font-medium rounded-full border shrink-0 ml-2 ${opt.badgeColor || 'bg-zinc-800 text-zinc-400 border-zinc-700'}`}>
-                        {opt.badge}
-                      </span>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+          <svg aria-hidden="true" className={`w-4 h-4 shrink-0 text-zinc-400 ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        {allowClear && value && !disabled && (
+          <button type="button" onClick={() => choose(undefined)} className="shrink-0 p-2 text-zinc-400 hover:text-rose-400" aria-label="清空选择">✕</button>
         )}
       </div>
+
+      {isOpen && createPortal(
+        <div id={menuId} ref={popupRef} role="dialog" aria-label={label || placeholder}
+          className="fixed z-50 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl overflow-hidden flex flex-col [overflow-wrap:anywhere]"
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              close(true);
+            }
+          }}
+        >
+          <div className="p-2 shrink-0 border-b border-zinc-800 bg-zinc-950/60 flex items-center gap-2">
+            <input
+              ref={inputRef}
+              role="combobox"
+              aria-label="搜索名称、ID、分类"
+              aria-controls={menuId + '-options'}
+              aria-expanded="true"
+              aria-autocomplete="list"
+              aria-activedescendant={highlight >= 0 ? menuId + '-' + highlight : undefined}
+              type="text"
+              placeholder={`搜索名称、ID、分类 (共 ${options.length} 条)...`}
+              value={searchTerm}
+              onChange={event => { setSearchTerm(event.target.value); setHighlight(-1); }}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || !filteredOptions.length) return;
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  choose(filteredOptions[highlight]?.id ?? filteredOptions[0].id);
+                } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  const next = event.key === 'ArrowDown'
+                    ? (highlight + 1) % filteredOptions.length
+                    : (highlight <= 0 ? filteredOptions.length : highlight) - 1;
+                  setHighlight(next);
+                  document.getElementById(menuId + '-' + next)?.scrollIntoView({ block: 'nearest' });
+                }
+              }}
+              className="min-w-0 flex-1 bg-transparent border-none text-sm text-zinc-100 placeholder:text-zinc-400 outline-none"
+            />
+            <button type="button" onClick={() => close(true)} aria-label="关闭搜索" className="px-2 py-1 text-zinc-300">✕</button>
+          </div>
+          <div id={menuId + '-options'} role="listbox" aria-label="匹配条目" className="overflow-y-auto overscroll-contain divide-y divide-zinc-800/40 min-h-0 p-1">
+            {!filteredOptions.length && <div className="p-4 text-center text-xs text-zinc-400">未找到匹配条目</div>}
+            {filteredOptions.map((opt, index) => (
+              <button type="button" role="option" aria-selected={opt.id === value} tabIndex={-1}
+                id={menuId + '-' + index} key={opt.id}
+                onClick={() => choose(opt.id)}
+                className={`w-full min-w-0 px-2.5 py-2 rounded-md text-left hover:bg-zinc-800 flex flex-wrap items-center justify-between gap-1.5 text-xs ${
+                  highlight === index ? 'bg-indigo-700 text-white' : opt.id === value ? 'bg-indigo-500/20 text-indigo-200' : 'text-zinc-200'
+                }`}
+              >
+                <span className="min-w-0 flex-1 basis-44 flex flex-col gap-0.5">
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-medium">{opt.title}</span>
+                    <span className="font-mono text-[11px] text-zinc-300">{opt.id}</span>
+                  </span>
+                  <span className="text-[11px] text-zinc-400">{opt.subtitle}</span>
+                </span>
+                {opt.badge && (
+                  <span className={`px-2 py-0.5 text-[10px] rounded-full border ${opt.badgeColor}`}>{opt.badge}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>, document.body
+      )}
     </div>
   );
 }
