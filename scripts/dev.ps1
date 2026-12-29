@@ -1,17 +1,17 @@
-﻿<#
+<#
 .SYNOPSIS
     道化太初 Windows 一键本地开发启动脚本 (PowerShell 原生)
 .DESCRIPTION
     对齐 scripts/dev.sh 流程：
-    1. 检查 YuoCore submodule 与前端依赖
-    2. 检查并拉起本地数据库 (PostgreSQL 5432)，经 Git Bash 委托
+    1. 检查开发端口，冲突时退出并保留其他进程
+    2. 检查 YuoCore submodule 与前端依赖
+    3. 检查并拉起本地数据库 (PostgreSQL 5432)，经 Git Bash 委托
        scripts/reset-outdated-players.sh 处置存档/schema 漂移（空库直接放行，
        由服务端 PostgresSchema.Sql 直建）
-    3. 清理残留孤儿进程（5128 / 15172 端口）
     4. 启动后端热重启守护 scripts/dev-hot.mjs：
        只监听服务端编译闭包（src/Domain、src/Ecs、src/Protocol、src/Server、src/Server.Clean）
        与 config/game-data/、vendor/YuoCore 变更，静默 3s 防抖后
-       dotnet build，编译失败保持旧进程，成功才优雅热重启；崩溃自动拉起
+       dotnet build，编译失败时重新拉起上次成功产物；崩溃自动拉起
     5. 等待后端 /healthz 就绪并探测运维面板端点
     6. 启动前端 Vite 开发服务器 (http://127.0.0.1:15172)
     7. 监听退出信号，Ctrl+C 时级联终止前后端子进程树
@@ -27,6 +27,8 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
 $rootDir = (Get-Item $PSScriptRoot).Parent.FullName
 Set-Location $rootDir
+node scripts/check-dev-ports.mjs
+if ($LASTEXITCODE -ne 0) { exit 1 }
 
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host "         道化太初 Windows 开发环境启动" -ForegroundColor Cyan
@@ -36,6 +38,7 @@ Write-Host "==================================================" -ForegroundColor
 if (-not (Test-Path "vendor/YuoCore/src/YuoCore.Runtime/YuoCore.Runtime.csproj")) {
     Write-Host "[0/5] 初始化 YuoCore submodule..." -ForegroundColor Yellow
     git submodule update --init --recursive
+    if ($LASTEXITCODE -ne 0) { throw "初始化 YuoCore 失败" }
 }
 $npmCmd = Get-Command npm.cmd -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
 if (-not $npmCmd) {
@@ -57,6 +60,7 @@ if (-not $needNpmInstall) {
 if ($needNpmInstall) {
     Write-Host "[0/5] 安装/修复前端原生依赖 (npm install)..." -ForegroundColor Yellow
     & $npmCmd --prefix frontend install
+    if ($LASTEXITCODE -ne 0) { throw "安装前端依赖失败" }
 }
 
 # 1. 检查数据库 (PostgreSQL: 5432)
@@ -170,109 +174,81 @@ if ($dbPortReady) {
     Write-Warning "  -> 未能连通 127.0.0.1:5432。请先启动本地 PostgreSQL 服务或 Docker。"
 }
 
-# 2. 清理旧进程残留 (避免 5128 / 15172 端口冲突)
-#    Server.exe 是服务端实体进程；node dev-hot 是上次会话的热重启守护，
-#    不清理会导致守护误杀本次新起的服务端实例（其崩溃自动拉起会重复抢占端口）。
-Write-Host "[2/5] 清理旧会话残留进程..." -ForegroundColor Yellow
-Get-Process -Name Server -ErrorAction SilentlyContinue | ForEach-Object {
-    try { Stop-Process -Id $_.Id -Force; Write-Host "  -> 已清理旧 Server 进程 (PID: $($_.Id))" -ForegroundColor Gray } catch {}
-}
-Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match 'dev-hot\.mjs' } |
-    ForEach-Object {
-        try { Stop-Process -Id $_.ProcessId -Force; Write-Host "  -> 已清理旧 dev-hot 守护进程 (PID: $($_.ProcessId))" -ForegroundColor Gray } catch {}
+# 仅清理本次启动的两棵进程树，启动中途失败和 Ctrl+C 均走 finally。
+$backendProcess = $null
+$frontendProcess = $null
+$logDir = Join-Path ([System.IO.Path]::GetTempPath()) ("daohua-dev-" + [Guid]::NewGuid().ToString("N"))
+$null = New-Item -ItemType Directory -Path $logDir
+Write-Host "本次启动日志位于 $logDir" -ForegroundColor Gray
+try {
+    Write-Host "[3/5] 启动服务端热重启守护 (http://127.0.0.1:5128)..." -ForegroundColor Yellow
+    $backendProcess = Start-Process -FilePath node -ArgumentList "scripts/dev-hot.mjs" -WorkingDirectory $rootDir -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput "$logDir\backend.log" -RedirectStandardError "$logDir\backend.err.log"
+
+    # 4. 等待服务端健康端点就绪（对齐 dev.sh：最长 60s 轮询）
+    Write-Host "[4/5] 等待服务端就绪..." -ForegroundColor Yellow
+    $backendReady = $false
+    for ($i = 0; $i -lt 120 -and -not $backendProcess.HasExited; $i++) {
+        try {
+            $resp = Invoke-WebRequest -Uri "http://127.0.0.1:5128/healthz" -UseBasicParsing -TimeoutSec 2
+            if ($resp.StatusCode -eq 200) { $backendReady = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 500
     }
-foreach ($port in @(5128, 15172)) {
-    Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
-        $procId = $_.OwningProcess
-        if ($procId -and $procId -ne 0) {
-            try {
-                $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
-                if ($p) {
-                    Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
-                    Write-Host "  -> 已清理占用端口 $port 的残留进程 $($p.Name) (PID: $procId)" -ForegroundColor Gray
-                }
-            } catch {}
+    if (-not $backendReady) {
+        throw "服务端未就绪，请检查 $logDir 下的 backend 日志"
+    } else {
+        Write-Host "  -> 服务端已就绪。" -ForegroundColor Green
+        # 运维面板数据端点探测：缺失仅告警不阻断（对齐 dev.sh）
+        try {
+            Invoke-WebRequest -Uri "http://127.0.0.1:5128/ops/api/overview" -Headers @{ "X-Ops-Token" = "daohua-local-ops" } -UseBasicParsing -TimeoutSec 2 | Out-Null
+            Write-Host "  -> 运维面板数据端点已就绪 (/ops/api/overview)。" -ForegroundColor Green
+        } catch {
+            Write-Warning "  -> 运维面板数据端点 (/ops/api/overview) 未就绪，面板可能不可用（请检查 Ops:Enabled 与 Ops:Token）。"
         }
     }
-}
 
-# 3. 启动后端热重启守护（对齐 dev.sh：node scripts/dev-hot.mjs 守护 dotnet run，
-#    源码变更静默 3s 后先 dotnet build，编译失败保持旧进程，成功才平滑热重启，
-#    崩溃自动拉起；独立窗口承载 [server dev] 守护日志）
-Write-Host "[3/5] 启动服务端热重启守护 (http://127.0.0.1:5128)..." -ForegroundColor Yellow
-$backendProcess = Start-Process node -ArgumentList "scripts/dev-hot.mjs" -WorkingDirectory $rootDir -PassThru
-
-# 4. 等待服务端健康端点就绪（对齐 dev.sh：最长 60s 轮询）
-Write-Host "[4/5] 等待服务端就绪..." -ForegroundColor Yellow
-$backendReady = $false
-for ($i = 0; $i -lt 120; $i++) {
-    try {
-        $resp = Invoke-WebRequest -Uri "http://127.0.0.1:5128/healthz" -UseBasicParsing -TimeoutSec 2
-        if ($resp.StatusCode -eq 200) { $backendReady = $true; break }
-    } catch { }
-    Start-Sleep -Milliseconds 500
-}
-if (-not $backendReady) {
-    Write-Warning "  -> 服务端未能在等待窗口内就绪，请检查热重启守护窗口的构建日志。"
-} else {
-    Write-Host "  -> 服务端已就绪。" -ForegroundColor Green
-    # 运维面板数据端点探测：缺失仅告警不阻断（对齐 dev.sh）
-    try {
-        Invoke-WebRequest -Uri "http://127.0.0.1:5128/ops/api/overview" -Headers @{ "X-Ops-Token" = "daohua-local-ops" } -UseBasicParsing -TimeoutSec 2 | Out-Null
-        Write-Host "  -> 运维面板数据端点已就绪 (/ops/api/overview)。" -ForegroundColor Green
-    } catch {
-        Write-Warning "  -> 运维面板数据端点 (/ops/api/overview) 未就绪，面板可能不可用（请检查 Ops:Enabled 与 Ops:Token）。"
+    # 5. 启动前端（对齐 dev.sh：先同步私有客户端模块挂载，再固定 127.0.0.1:15172 且不自动开浏览器）
+    #    Start-Process 必须显式指向 npm.cmd：裸 "npm" 会按文件关联解析到 npm.ps1，
+    #    被记事本等编辑器打开而不是执行，导致前端永远起不来且监控循环空转。
+    Write-Host "[5/5] 启动前端开发服务器 (http://127.0.0.1:15172)..." -ForegroundColor Yellow
+    node scripts/sync-private-modules.mjs
+    if ($LASTEXITCODE -ne 0) {
+        throw "同步私有客户端模块挂载失败"
     }
-}
+    $frontendProcess = Start-Process -FilePath $npmCmd -ArgumentList "--prefix frontend run dev -- --host 127.0.0.1 --port 15172 --strictPort --no-open" -WorkingDirectory $rootDir -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput "$logDir\frontend.log" -RedirectStandardError "$logDir\frontend.err.log"
 
-# 5. 启动前端（对齐 dev.sh：先同步私有客户端模块挂载，再固定 127.0.0.1:15172 且不自动开浏览器）
-#    Start-Process 必须显式指向 npm.cmd：裸 "npm" 会按文件关联解析到 npm.ps1，
-#    被记事本等编辑器打开而不是执行，导致前端永远起不来且监控循环空转。
-Write-Host "[5/5] 启动前端开发服务器 (http://127.0.0.1:15172)..." -ForegroundColor Yellow
-node scripts/sync-private-modules.mjs
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  -> 错误: 同步私有客户端模块挂载失败。" -ForegroundColor Red
-    exit 1
-}
-$frontendProcess = Start-Process $npmCmd -ArgumentList "--prefix frontend run dev -- --host 127.0.0.1 --port 15172 --no-open" -WorkingDirectory $rootDir -PassThru
+    # 等待 vite 就绪（最长 30s）；进程提前退出立即报错，超时仅告警（冷启动依赖打包可能较慢）
+    $frontendReady = $false
+    for ($i = 0; $i -lt 60 -and -not $frontendProcess.HasExited; $i++) {
+        try {
+            $resp = Invoke-WebRequest -Uri "http://127.0.0.1:15172" -UseBasicParsing -TimeoutSec 2
+            if ($resp.StatusCode -eq 200) { $frontendReady = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($frontendProcess.HasExited) {
+        throw "前端进程提前退出（$($frontendProcess.ExitCode)），请检查 $logDir 下的 frontend 日志"
+    } elseif ($frontendReady) {
+        Write-Host "  -> 前端已就绪。" -ForegroundColor Green
+    } else {
+        Write-Warning "前端未能在 30s 内就绪，请检查 $logDir 下的 frontend 日志"
+    }
 
-# 等待 vite 就绪（最长 30s）；进程提前退出立即报错，超时仅告警（冷启动依赖打包可能较慢）
-$frontendReady = $false
-for ($i = 0; $i -lt 60 -and -not $frontendProcess.HasExited; $i++) {
-    try {
-        $resp = Invoke-WebRequest -Uri "http://127.0.0.1:15172" -UseBasicParsing -TimeoutSec 2
-        if ($resp.StatusCode -eq 200) { $frontendReady = $true; break }
-    } catch { }
-    Start-Sleep -Milliseconds 500
-}
-if ($frontendProcess.HasExited) {
-    Write-Host "  -> 错误: 前端进程已提前退出 (ExitCode: $($frontendProcess.ExitCode))。" -ForegroundColor Red
-    Write-Host "  -> 正在诊断前端退出原因..." -ForegroundColor Yellow
-    $diagOutput = & $npmCmd --prefix frontend run dev -- --host 127.0.0.1 --port 15172 --no-open 2>&1
-    Write-Host ($diagOutput -join "`n") -ForegroundColor Red
-} elseif ($frontendReady) {
-    Write-Host "  -> 前端已就绪。" -ForegroundColor Green
-} else {
-    Write-Warning "  -> 前端未能在 30s 内就绪，请查看 npm.cmd 窗口日志。"
-}
+    if (-not $frontendProcess.HasExited) {
+        Write-Host ""
+        Write-Host "--------------------------------------------------" -ForegroundColor Green
+        Write-Host " 服务已在后台拉起：" -ForegroundColor Green
+        Write-Host "   前端地址: http://127.0.0.1:15172" -ForegroundColor Cyan
+        Write-Host "   后端 API: http://127.0.0.1:5128" -ForegroundColor Cyan
+        Write-Host "   健康检查: http://127.0.0.1:5128/healthz" -ForegroundColor Cyan
+        Write-Host "   热更新:   C# 源码/配表变更静默 3s 后重建重启（编译失败沿用上次成功产物）" -ForegroundColor Cyan
+        Write-Host "--------------------------------------------------" -ForegroundColor Green
+        Write-Host " 按 Ctrl+C 停止前后端服务..." -ForegroundColor Gray
+        Write-Host ""
+    }
 
-if (-not $frontendProcess.HasExited) {
-    Write-Host ""
-    Write-Host "--------------------------------------------------" -ForegroundColor Green
-    Write-Host " 服务已在后台拉起：" -ForegroundColor Green
-    Write-Host "   前端地址: http://127.0.0.1:15172" -ForegroundColor Cyan
-    Write-Host "   后端 API: http://127.0.0.1:5128" -ForegroundColor Cyan
-    Write-Host "   健康检查: http://127.0.0.1:5128/healthz" -ForegroundColor Cyan
-    Write-Host "   热更新:   C# 源码/配表变更静默 3s 后重建重启（编译失败保持旧进程）" -ForegroundColor Cyan
-    Write-Host "--------------------------------------------------" -ForegroundColor Green
-    Write-Host " 按 Ctrl+C 停止前后端服务..." -ForegroundColor Gray
-    Write-Host ""
-}
-
-# 6. 守护并捕获退出：taskkill /T 级联终止整棵进程树
-#    （dev-hot 守护 → dotnet run → Server.exe；npm → vite），再按名扫尾 Server 实体进程。
-try {
     while (-not $backendProcess.HasExited -and -not $frontendProcess.HasExited) {
         Start-Sleep -Seconds 1
     }
@@ -280,10 +256,9 @@ try {
     Write-Host "`n正在停止前后端服务..." -ForegroundColor Yellow
     foreach ($proc in @($backendProcess, $frontendProcess)) {
         if ($proc -and -not $proc.HasExited) {
-            try { taskkill /PID $proc.Id /T /F 2>$null | Out-Null } catch { }
+            taskkill.exe /PID $proc.Id /T /F | Out-Null
+            if ($LASTEXITCODE -ne 0 -and -not $proc.HasExited) { Write-Warning "未能结束本次进程 $($proc.Id)" }
         }
     }
-    # 级联停止 Server 实体进程（兜底：进程树外残留的孤儿实例）
-    Get-Process -Name Server -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Write-Host "全部服务已停止。" -ForegroundColor Gray
+    Write-Host "本次开发会话已结束。" -ForegroundColor Gray
 }

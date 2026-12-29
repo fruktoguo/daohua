@@ -8,7 +8,7 @@
 #   2. 前端依赖自检: 检查 frontend/node_modules 是否就绪，若缺失自动 npm install；
 #   3. 数据库自检自愈: 检查 PostgreSQL 并按需拉起；
 #   4. 端口占用检查: 检测 5128 (后端服务) 与 15172 (前端 Vite)；
-#      若占用者命令行指向本仓库（上次会话残留的孤儿进程），自动清理后继续，外来进程报错退出；
+#      安装及数据库操作之前先确认端口空闲，不终止其他会话；
 #   5. 启动后端守护: 启动 scripts/dev-hot.mjs 监听 C# 源码并在变更时平滑热重启；交互终端由 TUI 运维控制台收拢日志；
 #   6. 等待后端就绪: 轮询探测 http://127.0.0.1:5128/healthz 就绪状态；
 #   7. 启动前端服务: 启动 Vite 开发服务器 (127.0.0.1:15172)，反向代理 /api、/ops/api 与 /ws；
@@ -29,6 +29,7 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+node scripts/check-dev-ports.mjs
 source scripts/local-postgres.sh
 BACKEND_SUPERVISOR_PID=""
 FRONTEND_PID=""
@@ -36,8 +37,7 @@ BOOT_PID=""
 TUI_ENABLED=0
 # 本地域名入口容器名（docker --rm：停止即自动删除）。
 CADDY_CONTAINER="daohua-local-caddy"
-LOG_DIR="${TMPDIR:-/tmp}/daohua-dev-$$"
-mkdir -p "$LOG_DIR"
+LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/daohua-dev.XXXXXXXX")"
 
 write_state() {
   printf '%s\n' "$1" > "$LOG_DIR/state"
@@ -58,20 +58,27 @@ port_in_use() {
     lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | grep -q .
     return $?
   fi
-  return 1
+  # Git Bash 默认没有 ss/lsof。
+  (true > /dev/tcp/127.0.0.1/"$port") 2>/dev/null
 }
 
-port_pids() {
-  local port="$1"
-  if command -v lsof >/dev/null 2>&1; then
-    lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | tr '\n' ' '
+stop_owned_caddy() {
+  local id
+  [[ -s "$LOG_DIR/caddy.id" ]] || return 0
+  id="$(cat "$LOG_DIR/caddy.id")"
+  id="${id%$'\r'}"
+  [[ "$id" =~ ^[0-9a-f]{64}$ ]] || return 0
+  if docker stop "$id" >/dev/null 2>&1; then
+    : > "$LOG_DIR/caddy.id"
+  elif docker inspect "$id" >/dev/null 2>&1; then
+    printf '警告: 本次会话的本地域名入口未能正常停止。\n' >&2
   fi
 }
 
 kill_tree() {
   local pid="$1"
   local sig="${2:-TERM}"
-  if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then
+  if [[ ! "$pid" =~ ^[1-9][0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null; then
     return 0
   fi
   local cpid
@@ -91,10 +98,8 @@ cleanup() {
   if [[ -n "${BOOT_PID:-}" ]]; then
     kill_tree "$BOOT_PID" TERM
   fi
-  if [[ -n "${CADDY_CONTAINER:-}" ]] && command -v docker >/dev/null 2>&1; then
-    # 域名入口是 docker --rm 容器：stop 即停止并自动删除。
-    docker stop "$CADDY_CONTAINER" >/dev/null 2>&1 || true
-  fi
+  # 只处理本次成功创建的容器，复用已有入口或启动失败都不按名称清理。
+  stop_owned_caddy
   local frontend_pid backend_pid
   frontend_pid="${FRONTEND_PID:-$(read_pidfile frontend)}"
   backend_pid="${BACKEND_SUPERVISOR_PID:-$(read_pidfile backend)}"
@@ -173,41 +178,11 @@ fi
 
 bind_local_postgres
 
-# 4. 检查端口占用：占用者命令行包含本仓库路径时视为上次会话残留的孤儿（dev.sh 被强杀
-#    时 cleanup trap 不会执行，子进程树会残留），自动清理后继续；否则报错退出。
-is_repo_process() {
-  ps -p "$1" -o command= 2>/dev/null | grep -qF "$ROOT_DIR"
-}
-
-free_port_or_fail() {
-  local port="$1" desc="$2"
-  port_in_use "$port" || return 0
-  local pids all_repo=1 pid
-  pids="$(port_pids "$port")"
-  for pid in $pids; do
-    is_repo_process "$pid" || all_repo=0
-  done
-  if [[ "$all_repo" -eq 1 ]]; then
-    printf '==> 端口 %s 被上次会话残留的进程占用 (PID: %s)，自动清理后继续。\n' "$desc" "$pids"
-    for pid in $pids; do kill_tree "$pid" TERM; done
-    sleep 1
-    for pid in $pids; do kill_tree "$pid" KILL; done
-  fi
-  if port_in_use "$port"; then
-    printf '错误: 端口 %s 已被占用 (PID: %s)，请先停止冲突进程。\n' "$desc" "$(port_pids "$port")" >&2
-    exit 1
-  fi
-}
-
-write_state "检查端口"
-free_port_or_fail 5128 "127.0.0.1:5128 (后端服务)"
-free_port_or_fail 15172 "127.0.0.1:15172 (前端 Vite)"
-
 write_state "处理存档版本"
 
 # 4.5 存档版本漂移处置：SectionCodec schema 升级后旧版本玩家的 head/section 载荷会被
-#     运行时直接拒绝（连接即抛「schema 版本不受支持」）。在后端启动前（此时旧进程已清理、
-#     无并发写库）优先执行 migrations/ 兼容性迁移链；不可迁移的漂移必须经
+#     运行时直接拒绝（连接即抛「schema 版本不受支持」）。在后端启动前优先执行
+#     migrations/ 兼容性迁移链；不可迁移的漂移必须经
 #     控制台交互确认才重置（保留账号与角色名）。操作者拒绝或脚本失败一律中止启动，
 #     禁止带着必然崩溃的旧存档拉起服务端。
 if ! scripts/reset-outdated-players.sh; then
@@ -274,9 +249,9 @@ do_startup() {
   node scripts/sync-private-modules.mjs
   printf '==> 启动前端开发服务器 (http://127.0.0.1:15172)...\n'
   if [[ "$TUI_ENABLED" -eq 1 ]]; then
-    npm --prefix frontend run dev -- --host 127.0.0.1 --port 15172 --no-open > "$LOG_DIR/frontend.log" 2>&1 &
+    npm --prefix frontend run dev -- --host 127.0.0.1 --port 15172 --strictPort --no-open > "$LOG_DIR/frontend.log" 2>&1 &
   else
-    npm --prefix frontend run dev -- --host 127.0.0.1 --port 15172 --no-open &
+    npm --prefix frontend run dev -- --host 127.0.0.1 --port 15172 --strictPort --no-open &
   fi
   FRONTEND_PID=$!
   printf '%s\n' "$FRONTEND_PID" > "$LOG_DIR/frontend.pid"
@@ -303,9 +278,8 @@ do_startup() {
     else
       printf '==> 启动本地域名入口 (http://daohua.localhost → 127.0.0.1:15172，Docker 化 Caddy)...\n'
       printf '    首次运行需要拉取 caddy:2-alpine 镜像，可能耗时较久。\n'
-      docker rm -f "$CADDY_CONTAINER" >/dev/null 2>&1 || true
-      if docker run --detach --rm --name "$CADDY_CONTAINER" \
-          --publish 80:80 \
+      if docker run --detach --rm --name "$CADDY_CONTAINER" --cidfile "$LOG_DIR/caddy.id" \
+          --publish 127.0.0.1:80:80 \
           --env DAOHUA_FRONTEND_PORT=15172 \
           --volume "$CADDY_CONFIG:/etc/caddy/Caddyfile:ro" \
           caddy:2-alpine >/dev/null 2>&1; then
@@ -313,12 +287,14 @@ do_startup() {
           port_in_use 80 && break
           sleep 0.25
         done
-      fi
-      if port_in_use 80; then
-        LOCAL_ENTRY_STATE="已就绪"
+        if port_in_use 80; then
+          LOCAL_ENTRY_STATE="已就绪"
+        else
+          printf '警告: 本地域名入口未能在等待窗口内就绪，已继续启动。\n' >&2
+          stop_owned_caddy
+        fi
       else
-        printf '警告: 本地域名入口未能在等待窗口内就绪（镜像拉取失败或 Caddy 配置有误），已继续启动。\n' >&2
-        docker rm -f "$CADDY_CONTAINER" >/dev/null 2>&1 || true
+        printf '警告: 本地域名入口启动失败，保留已有容器并继续使用直连。\n' >&2
       fi
     fi
   fi
