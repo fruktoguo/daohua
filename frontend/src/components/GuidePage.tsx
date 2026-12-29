@@ -17,7 +17,7 @@ import {
   unlockGuidePost,
   updateGuidePost,
 } from '../network/apiClient'
-import { getSessionGeneration } from '../network/sessionState'
+import { getSessionAccount, getSessionGeneration } from '../network/sessionState'
 import type {
   ForumBoard,
   ForumCommentDto,
@@ -31,6 +31,7 @@ import { resolvePlayerActorId } from '../game/avatarStore'
 import { buildGuideChatMarkup } from '../game/chatMarkup'
 import { shareToChat } from '../game/chatShare'
 import { calculateRealmInfo } from '../game/combatConstants'
+import { useDocumentVisible } from '../game/combatVfxStore'
 import { formatNumber } from '../game/format'
 import { useForumStore } from '../game/forumStore'
 import { countUnicodeRunes, formatGuideExcerptPlainText, GUIDE_MAX_PRICE_STONES, type GuideExcerptPlainTextOptions } from '../game/guideMarkup'
@@ -39,7 +40,7 @@ import { findEquipmentInCatalog, findItemInCatalog } from '../game/ids'
 import type { CombatEquipmentDefinition, ItemDefinition, WorldMapDefinition } from '../game/types'
 import { useSocialStore } from '../game/socialStore'
 import { useUiStore } from '../uiStore'
-import { useT } from '../i18n'
+import { getT, useT } from '../i18n'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ForumPostEditorModal } from './ForumPostEditorModal'
@@ -57,6 +58,18 @@ const ACCEPT_TIP_PRESETS: readonly number[] = [0, 10, 50, 100]
 const MAX_MERIT_TIP = 10_000
 const MAX_COMMENT_RUNES = 300
 const FORUM_LIST_PAGE_SIZE = 50
+
+/** 胶囊定位尚未消费时不请求旧视图，进入编辑器后也无需读取被遮盖的列表或详情。 */
+export function resolveForumRead(visible: boolean, editing: boolean, focusId: string | null, selectedId: string | null) {
+  if (!visible || editing || focusId) return null
+  return selectedId ? 'detail' : 'list'
+}
+
+/** 热度排序可能把已展示的行推入下一页。按服务端返回行数前进，空页停止，避免反复请求同一偏移。 */
+export function nextForumOffset(offset: number, received: number, total: number): number {
+  return received ? Math.min(offset + received, total) : total
+}
+
 const FORUM_BOARDS: readonly ForumBoard[] = ['guide', 'question', 'bug', 'trade']
 const BUG_STATUS_FILTERS: readonly ('all' | 'open' | 'adopted' | 'resolved' | 'fixed')[] = [
   'all',
@@ -366,9 +379,16 @@ const GuidePostCard = memo(function GuidePostCard({
  * 承载四大板块（攻略 / 提问 / Bug / 交易）、分板块准入与共享限额、通用评论流、
  * 提问采纳结帖（系统发 10 绑定功德 + 同两人每日限 1 次 + 流通功德手动打赏）与未读红点即时同步。
  */
-export const GuidePage = memo(function GuidePage(): React.JSX.Element {
-  const t = useT()
+export const GuidePage = memo(function GuidePage(): React.JSX.Element | null {
   const selfPlayerId = useGameStore(state => state.playerId)
+  // 等首帧角色与登录身份对齐。换号或同角色重登时，编辑器、确认框和付费正文随旧会话一并销毁。
+  if (getSessionAccount()?.playerId !== selfPlayerId) return null
+  return <ForumSession key={getSessionGeneration()} selfPlayerId={selfPlayerId} />
+})
+
+const ForumSession = memo(function ForumSession({ selfPlayerId }: { selfPlayerId: string }): React.JSX.Element {
+  const t = useT()
+  const visible = useDocumentVisible()
   const requestPlayerCard = useSocialStore(state => state.requestPlayerCard)
   const setActiveTab = useUiStore(state => state.setActiveTab)
   const guideFocusPostId = useUiStore(state => state.guideFocusPostId)
@@ -383,7 +403,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [items, setItems] = useState<GuidePostSummaryDto[]>([])
   const [totalCount, setTotalCount] = useState(0)
   const [permissions, setPermissions] = useState<GuidePermissionsDto | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [nextOffset, setNextOffset] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
@@ -393,7 +413,12 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const loadMoreAbortRef = useRef<AbortController | null>(null)
   const boardRef = useRef<ForumBoard>(board)
   boardRef.current = board
-  const prevSelfPlayerIdRef = useRef(selfPlayerId)
+  const listQuery = useMemo(() => ({
+    board, sort: board === 'guide' ? sort : 'latest' as const, mineOnly, refreshTick,
+    ...resolveEffectiveForumFilters(board, statusFilter, tradeSideFilter),
+  }), [board, sort, mineOnly, refreshTick, statusFilter, tradeSideFilter])
+  const [loadedQuery, setLoadedQuery] = useState<typeof listQuery | null>(null)
+  const loading = loadedQuery !== listQuery
 
   useEffect(() => {
     mountedRef.current = true
@@ -408,7 +433,9 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const selectedPostIdRef = useRef<string | null>(null)
   selectedPostIdRef.current = selectedPostId
   const prevSelectedPostIdRef = useRef<string | null>(null)
-  const [detail, setDetail] = useState<GuidePostDetailDto | null>(null)
+  const [post, setDetail] = useState<GuidePostDetailDto | null>(null)
+  const detail = post?.postId === selectedPostId ? post : null
+  const loadedDetailRef = useRef<string | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
 
@@ -416,6 +443,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [simpleEditorOpen, setSimpleEditorOpen] = useState(false)
   const [editingPost, setEditingPost] = useState<GuidePostDetailDto | null>(null)
   const [editorSubmitting, setEditorSubmitting] = useState(false)
+  const reading = resolveForumRead(visible, guideEditorOpen || simpleEditorOpen, guideFocusPostId, selectedPostId)
+  const listVisible = reading === 'list'
 
   const [unlockConfirmOpen, setUnlockConfirmOpen] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
@@ -478,59 +507,28 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     setMineOnly(false)
   }, [])
 
-  // 账号/角色切换时清空全部子弹窗与选中瞬态，防止旧账号编辑/确认弹层跨会话残留
-  useEffect(() => {
-    if (prevSelfPlayerIdRef.current === selfPlayerId) return
-    prevSelfPlayerIdRef.current = selfPlayerId
-    loadMoreAbortRef.current?.abort()
-    loadMoreAbortRef.current = null
-    setItems([])
-    setTotalCount(0)
-    setPermissions(null)
-    setLoadError(null)
-    setDetailError(null)
-    setGuideEditorOpen(false)
-    setSimpleEditorOpen(false)
-    setEditingPost(null)
-    setUnlockConfirmOpen(false)
-    setDeleteConfirmOpen(false)
-    setPendingTipAmount(null)
-    setAcceptTarget(null)
-    setAcceptTipInput('0')
-    setMeritTipTarget(null)
-    setMeritTipInput('10')
-    setSelectedPostId(null)
-    setDetail(null)
-    setCommentInput('')
-    setStatusFilter('all')
-    setTradeSideFilter('all')
-    setMineOnly(false)
-  }, [selfPlayerId])
-
-  // 拉取当前板块帖子列表
+  // 直达详情不拉被遮住的列表。详情内的多次变动只在返回时合并刷新一次。
   useEffect(() => {
     loadMoreAbortRef.current?.abort()
     loadMoreAbortRef.current = null
-    const controller = new AbortController()
+    setLoadingMore(false)
     const querySeq = ++listQuerySeqRef.current
+    if (!listVisible || !loading) return
+    const controller = new AbortController()
     const sessionGen = getSessionGeneration()
     const summaryRead = useForumStore.getState().beginSummaryRead()
-    setLoading(true)
-    setLoadingMore(false)
     setLoadError(null)
 
-    const effectiveSort = board === 'guide' ? sort : 'latest'
-    const effectiveFilters = resolveEffectiveForumFilters(board, statusFilter, tradeSideFilter)
-    const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
+    const fallbackKey = listQuery.board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
     fetchGuideList(
-      effectiveSort,
-      mineOnly,
+      listQuery.sort,
+      listQuery.mineOnly,
       FORUM_LIST_PAGE_SIZE,
       0,
       controller.signal,
-      board,
-      effectiveFilters.status,
-      effectiveFilters.tradeSide,
+      listQuery.board,
+      listQuery.status,
+      listQuery.tradeSide,
     )
       .then(res => {
         if (
@@ -542,12 +540,13 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           return
         }
         setItems(res.items)
+        setNextOffset(nextForumOffset(0, res.items.length, res.totalCount))
         setTotalCount(res.totalCount)
         setPermissions(res.permissions)
         if (typeof res.permissions.unreadQuestionCount === 'number') {
           useForumStore.getState().applySummary({ unreadQuestionCount: res.permissions.unreadQuestionCount }, summaryRead)
         }
-        setLoading(false)
+        setLoadedQuery(listQuery)
       })
       .catch(err => {
         if (
@@ -558,40 +557,38 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         ) {
           return
         }
-        setLoadError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(board), fallbackKey, t))
-        setLoading(false)
+        setLoadError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(listQuery.board), fallbackKey, getT()))
+        setLoadedQuery(listQuery)
       })
 
     return () => controller.abort()
-  }, [board, sort, statusFilter, tradeSideFilter, mineOnly, refreshTick, selfPlayerId, t])
+  }, [listQuery, listVisible, loading])
 
   const handleLoadMore = useCallback(async () => {
-    if (loading || loadingMore || items.length >= totalCount) return
-    loadMoreAbortRef.current?.abort()
+    if (!listVisible || loading || loadMoreAbortRef.current || nextOffset >= totalCount) return
     const controller = new AbortController()
     loadMoreAbortRef.current = controller
     const querySeq = listQuerySeqRef.current
     const sessionGen = getSessionGeneration()
     const summaryRead = useForumStore.getState().beginSummaryRead()
-    const effectiveSort = board === 'guide' ? sort : 'latest'
-    const effectiveFilters = resolveEffectiveForumFilters(board, statusFilter, tradeSideFilter)
-    const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
+    const fallbackKey = listQuery.board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
     setLoadingMore(true)
     try {
       const res = await fetchGuideList(
-        effectiveSort,
-        mineOnly,
+        listQuery.sort,
+        listQuery.mineOnly,
         FORUM_LIST_PAGE_SIZE,
-        items.length,
+        nextOffset,
         controller.signal,
-        board,
-        effectiveFilters.status,
-        effectiveFilters.tradeSide,
+        listQuery.board,
+        listQuery.status,
+        listQuery.tradeSide,
       )
       if (controller.signal.aborted || !mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
         return
       }
       setTotalCount(res.totalCount)
+      setNextOffset(nextForumOffset(nextOffset, res.items.length, res.totalCount))
       setPermissions(res.permissions)
       if (typeof res.permissions.unreadQuestionCount === 'number') {
         useForumStore.getState().applySummary({ unreadQuestionCount: res.permissions.unreadQuestionCount }, summaryRead)
@@ -605,7 +602,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (controller.signal.aborted || !mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
         return
       }
-      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(board), fallbackKey, t))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(listQuery.board), fallbackKey, getT()))
     } finally {
       if (loadMoreAbortRef.current === controller) {
         loadMoreAbortRef.current = null
@@ -614,13 +611,17 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         setLoadingMore(false)
       }
     }
-  }, [board, items.length, loading, loadingMore, mineOnly, sort, statusFilter, t, totalCount, tradeSideFilter])
+  }, [listQuery, listVisible, loading, nextOffset, totalCount])
 
   // 拉取选中帖子详情（含评论流；提问帖主打开时服务端自动清红点）
   useEffect(() => {
     if (prevSelectedPostIdRef.current !== selectedPostId) {
       prevSelectedPostIdRef.current = selectedPostId
-      setDetail(null)
+      if (loadedDetailRef.current !== selectedPostId) {
+        loadedDetailRef.current = null
+        setDetail(null)
+      }
+      setDetailLoading(false)
       setDetailError(null)
       setCommentInput('')
       setUnlockConfirmOpen(false)
@@ -631,12 +632,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       setMeritTipTarget(null)
       setMeritTipInput('10')
     }
-    if (!selectedPostId) {
-      setDetail(null)
-      setDetailError(null)
-      setCommentInput('')
-      return undefined
-    }
+    if (!selectedPostId || reading !== 'detail' || loadedDetailRef.current === selectedPostId) return
     const controller = new AbortController()
     const sessionGen = getSessionGeneration()
     const targetId = selectedPostId
@@ -661,6 +657,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           setStatusFilter('all')
           setTradeSideFilter('all')
         }
+        loadedDetailRef.current = targetId
         setDetail(dto)
         setDetailLoading(false)
         if (dto.forumSummary) {
@@ -689,12 +686,12 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         ) {
           return
         }
-        setDetailError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(requestBoard), fallbackKey, t))
+        setDetailError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(requestBoard), fallbackKey, getT()))
         setDetailLoading(false)
       })
 
     return () => controller.abort()
-  }, [selectedPostId, detailRefreshTick, selfPlayerId, t])
+  }, [selectedPostId, detailRefreshTick, reading])
 
   // 响应外部（如传音攻略胶囊）直达指定攻略详情
   useEffect(() => {
@@ -757,6 +754,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         if (targetBoard === 'guide') {
           clearGuideLocalDraft(selfPlayerId)
         }
+        // 创建事务已登记作者自阅，直接显示服务端规范化后的完整回执，避免重复拉取长文。
+        loadedDetailRef.current = savedPost.postId
         setSelectedPostId(savedPost.postId)
         setDetail(savedPost)
         useGameStore.getState().setNotice(
@@ -811,7 +810,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     try {
       const unlocked = await unlockGuidePost(targetPostId, targetPrice)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setUnlockConfirmOpen(false)
+      if (selectedPostIdRef.current === targetPostId) setUnlockConfirmOpen(false)
       setDetail(prev => (prev?.postId === targetPostId ? unlocked : prev))
       setItems(prev => prev.map(p => (p.postId === unlocked.postId
         ? {
@@ -824,9 +823,12 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('social.guide.noticeUnlocked'))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setUnlockConfirmOpen(false)
+      if (selectedPostIdRef.current === targetPostId) {
+        setUnlockConfirmOpen(false)
+        loadedDetailRef.current = null
+        setDetailRefreshTick(n => n + 1)
+      }
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
-      setDetailRefreshTick(n => n + 1)
     } finally {
       if (mountedRef.current && sessionGen === getSessionGeneration()) setUnlocking(false)
     }
@@ -855,7 +857,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     try {
       const res = await tipGuidePost(detail.postId, pendingTipAmount)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setPendingTipAmount(null)
+      if (selectedPostIdRef.current === detail.postId) setPendingTipAmount(null)
       setDetail(prev => (prev && prev.postId === res.postId
         ? {
             ...prev,
@@ -870,7 +872,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('social.guide.noticeTipped', { amount: res.paidStones }))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setPendingTipAmount(null)
+      if (selectedPostIdRef.current === detail.postId) setPendingTipAmount(null)
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current && sessionGen === getSessionGeneration()) setTipping(false)
@@ -886,18 +888,16 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     try {
       await deleteGuidePost(targetPostId)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setDeleteConfirmOpen(false)
+      if (selectedPostIdRef.current === targetPostId) setDeleteConfirmOpen(false)
       setSelectedPostId(prev => (prev === targetPostId ? null : prev))
       setDetail(prev => (prev?.postId === targetPostId ? null : prev))
-      setItems(prev => prev.filter(p => p.postId !== targetPostId))
-      setTotalCount(prev => Math.max(0, prev - 1))
-      setRefreshTick(n => n + 1)
+      if (boardRef.current === targetBoard) setRefreshTick(n => n + 1)
       useGameStore.getState().setNotice(
         targetBoard === 'guide' ? t('social.guide.noticeDeleted') : t('social.forum.noticePostDeleted'),
       )
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setDeleteConfirmOpen(false)
+      if (selectedPostIdRef.current === targetPostId) setDeleteConfirmOpen(false)
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current && sessionGen === getSessionGeneration()) setDeleting(false)
@@ -1000,7 +1000,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (res.detail.forumSummary) {
         useForumStore.getState().applySummary(res.detail.forumSummary, summaryRead)
       }
-      setRefreshTick(n => n + 1)
+      if (boardRef.current === 'question') setRefreshTick(n => n + 1)
       let msg = res.pairCooldownHit
         ? t('social.forum.noticeAcceptedCooldown')
         : t('social.forum.noticeAcceptedWithReward', { merit: formatNumber(res.systemMeritGranted) })
@@ -1076,7 +1076,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setDetail(prev => (prev?.postId === targetPostId ? updated : prev))
       setItems(prev => prev.map(p => (p.postId === targetPostId ? { ...p, status: updated.status } : p)))
-      setRefreshTick(n => n + 1)
+      if (boardRef.current === 'trade') setRefreshTick(n => n + 1)
       useGameStore.getState().setNotice(nextClosed ? t('social.forum.noticeTradeClosed') : t('social.forum.noticeTradeReopened'))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
@@ -1399,7 +1399,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                   />
                 ))}
               </div>
-              {items.length < totalCount && (
+              {nextOffset < totalCount && (
                 <div className="forum-load-more-row">
                   <button
                     className="inline-modify-btn forum-load-more-btn"

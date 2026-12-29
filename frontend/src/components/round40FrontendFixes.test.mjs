@@ -19,7 +19,7 @@ const {
   stdin: {
     resolveDir: __dirname,
     contents: `
-      export { resolveEffectiveForumFilters, resolveBugStatusTag } from './GuidePage'
+      export { resolveEffectiveForumFilters, resolveBugStatusTag, resolveForumRead, nextForumOffset } from './GuidePage'
       export { createTradableInventorySelector } from './market/MarketBrowseGrid'
       export { GuideRichContent } from './GuideRichContent'
       export { ActionLoadoutGroup, resolveActionLoadoutGroup } from './ActionLoadoutSelect'
@@ -108,6 +108,8 @@ test('讨伐默认沿用当前，普通与妖王独立；取消斗法和非讨�
 const {
   resolveEffectiveForumFilters,
   resolveBugStatusTag,
+  resolveForumRead,
+  nextForumOffset,
   createTradableInventorySelector,
   GuideRichContent,
   LocationReference,
@@ -129,6 +131,19 @@ const {
   LOCALES,
   useI18nStore,
 } = bundledMod.exports
+
+test('论坛只读取当前可见视图，定位胶囊时不预拉列表，重复条目与空页不会卡在同一偏移', () => {
+  assert.equal(resolveForumRead(false, false, null, 'post'), null)
+  assert.equal(resolveForumRead(false, false, null, null), null)
+  assert.equal(resolveForumRead(true, true, null, 'post'), null)
+  assert.equal(resolveForumRead(true, false, 'target', null), null)
+  assert.equal(resolveForumRead(true, false, 'target', 'old'), null)
+  assert.equal(resolveForumRead(true, false, null, 'target'), 'detail')
+  assert.equal(resolveForumRead(true, false, null, null), 'list')
+  assert.equal(nextForumOffset(50, 50, 130), 100)
+  assert.equal(nextForumOffset(100, 0, 130), 130)
+  assert.equal(nextForumOffset(100, 10, 107), 107)
+})
 
 test('GA-FIX-20261212-51: 论坛跨板块筛选消毒与 closed 反馈标签映射', () => {
   assert.deepEqual(resolveEffectiveForumFilters('guide', 'closed', 'sell'), { status: 'all', tradeSide: 'all' })

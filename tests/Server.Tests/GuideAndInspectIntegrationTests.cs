@@ -208,6 +208,7 @@ public sealed class GuideAndInspectIntegrationTests
                 "# 核心配装\n起手 [微笑] 配合 (๑•̀ㅂ•́)و✧ https://example.com/build.webp",
                 UnlockPrice: 100d));
         Assert.False(createdPaid.Locked);
+        Assert.Equal(1, createdPaid.ViewCount);
         Assert.NotNull(createdPaid.AuthorTopRank);
         Assert.Equal(1, createdPaid.AuthorTopRank!.Rank);
 
@@ -647,6 +648,7 @@ public sealed class GuideAndInspectIntegrationTests
         var q1 = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, "练气十层如何快速突破筑基？", 0d, ForumBoards.Question));
         Assert.Equal(ForumBoards.Question, q1.Board);
         Assert.Equal(ForumPostStatuses.Open, q1.Status);
+        Assert.Equal(1, q1.ViewCount);
         Assert.Equal(0, (await runtime.GetForumSummaryAsync(askerA)).UnreadQuestionCount);
 
         // 帖主自评不亮红点
@@ -661,6 +663,7 @@ public sealed class GuideAndInspectIntegrationTests
 
         // A 点开详情 -> 红点熄灭
         var q1DetailRead = await runtime.GetDetailAsync(askerA, Guid.Parse(q1.PostId));
+        Assert.Equal(q1.ViewCount, q1DetailRead.ViewCount);
         Assert.Equal(0, q1DetailRead.ForumSummary?.UnreadQuestionCount);
         Assert.Equal(0, (await runtime.GetForumSummaryAsync(askerA)).UnreadQuestionCount);
 
