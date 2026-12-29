@@ -52,9 +52,22 @@ output/
 **/.wrangler/
 
 # 本地 Agent 记忆与工作区（含内部运维笔记，不入库）
+.forge/
 .workbuddy/
 .playwright-cli/
 .claude/
+
+# 论坛原始反馈仅存于 data/private-ops，防止旧工具写回公开目录
+/docs/audits/forum-bugs-pending.md
+
+# 完整版打包时注入的私有源码及本机签名材料
+/src/Private/
+*.key
+*.pfx
+*.p12
+*.jks
+*.keystore
+*.pem
 
 # Python 缓存与临时调试库
 __pycache__/
