@@ -1492,38 +1492,49 @@ public sealed class PostgresSectionRepository(
         NpgsqlConnection connection, NpgsqlTransaction transaction, ArraySegment<FlushClaim> group,
         long[] queueIds, Guid leaseToken, CancellationToken cancellationToken)
     {
-        // 前段编号只用于选出要读取的存档。包括落选行在内的全部编号都必须仍属本次认领，
-        // 按主键顺序锁定并核对行数后才允许落盘。取回的分段也按主键顺序与认领键逐一核对。
-        await using var batch = CreateFlushLockBatch(connection, transaction, group[0].PlayerId);
-        var command = new NpgsqlBatchCommand("""
+        const string projection = """
+            SELECT section_kind, schema_version, codec, payload, raw_bytes, checksum, attempts,
+                   next_attempt_at, updated_at, game_data_fingerprint, last_simulated_at
+            FROM platform.section_flush_queue
+            """;
+        // 没有落选行时，取回存档的同时锁定全部编号，读取后核对行数即可。
+        const string direct = $"""
+            {projection}
+            WHERE queue_id = ANY($1) AND status = 'pending' AND lease_token = $2
+              AND player_id = $3 AND state_version = $4
+            ORDER BY queue_id FOR UPDATE
+            """;
+        // 含旧版时锁定并核对整组，仅读取数组前段的胜者载荷。两个路径均按主键顺序加锁。
+        const string grouped = $"""
             WITH locked AS (
                 SELECT queue_id FROM platform.section_flush_queue
                 WHERE queue_id = ANY($1) AND status = 'pending' AND lease_token = $2
                 ORDER BY queue_id FOR UPDATE
             )
-            SELECT section_kind, schema_version, codec, payload, raw_bytes, checksum, attempts,
-                   next_attempt_at, updated_at, game_data_fingerprint, last_simulated_at
-            FROM platform.section_flush_queue
-            WHERE queue_id = ANY(($1)[1:$3]) AND player_id = $4 AND state_version = $5
+            {projection}
+            WHERE queue_id = ANY(($1)[1:$5]) AND player_id = $3 AND state_version = $4
               AND (SELECT count(*) FROM locked) = cardinality($1)
             ORDER BY queue_id
-            """);
+            """;
+        await using var batch = CreateFlushLockBatch(connection, transaction, group[0].PlayerId);
+        var hasSuperseded = queueIds.Length != group.Count;
+        var command = new NpgsqlBatchCommand(hasSuperseded ? grouped : direct);
         command.Parameters.Add(new NpgsqlParameter { Value = queueIds });
         command.Parameters.Add(new NpgsqlParameter { Value = leaseToken });
-        command.Parameters.Add(new NpgsqlParameter { Value = group.Count });
         command.Parameters.Add(new NpgsqlParameter { Value = group[0].PlayerId });
         command.Parameters.Add(new NpgsqlParameter { Value = group[0].StateVersion });
+        if (hasSuperseded) command.Parameters.Add(new NpgsqlParameter { Value = group.Count });
         batch.BatchCommands.Add(command);
         await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
         var head = await ReadLockedHeadAsync(reader, cancellationToken);
         await reader.NextResultAsync(cancellationToken);
         var items = new FlushQueueItem[group.Count];
         var index = 0;
+        var kindsMatch = true;
         while (await reader.ReadAsync(cancellationToken))
         {
             var claim = group[index];
-            if (reader.GetString(0) != claim.SectionKind)
-                throw new InvalidOperationException("刷盘队列认领行发生变更。");
+            kindsMatch &= reader.GetString(0) == claim.SectionKind;
             items[index++] = new FlushQueueItem(
                 claim.QueueId, claim.PlayerId, claim.SectionKind, claim.StateVersion, reader.GetInt32(1),
                 reader.GetString(2), reader.GetFieldValue<byte[]>(3), reader.GetInt32(4), reader.GetString(5),
@@ -1533,6 +1544,8 @@ public sealed class PostgresSectionRepository(
         }
         if (index != group.Count)
             throw new InvalidOperationException("刷盘队列认领已失效，不可应用旧认领载荷。");
+        if (!kindsMatch)
+            throw new InvalidOperationException("刷盘队列认领行发生变更。");
         return (head, items);
     }
 
