@@ -127,6 +127,7 @@ public sealed class WebSocketRuntimeTests
     public async Task SaturatedQueue_DoesNotEncodeDroppedFrames_AndKeepsReliableOrder()
     {
         var session = new WebSocketSession(Guid.NewGuid(), 1);
+        session.CommitHelloAck();
         var first = Guid.NewGuid();
         var required = Guid.NewGuid();
         var last = Guid.NewGuid();
@@ -145,8 +146,147 @@ public sealed class WebSocketRuntimeTests
         Assert.Equal(new long[] { 1, 2, 3 }, envelopes.Select(e => e.Sequence));
     }
 
+    private static ValueTask Acknowledge(WebSocketSession session) =>
+        session.SendReliableAsync(Guid.NewGuid(), static (target, request) =>
+        {
+            var sequence = target.NextOutboundSequence();
+            var hello = new HelloResponse("test", ProtocolConstants.CurrentVersion, "fixture", sequence);
+            Assert.True(target.TrySend(WireEnvelopeCodec.EncodeJson(WireMessageType.HelloAck, request, sequence, hello)));
+            target.CommitHelloAck();
+        }, CancellationToken.None);
+
+    [Fact]
+    public async Task HelloAck_PrecedesEarlyPushesAndResumesQueuedLogsAndBroadcastsInOrder()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 3) { Admitted = true };
+        var log = new LogEventDto(1, 1, "提前到达", StreamId: "stream");
+        var chatRequest = Guid.NewGuid();
+        Assert.True(session.TrySendDroppableEnvelope(WireMessageType.ChatMessage, chatRequest, "{}"u8.ToArray()));
+        Assert.True(session.TryPublishLogs([log]));
+        Assert.True(session.TrySendDroppableEnvelope(WireMessageType.MailSummary, Guid.NewGuid(), "{}"u8.ToArray()));
+        session.FlushEarlyPushes();
+        Assert.False(session.Outbound.TryRead(out _));
+        await Acknowledge(session);
+        Assert.False(session.TrySendDroppableEnvelope(WireMessageType.CheckinSummary, Guid.NewGuid(), "{}"u8.ToArray()));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var finish = session.FinishHelloAsync(timeout.Token);
+        Assert.False(finish.IsCompleted);
+        var packets = new List<WireEnvelope>();
+        for (var i = 0; i < 4; i++)
+            packets.Add(WireEnvelopeCodec.Decode(await session.Outbound.ReadAsync(timeout.Token)));
+        Assert.True(await finish);
+        Assert.True(session.TrySendDroppableEnvelope(WireMessageType.CheckinSummary, Guid.NewGuid(), "{}"u8.ToArray()));
+        packets.Add(WireEnvelopeCodec.Decode(await session.Outbound.ReadAsync(timeout.Token)));
+        CommitHandshake(session);
+        session.ReplayLogs(_ => [log], initial: true);
+        Assert.False(session.Outbound.TryRead(out _));
+        Assert.Equal([WireMessageType.HelloAck, WireMessageType.ChatMessage, WireMessageType.LogBatch,
+            WireMessageType.MailSummary, WireMessageType.CheckinSummary], packets.Select(packet => packet.MessageType));
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], packets.Select(packet => packet.Sequence));
+        Assert.Equal(chatRequest, packets[1].RequestId);
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<HelloResponse>(packets[0], out var ack));
+        Assert.Equal(packets[0].Sequence, ack!.ServerSequence);
+        Assert.False(session.LogReplayPending);
+    }
+
+    [Fact]
+    public async Task HelloAck_ReservedEarlyFrameDrainsEvenIfLaterReliableSendIsWaiting()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 1);
+        Assert.True(session.TryPublishLogs([new(1, 1, "先到", StreamId: "stream")]));
+        await Acknowledge(session);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var later = session.SendJsonAsync(WireMessageType.Pong, Guid.NewGuid(), new { }, timeout.Token);
+        Assert.False(later.IsCompleted);
+        lock (session.OutboundSync)
+        {
+            Assert.True(session.Outbound.TryRead(out var ack));
+            Assert.Equal(WireMessageType.HelloAck, WireEnvelopeCodec.Decode(ack).MessageType);
+            session.FlushEarlyPushes();
+            Assert.Equal("先到", Assert.Single(ReadLogs(session, 2)).Template);
+        }
+        Assert.True(await session.FinishHelloAsync(timeout.Token));
+        await later;
+        Assert.True(session.Outbound.TryRead(out var pong));
+        Assert.Equal(3, WireEnvelopeCodec.Decode(pong).Sequence);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HelloAck_ClosingOrCancellingWhileFullStopsDrain(bool cancel)
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 1);
+        Assert.True(session.TrySendDroppableEnvelope(WireMessageType.ChatMessage, Guid.NewGuid(), "{}"u8.ToArray()));
+        await Acknowledge(session);
+        using var cancellation = new CancellationTokenSource();
+        var finish = session.FinishHelloAsync(cancellation.Token).AsTask();
+        Assert.False(finish.IsCompleted);
+        if (cancel)
+        {
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => finish.WaitAsync(TimeSpan.FromSeconds(3)));
+            session.Complete();
+        }
+        else
+        {
+            session.RequestClose(1008, "会话已过期");
+            Assert.False(await finish.WaitAsync(TimeSpan.FromSeconds(3)));
+        }
+        Assert.True(session.Outbound.TryRead(out var ack));
+        Assert.Equal(WireMessageType.HelloAck, WireEnvelopeCodec.Decode(ack).MessageType);
+        Assert.False(session.Outbound.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task HelloRejected_DiscardsBoundedEarlyMessagesButStillDeliversCloseNotice()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 1) { Admitted = true };
+        Assert.True(session.TryPublishLogs([new(1, 1, "私有战报", StreamId: "stream")]));
+        Assert.False(session.TrySendDroppableEnvelope(WireMessageType.ChatMessage, Guid.NewGuid(), "{}"u8.ToArray()));
+        Assert.False(session.Outbound.TryRead(out _));
+        var error = WireEnvelopeCodec.EncodeJson(WireMessageType.Error, Guid.NewGuid(), session.NextOutboundSequence(),
+            new ErrorDto("UNAUTHORIZED", "会话已过期"));
+        session.RequestClose(1008, "会话已过期", error);
+        await Acknowledge(session);
+        session.FlushEarlyPushes();
+        Assert.False(await session.FinishHelloAsync(CancellationToken.None));
+        Assert.True(session.Outbound.TryRead(out var notice));
+        Assert.Equal(error, notice);
+        Assert.False(session.Outbound.TryRead(out _));
+        Assert.False(session.TrySendDroppableEnvelope(WireMessageType.ForumSummary, Guid.NewGuid(), "{}"u8.ToArray()));
+    }
+
+    [Fact]
+    public async Task HelloAck_ConcurrentBroadcastsNeverOvertakeTheAcknowledgement()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 128) { Admitted = true };
+        var requests = Enumerable.Range(0, 100).Select(_ => Guid.NewGuid()).ToArray();
+        using var start = new ManualResetEventSlim();
+        var pushes = Task.Run(() =>
+        {
+            start.Wait();
+            Parallel.ForEach(requests, id =>
+                Assert.True(session.TrySendDroppableEnvelope(WireMessageType.ChatMessage, id, "{}"u8.ToArray())));
+        });
+        start.Set();
+        await Acknowledge(session);
+        await pushes;
+        Assert.True(session.Outbound.TryRead(out var first));
+        Assert.Equal(WireMessageType.HelloAck, WireEnvelopeCodec.Decode(first).MessageType);
+        var seen = new HashSet<Guid>();
+        while (session.Outbound.TryRead(out var frame))
+        {
+            var message = WireEnvelopeCodec.Decode(frame);
+            Assert.True(seen.Add(message.RequestId));
+            Assert.Equal(seen.Count + 1, message.Sequence);
+        }
+        Assert.True(seen.SetEquals(requests));
+    }
+
     private static void CommitHandshake(WebSocketSession session)
     {
+        session.CommitHelloAck();
         var id = session.PlayerId.ToString("D");
         session.CommitFullSnapshot(new(id, "道友", DateTimeOffset.UnixEpoch, 1,
             new(id, 1, 1, DateTimeOffset.UnixEpoch, "fingerprint", "checksum", DateTimeOffset.UnixEpoch),
@@ -167,6 +307,7 @@ public sealed class WebSocketRuntimeTests
     public void HandshakeLogReplay_SkipsDeliveredRowsAndLateCallbacksButPreservesGapsAndOtherStreams()
     {
         var session = new WebSocketSession(Guid.NewGuid(), 8);
+        session.CommitHelloAck();
         var rows = Enumerable.Range(1, 400).Select(i => new LogEventDto(i, i, $"事件{i}", 1,
             i % 2 == 0 ? LogChannels.System : LogChannels.Combat, "first")).ToArray();
         Assert.True(session.TryPublishLogs(rows));
@@ -201,6 +342,7 @@ public sealed class WebSocketRuntimeTests
     public void LogReplay_WhenQueueIsFull_ResumesFromCurrentBufferWithoutAdvancingOnDrop()
     {
         var session = new WebSocketSession(Guid.NewGuid(), 1);
+        session.CommitHelloAck();
         var buffer = new PlayerLogBuffer(2);
         var first = new LogEventDto(1, 1, "折叠", StreamId: buffer.StreamId);
         var second = first with { Sequence = 2 };
@@ -483,6 +625,8 @@ public sealed class WebSocketRuntimeTests
     {
         var sender = new WebSocketSession(Guid.NewGuid(), 1);
         var peer = new WebSocketSession(Guid.NewGuid(), 1);
+        sender.CommitHelloAck();
+        peer.CommitHelloAck();
         var sessions = new SessionRegistry();
         Assert.True(sessions.TryAdd(sender));
         Assert.True(sessions.TryAdd(peer));
@@ -637,6 +781,11 @@ public sealed class WebSocketRuntimeTests
 
         var mail = new MailRuntime(null!, Domain.GameData.GameDataCatalog.LoadEmbedded(), sessions);
         mail.PushSummaryToSession(playerId, new MailSummaryDto(3, 1));
+        Assert.False(tab1.Outbound.TryRead(out _));
+        Assert.False(tab2.Outbound.TryRead(out _));
+        tab1.CommitHelloAck();
+        Assert.False(tab2.Outbound.TryRead(out _));
+        tab2.CommitHelloAck();
         Assert.True(tab1.Outbound.TryRead(out var frame1));
         Assert.True(tab2.Outbound.TryRead(out var frame2));
         Assert.Equal(WireMessageType.MailSummary, WireEnvelopeCodec.Decode(frame1).MessageType);

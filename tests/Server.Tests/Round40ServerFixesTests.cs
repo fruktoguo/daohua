@@ -113,6 +113,7 @@ public sealed class Round40ServerFixesTests
         var senderTab2 = new WebSocketSession(senderId, 4);
         var peerTab1 = new WebSocketSession(peerId, 4);
         var peerTab2 = new WebSocketSession(peerId, 4);
+        foreach (var session in new[] { senderTab1, senderTab2, peerTab1, peerTab2 }) session.CommitHelloAck();
 
         var sessions = new SessionRegistry();
         Assert.True(sessions.TryAdd(senderTab1));
@@ -546,6 +547,8 @@ public sealed class Round40PostgresFixesTests
         var sessions = new SessionRegistry();
         var authorPrimary = new WebSocketSession(authorId, 8);
         var authorSecondary = new WebSocketSession(authorId, 8);
+        authorPrimary.CommitHelloAck();
+        authorSecondary.CommitHelloAck();
         Assert.True(sessions.TryAdd(authorPrimary));
         sessions.TrackSession(authorSecondary);
 
@@ -586,6 +589,7 @@ public sealed class Round40PostgresFixesTests
         // 3. 定时个人邮件到点派发：移除主连接仅保留 TrackSession 副连接在册时，ProcessDueScheduledMailsAsync 仍成功向副连接推送 MailSummary
         sessions.Remove(authorId, authorPrimary);
         var onlySecondaryTab = new WebSocketSession(authorId, 8);
+        onlySecondaryTab.CommitHelloAck();
         sessions.UntrackSession(authorSecondary);
         sessions.TrackSession(onlySecondaryTab);
 

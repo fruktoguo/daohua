@@ -30,6 +30,10 @@ public sealed class WebSocketSession(
     // 会话创建即处于「握手快照未入队」状态：OnSnapshotUpdated 订阅先于握手完成，装载期与握手
     // 编码窗口内的模拟推进不得抢发增量（否则 delta 先于首帧全量到达，客户端尚未归属即抛错）。
     private volatile bool _handshakeSnapshotPending = true;
+    private volatile bool _helloAckQueued;
+    private volatile Queue<EarlyPush>? _earlyPushes;
+    private readonly record struct EarlyPush(WireMessageType Type, Guid RequestId, ReadOnlyMemory<byte> Payload,
+        IReadOnlyList<LogEventDto>? Logs = null);
     private DeliveredLogRanges? _deliveredLogs;
     private volatile bool _logReplayPending;
 
@@ -198,7 +202,8 @@ public sealed class WebSocketSession(
     public bool TrySendJsonDroppable<T>(WireMessageType messageType, Guid requestId, T payload)
     {
         lock (OutboundSync)
-            return CanQueueDroppable() && TryWriteDroppable(WireEnvelopeCodec.EncodeJson(messageType, requestId, NextOutboundSequence(), payload));
+            return _helloAckQueued && _earlyPushes is null && CanQueueDroppable()
+                && TryWriteDroppable(WireEnvelopeCodec.EncodeJson(messageType, requestId, NextOutboundSequence(), payload));
     }
 
     /// <summary>
@@ -208,16 +213,76 @@ public sealed class WebSocketSession(
     {
         lock (OutboundSync)
         {
-            if (!CanQueueDroppable() || !TryWriteDroppable(WireEnvelopeCodec.Encode(
-                WireEnvelope.Create(messageType, requestId, NextOutboundSequence(), payload)))) return false;
-            _newerViewsQueued |= messageType switch
+            if (!_helloAckQueued) return DeferPushLocked(new(messageType, requestId, payload));
+            if (_earlyPushes is not null) return RecordSaturation();
+            return CanQueueDroppable() && QueueBroadcastLocked(messageType, requestId, payload);
+        }
+    }
+
+    private bool QueueBroadcastLocked(WireMessageType messageType, Guid requestId, ReadOnlyMemory<byte> payload)
+    {
+        if (!TryWriteDroppable(WireEnvelopeCodec.Encode(
+            WireEnvelope.Create(messageType, requestId, NextOutboundSequence(), payload)))) return false;
+        _newerViewsQueued |= messageType switch
+        {
+            WireMessageType.MailSummary => InitialViewKind.Mail,
+            WireMessageType.CheckinSummary => InitialViewKind.Checkin,
+            WireMessageType.ForumSummary => InitialViewKind.Forum,
+            _ => InitialViewKind.None
+        };
+        return true;
+    }
+
+    // 准入登记早于令牌复核，登记可见不代表已允许发业务帧。先保留原始载荷，不占用握手序号。
+    private bool DeferPushLocked(EarlyPush push)
+    {
+        if (CloseHint is not null) return false;
+        var pending = _earlyPushes ??= new();
+        if (pending.Count >= capacity) return RecordSaturation();
+        pending.Enqueue(push);
+        return true;
+    }
+
+    internal void CommitHelloAck()
+    {
+        lock (OutboundSync)
+        {
+            _helloAckQueued = true;
+            FlushEarlyPushes();
+        }
+    }
+
+    /// <summary>仅早到推送已占满通道时等待空位，避免较新的首屏或请求回执越过旧消息。此时尚未取得玩家装载门。</summary>
+    internal async ValueTask<bool> FinishHelloAsync(CancellationToken token)
+    {
+        if (!_helloAckQueued || CloseHint is not null) return false;
+        token.ThrowIfCancellationRequested();
+        while (_earlyPushes is not null)
+        {
+            if (!await _outbound.Writer.WaitToWriteAsync(token).ConfigureAwait(false)) return false;
+            token.ThrowIfCancellationRequested();
+            if (CloseHint is not null) return false;
+            FlushEarlyPushes();
+        }
+        return CloseHint is null;
+    }
+
+    internal void FlushEarlyPushes()
+    {
+        if (_earlyPushes is null || !_helloAckQueued) return;
+        lock (OutboundSync)
+        {
+            if (_earlyPushes is not { } pending || CloseHint is not null) return;
+            var replayNeeded = _logReplayPending;
+            // HelloAck 已冻结这批推送，新广播不能延长等待。已接收的早到帧先占空位，
+            // 不再按普通可丢推送等待新的可靠帧，否则有空位时 WaitToWriteAsync 会立即返回并空转。
+            while (_outbound.Reader.Count < capacity && pending.TryDequeue(out var push))
             {
-                WireMessageType.MailSummary => InitialViewKind.Mail,
-                WireMessageType.CheckinSummary => InitialViewKind.Checkin,
-                WireMessageType.ForumSummary => InitialViewKind.Forum,
-                _ => InitialViewKind.None
-            };
-            return true;
+                if (push.Logs is { } logs) TryQueueLogsLocked(logs, reserved: true);
+                else QueueBroadcastLocked(push.Type, push.RequestId, push.Payload);
+            }
+            if (pending.Count == 0) _earlyPushes = null;
+            if (replayNeeded) _logReplayPending = true;
         }
     }
 
@@ -227,6 +292,17 @@ public sealed class WebSocketSession(
     {
         lock (OutboundSync)
         {
+            if (!_helloAckQueued)
+            {
+                if (DeferPushLocked(new(WireMessageType.LogBatch, Guid.Empty, default, events))) return true;
+                _logReplayPending = true;
+                return false;
+            }
+            if (_earlyPushes is not null)
+            {
+                _logReplayPending = true;
+                return RecordSaturation();
+            }
             if (!_logReplayPending) return TryQueueLogsLocked(events);
             // 旧批待补投，下一次排空统一读取最新缓冲。仍按原限额记录慢消费者。
             CanQueueDroppable();
@@ -240,19 +316,24 @@ public sealed class WebSocketSession(
         {
             if (!initial && (!_logReplayPending || Outbound.Count != 0)) return;
             if (CloseHint is not null || HandshakeSnapshotPending) return;
+            if (_earlyPushes is not null)
+            {
+                _logReplayPending = true;
+                return;
+            }
             // 读取内存缓冲与解除待补标记在同一出站锁内，期间追加的实时回调不会被错过。
             TryQueueLogsLocked(recent(PlayerId));
         }
     }
 
-    private bool TryQueueLogsLocked(IReadOnlyList<LogEventDto> events)
+    private bool TryQueueLogsLocked(IReadOnlyList<LogEventDto> events, bool reserved = false)
     {
         var fresh = _deliveredLogs?.Unseen(events) ?? events;
         if (fresh.Count > 0)
         {
             // 先登记后看队列，避免发送循环刚好排空而错过重投。
             _logReplayPending = true;
-            if (!CanQueueDroppable() || !TryWriteDroppable(WireEnvelopeCodec.EncodeJson(
+            if ((!reserved && !CanQueueDroppable()) || !TryWriteDroppable(WireEnvelopeCodec.EncodeJson(
                     WireMessageType.LogBatch, Guid.NewGuid(), NextOutboundSequence(), new LogBatchDto(fresh)))) return false;
             (_deliveredLogs ??= new()).Commit(fresh);
         }
@@ -342,7 +423,7 @@ public sealed class WebSocketSession(
     /// <returns>帧已进入发送队列返回 true；被丢弃（或会话已在关闭流程）返回 false。</returns>
     public bool TrySendDroppable(byte[] packet)
     {
-        lock (OutboundSync) return CanQueueDroppable() && TryWriteDroppable(packet);
+        lock (OutboundSync) return _helloAckQueued && _earlyPushes is null && CanQueueDroppable() && TryWriteDroppable(packet);
     }
 
     // 只在出站锁内检查；同一锁内生产者之外只有消费者，检查通过后空位不会消失。
@@ -351,6 +432,11 @@ public sealed class WebSocketSession(
         if (CloseHint is not null) return false;
         if (_outbound.Reader.Count < capacity)
             return _reliableWaiters == 0;
+        return RecordSaturation();
+    }
+
+    private bool RecordSaturation()
+    {
         var nowTicks = DateTimeOffset.UtcNow.Ticks;
         if (_consecutiveDrops++ == 0) _firstDropUtcTicks = nowTicks;
         if (_consecutiveDrops >= SlowConsumerMaxDrops || nowTicks - _firstDropUtcTicks >= SlowConsumerSaturationWindow.Ticks)
@@ -368,7 +454,11 @@ public sealed class WebSocketSession(
     /// <summary>标记输出通道完成并关闭</summary>
     public void Complete()
     {
-        lock (OutboundSync) _outbound.Writer.TryComplete();
+        lock (OutboundSync)
+        {
+            _earlyPushes = null;
+            _outbound.Writer.TryComplete();
+        }
     }
 
     /// <summary>
@@ -1176,10 +1266,11 @@ public static class WebSocketEndpoint
                             static (target, data) =>
                             {
                                 var sequence = target.NextOutboundSequence();
-                                target.TrySend(EncodeJson(WireMessageType.HelloAck, data.RequestId, sequence,
+                                if (target.TrySend(EncodeJson(WireMessageType.HelloAck, data.RequestId, sequence,
                                     new HelloResponse(data.serverVersion, ProtocolConstants.CurrentVersion, data.Fingerprint, sequence,
-                                        data.tabGuardConfig, data.initialStats, data.evictedAccounts)));
+                                        data.tabGuardConfig, data.initialStats, data.evictedAccounts)))) target.CommitHelloAck();
                             }, cancellationToken);
+                        if (!await session.FinishHelloAsync(cancellationToken)) return;
                         PlayerRuntimeSnapshot initial;
                         await sessions.RuntimeLoadGate.WaitAsync(cancellationToken);
                         try
