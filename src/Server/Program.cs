@@ -1235,19 +1235,31 @@ if (processRole == ServerProcessRole.Api)
         return Results.Ok(await bailoutService.GetOfferSummaryAsync(playerId, ct));
     }).RequireRateLimiting("command");
 
-    players.MapGet("/{playerId:guid}/auction/mine", async (Guid playerId, ClaimsPrincipal user, AuctionService auction, CancellationToken ct) =>
+    players.MapGet("/{playerId:guid}/auction/mine", async (HttpContext context, Guid playerId, ClaimsPrincipal user, AuctionService auction, CancellationToken ct) =>
     {
         if (!IsPlayer(user, playerId)) return Results.Forbid();
-        return Results.Ok(await auction.GetMineAsync(playerId, ct));
+        var lots = await auction.GetMineAsync(playerId, ct);
+        return CatalogHttpCache.WritePrivatePollingJson(context, lots.Select(lot => MarketDtoMapper.ToAuctionLot(lot, playerId)));
     }).RequireRateLimiting("command");
 
     var market = app.MapGroup("/api/v1/market");
     var auction = app.MapGroup("/api/v1/auction").RequireAuthorization().RequireRateLimiting("command");
-    auction.MapGet("/lots", async (AuctionService service, CancellationToken ct) => Results.Ok(await service.GetActiveLotsAsync(ct)));
+    auction.MapGet("/lots", async (HttpContext context, string? source, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        if (source is not ("guild" or "players")) return Results.BadRequest(Problem(400, "INVALID_SOURCE", "拍品来源无效。"));
+        var lots = await service.GetActiveLotsAsync(source == "guild", ct);
+        return CatalogHttpCache.WritePrivatePollingJson(context, lots.Select(lot => MarketDtoMapper.ToAuctionLot(lot, playerId)));
+    });
     auction.MapPost("/lots", async (AuctionCreateRequest request, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
-        try { return Results.Ok(await service.CreateAsync(playerId, request.RequestId, request.AssetId, request.Variant ?? string.Empty, request.Quantity, request.StartingPrice, request.DurationHours ?? AuctionRules.DefaultDurationHours, ct)); }
+        try
+        {
+            var lot = await service.CreateAsync(playerId, request.RequestId, request.AssetId, request.Variant ?? string.Empty,
+                request.Quantity, request.StartingPrice, request.DurationHours ?? AuctionRules.DefaultDurationHours, ct);
+            return Results.Ok(MarketDtoMapper.ToAuctionLot(lot, playerId));
+        }
         catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
         catch (EconomyIdempotencyConflictException) { return Results.Conflict(Problem(409, "IDEMPOTENCY_CONFLICT", "同一次上架不能更改拍品或拍卖条件。")); }
         catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "资产余额不足。")); }
@@ -1255,7 +1267,7 @@ if (processRole == ServerProcessRole.Api)
     auction.MapPost("/lots/{lotId:guid}/bids", async (Guid lotId, AuctionBidRequest request, ClaimsPrincipal user, AuctionService service, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
-        try { return Results.Ok(await service.BidAsync(playerId, lotId, request.Amount, ct)); }
+        try { return Results.Ok(MarketDtoMapper.ToAuctionLot(await service.BidAsync(playerId, lotId, request.Amount, ct), playerId)); }
         catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
         catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "灵石余额不足。")); }
     });

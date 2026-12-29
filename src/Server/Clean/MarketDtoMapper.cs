@@ -8,6 +8,12 @@ namespace Server.Clean;
 /// </summary>
 public static class MarketDtoMapper
 {
+    /// <summary>公开列表和操作回执采用相同的当前角色视图，不返回其他玩家的卖家或竞买人标识。</summary>
+    public static AuctionLotDto ToAuctionLot(AuctionLotRecord lot, Guid viewer) => new(
+        lot.LotId, lot.AssetId, lot.Variant, lot.Quantity, lot.StartingPrice, lot.Status, lot.EndsAt,
+        lot.HighestBidderId is null ? null : lot.CurrentPrice,
+        lot.SellerPlayerId == viewer, lot.HighestBidderId == viewer);
+
     /// <summary>
     /// 把一笔领域订单投影为协议订单 DTO（可选附带云游散修传音议价）。
     /// </summary>

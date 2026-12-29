@@ -11,7 +11,8 @@ const extensionUrl = new URL('../private-impl/sessionFixture.mjs', import.meta.u
 const extension = existsSync(extensionUrl) ? await import(extensionUrl) : null
 const modules = {
   account: ['useAccountStore'],
-  apiClient: ['fetchGameCatalog', 'getCatalogFingerprint', 'fetchMarketBook', 'fetchMarketVariants', 'fetchMarketOrders'],
+  apiClient: ['fetchGameCatalog', 'getCatalogFingerprint', 'fetchMarketBook', 'fetchMarketVariants', 'fetchMarketOrders',
+    'fetchAuctionLots', 'fetchAuctionMine'],
   gameClient: ['gameClient'],
   protocol: ['WireMessageType', 'UnknownWireMessageTypeError', 'createRequestId', 'encodeJsonEnvelope', 'decodeEnvelope'],
   sessionState: ['setSessionAccount', 'getSessionAccount', 'getSessionGeneration'],
@@ -48,7 +49,7 @@ new Function('require', 'module', 'exports', bundle.text)(createRequire(import.m
 const {
   useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore, useMarketStore,
   ANTI_MULTI_CLOSE_NOTICE_KEYS,
-  fetchMarketBook, fetchMarketVariants, fetchMarketOrders,
+  fetchMarketBook, fetchMarketVariants, fetchMarketOrders, fetchAuctionLots, fetchAuctionMine,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
   formatDisplayVersion, _resetVersionStateForTest,
@@ -392,6 +393,44 @@ test('不可读版本进入更新终态；更高标签但可读地板仍正常�
   await socket.hello()
   await socket.deliver(Wire.Snapshot, snapshot(account('c').playerId))
   assert.equal(useGameStore.getState().connection, 'online')
+})
+
+test('拍卖每次仅读可见来源，商会、玩家和个人记录各自协商，不跨角色复用身份标识', async t => {
+  const requests = []
+  const pending = deferred()
+  const fresh = (row, etag) => Response.json([row], { headers: { ETag: etag } })
+  const unchanged = () => new Response(null, { status: 304 })
+  const responses = [
+    fresh({ lotId: 'one', isLeading: true }, '"guild"'),
+    fresh({ lotId: 'two', isSeller: true }, '"players"'),
+    fresh({ lotId: 'two', isSeller: true }, '"mine"'),
+    unchanged(), unchanged(), unchanged(), pending.promise,
+    fresh({ lotId: 'one' }, '"other"'), unchanged(),
+  ]
+  setup(t, async (url, init) => {
+    assert.equal(init.cache, 'no-store')
+    requests.push([String(url), init.headers.get('If-None-Match')])
+    return responses.shift()
+  })
+  const id = account().playerId
+  setSessionAccount(account())
+  const guild = await fetchAuctionLots('guild')
+  const players = await fetchAuctionLots('players')
+  const mine = await fetchAuctionMine(id)
+  assert.match(requests[0][0], /\/auction\/lots\?source=guild$/)
+  assert.match(requests[1][0], /\/auction\/lots\?source=players$/)
+  assert.match(requests[2][0], /\/auction\/mine$/)
+  assert.equal(await fetchAuctionLots('guild'), guild)
+  assert.equal(await fetchAuctionLots('players'), players)
+  assert.equal(await fetchAuctionMine(id), mine)
+  const stale = fetchAuctionLots('guild')
+  setSessionAccount(account('b'))
+  const current = await fetchAuctionLots('guild')
+  pending.resolve(fresh({ lotId: 'one', isLeading: true }, '"stale"'))
+  await assert.rejects(stale, { name: 'AbortError' })
+  assert.equal(current[0].isLeading, undefined)
+  assert.equal(await fetchAuctionLots('guild'), current)
+  assert.deepEqual(requests.map(row => row[1]), [null, null, null, '"guild"', '"players"', '"mine"', '"guild"', null, '"other"'])
 })
 
 test('坊市三路轮询独立复用 304，品种、档深与变体隔离，迟到的旧请求不回退盘口', async t => {

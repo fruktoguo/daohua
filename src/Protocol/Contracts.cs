@@ -819,6 +819,19 @@ public sealed record MarketLevelDto(double Price, double Quantity, int OrderCoun
 /// <param name="BestBid">当前最高收购价（买一档）；无买单为 null</param>
 public sealed record MarketVariantSummaryDto(string? Variant, double? BestAsk, double? BestBid);
 
+/// <summary>拍品只投影视者与本拍品的关系。缺省当前价表示尚未有人出价，首口可用整包起拍价。</summary>
+public sealed record AuctionLotDto(
+    Guid LotId,
+    string AssetId,
+    string Variant,
+    double Quantity,
+    double StartingPrice,
+    string Status,
+    DateTimeOffset EndsAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? CurrentPrice,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsSeller,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsLeading);
+
 /// <summary>坊市单品种行情统计 DTO（GET /api/v1/market/stats 返回项；悬浮行情卡数据源）</summary>
 /// <param name="AssetId">资产配置 ID</param>
 /// <param name="Variant">资产变体；null 表示基础（无强化）簿</param>

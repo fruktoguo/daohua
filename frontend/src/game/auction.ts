@@ -17,17 +17,17 @@ export function bidSteps(price: number, minimum: number) {
   }
 }
 export function minimumBid(lot: AuctionLot): number {
-  return lot.highestBidderId == null ? lot.startingPrice : nextBid(lot.currentPrice)
+  return lot.currentPrice == null ? lot.startingPrice : nextBid(lot.currentPrice)
 }
 
 export function validAmount(value: number, maximum = Number.MAX_SAFE_INTEGER): boolean {
   return Number.isSafeInteger(value) && value > 0 && value <= maximum
 }
 
-export function canBid(lot: AuctionLot, playerId: string, amount: number, now: number): boolean {
-  return lot.status === 'active' && Date.parse(lot.endsAt) > now && lot.sellerPlayerId !== playerId
-    && lot.highestBidderId !== playerId && validAmount(amount) && amount >= minimumBid(lot)
-    && ((lot.highestBidderId == null && amount === lot.startingPrice) || amount % getMarketPriceIncrement(amount) === 0)
+export function canBid(lot: AuctionLot, amount: number, now: number): boolean {
+  return lot.status === 'active' && Date.parse(lot.endsAt) > now && !lot.isSeller
+    && !lot.isLeading && validAmount(amount) && amount >= minimumBid(lot)
+    && ((lot.currentPrice == null && amount === lot.startingPrice) || amount % getMarketPriceIncrement(amount) === 0)
 }
 
 export function countdown(endsAt: string, now: number): string {
@@ -35,4 +35,30 @@ export function countdown(endsAt: string, now: number): string {
   if (seconds <= 0) return ''
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(part => String(part).padStart(2, '0')).join(':')
+}
+
+/** 隐藏时取消在途读取并停止倒计时，重新可见先校准时钟和拍品，再恢复定时刷新。 */
+export function watchAuction(tick: () => void, sync: () => void, abort: () => void): () => void {
+  let clock: number | undefined
+  let poll: number | undefined
+  const stop = () => {
+    window.clearInterval(clock)
+    window.clearInterval(poll)
+    clock = poll = undefined
+    abort()
+  }
+  const visibility = () => {
+    if (document.hidden) return stop()
+    if (clock !== undefined) return
+    tick()
+    sync()
+    clock = window.setInterval(tick, 1000)
+    poll = window.setInterval(sync, 5000)
+  }
+  visibility()
+  document.addEventListener('visibilitychange', visibility)
+  return () => {
+    document.removeEventListener('visibilitychange', visibility)
+    stop()
+  }
 }

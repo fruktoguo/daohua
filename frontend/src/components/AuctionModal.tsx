@@ -4,10 +4,11 @@ import { useUiStore } from '../uiStore'
 import { useGameStore } from '../game/gameStore'
 import { fabaoKey } from '../game/fabaoAssets'
 import { getOccupiedEquipmentCounts, parseEnhancementVariant, resolveCatalogItemMetadata } from '../game/ids'
-import { bidSteps, canBid, countdown, minimumBid, validAmount } from '../game/auction'
+import { bidSteps, canBid, countdown, minimumBid, validAmount, watchAuction } from '../game/auction'
 import type { AuctionLot, CombatEquipmentDefinition, ItemDefinition } from '../game/types'
 import { bidAuctionLot, createAuctionLot, fetchAuctionLots, resolveApiErrorMessage } from '../network/apiClient'
 import { createRequestId } from '../network/protocol'
+import { getSessionGeneration } from '../network/sessionState'
 import { Icon } from './Icon'
 import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { ItemGridPicker, ItemUseSlot, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
@@ -50,8 +51,8 @@ const AssetTile = memo(function AssetTile({ asset }: { asset: Asset }) {
   )
 })
 
-function BidPanel({ lot, playerId, busy, now, onBid }: {
-  lot: AuctionLot; playerId: string; busy: boolean; now: number; onBid: (amount: number) => void
+function BidPanel({ lot, busy, now, onBid }: {
+  lot: AuctionLot; busy: boolean; now: number; onBid: (amount: number) => void
 }) {
   const t = useT()
   const minimum = minimumBid(lot)
@@ -66,12 +67,12 @@ function BidPanel({ lot, playerId, busy, now, onBid }: {
       onClick={() => setAmount(target)}>{label}</button>
   }
   const remaining = countdown(lot.endsAt, now)
-  const blocked = !remaining ? t('app.auction.ended') : lot.sellerPlayerId === playerId ? t('app.auction.own')
-    : lot.highestBidderId === playerId ? t('app.auction.leading') : null
+  const blocked = !remaining ? t('app.auction.ended') : lot.isSeller ? t('app.auction.own')
+    : lot.isLeading ? t('app.auction.leading') : null
   return <>
     <div className="auction-line">{t('app.auction.remaining')}<time>{remaining || t('app.auction.ended')}</time></div>
     <div className="auction-line">{t('app.auction.startingPrice')}<Coins value={lot.startingPrice} /></div>
-    <div className="auction-line">{t('app.auction.currentPrice')}{lot.highestBidderId ? <Coins value={lot.currentPrice} /> : <span>{t('app.auction.first')}</span>}</div>
+    <div className="auction-line">{t('app.auction.currentPrice')}{lot.currentPrice != null ? <Coins value={lot.currentPrice} /> : <span>{t('app.auction.first')}</span>}</div>
     {blocked ? <strong className="auction-state">{blocked}</strong> : <>
       <div className="auction-line">{t('app.auction.minimum')}<button type="button" onClick={() => setAmount(minimum)}>
         <ItemIcon itemId="currency.spirit-stone" />{minimum}
@@ -80,8 +81,8 @@ function BidPanel({ lot, playerId, busy, now, onBid }: {
       <div className="market-order-price-stepper" role="group" aria-label={t('app.auction.bid')}>
         {adjust('÷2')}{adjust('−')}{adjust('+')}{adjust('×2')}
       </div>
-      <button type="button" className="auction-submit" disabled={busy || !canBid(lot, playerId, amount, now)}
-        onClick={() => { if (canBid(lot, playerId, amount, serverNow())) onBid(amount) }}>
+      <button type="button" className="auction-submit" disabled={busy || !canBid(lot, amount, now)}
+        onClick={() => { if (canBid(lot, amount, serverNow())) onBid(amount) }}>
         {t('app.auction.submitBid')}
       </button>
     </>}
@@ -163,7 +164,9 @@ export function AuctionModal() {
   const playerId = useGameStore(state => state.playerId)
   const balance = inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0
   const [tab, setTab] = useState<Tab>('guild')
-  const [lots, setLots] = useState<AuctionLot[] | null>(null)
+  const generation = getSessionGeneration()
+  const [page, setPage] = useState<{ source: 'guild' | 'players'; generation: number; lots: AuctionLot[] } | null>(null)
+  const lots = page?.source === tab && page.generation === generation ? page.lots : null
   const [selection, setSelection] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
@@ -183,38 +186,31 @@ export function AuctionModal() {
   }
 
   const refresh = useCallback(async () => {
+    if (tab === 'list' || document.hidden) return
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
     try {
-      const result = await fetchAuctionLots(controller.signal)
-      if (!controller.signal.aborted) {
-        setLots(result)
+      const result = await fetchAuctionLots(tab, controller.signal)
+      if (!controller.signal.aborted && generation === getSessionGeneration()) {
+        setPage(prev => prev?.lots === result ? prev : { source: tab, generation, lots: result })
         setLoadFailed(false)
       }
     } catch {
-      if (!controller.signal.aborted) setLoadFailed(true)
+      if (!controller.signal.aborted && generation === getSessionGeneration()) setLoadFailed(true)
     } finally {
       if (request.current === controller) request.current = null
     }
-  }, [])
+  }, [generation, tab])
 
   useEffect(() => {
     if (tab === 'list' || busy) return
-    const tick = () => setNow(serverNow())
-    const sync = () => { if (!document.hidden && !request.current) void refresh() }
-    tick()
-    sync()
-    const clock = window.setInterval(tick, 1000)
-    const poll = window.setInterval(sync, 5000)
-    document.addEventListener('visibilitychange', sync)
-    return () => {
+    return watchAuction(() => setNow(serverNow()), () => {
+      if (!request.current) void refresh()
+    }, () => {
       request.current?.abort()
       request.current = null
-      clearInterval(clock)
-      clearInterval(poll)
-      document.removeEventListener('visibilitychange', sync)
-    }
+    })
   }, [refresh, tab, busy])
 
   const catalog = useMemo(() => ({
@@ -238,9 +234,9 @@ export function AuctionModal() {
     }
     return entries
   }, [catalog, listingInventory, occupied, t])
-  const rows = useMemo(() => (lots ?? []).filter(lot => (lot.sellerPlayerId == null) === (tab === 'guild'))
+  const rows = useMemo(() => (lots ?? [])
     .map(lot => ({ id: lot.lotId, lot, asset: describe(lot.assetId, lot.variant, lot.quantity,
-      catalog.items.get(lot.assetId), catalog.equipment.get(lot.assetId), t) })), [catalog, lots, tab, t])
+      catalog.items.get(lot.assetId), catalog.equipment.get(lot.assetId), t) })), [catalog, lots, t])
   const visible = useMemo(() => rows.filter(row => row.asset.name.toLowerCase().includes(search.trim().toLowerCase())), [rows, search])
   const selected = selection === null ? visible[0] : visible.find(row => row.id === selection)
 
@@ -250,12 +246,15 @@ export function AuctionModal() {
   }, [selection, selected, tab])
 
   async function submit(action: () => Promise<AuctionLot>) {
+    request.current?.abort()
     setBusy(true)
     setNotice('')
     const listing = tab === 'list'
     try {
       const result = await action()
-      setLots(current => [result, ...(current ?? []).filter(lot => lot.lotId !== result.lotId)])
+      if (generation !== getSessionGeneration()) return
+      const source = tab === 'list' ? 'players' : tab
+      setPage({ source, generation, lots: [result, ...(lots ?? []).filter(lot => lot.lotId !== result.lotId)] })
       if (listing) {
         setTab('players')
         setSearch('')
@@ -263,6 +262,7 @@ export function AuctionModal() {
       setSelection(result.lotId)
       setNotice(t(listing ? 'app.auction.createSuccess' : 'app.auction.bidSuccess'))
     } catch (error) {
+      if (generation !== getSessionGeneration()) return
       setNotice(resolveApiErrorMessage(error, { INSUFFICIENT_BALANCE: 'app.auction.insufficient' },
         listing ? 'app.auction.createFailed' : 'app.auction.bidFailed', t))
     } finally {
@@ -296,10 +296,10 @@ export function AuctionModal() {
             <AssetTile asset={asset} />
             <span className="auction-info">
               <strong>{asset.name}</strong>
-              <span>{lot.highestBidderId ? t('app.auction.currentPrice') : t('app.auction.startingPrice')}
-                <Coins value={lot.highestBidderId ? lot.currentPrice : lot.startingPrice} /></span>
+              <span>{lot.currentPrice != null ? t('app.auction.currentPrice') : t('app.auction.startingPrice')}
+                <Coins value={lot.currentPrice ?? lot.startingPrice} /></span>
               <span><Icon name="hourglass" size={13} />{countdown(lot.endsAt, now) || t('app.auction.ended')}
-                {lot.sellerPlayerId === playerId ? t('app.auction.own') : lot.highestBidderId === playerId ? t('app.auction.leading') : ''}</span>
+                {lot.isSeller ? t('app.auction.own') : lot.isLeading ? t('app.auction.leading') : ''}</span>
             </span>
           </button>)}
         </div>
@@ -307,7 +307,7 @@ export function AuctionModal() {
           <div className="auction-item"><AssetTile asset={selected.asset} />
             <div><strong>{selected.asset.name}</strong><div>{selected.asset.metadata.rarityLabel} · ×{selected.asset.quantity}</div></div>
           </div>
-          <BidPanel lot={selected.lot} busy={busy} now={now} playerId={playerId}
+          <BidPanel lot={selected.lot} busy={busy} now={now}
             onBid={amount => void submit(() => bidAuctionLot(selected.id, amount))} />
         </section>}
         {!selected && visible.length > 0 && <p>{t('app.auction.select')}</p>}

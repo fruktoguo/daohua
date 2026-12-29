@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Domain.Common;
 using Domain.GameData;
 using Domain.Persistence;
@@ -67,12 +68,15 @@ public sealed class AuctionIntegrationTests
             Assert.Equal(expected, (await assets.LoadBalancesAsync(player, default)).Where(x => x.AssetId == asset).Sum(x => x.Quantity));
         }
 
-        var lists = await Task.WhenAll(service.GetActiveLotsAsync(default).AsTask(), Service().GetActiveLotsAsync(default).AsTask());
-        var offers = lists[0].Where(x => x.SellerPlayerId is null).ToArray();
-        Assert.Equal(offers, lists[1].Where(x => x.SellerPlayerId is null));
+        var lists = await Task.WhenAll(service.GetActiveLotsAsync(true, default).AsTask(), Service().GetActiveLotsAsync(true, default).AsTask());
+        var offers = lists[0];
+        Assert.Equal(offers, lists[1]);
+        Assert.All(offers, offer => Assert.Null(offer.SellerPlayerId));
+        Assert.Empty(await service.GetActiveLotsAsync(false, default));
         Assert.Equal([2000d, 2000d, 2000d, 2000d, 2000d, 4000d, 4000d, 4000d, 4000d], offers.Select(x => x.StartingPrice));
         // 首组商会拍品为 2 个装、起拍 2000：首口 2000，次口最低 NextBid(2000)=2050。
         var lot = offers[0];
+        Assert.Null(MarketDtoMapper.ToAuctionLot(lot, a).CurrentPrice);
         Assert.Equal(start, lot.StartsAt);
         Assert.Equal(start.AddHours(21), lot.EndsAt);
         async Task<bool> FirstBid(Guid bidder)
@@ -100,10 +104,28 @@ public sealed class AuctionIntegrationTests
         await Assert.ThrowsAsync<EconomyIdempotencyConflictException>(() => ListAsync(2));
         await Balance(first, stone, 1);
         await Balance(first, coins, 49000);
-        await service.BidAsync(second, listed.LotId, 100, default);
+        var playerLot = await service.BidAsync(second, listed.LotId, 100, default);
+        var active = Assert.Single(await service.GetActiveLotsAsync(false, default));
+        Assert.Equal(playerLot, active);
+        Assert.DoesNotContain(await service.GetActiveLotsAsync(true, default), item => item.LotId == listed.LotId);
+        var sellerView = MarketDtoMapper.ToAuctionLot(active, first);
+        var bidderView = MarketDtoMapper.ToAuctionLot(active, second);
+        var publicView = MarketDtoMapper.ToAuctionLot(active, Guid.NewGuid());
+        Assert.True(sellerView.IsSeller);
+        Assert.False(sellerView.IsLeading);
+        Assert.False(bidderView.IsSeller);
+        Assert.True(bidderView.IsLeading);
+        Assert.Equal(100, publicView.CurrentPrice);
+        Assert.False(publicView.IsSeller || publicView.IsLeading);
+        var body = JsonSerializer.SerializeToElement(publicView, JsonSerializerOptions.Web);
+        Assert.Equal(["assetId", "currentPrice", "endsAt", "lotId", "quantity", "startingPrice", "status", "variant"],
+            body.EnumerateObject().Select(field => field.Name).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(first.ToString("D"), body.GetRawText());
+        Assert.DoesNotContain(second.ToString("D"), body.GetRawText());
         clock.Advance(TimeSpan.FromHours(21));
         await Assert.ThrowsAsync<DomainException>(() => service.BidAsync(first, lot.LotId, 17000, default).AsTask());
-        Assert.Empty(await service.GetActiveLotsAsync(default));
+        Assert.Empty(await service.GetActiveLotsAsync(true, default));
+        Assert.Empty(await service.GetActiveLotsAsync(false, default));
         await Task.WhenAll(service.SettleExpiredAsync(default).AsTask(), Service().SettleExpiredAsync(default).AsTask());
         Assert.Equal(0, await service.SettleExpiredAsync(default));
         Assert.Equal("failed", (await repository.LoadLotAsync(offers[1].LotId, default))!.Status);
@@ -123,14 +145,19 @@ public sealed class AuctionIntegrationTests
         bulk.Parameters.AddWithValue(a);
         bulk.Parameters.AddWithValue(clock.UtcNow);
         await bulk.ExecuteNonQueryAsync();
-        var next = await service.GetActiveLotsAsync(default);
+        var next = await service.GetActiveLotsAsync(true, default);
+        var players = await service.GetActiveLotsAsync(false, default);
+        Assert.Equal(players, await service.GetActiveLotsAsync(false, default));
         await using var clear = source.CreateCommand("DELETE FROM market.auction_lots WHERE seller_player_id=$1 AND starts_at=$2");
         clear.Parameters.AddWithValue(a);
         clear.Parameters.AddWithValue(clock.UtcNow);
         await clear.ExecuteNonQueryAsync();
         // 玩家拍品查询上限 200 条（bulk 插入 201 条触发截断），商会拍品须全部保留。
-        Assert.Equal(200 + catalog.AuctionOffers.Count, next.Count);
-        Assert.Equal(catalog.AuctionOffers.Count, next.Count(x => x.SellerPlayerId is null));
+        Assert.Equal(200, players.Count);
+        Assert.All(players, row => Assert.Equal(a, row.SellerPlayerId));
+        Assert.All(players, row => Assert.Null(row.HighestBidderId));
+        Assert.Equal(catalog.AuctionOffers.Count, next.Count);
+        Assert.All(next, row => Assert.Null(row.SellerPlayerId));
         Assert.All(next, x => Assert.Null(x.HighestBidderId));
         Assert.DoesNotContain(next, x => x.LotId == lot.LotId);
     }

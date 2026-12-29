@@ -580,12 +580,18 @@ export async function fetchMarketOrders(playerId: string, signal?: AbortSignal):
   return readMarketOrders(`/api/v1/players/${encodeURIComponent(playerId)}/market/orders`, signal, mapMarketOrders)
 }
 
-export async function fetchAuctionLots(signal?: AbortSignal): Promise<AuctionLot[]> {
-  return requestJson<AuctionLot[]>('/api/v1/auction/lots', { signal })
+const auctionReaders = {
+  guild: createMarketReader<AuctionLot[], AuctionLot[]>(),
+  players: createMarketReader<AuctionLot[], AuctionLot[]>(),
+  mine: createMarketReader<AuctionLot[], AuctionLot[]>(),
+}
+
+export async function fetchAuctionLots(source: 'guild' | 'players', signal?: AbortSignal): Promise<AuctionLot[]> {
+  return auctionReaders[source](`/api/v1/auction/lots?source=${source}`, signal, rows => rows)
 }
 
 export async function fetchAuctionMine(playerId: string, signal?: AbortSignal): Promise<AuctionLot[]> {
-  return requestJson<AuctionLot[]>(`/api/v1/players/${encodeURIComponent(playerId)}/auction/mine`, { signal })
+  return auctionReaders.mine(`/api/v1/players/${encodeURIComponent(playerId)}/auction/mine`, signal, rows => rows)
 }
 
 export async function createAuctionLot(input: { requestId: string; assetId: string; variant: string; quantity: number; startingPrice: number; durationHours: number }): Promise<AuctionLot> {

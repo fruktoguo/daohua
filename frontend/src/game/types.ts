@@ -2912,20 +2912,19 @@ export interface MarketOrder {
   npcOffer?: MarketNpcOffer | null
 }
 
-/** 整包拍品，商会拍品无玩家卖家。 */
+/** 整包拍品，买卖关系仅相对于当前登录角色。 */
 export interface AuctionLot {
   lotId: string
-  sellerPlayerId: string | null
   assetId: string
   variant: string
   quantity: number
   startingPrice: number
-  currentPrice: number
-  highestBidderId: string | null
+  /** 尚无出价时不传，首口可以按非整档起拍价竞拍。 */
+  currentPrice?: number
+  isSeller?: boolean
+  isLeading?: boolean
   status: 'active' | 'sold' | 'failed' | 'cancelled' | string
-  startsAt: string
   endsAt: string
-  createdAt: string
 }
 
 /**

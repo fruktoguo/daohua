@@ -46,21 +46,22 @@ public sealed class AuctionRepository(NpgsqlDataSource dataSource)
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    public ValueTask<IReadOnlyList<AuctionLotRecord>> LoadActiveAsync(DateTimeOffset now, string[] offerIds, CancellationToken ct)
+    public ValueTask<IReadOnlyList<AuctionLotRecord>> LoadActiveGuildAsync(DateTimeOffset now, string[] offerIds, CancellationToken ct)
         => QueryAsync($"""
-            SELECT {Columns} FROM (
-                SELECT {Columns}, array_position($2, offer_id::text) AS position
-                FROM market.auction_lots
-                WHERE seller_player_id IS NULL AND status='active' AND starts_at <= $1 AND ends_at > $1
-                UNION ALL
-                (SELECT {Columns}, NULL::integer FROM market.auction_lots
-                 WHERE seller_player_id IS NOT NULL AND status='active' AND starts_at <= $1 AND ends_at > $1
-                 ORDER BY ends_at, created_at DESC LIMIT 200)
-            ) AS lots ORDER BY position NULLS LAST, ends_at, created_at DESC
+            SELECT {Columns} FROM market.auction_lots
+            WHERE seller_player_id IS NULL AND status='active' AND starts_at <= $1 AND ends_at > $1
+            ORDER BY array_position($2, offer_id::text) NULLS LAST, ends_at, created_at DESC, lot_id
             """, ct, now, offerIds);
 
+    public ValueTask<IReadOnlyList<AuctionLotRecord>> LoadActivePlayersAsync(DateTimeOffset now, CancellationToken ct)
+        => QueryAsync($"""
+            SELECT {Columns} FROM market.auction_lots
+            WHERE seller_player_id IS NOT NULL AND status='active' AND starts_at <= $1 AND ends_at > $1
+            ORDER BY ends_at, created_at DESC, lot_id LIMIT 200
+            """, ct, now);
+
     public ValueTask<IReadOnlyList<AuctionLotRecord>> LoadMineAsync(Guid sellerId, CancellationToken ct)
-        => QueryAsync($"SELECT {Columns} FROM market.auction_lots WHERE seller_player_id=$1 ORDER BY ends_at, created_at DESC LIMIT 200", ct, sellerId);
+        => QueryAsync($"SELECT {Columns} FROM market.auction_lots WHERE seller_player_id=$1 ORDER BY ends_at, created_at DESC, lot_id LIMIT 200", ct, sellerId);
 
     public async ValueTask<AuctionLotRecord?> LoadLotAsync(Guid lotId, CancellationToken ct)
         => (await QueryAsync($"SELECT {Columns} FROM market.auction_lots WHERE lot_id=$1", ct, lotId)).SingleOrDefault();
@@ -119,6 +120,7 @@ public sealed class AuctionService(
     ILogger<AuctionService> logger)
 {
     private const string Coins = MarketInstrumentRules.SettlementCurrencyItemId;
+    private readonly string[] _offerIds = gameData.AuctionOffers.All.Select(offer => offer.Id).ToArray();
     private long _generatedDay;
 
     private async ValueTask EnsureDailyAsync(DateTimeOffset now, CancellationToken ct)
@@ -129,11 +131,13 @@ public sealed class AuctionService(
         Volatile.Write(ref _generatedDay, start.UtcTicks);
     }
 
-    public async ValueTask<IReadOnlyList<AuctionLotRecord>> GetActiveLotsAsync(CancellationToken ct)
+    public async ValueTask<IReadOnlyList<AuctionLotRecord>> GetActiveLotsAsync(bool guild, CancellationToken ct)
     {
         var now = clock.UtcNow;
         await EnsureDailyAsync(now, ct);
-        return await repository.LoadActiveAsync(now, gameData.AuctionOffers.All.Select(o => o.Id).ToArray(), ct);
+        return guild
+            ? await repository.LoadActiveGuildAsync(now, _offerIds, ct)
+            : await repository.LoadActivePlayersAsync(now, ct);
     }
 
     public ValueTask<IReadOnlyList<AuctionLotRecord>> GetMineAsync(Guid playerId, CancellationToken ct)
