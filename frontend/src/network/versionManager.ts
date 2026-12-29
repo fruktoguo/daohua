@@ -47,7 +47,7 @@ function readGuard(): ReloadGuardRecord | null {
     const raw = storage?.getItem(RELOAD_GUARD_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as ReloadGuardRecord
-    if (!parsed || typeof parsed.targetVersion !== 'string' || typeof parsed.count !== 'number' || typeof parsed.timestamp !== 'number') {
+    if (!parsed || typeof parsed.targetVersion !== 'string' || !Number.isSafeInteger(parsed.count) || parsed.count < 0 || !Number.isFinite(parsed.timestamp)) {
       return null
     }
     return parsed
@@ -56,10 +56,11 @@ function readGuard(): ReloadGuardRecord | null {
   }
 }
 
-function writeGuard(targetVersion: string, count: number): void {
+function writeGuard(targetVersion: string, count: number): boolean {
   try {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : globalThis.sessionStorage
-    storage?.setItem(
+    if (!storage) return false
+    storage.setItem(
       RELOAD_GUARD_KEY,
       JSON.stringify({
         targetVersion,
@@ -67,25 +68,31 @@ function writeGuard(targetVersion: string, count: number): void {
         timestamp: Date.now(),
       }),
     )
+    return true
   } catch {
-    // 忽略部分无痕隐私环境对 sessionStorage 的访问受限
+    // 无法跨刷新记住次数时，必须让用户手动刷新，防止隐私模式下无限重载。
+    return false
   }
 }
 
 
+function recentReloadCount(targetVersion: string): number {
+  const guard = readGuard()
+  if (!guard || guard.targetVersion !== targetVersion) return 0
+  const elapsed = Date.now() - guard.timestamp
+  return elapsed >= 0 && elapsed < GUARD_WINDOW_MS ? guard.count : 0
+}
+
 /** 是否处于死循环熔断态 */
 export function isReloadCircuitBroken(targetVersion: string): boolean {
-  const guard = readGuard()
-  if (!guard) return false
-  const elapsed = Date.now() - guard.timestamp
-  return elapsed < GUARD_WINDOW_MS && guard.targetVersion === targetVersion && guard.count >= MAX_RELOAD_ATTEMPTS
+  return recentReloadCount(targetVersion) >= MAX_RELOAD_ATTEMPTS
 }
 
 let baselineServerVersion: string | null = null
 let isReloading = false
-/** 仅供测试环境重置会话内版本状态 */
 let lastVersionETag: string | null = null
 
+/** 仅供测试环境重置会话内版本状态 */
 export function _resetVersionStateForTest(): void {
   lastVersionETag = null
   baselineServerVersion = null
@@ -98,9 +105,9 @@ export function _resetVersionStateForTest(): void {
 export function triggerVersionReload(newVersion: string, reason: string): void {
   if (isReloading) return
 
-  // 1. 检查防死循环熔断保护
-  if (isReloadCircuitBroken(newVersion)) {
-    console.warn(`[VersionManager] 目标版本 ${newVersion} 短期内重载超限，已自动熔断防止死循环，原因: ${reason}`)
+  const nextCount = recentReloadCount(newVersion) + 1
+  if (nextCount > MAX_RELOAD_ATTEMPTS || !writeGuard(newVersion, nextCount)) {
+    console.warn(`[VersionManager] 已停止自动重载，目标版本 ${newVersion}，原因 ${reason}`)
     window.dispatchEvent(
       new CustomEvent('daohua:version-circuit-broken', {
         detail: { targetVersion: newVersion, reason },
@@ -110,12 +117,6 @@ export function triggerVersionReload(newVersion: string, reason: string): void {
   }
 
   isReloading = true
-  const guard = readGuard()
-  const nextCount =
-    guard && guard.targetVersion === newVersion && Date.now() - guard.timestamp < GUARD_WINDOW_MS
-      ? guard.count + 1
-      : 1
-  writeGuard(newVersion, nextCount)
 
   console.log(`[VersionManager] 检测到仙途版本更新 (${reason}): ${baselineServerVersion ?? CLIENT_VERSION} -> ${newVersion}，正在自动刷新...`)
   window.dispatchEvent(
@@ -151,7 +152,7 @@ export function notifyServerVersion(serverVersion: string): void {
     // 若当前版本已成功追赶到历史熔断目标，解除熔断限制
     const guard = readGuard()
     if (guard && guard.targetVersion === serverVersion) {
-      try { sessionStorage.removeItem(RELOAD_GUARD_KEY) } catch {}
+      try { window.sessionStorage.removeItem(RELOAD_GUARD_KEY) } catch {}
     }
     return
   }
@@ -167,7 +168,7 @@ let lastApiCheckAt = 0
 /** 通过服务端轻量公开版本端点主动校验版本 */
 export async function checkVersionFromApi(): Promise<void> {
   const now = Date.now()
-  if (now - lastApiCheckAt < 10_000) return
+  if (isReloading || (now >= lastApiCheckAt && now - lastApiCheckAt < 10_000)) return
   lastApiCheckAt = now
 
   try {
@@ -176,16 +177,18 @@ export async function checkVersionFromApi(): Promise<void> {
     const response = await fetch(getApiUrl('/api/v1/version'), {
       method: 'GET',
       headers,
-      cache: 'no-cache',
+      credentials: 'omit',
+      cache: 'no-store',
       signal: AbortSignal.timeout(8_000),
     })
     if (response.status === 304) return
     if (!response.ok) return
-    const etag = response.headers.get('ETag')
-    if (etag) lastVersionETag = etag
     const data = (await response.json()) as { version?: string }
-    if (data && typeof data.version === 'string' && data.version.length > 0) {
-      notifyServerVersion(data.version)
+    const version = typeof data?.version === 'string' ? data.version.trim() : ''
+    if (version && version !== 'unknown') {
+      // 只确认读过的有效正文。坏包提前记入 ETag 会让后续请求一直拿到空的 304。
+      lastVersionETag = response.headers.get('ETag')
+      notifyServerVersion(version)
     }
   } catch {
     // 离线态静默放过，等待下次心跳或重连
@@ -196,19 +199,21 @@ export async function checkVersionFromApi(): Promise<void> {
  * 启动后台版本探针守护（45s 定时轮询 + 切前台唤醒检查）
  */
 export function startVersionWatcher(): () => void {
-  // 初次启动后先静默检测一次
-  void checkVersionFromApi()
-
-  const pollTimer = window.setInterval(() => {
-    // 后台标签页跳过轮询（浏览器已把定时器节流到约 1 次/分钟）；切回前台由下方监听即时补检。
-    if (document.visibilityState !== 'visible') return
-    void checkVersionFromApi()
-  }, 45_000)
-
+  let pollTimer: number | undefined
   const onVisibilityChange = () => {
+    if (document.visibilityState !== 'visible') {
+      window.clearInterval(pollTimer)
+      pollTimer = undefined
+      return
+    }
+    if (pollTimer !== undefined) return
+    void checkVersionFromApi()
+    pollTimer = window.setInterval(() => void checkVersionFromApi(), 45_000)
+  }
+  const onFocus = () => {
     if (document.visibilityState === 'visible') void checkVersionFromApi()
   }
-  const onFocus = () => void checkVersionFromApi()
+  onVisibilityChange()
   document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('focus', onFocus)
 
@@ -225,9 +230,9 @@ export function startVersionWatcher(): () => void {
 export function installChunkLoadErrorWatcher(): void {
   // Vite 原生分包加载失败事件
   window.addEventListener('vite:preloadError', event => {
-    event.preventDefault()
-    console.warn('[VersionManager] vite:preloadError 捕获到动态模块加载失败，执行自愈刷新。')
     triggerVersionReload('chunk-preload-failed', '动态分包资源404')
+    // 未能自动重载时继续抛给顶层错误边界，保留手动刷新入口。
+    if (isReloading) event.preventDefault()
   })
 
   // 全局未捕获异常检查
