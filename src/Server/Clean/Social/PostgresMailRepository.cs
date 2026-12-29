@@ -87,6 +87,18 @@ public sealed class PostgresMailRepository(
         if (flags is null || flags.Value.IsBot) return new MailSummaryDto(0, 0, false);
 
         await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.Value.AccountCreatedAt, ct).ConfigureAwait(false);
+    }
+
+    // 操作回执在原事务提交、读取器关闭后复用当前连接，避免池满时每个请求都占一条再等一条。
+    private static async ValueTask<MailSummaryDto> ReadSummaryAsync(
+        NpgsqlConnection connection,
+        Guid playerId,
+        ImmutableArray<BroadcastMailRecord> activeBroadcasts,
+        DateTimeOffset now,
+        DateTimeOffset accountCreatedAt,
+        CancellationToken ct)
+    {
         var (readIds, claimedIds, deletedIds) = await ReadStateSetsAsync(connection, null, playerId, ct).ConfigureAwait(false);
 
         int unreadCount = 0;
@@ -94,7 +106,7 @@ public sealed class PostgresMailRepository(
 
         foreach (var broadcast in activeBroadcasts)
         {
-            if (!broadcast.IsEligibleFor(flags.Value.AccountCreatedAt, now)) continue;
+            if (!broadcast.IsEligibleFor(accountCreatedAt, now)) continue;
             if (deletedIds.Contains(broadcast.BroadcastId)) continue;
             if (!readIds.Contains(broadcast.BroadcastId)) unreadCount++;
             if (broadcast.HasAttachments && !claimedIds.Contains(broadcast.BroadcastId)) claimableCount++;
@@ -287,7 +299,7 @@ public sealed class PostgresMailRepository(
                 IsClaimed: false,
                 OnlyExistingPlayers: false,
                 MonthlyCardMailTemplate.BuildAttachments(pending));
-            var mcSummary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var mcSummary = await ReadSummaryAsync(mcConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDetailResponseDto(mcDetail, mcSummary);
         }
 
@@ -325,7 +337,7 @@ public sealed class PostgresMailRepository(
                 !broadcast.HasAttachments || claimedIds.Contains(broadcast.BroadcastId),
                 broadcast.OnlyExistingPlayers,
                 broadcast.Attachments);
-            var summary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var summary = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDetailResponseDto(detail, summary);
         }
 
@@ -363,7 +375,7 @@ public sealed class PostgresMailRepository(
             await reader.DisposeAsync().ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
 
-            var summary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var summary = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDetailResponseDto(detail, summary);
         }
     }
@@ -404,7 +416,7 @@ public sealed class PostgresMailRepository(
             var pending = MonthlyCardRules.ProjectPendingMail(cardState, now);
             if (pending is null || pending.ClaimSeq != monthlyCardClaimSeq)
             {
-                var emptySummary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+                var emptySummary = await ReadSummaryAsync(preConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
                 return new MailClaimResponseDto([], [], emptySummary);
             }
             previewAttachments = MonthlyCardMailTemplate.BuildAttachments(pending);
@@ -441,7 +453,8 @@ public sealed class PostgresMailRepository(
             previewAttachments = DeserializeAttachments(reader.GetString(0));
             if (!hasAttachments || isClaimed || previewAttachments.Count == 0)
             {
-                var emptySummary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+                await reader.DisposeAsync().ConfigureAwait(false);
+                var emptySummary = await ReadSummaryAsync(preConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
                 return new MailClaimResponseDto([], [], emptySummary);
             }
         }
@@ -574,7 +587,7 @@ public sealed class PostgresMailRepository(
             var pending = MonthlyCardRules.ProjectPendingMail(cardState, now);
             if (pending is not null && pending.ClaimSeq == monthlyCardClaimSeq)
                 throw new MailOperationException(MailOperationFailure.HasUnclaimedAttachments, "邮件尚有未领取的附件，请先领取后再删除。");
-            var mcSummary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var mcSummary = await ReadSummaryAsync(mcConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDeleteResponseDto([MailKeyCodec.FormatMonthlyCard(monthlyCardClaimSeq)], 0, mcSummary);
         }
 
@@ -615,7 +628,7 @@ public sealed class PostgresMailRepository(
             }
 
             await tx.CommitAsync(ct).ConfigureAwait(false);
-            var summary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var summary = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDeleteResponseDto([MailKeyCodec.FormatPersonal(personalMailId)], 0, summary);
         }
 
@@ -636,7 +649,7 @@ public sealed class PostgresMailRepository(
         await SaveCompactedStateAsync(connection, tx, playerId, readIds, claimedIds, deletedIds, activeIds, now, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        var summaryAfter = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+        var summaryAfter = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
         return new MailDeleteResponseDto([broadcast.MailKey], 0, summaryAfter);
     }
 
@@ -722,7 +735,7 @@ public sealed class PostgresMailRepository(
         }
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
-        var summary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+        var summary = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
         return new MailDeleteResponseDto(deletedKeys, skippedUnclaimed, summary);
     }
 

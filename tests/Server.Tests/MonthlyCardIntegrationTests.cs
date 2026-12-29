@@ -25,7 +25,9 @@ public sealed class MonthlyCardIntegrationTests
 
         var economyRepo = new PostgresEconomyRepository(source, NullLogger<PostgresEconomyRepository>.Instance);
         var cardRepo = new PostgresMonthlyCardRepository(source);
-        var mailRepo = new PostgresMailRepository(source);
+        var mailSettings = new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 1, MinPoolSize = 0, Timeout = 3 };
+        await using var mailSource = NpgsqlDataSource.Create(mailSettings.ConnectionString);
+        var mailRepo = new PostgresMailRepository(mailSource);
 
         var day0 = new DateTimeOffset(2026, 12, 6, 4, 0, 0, TimeSpan.Zero); // UTC+8 12:00
         var day0Index = ShopDailyWindow.DayIndexOf(day0);
@@ -52,11 +54,15 @@ public sealed class MonthlyCardIntegrationTests
         var listDay0 = await mailRepo.ListMailsAsync(playerId, [], day0);
         var cardMail0 = Assert.Single(listDay0.Mails, m => m.MailKey == "mc:0");
         Assert.Equal(100d, Assert.Single(cardMail0.Attachments).Quantity);
+        var readDay0 = await mailRepo.GetDetailAndMarkReadAsync(playerId, "mc:0", [], day0);
+        Assert.Equal(0, readDay0.Summary.UnreadCount);
+        Assert.Equal(1, readDay0.Summary.ClaimableCount);
 
         // 3. 模拟推进 3 天后打开列表，自动合并为 4 日（400 流通功德），且仍只占 1 封、social.player_mails 仍 0 行
         var day3 = day0.AddDays(3);
         var listDay3 = await mailRepo.ListMailsAsync(playerId, [], day3);
         var cardMail3 = Assert.Single(listDay3.Mails, m => m.MailKey == "mc:0");
+        Assert.False(cardMail3.IsRead);
         Assert.Equal(400d, Assert.Single(cardMail3.Attachments).Quantity);
         Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(source, "SELECT count(*) FROM social.player_mails WHERE player_id=$1", playerId)));
 

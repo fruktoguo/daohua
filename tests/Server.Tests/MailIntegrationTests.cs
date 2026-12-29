@@ -428,6 +428,35 @@ public sealed class MailIntegrationTests
     /// 未领附件禁止删除（409）、批量删除已读跳过未领，以及过期广播状态位图紧缩回收。
     /// </summary>
     [Fact]
+    public async Task MailReplies_ReadSummaryWithoutRentingASecondConnection()
+    {
+        await using var fixture = await MailFixture.CreateAsync();
+        var player = await fixture.CreatePlayerAsync("单连接传书", TimeSpan.FromHours(-1), isBot: false);
+        var settings = new NpgsqlConnectionStringBuilder(PostgresTestSchema.RequireConnectionString("传书单连接回执"))
+        {
+            MaxPoolSize = 1, MinPoolSize = 0, Timeout = 3
+        };
+        await using var source = NpgsqlDataSource.Create(settings.ConnectionString);
+        var runtime = new MailRuntime(new PostgresMailRepository(source, fixture), fixture.Catalog);
+        var broadcast = await runtime.SendBroadcastMailAsync(new OpsSendBroadcastMailRequest(
+            Title: "群发", Body: "已读后删除", SenderName: "司库", Attachments: null,
+            OnlyExistingPlayers: true, ExpireDays: 7));
+        var personal = await runtime.SendPlayerMailAsync(new OpsSendPlayerMailRequest(
+            TargetPlayerId: player.ToString("D"), TargetDisplayName: null, Title: "私信", Body: "无附件",
+            SenderName: "司库", Attachments: null, ExpireDays: 7));
+        var personalKey = MailKeyCodec.FormatPersonal(personal.MailId);
+        Assert.Equal(2, personal.Summary.UnreadCount);
+        Assert.Empty((await runtime.ClaimSingleAsync(player, personalKey)).ClaimedMailKeys);
+        Assert.Equal(1, (await runtime.GetDetailAndMarkReadAsync(player, personalKey)).Summary.UnreadCount);
+        Assert.Equal(1, (await runtime.DeleteSingleAsync(player, personalKey)).Summary.UnreadCount);
+        Assert.Equal(0, (await runtime.GetDetailAndMarkReadAsync(player, broadcast.MailKey)).Summary.UnreadCount);
+        Assert.Equal(0, (await runtime.DeleteSingleAsync(player, broadcast.MailKey)).Summary.UnreadCount);
+        Assert.Empty((await runtime.ClaimSingleAsync(player, "mc:0")).ClaimedMailKeys);
+        Assert.Equal(0, (await runtime.DeleteSingleAsync(player, "mc:0")).Summary.UnreadCount);
+        Assert.Equal(0, (await runtime.DeleteAllReadAsync(player)).Summary.UnreadCount);
+    }
+
+    [Fact]
     public async Task ClaimIdempotency_WalletSync_DeleteProtection_AndStateCompaction()
     {
         await using var fixture = await MailFixture.CreateAsync();
