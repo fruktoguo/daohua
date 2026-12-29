@@ -71,7 +71,7 @@ export function ExpectedAttributesEditor() {
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden h-full">
+    <div className="editor-split flex-1 flex overflow-hidden h-full">
       {/* 左侧分段导航 */}
       <div className="w-72 border-r border-zinc-800/80 bg-zinc-950 flex flex-col shrink-0 select-none">
         <div className="p-3.5 border-b border-zinc-800/80 flex items-center justify-between">
@@ -88,6 +88,7 @@ export function ExpectedAttributesEditor() {
             <button
               key={tab.id}
               type="button"
+              data-edit-entry={tab.id === 'progression' ? '' : undefined}
               onClick={() => setActiveTab(tab.id)}
               className={`px-2 py-1.5 text-[11px] font-medium rounded-lg transition-colors ${
                 activeTab === tab.id
@@ -105,7 +106,10 @@ export function ExpectedAttributesEditor() {
             const isSelected = idx === selectedAnchorIdx;
             const tierOpt = TIER_OPTIONS[idx];
             return (
-              <div
+              <button
+                type="button"
+                data-edit-entry
+                aria-pressed={isSelected}
                 key={anchor.level}
                 onClick={() => setSelectedAnchorIdx(idx)}
                 className={`p-3 rounded-xl cursor-pointer flex flex-col gap-1 transition-all duration-150 ${
@@ -122,14 +126,17 @@ export function ExpectedAttributesEditor() {
                   <span>HP: {Math.round(anchor.hp || 0)}</span>
                   <span>AD/AP: {Math.round(anchor.ad || 0)}/{Math.round(anchor.ap || 0)}</span>
                 </div>
-              </div>
+              </button>
             );
           })}
 
           {activeTab === 'levels' && levelExpected.map(entry => {
             const isSelected = entry.level === (currentLevelEntry?.level ?? 1);
             return (
-              <div
+              <button
+                type="button"
+                data-edit-entry
+                aria-pressed={isSelected}
                 key={entry.level}
                 onClick={() => setSelectedLevel(entry.level)}
                 className={`px-3 py-2 rounded-lg cursor-pointer flex items-center justify-between text-xs ${
@@ -140,7 +147,7 @@ export function ExpectedAttributesEditor() {
                 <span className="font-mono text-[11px] text-zinc-500">
                   HP {Math.round(entry.finalExpected?.maxHitpoints || 0)}
                 </span>
-              </div>
+              </button>
             );
           })}
 

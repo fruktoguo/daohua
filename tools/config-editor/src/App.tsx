@@ -3,7 +3,7 @@
 // 主要职责: 配置编辑器主应用容器，路由切换 9 大专有编辑器面板与全局快捷键绑定
 // ==============================================================================
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ConfigProvider, useConfigContext } from './context/ConfigContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
@@ -21,6 +21,11 @@ import { ExpectedAttributesEditor } from './components/editors/ExpectedAttribute
 /** 编辑器主布局：装载/错误全屏态、Ctrl+S 保存快捷键与按 activeFile 切换九大编辑面板。 */
 function EditorLayout() {
   const { activeFile, loading, error, saveCurrentFile, reloadAllConfigs } = useConfigContext();
+  const [showList, setShowList] = useState(false);
+
+  useEffect(() => {
+    setShowList(false);
+  }, [activeFile]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -90,11 +95,21 @@ function EditorLayout() {
   };
 
   return (
-    <div className="h-screen w-screen flex bg-zinc-950 text-zinc-100 overflow-hidden font-sans">
+    <div className="editor-shell h-dvh w-full flex bg-zinc-950 text-zinc-100 overflow-hidden font-sans">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <Header />
-        <main className="flex-1 overflow-hidden flex bg-zinc-950">
+        <Header showList={showList} onToggleList={() => setShowList(open => !open)} />
+        <main
+          className="editor-workspace flex-1 min-h-0 overflow-hidden flex bg-zinc-950"
+          data-list-open={showList}
+          tabIndex={-1}
+          onClick={event => {
+            // 列表和表单保持挂载，切换时保留搜索、选中条目和各自的滚动位置。
+            if (!showList || !(event.target instanceof Element) || !event.target.closest('[data-edit-entry]')) return;
+            setShowList(false);
+            event.currentTarget.focus({ preventScroll: true });
+          }}
+        >
           {renderActiveEditor()}
         </main>
       </div>

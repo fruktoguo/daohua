@@ -88,7 +88,7 @@ export function ActionsEditor() {
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden h-full">
+    <div className="editor-split flex-1 flex overflow-hidden h-full">
       {/* 左侧列表栏 */}
       <div className="w-80 border-r border-zinc-800/80 bg-zinc-950 flex flex-col shrink-0 select-none">
         {/* 顶部搜索与过滤 */}
@@ -97,6 +97,7 @@ export function ActionsEditor() {
             <span className="text-xs font-bold text-zinc-300">行动列表 ({filteredActions.length})</span>
             <button
               type="button"
+              data-edit-entry
               onClick={handleAdd}
               className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs rounded-lg transition-colors shadow-sm"
             >
@@ -150,7 +151,10 @@ export function ActionsEditor() {
             const isSelected = act.id === currentAction?.id;
             const typeOpt = ACTION_TYPES.find(t => t.value === act.type);
             return (
-              <div
+              <button
+                type="button"
+                data-edit-entry
+                aria-pressed={isSelected}
                 key={act.id}
                 onClick={() => setSelectedId(act.id)}
                 className={`p-3 rounded-xl cursor-pointer flex flex-col gap-1 transition-all duration-150 ${
@@ -173,7 +177,7 @@ export function ActionsEditor() {
                   <span className="truncate">{act.id}</span>
                   <span>{act.durationSeconds}s 结算</span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

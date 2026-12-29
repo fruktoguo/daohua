@@ -47,13 +47,17 @@ export function NumberInput({
     <div className={`flex flex-col gap-1.5 ${className}`}>
       {label && (
         <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-zinc-300 tracking-tight">{label}</label>
+          <label className="text-xs font-medium text-zinc-300 tracking-tight">
+            {label}
+            {unit && <span className="ml-1 font-mono text-zinc-400">{unit}</span>}
+          </label>
           {description && <span className="text-[11px] text-zinc-500 font-normal">{description}</span>}
         </div>
       )}
-      <div className="relative flex items-center group">
+      <div className="editor-number relative flex items-center group">
         <input
           type="number"
+          aria-label={label}
           min={min}
           max={max}
           step={step}
@@ -70,21 +74,23 @@ export function NumberInput({
             }
           }}
           className={`w-full bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700 focus:border-indigo-500/80 focus:ring-2 focus:ring-indigo-500/20 text-sm font-mono text-zinc-100 rounded-lg px-3 py-1.5 transition-all duration-150 outline-none disabled:opacity-50 disabled:cursor-not-allowed ${
-            unit ? 'pr-16' : 'pr-8'
+            unit && !label ? 'pr-16' : 'pr-6'
           }`}
         />
 
         {/* 右侧单位与微调 */}
         <div className="absolute right-1.5 flex items-center gap-1">
-          {unit && (
+          {unit && !label && (
             <span className="px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 bg-zinc-800/80 rounded border border-zinc-700/50 select-none">
               {unit}
             </span>
           )}
-          <div className="flex flex-col opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <div className="editor-stepper flex flex-col invisible group-hover:visible group-focus-within:visible">
             <button
               type="button"
               tabIndex={-1}
+              aria-label="增加一步"
+              disabled={disabled}
               onClick={() => handleStep(1)}
               className="text-zinc-500 hover:text-zinc-200 text-[9px] leading-3 p-0.5 hover:bg-zinc-800 rounded"
             >
@@ -93,6 +99,8 @@ export function NumberInput({
             <button
               type="button"
               tabIndex={-1}
+              aria-label="减少一步"
+              disabled={disabled}
               onClick={() => handleStep(-1)}
               className="text-zinc-500 hover:text-zinc-200 text-[9px] leading-3 p-0.5 hover:bg-zinc-800 rounded"
             >

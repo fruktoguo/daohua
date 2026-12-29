@@ -40,3 +40,119 @@
     outline: none;
   }
 }
+
+.editor-header {
+  flex-wrap: wrap;
+  padding-block: 0.5rem;
+  white-space: nowrap;
+}
+
+.editor-tools { margin-inline-start: auto; }
+.editor-file-select, .editor-list-switch { display: none; }
+.editor-workspace > div, .editor-workspace :is(input, textarea, select) { min-width: 0; }
+.editor-split > :first-child { min-height: 0; }
+.editor-split button[data-edit-entry][aria-pressed] { width: 100%; text-align: left; }
+.editor-split button[data-edit-entry][aria-pressed] > * { min-width: 0; }
+
+.editor-split > :nth-child(2), .editor-workspace > :not(.editor-split) {
+  container: editor-form / inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.editor-workspace .overflow-y-auto > * { flex-shrink: 0; }
+.editor-workspace :where(.grid, .flex) > :where(div, label) { min-width: 0; }
+.editor-number input { appearance: textfield; padding-left: 0.5rem; }
+.editor-number input::-webkit-inner-spin-button { appearance: none; }
+.editor-number .editor-stepper button { min-height: 0; }
+
+@media (hover: none) {
+  .editor-stepper { display: none; }
+  .editor-number input.pr-6 { padding-right: 0.5rem; }
+}
+
+.editor-workspace .grid[class*="lg:grid-cols-6"],
+.editor-workspace .grid.gap-3[class*="md:grid-cols-3"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+}
+
+/* 表单的可用宽度受两列导航影响，不能按整个浏览器窗口推算列数。 */
+@container editor-form (max-width: 45rem) {
+  .grid:is([class*="md:grid-cols-"], [class*="sm:grid-cols-"], .grid-cols-2) {
+    grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+    gap: 0.875rem;
+  }
+  .grid > [class*="col-span-"] { grid-column: 1 / -1; }
+  .flex.items-center.justify-between { flex-wrap: wrap; row-gap: 0.45rem; }
+  .flex.items-center.justify-between > .flex.items-center { flex-wrap: wrap; }
+  .flex-col[class*="md:flex-row"] { flex-direction: column; align-items: stretch; }
+  .flex-col[class*="md:flex-row"] > .flex { flex-wrap: wrap; }
+  .flex-col[class*="md:flex-row"] > .flex > div { flex: 1 0 5.5rem; }
+  .flex-col[class*="md:flex-row"] > [class*="min-w-"] { min-width: 0; }
+}
+
+@container editor-form (max-width: 32rem) {
+  .p-5, .p-6 { padding: 0.875rem; }
+  .gap-6 { gap: 1rem; }
+  .flex.items-center > label { overflow-wrap: anywhere; }
+  button { min-height: 2rem; }
+}
+
+@media (max-width: 1300px) {
+  .editor-header { padding-inline: 0.75rem; }
+  .editor-header kbd { display: none; }
+  .editor-split > :nth-child(2), .editor-workspace > :not(.editor-split) { padding: 1.25rem; }
+}
+
+@media (max-width: 1199px) {
+  .editor-shell > aside, .editor-filename { display: none; }
+  .editor-file-select { display: block; min-width: 0; height: 2.125rem; }
+  .editor-split > :first-child { width: clamp(15rem, 29vw, 19rem); }
+  .editor-header button { padding-inline: 0.625rem; min-height: 2.125rem; }
+}
+
+@media (max-width: 959px) {
+  .editor-wide { display: none; }
+  .editor-header { gap: 0.375rem; }
+}
+
+@media (max-width: 799px) {
+  .editor-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 0.375rem 0.5rem;
+  }
+  .editor-file { min-width: 0; }
+  .editor-file-select { flex: 1; }
+  .editor-save { grid-column: 2; grid-row: 1; }
+  .editor-tools {
+    grid-column: 1 / -1;
+    margin: 0;
+    overflow-x: auto;
+  }
+  .editor-header button { flex: 0 0 auto; padding-inline: 0.5rem; }
+  .editor-tools button { flex-grow: 1; justify-content: center; }
+  .editor-list-switch { display: block; }
+  .editor-split > :first-child { width: 100%; border: 0; }
+  .editor-workspace[data-list-open="false"] .editor-split > :first-child,
+  .editor-workspace[data-list-open="true"] .editor-split > :nth-child(2) { display: none; }
+  .editor-split > :nth-child(2), .editor-workspace > :not(.editor-split) {
+    padding: 0.875rem;
+    gap: 1rem;
+  }
+}
+
+@media (max-width: 530px) {
+  .editor-file > span { display: none; }
+  .editor-header :is(.editor-tools, .editor-save) { gap: 0.25rem; }
+  .editor-header button { padding-inline: 0.4375rem; }
+}
+
+/* 矮横屏把筛选区和列表放进同一滚动区域，避免筛选条件吃掉全部列表高度。 */
+@media (max-height: 540px) {
+  .editor-split > :first-child { overflow-y: auto; }
+  .editor-split > :first-child :is(.overflow-y-auto, .overflow-hidden) {
+    flex: none;
+    overflow: visible;
+  }
+}

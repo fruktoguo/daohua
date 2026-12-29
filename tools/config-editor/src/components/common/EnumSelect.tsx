@@ -71,7 +71,7 @@ export function EnumSelect<T extends string | number = string>({
           )}
           {options.map(opt => (
             <option key={String(opt.value)} value={String(opt.value)} className="bg-zinc-900 text-zinc-100 py-1.5">
-              {opt.label} ({opt.en})
+              {opt.label.endsWith(`(${opt.en})`) ? opt.label : `${opt.label} (${opt.en})`}
             </option>
           ))}
         </select>

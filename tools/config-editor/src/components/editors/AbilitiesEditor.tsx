@@ -118,7 +118,7 @@ export function AbilitiesEditor() {
     : false;
 
   return (
-    <div className="flex-1 flex overflow-hidden h-full">
+    <div className="editor-split flex-1 flex overflow-hidden h-full">
       {/* 左侧列表栏 */}
       <div className="w-80 border-r border-zinc-800/80 bg-zinc-950 flex flex-col shrink-0 select-none">
         <div className="p-3.5 border-b border-zinc-800/80 flex flex-col gap-2.5">
@@ -126,6 +126,7 @@ export function AbilitiesEditor() {
             <span className="text-xs font-bold text-zinc-300">神通列表 ({filteredAbilities.length})</span>
             <button
               type="button"
+              data-edit-entry
               onClick={handleAdd}
               className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs rounded-lg transition-colors shadow-sm"
             >
@@ -194,7 +195,10 @@ export function AbilitiesEditor() {
             const isSelected = ab.id === currentAbility?.id;
             const styleOpt = COMBAT_STYLES.find(s => s.value === ab.style);
             return (
-              <div
+              <button
+                type="button"
+                data-edit-entry
+                aria-pressed={isSelected}
                 key={ab.id}
                 onClick={() => setSelectedId(ab.id)}
                 className={`p-3 rounded-xl cursor-pointer flex flex-col gap-1 transition-all duration-150 ${
@@ -217,7 +221,7 @@ export function AbilitiesEditor() {
                   <span className="truncate">{ab.id}</span>
                   <span>CD: {((ab.cooldownMilliseconds || 0) / 1000).toFixed(1)}s</span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

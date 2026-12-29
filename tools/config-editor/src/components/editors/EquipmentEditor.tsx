@@ -96,7 +96,7 @@ export function EquipmentEditor() {
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden h-full">
+    <div className="editor-split flex-1 flex overflow-hidden h-full">
       {/* 左侧列表栏 */}
       <div className="w-80 border-r border-zinc-800/80 bg-zinc-950 flex flex-col shrink-0 select-none">
         <div className="p-3.5 border-b border-zinc-800/80 flex flex-col gap-2.5">
@@ -104,6 +104,7 @@ export function EquipmentEditor() {
             <span className="text-xs font-bold text-zinc-300">法宝列表 ({filteredEquipment.length})</span>
             <button
               type="button"
+              data-edit-entry
               onClick={handleAdd}
               className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs rounded-lg transition-colors shadow-sm"
             >
@@ -172,7 +173,10 @@ export function EquipmentEditor() {
             const isSelected = eq.id === currentEquipment?.id;
             const slotOpt = EQUIPMENT_SLOTS.find(s => s.value === eq.slot);
             return (
-              <div
+              <button
+                type="button"
+                data-edit-entry
+                aria-pressed={isSelected}
                 key={eq.id}
                 onClick={() => setSelectedId(eq.id)}
                 className={`p-3 rounded-xl cursor-pointer flex flex-col gap-1 transition-all duration-150 ${
@@ -195,7 +199,7 @@ export function EquipmentEditor() {
                   <span className="truncate">{eq.id}</span>
                   {slotOpt && <span>{slotOpt.label.split(' ')[0]}</span>}
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

@@ -148,7 +148,7 @@ export function MapsEditor() {
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden h-full">
+    <div className="editor-split flex-1 flex overflow-hidden h-full">
       {/* 左侧地图与节点列表栏 */}
       <div className="w-80 border-r border-zinc-800/80 bg-zinc-950 flex flex-col shrink-0 select-none">
         {/* 地图选择 */}
@@ -199,6 +199,7 @@ export function MapsEditor() {
               <span className="text-[11px] text-zinc-500 font-medium">区域列表</span>
               <button
                 type="button"
+                data-edit-entry
                 onClick={handleAddNode}
                 className="px-2 py-0.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs rounded-md transition-colors"
               >
@@ -209,7 +210,10 @@ export function MapsEditor() {
               {currentMap?.nodes.map(node => {
                 const isSelected = node.id === currentNode?.id;
                 return (
-                  <div
+                  <button
+                    type="button"
+                    data-edit-entry
+                    aria-pressed={isSelected}
                     key={node.id}
                     onClick={() => setSelectedNodeId(node.id)}
                     className={`p-3 rounded-xl cursor-pointer flex flex-col gap-0.5 transition-all duration-150 ${
@@ -227,7 +231,7 @@ export function MapsEditor() {
                       </span>
                     </div>
                     <span className="text-[11px] text-zinc-500 font-mono truncate">{node.id}</span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
