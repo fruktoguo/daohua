@@ -2,7 +2,7 @@
 # ==============================================================================
 # 脚本名称: seed-market-system-listings.sh
 # 主要职责: 本地开发库坊市种子——以系统身份为全部可回收物品与装备挂 1 亿份卖单
-#   （物品价格=回收价一半；装备 +0/+10/+20 全档=锻造配方材料成本价）。
+#   （物品与白板装备按回收底价，+10/+20 计入强化折旧）。
 #
 # 硬约束（AGENTS.md §3）:
 #   1. 仅作用于本地回环库（daohua-local-db），不涉及生产数据；
@@ -19,12 +19,6 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-DB_CONTAINER="${DB_CONTAINER:-daohua-local-db}"
-DB_USER="${DB_USER:-daohua}"
-DB_NAME="${DB_NAME:-daohua}"
-DB_HOST="${DB_HOST:-127.0.0.1}"
-DB_PORT="${DB_PORT:-5432}"
-DB_PASSWORD="${DB_PASSWORD:-daohua-local-dev}"
 SEED_PARTITION_ID="${MARKET_PARTITION_ID:-0}"
 # 系统身份固定 UUID：确定性生成保证脚本幂等，勿与真实注册账号冲突（f 前缀保留段）。
 SYSTEM_ACCOUNT_ID="${SYSTEM_ACCOUNT_ID:-f0000000-0000-4000-8000-000000000001}"
@@ -49,7 +43,7 @@ usage() {
   - 装备 = config/game-data/equipment/*.json 全部件，每件挂 +0/+10/+20 三档变体，
     统一按锻造配方材料成本价（actions/*.json 中产出的配方 inputs 按物品
     sellPrice×数量求和，equipment.* 投入递归展开）；配方缺失的装备跳过并告警。
-  - 挂售价：物品 = sellPrice / 2，装备 = 上述口径；数量 1 亿份，有效期 3650 天。
+  - 挂售价：物品与白板装备按回收底价且最低为 2，强化档计入折旧；数量 1 亿份，有效期 3650 天。
   - 幂等：重复执行只为缺失品种补挂；已成交/已撤销的系统订单不会自动重挂。
   - 落库后需重启后端重建坊市盘口。
 EOF
@@ -64,45 +58,26 @@ for arg in "$@"; do
   esac
 done
 
-psql_exec() {
-  if command -v docker >/dev/null 2>&1 \
-      && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$DB_CONTAINER"; then
-    docker exec -i "$DB_CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME"
-  elif command -v psql >/dev/null 2>&1; then
-    PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME"
-  else
-    return 127
-  fi
-}
-
-psql_scalar() {
-  if command -v docker >/dev/null 2>&1 \
-      && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$DB_CONTAINER"; then
-    docker exec -i "$DB_CONTAINER" psql -X -t -A -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -c "$1"
-  elif command -v psql >/dev/null 2>&1; then
-    PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -X -t -A -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -c "$1"
-  else
-    return 127
-  fi
-}
-
-# 连通性 + 建表状态 + 活跃系统卖单数一次往返取回：启动链每次都要付 Docker exec 的
-# 进程与 IPC 开销（Windows 上单次 170~300ms），拆成多次独立探针会白等近一秒。
-# 输出口径：`<连通标记>|<表是否已建>|<活跃系统卖单数>`，连通失败时整条为空。
-PROBE="$(psql_scalar "SELECT '1|' || (to_regclass('market.orders') IS NOT NULL)::text || '|'
-  || CASE WHEN to_regclass('market.orders') IS NULL THEN '0'
-          ELSE (SELECT count(*)::text FROM market.orders WHERE idempotency_key LIKE 'system-seed:%' AND status = 'active')
-     END;" 2>/dev/null || true)"
-
-if [[ -z "$PROBE" ]]; then
-  printf '错误: 无法连接本地 PostgreSQL（docker 容器 %s 与本机 psql 均不可用）。\n' "$DB_CONTAINER" >&2
+source scripts/local-postgres.sh
+bind_local_postgres
+# 不能把不存在的表放进 SQL 的 CASE 分支。psql 在同一连接中按探测结果执行查询。
+PROBE="$(run_psql -At <<'SQL'
+SELECT to_regclass('market.orders') IS NOT NULL AS ready
+\gset
+\if :ready
+  SELECT 'true|' || EXISTS(SELECT 1 FROM market.orders
+    WHERE idempotency_key LIKE 'system-seed:%' AND status IN ('active','partially_filled'))::text;
+\else
+  SELECT 'false|false';
+\endif
+SQL
+)" || { printf '错误: 查询本地系统卖单失败。\n' >&2; exit 1; }
+if [[ "$PROBE" != false\|false && "$PROBE" != true\|false && "$PROBE" != true\|true ]]; then
+  printf '错误: 无法确认本地坊市初始化状态。\n' >&2
   exit 1
 fi
-
-ORDERS_READY="${PROBE#1|}"
-ORDERS_READY="${ORDERS_READY%%|*}"
-ACTIVE_SEEDS="${PROBE##*|}"
-
+ORDERS_READY="${PROBE%|*}"
+ACTIVE_SEEDS="${PROBE#*|}"
 if [[ "$ORDERS_READY" != "true" ]]; then
   if [[ "$IF_MISSING" == "1" ]]; then
     # 启动自愈场景下若表尚未初始化，静默跳过（等服务端由 PostgresSchema.Sql 直建）
@@ -112,7 +87,7 @@ if [[ "$ORDERS_READY" != "true" ]]; then
   exit 1
 fi
 
-if [[ "$IF_MISSING" == "1" && "${ACTIVE_SEEDS:-0}" != "0" ]]; then
+if [[ "$IF_MISSING" == "1" && "$ACTIVE_SEEDS" == "true" ]]; then
   # 已有活跃系统卖单，无需重新补种
   exit 0
 fi
@@ -391,7 +366,7 @@ fi
 
 printf '正在写入系统身份与 %s 个品种的挂售种子（分区 %s）...\n' \
   "$(grep -c '^WITH new_order' "$SQL_FILE")" "$SEED_PARTITION_ID"
-if ! psql_exec < "$SQL_FILE" > /dev/null; then
+if ! run_psql < "$SQL_FILE" > /dev/null; then
   printf '错误: 种子 SQL 执行失败，事务已回滚，本地库未变更。\n' >&2
   exit 1
 fi

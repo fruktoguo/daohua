@@ -19,7 +19,7 @@
 #   5. 重置保留 identity.players/accounts 身份行，玩家下次连接自动走新角色初始化。
 #
 # 退出码:
-#   0 = 无漂移 / 迁移成功 / 操作者确认后已重置 / 环境不可用跳过；
+#   0 = 无漂移 / 迁移成功 / 预演成功 / 操作者确认后已重置；
 #   1 = 迁移或重置 SQL 执行失败；2 = 操作者拒绝或无法交互确认（dev.sh 据此中止启动）。
 #
 # 使用场景:
@@ -32,96 +32,22 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-DB_HOST="${DB_HOST:-127.0.0.1}"
-DB_PORT="${DB_PORT:-5432}"
-DB_NAME="${DB_NAME:-daohua}"
-DB_USER="${DB_USER:-daohua}"
-DB_PASSWORD="${DB_PASSWORD:-daohua-local-dev}"
-DB_CONTAINER="${DB_CONTAINER:-daohua-local-db}"
 DRY_RUN=0
-[[ "${1:-}" == "--dry-run" ]] && DRY_RUN=1
-
-# 只允许对本地库自动处置；任何非回环地址都视为潜在远端，直接拒绝。
-case "$DB_HOST" in
-  127.0.0.1|localhost|::1) ;;
-  *)
-    printf '错误: DB_HOST=%s 非本地回环地址，拒绝自动处置玩家数据。\n' "$DB_HOST" >&2
-    exit 1
-    ;;
+case "$#:${1:-}" in
+  0:) ;;
+  1:--dry-run) DRY_RUN=1 ;;
+  *) printf '用法: scripts/reset-outdated-players.sh [--dry-run]\n' >&2; exit 2 ;;
 esac
-
-SECTION_SCHEMA_VERSION="$(sed -n 's/.*CurrentSchemaVersion = \([0-9][0-9]*\).*/\1/p' src/Domain/Persistence/SectionCodec.cs | head -n 1)"
-if [[ -z "$SECTION_SCHEMA_VERSION" ]]; then
-  printf '错误: 无法从 SectionCodec.cs 提取 CurrentSchemaVersion。\n' >&2
-  exit 1
-fi
-
-run_psql() {
-  if command -v docker >/dev/null 2>&1 \
-      && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$DB_CONTAINER"; then
-    docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 "$@"
-  elif command -v psql >/dev/null 2>&1; then
-    PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 "$@"
-  else
-    return 127
-  fi
-}
-
-STALE_TABLES="SELECT player_id FROM game.player_state_heads WHERE schema_version <> ${SECTION_SCHEMA_VERSION}
-  UNION ALL
-  SELECT player_id FROM game.player_state_sections WHERE schema_version <> ${SECTION_SCHEMA_VERSION}
-  UNION ALL
-  SELECT player_id FROM platform.section_flush_queue WHERE schema_version <> ${SECTION_SCHEMA_VERSION}"
-
-count_stale() {
-  run_psql -tA -c "SELECT CASE
-    WHEN to_regclass('game.player_state_heads') IS NULL THEN 0
-    ELSE (SELECT COUNT(DISTINCT player_id) FROM (${STALE_TABLES}) stale)
-  END;"
-}
-
-list_stale_players() {
-  run_psql -tA <<SQL
-SELECT p.display_name || ' (' || p.player_id || ')'
-FROM identity.players p
-WHERE EXISTS (SELECT 1 FROM game.player_state_heads h WHERE h.player_id = p.player_id AND h.schema_version <> ${SECTION_SCHEMA_VERSION})
-   OR EXISTS (SELECT 1 FROM game.player_state_sections s WHERE s.player_id = p.player_id AND s.schema_version <> ${SECTION_SCHEMA_VERSION})
-   OR EXISTS (SELECT 1 FROM platform.section_flush_queue q WHERE q.player_id = p.player_id AND q.schema_version <> ${SECTION_SCHEMA_VERSION});
-SQL
-}
-
-# 存档漂移数与 platform 版本一次往返取回：启动链每轮都要付 Docker exec 的进程与 IPC
-# 开销（Windows 上单次 170~300ms），且这两个查询在“库是干净的”这条最常见路径上必然都跑。
-# 输出口径：`<漂移玩家数>|<platform 当前版本>`；连接或查询失败时整条为空。
-PROBE_SQL="SELECT
-    (CASE WHEN to_regclass('game.player_state_heads') IS NULL THEN 0
-          ELSE (SELECT COUNT(DISTINCT player_id) FROM (${STALE_TABLES}) stale) END)::text
-    || '|' ||
-    (CASE WHEN to_regclass('platform.schema_version') IS NULL THEN 0
-          ELSE COALESCE((SELECT max(version) FROM platform.schema_version), 0) END)::text;"
-
-if ! PROBE="$(run_psql -tA -c "$PROBE_SQL")"; then
-  printf '错误: 查询旧存档失败，拒绝跳过玩家数据处置。\n' >&2
-  exit 1
-fi
-if [[ -z "${PROBE}" ]]; then
-  printf '错误: 查询旧存档返回空结果，拒绝继续。\n' >&2
-  exit 1
-fi
-STALE_COUNT="${PROBE%%|*}"
-PLATFORM_CURRENT="${PROBE##*|}"
-if [[ ! "$STALE_COUNT" =~ ^[0-9]+$ || ! "$PLATFORM_CURRENT" =~ ^[0-9]+$ ]]; then
-  printf '错误: 存档探针返回了无法解析的结果（%s），拒绝继续。\n' "$PROBE" >&2
-  exit 1
-fi
-PLATFORM_REQUIRED="$(grep -oE 'Version = [0-9]+' src/Server/Clean/PostgresSchema.cs | head -n 1 | grep -oE '[0-9]+' || true)"
+source scripts/local-postgres.sh
+bind_local_postgres
+read_local_schema
 
 NEED_MIGRATE=0
 if [[ "$STALE_COUNT" != "0" ]]; then
   printf '==> [存档处置] 检测到 %s 名玩家的存档仍为旧 schema 版本（当前要求 v%s）。\n' "$STALE_COUNT" "$SECTION_SCHEMA_VERSION"
   NEED_MIGRATE=1
 fi
-if [[ -n "$PLATFORM_REQUIRED" && "$PLATFORM_CURRENT" -lt "$PLATFORM_REQUIRED" ]]; then
+if (( PLATFORM_CURRENT < PLATFORM_REQUIRED )); then
   printf '==> [存档处置] 本地库 platform schema v%s 落后于代码要求 v%s。\n' "$PLATFORM_CURRENT" "$PLATFORM_REQUIRED"
   NEED_MIGRATE=1
 fi
@@ -129,7 +55,7 @@ fi
 
 if [[ "$DRY_RUN" == "1" ]]; then
   printf '==> [存档处置] --dry-run：将执行 migrations/ 兼容性迁移链。\n'
-  scripts/migrate-local-db.sh --dry-run || true
+  scripts/migrate-local-db.sh --dry-run
   exit 0
 fi
 
@@ -140,17 +66,19 @@ if ! scripts/migrate-local-db.sh; then
   exit 1
 fi
 
-if ! STALE_COUNT="$(count_stale)"; then
-  printf '错误: 迁移后查询旧存档失败，中止清理。\n' >&2
-  exit 1
-fi
-if [[ "${STALE_COUNT:-0}" == "0" ]]; then
+read_local_schema
+if [[ "$STALE_COUNT" == "0" ]]; then
   printf '==> [存档处置] 迁移完成，存档已升级到 v%s，无需重置。\n' "$SECTION_SCHEMA_VERSION"
   exit 0
 fi
 
 printf '==> [存档处置] 迁移后仍有 %s 名玩家存档漂移：\n' "$STALE_COUNT"
-list_stale_players
+run_psql -tA <<SQL
+SELECT coalesce(p.display_name, '无角色名') || ' (' || s.player_id || ')'
+FROM unnest(string_to_array('$STALE_PLAYER_IDS', ',')::uuid[]) AS s(player_id)
+LEFT JOIN identity.players p ON s.player_id = p.player_id
+ORDER BY s.player_id;
+SQL
 
 # 交互确认：无 TTY 一律拒绝自动重置并中止启动，禁止无人值守删除玩家数据。
 if ! { exec 9<>/dev/tty; } 2>/dev/null; then
@@ -161,7 +89,7 @@ fi
 
 printf '警告: 以下操作将重置上述 %s 名玩家的游戏域数据（修为/背包/挂单等），仅保留账号与角色名。\n' "$STALE_COUNT" >&9
 printf '      输入 RESET 确认重置；其他任意输入取消并中止启动: ' >&9
-read -r answer <&9
+read -r answer <&9 || answer=''
 exec 9>&-
 if [[ "$answer" != "RESET" ]]; then
   printf '==> [存档处置] 已取消重置，启动中止。\n'
@@ -173,11 +101,20 @@ fi
 # （trades 引用 orders、reservations 引用 asset_instances，必须先子后父）。
 run_psql <<SQL
 BEGIN;
+-- 操作者确认期间可能有别的开发进程写入。校验名单后保持锁直到整笔清理提交。
+LOCK TABLE platform.schema_version, game.player_state_heads, game.player_state_sections,
+    platform.section_flush_queue IN SHARE ROW EXCLUSIVE MODE;
 CREATE TEMP TABLE _stale_players ON COMMIT DROP AS
-SELECT DISTINCT player_id FROM (${STALE_TABLES}) s;
+SELECT player_id, max(schema_version) AS latest FROM ($STALE_TABLES) s GROUP BY player_id;
 
 DO \$\$
 BEGIN
+    IF (SELECT max(version) FROM platform.schema_version) IS DISTINCT FROM $PLATFORM_REQUIRED
+       OR EXISTS (SELECT 1 FROM _stale_players WHERE latest > $SECTION_SCHEMA_VERSION)
+       OR ARRAY(SELECT player_id FROM _stale_players ORDER BY player_id)
+            <> string_to_array('$STALE_PLAYER_IDS', ',')::uuid[] THEN
+        RAISE EXCEPTION '待重置名单或存档版本已变化，请重新检查并确认';
+    END IF;
     IF EXISTS (
         SELECT 1
         FROM social.doudizhu_games g
@@ -257,4 +194,4 @@ SQL
 printf '==> [存档处置] 已重置 %s 名玩家的游戏域数据（账号与角色名保留，下次连接自动重建角色）。\n' "$STALE_COUNT"
 
 # 若重置或清理影响了市场系统单，自动补种系统货架保证本地流动性
-scripts/seed-market-system-listings.sh --if-missing || true
+scripts/seed-market-system-listings.sh --if-missing

@@ -29,6 +29,7 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+source scripts/local-postgres.sh
 BACKEND_SUPERVISOR_PID=""
 FRONTEND_PID=""
 BOOT_PID=""
@@ -142,8 +143,6 @@ fi
 
 write_state "检查数据库"
 # 3. 检查并准备 PostgreSQL 数据库
-DB_HOST="${DB_HOST:-127.0.0.1}"
-DB_PORT="${DB_PORT:-5432}"
 db_ready() {
   (echo > /dev/tcp/"$DB_HOST"/"$DB_PORT") 2>/dev/null
 }
@@ -171,6 +170,8 @@ if ! db_ready; then
   printf '错误: PostgreSQL 仍未就绪 (%s:%s)，已停止启动流程。\n' "$DB_HOST" "$DB_PORT" >&2
   exit 1
 fi
+
+bind_local_postgres
 
 # 4. 检查端口占用：占用者命令行包含本仓库路径时视为上次会话残留的孤儿（dev.sh 被强杀
 #    时 cleanup trap 不会执行，子进程树会残留），自动清理后继续；否则报错退出。
@@ -217,8 +218,8 @@ fi
 write_state "检查坊市种子"
 
 # 4.6 坊市系统货架种子自愈：本地开发环境下若缺失活跃系统卖单，自动补种
-#     （全量物品半价 + 装备 +0/+10/+20 各 1 亿份），确保本地测试盘口始终有基础流动性。
-scripts/seed-market-system-listings.sh --if-missing || true
+#     （物品与装备 +0/+10/+20 按回收底价各 1 亿份），确保本地测试盘口始终有基础流动性。
+scripts/seed-market-system-listings.sh --if-missing
 
 # TUI 判定延到全部前置自检之后：存档处置的 RESET 确认需要独占 /dev/tty 行缓冲交互，
 # TUI 的 raw 模式会抢占输入并让提示永远答不完。
