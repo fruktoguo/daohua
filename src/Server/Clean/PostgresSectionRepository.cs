@@ -927,6 +927,8 @@ public sealed class PostgresSectionRepository(
                     {
                         try { await transaction.RollbackAsync(CancellationToken.None); }
                         catch (Exception rollbackEx) { logger.LogDebug(rollbackEx, "分段刷盘异常回滚原事务失败，准备切新连接释放租约"); }
+                        await transaction.DisposeAsync();
+                        transaction = null;
                     }
                     failed += queueIds.Length;
                     if (_flushErrorLog.TryAcquire())
@@ -934,6 +936,8 @@ public sealed class PostgresSectionRepository(
                             group.Key.PlayerId, group.Key.StateVersion, string.Join(',', items.Select(item => item.SectionKind)));
                     try
                     {
+                        // 先把原连接归还池，再借新连接释放租约，避免池满时所有失败批次互等。
+                        await connection.CloseAsync();
                         await using var releaseConnection = await dataSource.OpenConnectionAsync(CancellationToken.None);
                         await using var releaseTransaction = await releaseConnection.BeginTransactionAsync(CancellationToken.None);
                         var deadCount = await ReleaseClaimsAsync(releaseConnection, releaseTransaction, queueIds, leaseToken, ex.Message, CancellationToken.None);

@@ -99,6 +99,45 @@ public sealed class PersistenceResilienceV59Tests
     }
 
     [Fact]
+    public async Task SectionFlushFailure_ReleasesEntireGroupWithOnePooledConnectionAndContinues()
+    {
+        var cs = new NpgsqlConnectionStringBuilder(PostgresTestSchema.RequireConnectionString("单连接池刷盘失败归还"))
+        {
+            MaxPoolSize = 1,
+            Timeout = 2
+        };
+        await using var source = NpgsqlDataSource.Create(cs.ConnectionString);
+        await PostgresTestSchema.EnsureAsync(source);
+        var repository = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var id = await SeedPlayerAsync(source);
+        var at = new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(new PlayerId(id), new AccountId(id), id.ToString("N"), at, catalog.Fingerprint);
+        var writes = SectionCodec.EncodeAggregateFull(player.ExportState(), at).ToDictionary(w => w.SectionKind);
+        await repository.EnqueueSectionsAsync([writes[PlayerSectionKinds.Loadout]]);
+        await repository.EnqueueSectionsAsync([
+            writes[PlayerSectionKinds.Loadout] with { StateVersion = 2 },
+            writes[PlayerSectionKinds.Settings] with { StateVersion = 2 },
+            writes[PlayerSectionKinds.World] with { StateVersion = 3 }
+        ]);
+        await SqlAsync(source, """
+            UPDATE platform.section_flush_queue SET attempts = $2,
+                schema_version = CASE WHEN section_kind = 'settings' THEN $3 ELSE schema_version END
+            WHERE player_id = $1 AND state_version <= 2
+            """, id, PostgresSectionRepository.MaxFlushAttempts - 1, SectionCodec.CurrentSchemaVersion + 1);
+
+        var result = await repository.FlushPendingAsync(4, TimeSpan.FromMinutes(1));
+        Assert.Equal((4, 1, 3), (result.Claimed, result.Applied, result.Failed));
+        // 旧 loadout 随胜出行和损坏的 settings 一起归还，不占住下一版本的落盘连接。
+        Assert.Equal(3L, await ScalarAsync(source, """
+            SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1 AND status='dead'
+                AND attempts=$2 AND lease_token IS NULL AND lease_until IS NULL AND last_error IS NOT NULL
+            """, id, PostgresSectionRepository.MaxFlushAttempts));
+        Assert.Equal(3L, await ScalarAsync(source,
+            "SELECT section_version FROM game.player_state_sections WHERE player_id=$1 AND section_kind='world'", id));
+    }
+
+    [Fact]
     public async Task SectionFlushQueue_DeadAuthorityBlocksLoadAndComputeUntilSameSectionsSuperseded()
     {
         var cs = PostgresTestSchema.RequireConnectionString("flush 死信回归测试");
