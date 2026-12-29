@@ -319,6 +319,56 @@ test('不可读版本进入更新终态；更高标签但可读地板仍正常�
   assert.equal(useGameStore.getState().connection, 'online')
 })
 
+test('行情切后台停表，重连复用 ETag，取消的旧请求不得覆盖行情或新连接的协商基线', async t => {
+  const pending = deferred()
+  const requests = []
+  const response = (price, etag) => Response.json([{ assetId: 'item.a', variant: '', referencePrice: price }], { headers: { ETag: etag } })
+  const env = setup(t, async (input, init) => {
+    assert.match(String(input), /\/market\/stats$/)
+    requests.push({ etag: init.headers.get('If-None-Match'), signal: init.signal })
+    if (requests.length === 1) return response(1, '"v1"')
+    if (requests.length === 2) return pending.promise
+    if (requests.length === 3) return new Response(null, { status: 304 })
+    return response(3, '"v3"')
+  })
+  const flush = () => new Promise(resolve => setImmediate(resolve))
+  let visibility
+  document.addEventListener = (type, callback) => { if (type === 'visibilitychange') visibility = callback }
+  document.visibilityState = 'visible'
+  const socket = env.login()
+  await socket.hello(getCatalogFingerprint() || 'test')
+  await flush()
+  const original = useGameStore.getState().marketStats
+  assert.equal(original['item.a|0'].referencePrice, 1)
+  document.visibilityState = 'hidden'
+  visibility()
+  assert.equal(env.timerCount(15_000), 0)
+  env.advance(5_000)
+  document.visibilityState = 'visible'
+  visibility()
+  assert.equal(requests.length, 1)
+  env.fire(10_000)
+  assert.equal(requests[1].etag, '"v1"')
+  socket.close()
+  assert.equal(requests[1].signal.aborted, true)
+  const next = env.fire(500)
+  await next.hello(getCatalogFingerprint() || 'test')
+  await flush()
+  assert.equal(requests[2].etag, '"v1"')
+  assert.equal(useGameStore.getState().marketStats, original)
+  pending.resolve(response(2, '"v2"'))
+  await flush()
+  assert.equal(env.timerCount(15_000), 1)
+  env.fire(15_000)
+  await flush()
+  assert.equal(requests[3].etag, '"v1"')
+  assert.equal(useGameStore.getState().marketStats['item.a|0'].referencePrice, 3)
+  const other = env.login('b')
+  await other.hello(getCatalogFingerprint() || 'test')
+  await flush()
+  assert.equal(requests[4].etag, null)
+})
+
 test('Hello 前不探活；手动测速与心跳共用一个在途 Ping，匹配 Pong 后才解除超时', async t => {
   const env = setup(t)
   const socket = env.login()

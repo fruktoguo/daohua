@@ -372,13 +372,6 @@ let cachedMarketStatsETag: string | null = null
 let cachedMarketStatsMap: Record<string, MarketItemStats> | null = null
 let cachedMarketStatsGeneration = -1
 
-/** 重置客户端行情 ETag 协商快照（新会话建链或切号时确保首轮必回写 store）。 */
-export function resetMarketStatsHttpCache(): void {
-  cachedMarketStatsETag = null
-  cachedMarketStatsMap = null
-  cachedMarketStatsGeneration = getSessionGeneration()
-}
-
 function mapMarketStatsRows(rows: readonly MarketItemStatsDto[]): Record<string, MarketItemStats> {
   const map: Record<string, MarketItemStats> = {}
   for (const row of rows) {
@@ -437,14 +430,11 @@ export async function fetchMarketStatsIfModified(signal?: AbortSignal): Promise<
     }
     if (!response.ok) throw await parseError(response)
     const rows = (await response.json()) as MarketItemStatsDto[]
-    if (generation !== getSessionGeneration()) return null
+    // 同一账号重连不更换登录世代。被旧连接取消的请求即使迟到，也不能改写新连接的 ETag。
+    if (controller.signal.aborted || generation !== getSessionGeneration()) return null
     const map = mapMarketStatsRows(rows)
-    const etag = response.headers.get('ETag')
-    if (generation === getSessionGeneration()) {
-      cachedMarketStatsGeneration = generation
-      cachedMarketStatsETag = etag
-      cachedMarketStatsMap = map
-    }
+    cachedMarketStatsETag = response.headers.get('ETag')
+    cachedMarketStatsMap = map
     return map
   } catch (error) {
     if (timedOut) throw new ApiResponseError(getT()('common.net.requestTimeout'), 'REQUEST_TIMEOUT')

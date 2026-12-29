@@ -51,7 +51,7 @@ import {
   WireMessageType,
 } from './protocol'
 import { decodePlayerSnapshotDeltaDto, decodePlayerSnapshotDto } from './snapshot'
-import { fetchMarketStatsIfModified, getCatalogFingerprint, resetMarketStatsHttpCache } from './apiClient'
+import { fetchMarketStats, getCatalogFingerprint } from './apiClient'
 import { getApiUrl } from './apiUrl'
 import { getSessionAccount, getSessionGeneration } from './sessionState'
 import { SnapshotUpgradeRequiredError } from './snapshotSchemaGate'
@@ -144,6 +144,7 @@ export class GameClient {
   private lastOutageReasonKey: 'common.net.serverUpdating' | 'common.net.serverUnavailable' | null = null
   /** 坊市行情统计轮询计时器：仅在会话在线期间运行，连接断开即停。 */
   private marketStatsTimer: number | undefined
+  private marketStatsController: AbortController | undefined
   /**
    * 入站帧串行链：delta 的 section checksum 解码是真异步（crypto.subtle），
    * 并发处理会让多帧共享同一旧基线互相覆盖应用结果；串行后应用顺序恒等于通道到达序。
@@ -225,39 +226,49 @@ export class GameClient {
   }
 
   /**
-   * 坊市行情统计后台轮询：HelloAck 会话就绪后启动，每 15 秒全量拉取 market.item_stats
-   * 小表投影写入 gameStore.marketStats，供物品悬浮「市场价格」副卡零请求渲染；
-   * 页面转后台时跳过 tick（与坊市页轮询同一节能口径），回前台时立即补一轮。
+   * 握手成功后按登录世代协商行情，重连复用 ETag。后台停表，短暂切回前台时沿用剩余间隔，
+   * 超过轮询周期才立即补拉，避免可见性通知和定时器重复请求。
    */
   private startMarketStatsSync(socket: WebSocket, generation: number, playerId: string): void {
     this.stopMarketStatsSync()
-    resetMarketStatsHttpCache()
+    const controller = new AbortController()
+    this.marketStatsController = controller
     let inFlight = false
-    const isCurrent = () => this.isCurrentSession(socket, generation, playerId)
+    let nextRefreshAt = 0
+    const isCurrent = () => !controller.signal.aborted && this.isCurrentSession(socket, generation, playerId)
     const tick = async () => {
       if (!isCurrent() || inFlight || document.visibilityState !== 'visible') return
       inFlight = true
       try {
-        const stats = await fetchMarketStatsIfModified()
-        if (stats !== null && isCurrent()) useGameStore.getState().setMarketStats(stats)
+        const stats = await fetchMarketStats(controller.signal)
+        const store = useGameStore.getState()
+        if (isCurrent() && stats !== store.marketStats) store.setMarketStats(stats)
       } catch {
         // 行情为只读背景数据：单轮失败静默等待下一周期，不产生用户态噪音。
       } finally {
         inFlight = false
+        nextRefreshAt = performance.now() + GameClient.MARKET_STATS_REFRESH_INTERVAL_MS
+        if (isCurrent()) schedule()
       }
     }
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void tick()
+    const schedule = () => {
+      if (this.marketStatsTimer !== undefined) window.clearTimeout(this.marketStatsTimer)
+      this.marketStatsTimer = undefined
+      if (inFlight || document.visibilityState !== 'visible') return
+      const delay = nextRefreshAt - performance.now()
+      if (delay <= 0) void tick()
+      else this.marketStatsTimer = window.setTimeout(() => void tick(), delay)
     }
-    this.marketStatsVisibilityHandler = onVisible
-    document.addEventListener('visibilitychange', onVisible)
-    void tick()
-    this.marketStatsTimer = window.setInterval(() => void tick(), GameClient.MARKET_STATS_REFRESH_INTERVAL_MS)
+    this.marketStatsVisibilityHandler = schedule
+    document.addEventListener('visibilitychange', schedule)
+    schedule()
   }
 
   private stopMarketStatsSync(): void {
+    this.marketStatsController?.abort()
+    this.marketStatsController = undefined
     if (this.marketStatsTimer !== undefined) {
-      window.clearInterval(this.marketStatsTimer)
+      window.clearTimeout(this.marketStatsTimer)
       this.marketStatsTimer = undefined
     }
     if (this.marketStatsVisibilityHandler !== undefined) {
