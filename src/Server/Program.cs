@@ -381,7 +381,7 @@ if (processRole == ServerProcessRole.Api)
 var app = builder.Build();
 var releaseVersion = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
 
-app.UseExceptionHandler();
+app.UseApiExceptionHandler();
 app.Use(ForwardedHeadersSecurity.CapturePhysicalRemoteIpAsync);
 app.UseForwardedHeaders();
 
