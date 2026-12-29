@@ -1143,9 +1143,10 @@ public sealed partial class ActionParticipationSessionEngine
                             var book = strikeReport.CombatStats;
                             var attackerKey = memberIndex == 0 ? "player" : $"ally:{memberIndex}";
                             book.Register(attackerKey, _spec.Members[memberIndex].DisplayName);
-                            book.Register($"monster:{monsterId}",
+                            var monsterKey = foe.MonsterStatsKey!;
+                            book.Register(monsterKey,
                                 _catalog.CombatMonsters.TryGetValue(monsterId, out var monster) ? monster.Name : monsterId);
-                            book.RecordHit(attackerKey, $"monster:{monsterId}", incomingKind,
+                            book.RecordHit(attackerKey, monsterKey, incomingKind,
                                 dmg, Math.Max(0, rawPower - dmg), item.Id.Value);
                         }
                     }

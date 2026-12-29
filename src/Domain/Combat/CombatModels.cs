@@ -384,8 +384,19 @@ public sealed class CombatantState
     /// 运行时字段，不进入快照——Attach/恢复挂接时由宿主回填，纯领域路径恒为 -1。
     /// </summary>
     public long EntityId { get; set; } = -1;
+    private string? _monsterStatsKey;
     /// <summary>配表怪物定义 ID（玩家为 null）。</summary>
-    public string? DefinitionId { get; set; }
+    public string? DefinitionId
+    {
+        get;
+        set
+        {
+            field = value;
+            _monsterStatsKey = null;
+        }
+    }
+    /// <summary>按定义合并的统计键仅在本单位存活期间复用，避免每次攻防和回复拼接相同文本。</summary>
+    internal string? MonsterStatsKey => DefinitionId is { } id ? _monsterStatsKey ??= $"monster:{id}" : null;
     /// <summary>战斗单位展示名（动态生成怪物如九重劫云显式赋值；空时按 DefinitionId 查表）。</summary>
     public string? Name { get; set; }
     /// <summary>单位阶层：妖兽(普通)/精英/妖王，玩家为 null。</summary>

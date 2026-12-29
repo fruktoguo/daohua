@@ -254,9 +254,7 @@ public sealed class CombatUnitStatsBook
     /// 仅怪物单位按定义 ID 折叠为 monster:{defId}（同类型合并计一个单位）；玩家/无定义 ID 单位沿用原 ID。
     /// </summary>
     public static string KeyOf(CombatantState unit)
-        => unit.IsMonster && unit.DefinitionId is { } definitionId
-            ? $"monster:{definitionId}"
-            : unit.Id;
+        => unit.IsMonster ? unit.MonsterStatsKey ?? unit.Id : unit.Id;
 
     /// <summary>按单位键取或建累计行；类别缺省由键前缀推导，展示名留空待注册回填。</summary>
     public CombatUnitStatEntry Entry(string unitKey, CombatStatUnitKind? kindOverride = null)

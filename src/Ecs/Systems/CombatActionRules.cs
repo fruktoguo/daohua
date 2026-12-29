@@ -1303,9 +1303,12 @@ internal static class CombatActionRules
         for (var i = 0; i < battle.MemberCount; i++)
             book.Register(i == selfIndex ? "player" : $"ally:{i}",
                 spec?.Members[i].DisplayName ?? (i == selfIndex ? player.DisplayName : ""));
-        foreach (var enemy in battle.Enemies)
+        for (var i = 0; i < battle.Enemies.Count; i++)
+        {
+            var enemy = battle.Enemies[i];
             if (enemy.DefinitionId is { } definitionId)
-                book.Register($"monster:{definitionId}", enemy.Name ?? ResolveMonsterDisplayName(definitionId, gameData));
+                book.Register(enemy.MonsterStatsKey!, enemy.Name ?? ResolveMonsterDisplayName(definitionId, gameData));
+        }
     }
 
     /// <summary>

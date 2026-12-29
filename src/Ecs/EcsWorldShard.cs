@@ -1327,7 +1327,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                     player.GetComponent<PlayerIdentityComponent>()?.DisplayName ?? "");
                 foreach (var enemy in state.Enemies)
                     if (enemy.DefinitionId is { } pinDefId)
-                        statsBook.Register($"monster:{pinDefId}",
+                        statsBook.Register(enemy.MonsterStatsKey!,
                             GameData.CombatMonsters.TryGetValue(pinDefId, out var pinMonster)
                                 ? pinMonster.Name : pinDefId);
             }

@@ -13,6 +13,24 @@ namespace Domain.Tests;
 public sealed class CombatDisplayStatsTests
 {
     [Fact]
+    public void MonsterStatsKeyFollowsTheDefinitionAndCurrentUnitKind()
+    {
+        var unit = new CombatantState("enemy:0", CombatantStats.Create(100, 20, 5, 2));
+        Assert.Equal(unit.Id, CombatUnitStatsBook.KeyOf(unit));
+        unit.DefinitionId = "monster.first";
+        var first = CombatUnitStatsBook.KeyOf(unit);
+        Assert.Equal("monster:monster.first", first);
+        Assert.Same(first, CombatUnitStatsBook.KeyOf(unit));
+        unit.Kind = CombatantKind.Summon;
+        Assert.Equal(unit.Id, CombatUnitStatsBook.KeyOf(unit));
+        unit.DefinitionId = "monster.second";
+        unit.Kind = CombatantKind.Monster;
+        Assert.Equal("monster:monster.second", CombatUnitStatsBook.KeyOf(unit));
+        unit.DefinitionId = null;
+        Assert.Equal(unit.Id, CombatUnitStatsBook.KeyOf(unit));
+    }
+
+    [Fact]
     public void ShenhuaWuyue_HalvesFinalCapsOnceAndOnlyClampsExcess()
     {
         var catalog = GameDataCatalog.LoadEmbedded();

@@ -1036,12 +1036,13 @@ internal static partial class ActionExecutionRules
                             {
                                 var strikeBook = strikeReport.CombatStats;
                                 strikeBook.Register("player", player.DisplayName);
-                                strikeBook.Register($"monster:{strikeMonsterId}",
+                                var monsterKey = evalFoe.MonsterStatsKey!;
+                                strikeBook.Register(monsterKey,
                                     JindanTribulationRules.TryGetCloudName(strikeMonsterId, out var cloudName)
                                         ? cloudName
                                         : catalog.CombatMonsters.TryGetValue(strikeMonsterId, out var strikeMonster)
                                             ? strikeMonster.Name : strikeMonsterId);
-                                strikeBook.RecordHit("player", $"monster:{strikeMonsterId}", incomingKind,
+                                strikeBook.RecordHit("player", monsterKey, incomingKind,
                                     dmg, Math.Max(0, rawPower - dmg), item.Id.Value);
                                 ActionReportBook.FlushCombatStats(player, player.Actions[0].Id);
                             }
