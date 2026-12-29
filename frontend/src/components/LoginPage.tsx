@@ -156,6 +156,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
   }
 
   const handleSelectSaved = (account: string) => {
+    if (account !== loginAccount) setLoginPassword('')
     setLoginAccount(account)
     setError(null)
     const pwdInput = document.getElementById('login-pwd-input')
@@ -164,6 +165,10 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
 
   const handleRemoveSaved = (e: React.MouseEvent, account: string) => {
     e.stopPropagation()
+    if (account === loginAccount) {
+      setLoginAccount('')
+      setLoginPassword('')
+    }
     removeAccountAction(account)
   }
 
@@ -300,8 +305,8 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
         </div>
 
         {mode === 'login' && (
-          <div className="auth-content">
-            <div className="taptap-login-banner" style={{ marginBottom: 16 }}>
+          <div className="auth-content auth-content--login">
+            <div className="taptap-login-banner">
               <button
                 type="button"
                 className="taptap-auth-btn"
@@ -330,7 +335,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 </svg>
                 <span>{t('app.login.tapTapLoginBtn')}</span>
               </button>
-              <div className="auth-divider" style={{ margin: '14px 0 10px' }}>
+              <div className="auth-divider">
                 <span>{t('app.login.orAccountPasswordDivider')}</span>
               </div>
             </div>
@@ -380,6 +385,9 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 </label>
                 <input
                   id="login-acc-input"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   className="login-input"
                   type="text"
                   placeholder={t('app.login.loginAccountPlaceholder')}
@@ -398,6 +406,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 </label>
                 <input
                   id="login-pwd-input"
+                  autoComplete="current-password"
                   className="login-input"
                   type="password"
                   placeholder={t('app.login.loginPasswordPlaceholder')}
@@ -409,7 +418,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 />
               </div>
 
-              {error && <div className="login-error-msg">{error}</div>}
+              {error && <div className="login-error-msg" role="alert">{error}</div>}
 
               <button type="submit" className="login-submit-btn" disabled={loading || logoutPending}>
                 {loading ? t('app.login.loginLoading') : t('app.login.loginBtn')}
@@ -419,7 +428,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
         )}
 
         {mode === 'register' && (
-          <div className="auth-content">
+          <div className="auth-content auth-content--register">
             <form onSubmit={handleRegisterSubmit} className="login-form">
               <div className="login-field">
                 <label htmlFor="reg-acc-input" className="login-label">
@@ -427,6 +436,9 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 </label>
                 <input
                   id="reg-acc-input"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   className="login-input"
                   type="text"
                   placeholder={t('app.login.regAccountPlaceholder')}
@@ -455,9 +467,10 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 </div>
                 <input
                   id="reg-char-input"
+                  autoComplete="nickname"
                   className="login-input"
                   type="text"
-                  maxLength={12}
+                  maxLength={64}
                   placeholder={t('app.login.regCharNamePlaceholder')}
                   value={regCharName}
                   onChange={e => {
@@ -473,6 +486,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 </label>
                 <input
                   id="reg-pwd-input"
+                  autoComplete="new-password"
                   className="login-input"
                   type="password"
                   minLength={6}
@@ -492,6 +506,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 </label>
                 <input
                   id="reg-confirm-pwd-input"
+                  autoComplete="new-password"
                   className="login-input"
                   type="password"
                   minLength={6}
@@ -523,7 +538,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
                 />
               </div>
 
-              {error && <div className="login-error-msg">{error}</div>}
+              {error && <div className="login-error-msg" role="alert">{error}</div>}
 
               <button type="submit" className="login-submit-btn" disabled={loading || logoutPending}>
                 {loading ? t('app.login.registerLoading') : t('app.login.registerBtn')}
