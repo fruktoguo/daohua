@@ -117,6 +117,17 @@ public sealed class SimulationLogMapperTests
         Assert.Equal((8L, 5), (history[1].Sequence, history[1].Count));
     }
 
+    [Fact]
+    public void LogBuffer_RejectsUnknownChannelsWithoutChangingEitherQueue()
+    {
+        var buffer = new PlayerLogBuffer(1);
+        buffer.Append(new LogEventDto(1, 10, "系统"));
+        buffer.Append(new LogEventDto(2, 20, "战报", Channel: LogChannels.Combat));
+        var before = buffer.SnapshotRecent();
+        Assert.Throws<ArgumentException>(() => buffer.Append(new LogEventDto(3, 30, "越界", Channel: "other")));
+        Assert.Equal(before, buffer.SnapshotRecent());
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

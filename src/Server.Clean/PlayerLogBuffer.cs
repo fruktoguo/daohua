@@ -7,7 +7,8 @@ public sealed class PlayerLogBuffer(int capacity)
 {
     private readonly object _lock = new();
     private readonly LinkedList<LogEventDto> _events = [];
-    private readonly Dictionary<string, Queue<LinkedListNode<LogEventDto>>> _channels = new(StringComparer.Ordinal);
+    private readonly Queue<LinkedListNode<LogEventDto>> _system = new();
+    private readonly Queue<LinkedListNode<LogEventDto>> _combat = new();
     private long _sequence;
 
     /// <summary>当前内存日志流的稳定代际；缓冲重建后更换，避免复用低序号吞掉客户端新日志。</summary>
@@ -29,6 +30,13 @@ public sealed class PlayerLogBuffer(int capacity)
     /// </summary>
     public void Append(LogEventDto logEvent)
     {
+        // 战报只定义系统和战斗两路，不按来值动态开辟新队列。
+        var channel = logEvent.Channel switch
+        {
+            LogChannels.System => _system,
+            LogChannels.Combat => _combat,
+            _ => throw new ArgumentException("日志频道无效。", nameof(logEvent))
+        };
         if (capacity <= 0) return;
         lock (_lock)
         {
@@ -44,8 +52,6 @@ public sealed class PlayerLogBuffer(int capacity)
                 return;
             }
             if (logEvent.StreamId != StreamId) logEvent = logEvent with { StreamId = StreamId };
-            if (!_channels.TryGetValue(logEvent.Channel, out var channel))
-                _channels.Add(logEvent.Channel, channel = new());
             // 保持所有频道的追加顺序，同时按频道直接回收最旧节点，不扫描或移动其他日志。
             if (channel.Count == capacity)
             {
