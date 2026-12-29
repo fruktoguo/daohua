@@ -14610,6 +14610,7 @@ img.badge-item-icon[src^="https://"] {
 }
 
 .invite-row {
+  container: invite-row / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -14633,16 +14634,30 @@ img.badge-item-icon[src^="https://"] {
   font-family: "Courier New", monospace;
   font-size: 12px;
   letter-spacing: 0.08em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .invite-code--link {
   letter-spacing: 0;
 }
 
+@container invite-row (max-width: 360px) {
+  .invite-code--link {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+@container invite-row (max-width: 290px) {
+  .invite-code {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
 .invite-copy-btn {
+  margin-inline-start: auto;
   flex: 0 0 auto;
   padding: 5px 12px;
   border: 1px solid var(--gold-dim);

@@ -8,6 +8,7 @@ import { DOUDIZHU_TIERS, getDouDiZhuTierMeta } from './doudizhu/doudizhuRules'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
+import { copyTextToClipboard } from '../utils/clipboard'
 import { occupiedPartySeats, PARTY_OPEN_SLOTS_DEFAULT, PARTY_OPEN_SLOTS_MAX, PARTY_OPEN_SLOTS_MIN, useSocialStore } from '../game/socialStore'
 import { formatValuation } from '../game/format'
 import { calculateRealmInfo } from '../game/combatConstants'
@@ -1607,29 +1608,6 @@ interface InvitationOverviewDto {
   invitedByName: string | null
 }
 
-/** 剪贴板写入：优先异步 Clipboard API，非安全上下文降级 execCommand；返回是否成功。 */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch { /* 继续走降级路径 */ }
-  try {
-    const helper = document.createElement('textarea')
-    helper.value = text
-    helper.style.position = 'fixed'
-    helper.style.opacity = '0'
-    document.body.appendChild(helper)
-    helper.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(helper)
-    return ok
-  } catch {
-    return false
-  }
-}
-
 /**
  * 邀请面板 (InviteView)：展示专属邀请码/邀请链接并提供一键复制，
  * 下方列出被邀请人境界进度与练气/筑基里程碑达成状态；数据来自 GET /api/v1/invitation。
@@ -1672,16 +1650,22 @@ const InviteView = memo(function InviteView(): React.JSX.Element | null {
 
   const inviteLink = overview ? `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(overview.inviteCode)}` : ''
 
-  const handleCopy = (key: 'code' | 'link', text: string) => {
-    copyText(text).then(ok => {
-      if (!ok || !mountedRef.current) return
-      setCopiedKey(key)
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null
-        if (mountedRef.current) setCopiedKey(null)
-      }, 1600)
-    })
+  const handleCopy = async (key: 'code' | 'link', text: string) => {
+    const sessionGen = getSessionGeneration()
+    const copied = await copyTextToClipboard(text)
+    if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+    if (!copied) {
+      copyTimerRef.current = null
+      setCopiedKey(null)
+      useGameStore.getState().setNotice(t('combat.chat.messageCopyFailed'))
+      return
+    }
+    setCopiedKey(key)
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null
+      setCopiedKey(null)
+    }, 1600)
   }
 
   if (loadFailed) return <div className="party-card"><p className="party-card-desc">{t('social.invite.loadFailed')}</p></div>
@@ -1693,14 +1677,14 @@ const InviteView = memo(function InviteView(): React.JSX.Element | null {
         <h3>{t('social.invite.title')}</h3>
         <div className="invite-row">
           <span className="invite-label">{t('social.invite.codeLabel')}</span>
-          <code className="invite-code">{overview.inviteCode}</code>
+          <code className="invite-code copyable-text">{overview.inviteCode}</code>
           <button type="button" className="invite-copy-btn" onClick={() => handleCopy('code', overview.inviteCode)}>
             {copiedKey === 'code' ? t('social.invite.copied') : t('social.invite.copy')}
           </button>
         </div>
         <div className="invite-row">
           <span className="invite-label">{t('social.invite.linkLabel')}</span>
-          <code className="invite-code invite-code--link">{inviteLink}</code>
+          <code className="invite-code invite-code--link copyable-text">{inviteLink}</code>
           <button type="button" className="invite-copy-btn" onClick={() => handleCopy('link', inviteLink)}>
             {copiedKey === 'link' ? t('social.invite.copied') : t('social.invite.copy')}
           </button>

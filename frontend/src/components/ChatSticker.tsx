@@ -4,6 +4,7 @@ import { useChatImageGeneration, useChatImageSource } from './useChatImageLease'
 import { FloatingMenuItem, FloatingMenuGroup, FloatingPopover } from './FloatingPopover'
 import { ChatImageLightbox } from './ChatImageLightbox'
 import { useGameStore } from '../game/gameStore'
+import { copyTextToClipboard } from '../utils/clipboard'
 import { useT } from '../i18n'
 import {
   ChatImageUploadError,
@@ -106,13 +107,11 @@ function ChatStickerImage({
     useGameStore.getState().setNotice(t('combat.chat.stickerDeleted'))
   }
 
-  const handleCopyLink = (): void => {
+  const handleCopyLink = async (): Promise<void> => {
     setMenuOpen(false)
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(trimmedUrl).then(() => {
-        if (generation === chatStickerService.getGeneration()) useGameStore.getState().setNotice(t('combat.chat.linkCopied'))
-      }).catch(() => {})
-    }
+    const copied = await copyTextToClipboard(trimmedUrl)
+    if (generation !== chatStickerService.getGeneration()) return
+    useGameStore.getState().setNotice(copied ? t('combat.chat.linkCopied') : t('combat.simulator.error.clipboard'))
   }
 
   const handleOpenOriginal = (): void => {

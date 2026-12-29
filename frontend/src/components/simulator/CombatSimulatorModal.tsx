@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isImeComposingKeyEvent, Modal } from '../Modal'
 import { DropdownSelect } from '../DropdownSelect'
 import { UnitNumber } from '../UnitNumber'
+import { copyTextToClipboard } from '../../utils/clipboard'
 import { getJindanPathName, getTribulationCloudName, JINDAN_FAILURE_POINTS_PER_STACK, JINDAN_MAX_GRADE, JINDAN_PATH_METAS, resolveJindanEffectiveWave } from '../../game/jindanCalculations'
 import { validTrial, type JindanTrial } from '../../game/simulator/engine/jindanTrial'
 import { Icon } from '../Icon'
@@ -1363,12 +1364,12 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     setConfigDirty(v => v + 1)
   }, [])
 
-  const copySeed = useCallback(() => {
-    if (!navigator.clipboard) { setError(t('combat.simulator.error.clipboard')); return }
-    navigator.clipboard.writeText(seed)
-      .then(() => setNotice(t('combat.simulator.seedCopied')))
-      .catch(() => setError(t('combat.simulator.error.clipboard')))
-  }, [seed, setNotice, t])
+  const copySeed = useCallback(async () => {
+    const gen = openGenRef.current
+    const copied = await copyTextToClipboard(seed)
+    if (!alive(gen)) return
+    setNotice(copied ? t('combat.simulator.seedCopied') : t('combat.simulator.error.clipboard'))
+  }, [alive, seed, setNotice, t])
 
   const resolvedAttrs = useMemo(() => {
     const map = new Map<number, CombatAttributes>()

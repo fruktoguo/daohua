@@ -20,11 +20,14 @@ test('群号复制和客户端唤起各自反馈真实结果，离开页面后�
   for (const [name, value] of Object.entries({
     navigator: { userAgent: 'mobile' },
     HTMLElement: class {},
+    HTMLInputElement: class {},
+    HTMLTextAreaElement: class {},
     window: {
       setTimeout: fn => { queued.add(fn); return fn },
       clearTimeout: fn => queued.delete(fn),
     },
     document: {
+      getSelection: () => null,
       visibilityState: 'visible',
       body: { appendChild: node => nodes.add(node) },
       createElement: () => ({

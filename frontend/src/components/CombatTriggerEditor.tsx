@@ -7,6 +7,8 @@ import { isImeComposingKeyEvent, isTopEscPopover, Modal, popEscPopover, pushEscP
 import { resolveLocalizedEntityName } from '../game/entityNames'
 import { describeCombatTrigger, describeCombatTriggerList, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
+import { useMountedTimeout } from '../hooks/useMountedTimeout'
+import { copyTextToClipboard } from '../utils/clipboard'
 import { SHIELD_STATUS_ID } from '../game/triggerStates'
 import {
   CASTING_ABILITY_CONDITION,
@@ -51,34 +53,6 @@ interface TriggerSelectOption {
   subtitle?: string
   disabled?: boolean
   abilityId?: string
-}
-
-/** 写入系统剪贴板（兼容不支持异步 Clipboard API 的非安全上下文，自动降级 execCommand）。 */
-async function writeClipboardText(text: string): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {
-      // 降级到 textarea 选区复制
-    }
-  }
-  if (typeof document === 'undefined') return false
-  try {
-    const area = document.createElement('textarea')
-    area.value = text
-    area.setAttribute('readonly', '')
-    area.style.position = 'fixed'
-    area.style.opacity = '0'
-    area.style.pointerEvents = 'none'
-    document.body.appendChild(area)
-    area.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(area)
-    return ok
-  } catch {
-    return false
-  }
 }
 
 /** 读取系统剪贴板文本；若无权限或浏览器不支持则返回 null 交由内联输入框兜底。 */
@@ -507,7 +481,7 @@ function CombatTriggerEditorOpen({
   const [inlinePasteValue, setInlinePasteValue] = useState('')
   const [inlinePasteError, setInlinePasteError] = useState<string | null>(null)
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
-  const feedbackTimerRef = useRef<number | null>(null)
+  const mountedTimeout = useMountedTimeout()
 
   const buffOptions = useMemo(() => triggerBuffs.map(buff => ({
     id: buff.buffId,
@@ -548,22 +522,14 @@ function CombatTriggerEditorOpen({
   )
 
   const showFeedback = (tone: 'success' | 'error', message: string) => {
-    if (feedbackTimerRef.current !== null) {
-      window.clearTimeout(feedbackTimerRef.current)
-      feedbackTimerRef.current = null
-    }
     setFeedback({ tone, message })
-    if (tone === 'success') {
-      feedbackTimerRef.current = window.setTimeout(() => {
-        setFeedback(null)
-        feedbackTimerRef.current = null
-      }, 2600)
-    }
   }
 
-  useEffect(() => () => {
-    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current)
-  }, [])
+  useEffect(() => {
+    if (feedback?.tone !== 'success') return
+    const id = window.setTimeout(() => setFeedback(null), 2600)
+    return () => window.clearTimeout(id)
+  }, [feedback])
 
   const hasInlinePaste = inlinePasteIndex !== null
   useEffect(() => {
@@ -733,7 +699,7 @@ function CombatTriggerEditorOpen({
 
   const handleCopyAll = async () => {
     const payload = triggers.length === 0 ? t('combat.trigger.unconditionalToken') : serializedTriggersText
-    const copied = await writeClipboardText(payload)
+    const copied = await copyTextToClipboard(payload)
     if (copied) showFeedback('success', t('combat.trigger.copiedAll'))
     else showFeedback('error', t('combat.trigger.clipboardWriteFailed'))
   }
@@ -743,7 +709,7 @@ function CombatTriggerEditorOpen({
     if (raw === null) {
       setTextPanelOpen(true)
       showFeedback('error', t('combat.trigger.clipboardReadFallbackAll'))
-      window.setTimeout(() => textAreaRef.current?.focus(), 0)
+      mountedTimeout(() => textAreaRef.current?.focus(), 0)
       return
     }
     const parsed = parseCombatTriggersText(raw, codecContext)
@@ -771,7 +737,7 @@ function CombatTriggerEditorOpen({
     const rule = triggers[index]
     if (!rule) return
     const text = formatSingleCombatTriggerText(rule, codecContext)
-    const copied = await writeClipboardText(text)
+    const copied = await copyTextToClipboard(text)
     if (copied) showFeedback('success', t('combat.trigger.copiedSingle', { n: formatNumber(index + 1) }))
     else showFeedback('error', t('combat.trigger.clipboardWriteFailed'))
   }
@@ -1303,7 +1269,7 @@ function CombatTriggerEditorOpen({
                 if (!parsed.ok) {
                   setTextPanelOpen(true)
                   showFeedback('error', parsed.error)
-                  window.setTimeout(() => textAreaRef.current?.focus(), 0)
+                  mountedTimeout(() => textAreaRef.current?.focus(), 0)
                   return
                 }
                 finalTriggers = normalizeTriggersForStorage(parsed.triggers)
