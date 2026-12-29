@@ -90,7 +90,7 @@ internal static partial class ActionExecutionRules
             e.WindowEnd = e.WindowStart.AddSecondsExact(plan.StepSeconds);
             e.WindowElapsedSeconds = (e.WindowEnd - e.WindowStart).TotalSeconds;
             e.RemainingSeconds = e.WindowElapsedSeconds;
-            e.Core = new();
+            e.Core.ResetWindow();
             e.Transitions = 0;
             e.Waiting = false;
             e.WindowOpen = true;
@@ -105,7 +105,7 @@ internal static partial class ActionExecutionRules
     {
         using var stageMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.stage.queue");
         if (IsComplete(e) || !e.WindowOpen || e.PreparedAction is not null || e.Waiting) return;
-        var blockedActions = new HashSet<Guid>();
+        HashSet<Guid>? blockedActions = null;
         static void ParkWaiting(EcsActionExecutionComponent target)
         {
             ReconcileDurableBuffsAndAttributes(target.Player, target.Catalog, target.WorkingWallet, target.Core.Deltas, target);
@@ -144,12 +144,11 @@ internal static partial class ActionExecutionRules
             // 恢复转 Running 由后续分派接管；仍受阻才出队/轮转/停泊。
             if (action.Status == ActionQueueStatus.Blocked)
             {
-                if (blockedActions.Contains(action.Id))
+                if (!(blockedActions ??= []).Add(action.Id))
                 {
                     ParkWaiting(e);
                     return;
                 }
-                blockedActions.Add(action.Id);
                 if (!ActionAdmissionSystem.Dispatch(e, action, definition))
                 {
                     ParkWaiting(e);

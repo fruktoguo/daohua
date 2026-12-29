@@ -123,8 +123,9 @@ public sealed class CombatPveConsumableSystem : YuoSystem<EcsActionExecutionComp
                 wakeDelta: pass == 0 && !progressed ? work.WakeDelta : null, subscriptions: work.Subscriptions);
             if (progressed || activated)
             {
-                foreach (var delta in spent)
+                for (var i = 0; i < spent.Count; i++)
                 {
+                    var delta = spent[i];
                     // 即扣工作钱包；写请求批而非窗口 Core，避免窗口末再扣一次。
                     e.WorkingWallet.Apply(delta);
                     e.Request.AddAsset(delta);

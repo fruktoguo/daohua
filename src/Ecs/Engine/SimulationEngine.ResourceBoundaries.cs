@@ -40,7 +40,7 @@ public static partial class SimulationEngine
 
     private static ResourceBoundaryPlan PrepareResourceBoundaryCore(IPlayerResourceContext player,
         GameDataCatalog gameData, AssetWallet wallet, DateTimeOffset computeTarget,
-        SimulationEventTail events, LiveCombatBattle? live, out List<AssetDelta> instantDeltas,
+        SimulationEventTail events, LiveCombatBattle? live, out IReadOnlyList<AssetDelta> instantDeltas,
         ConsumableScheduleMode consumableSchedule = ConsumableScheduleMode.EventDriven)
         => DaoHua.Ecs.Systems.ActionExecutionRules.PrepareResourceBoundaryCore(player, gameData, wallet, computeTarget, events, live, out instantDeltas, consumableSchedule);
 

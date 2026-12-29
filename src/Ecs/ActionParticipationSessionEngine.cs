@@ -2418,7 +2418,7 @@ public sealed partial class ActionParticipationSessionEngine
         public readonly Dictionary<AssetKey, double> Assets = [];
         public double DuelCooldownUntil;
         public DuelBattleRecordDocument? DuelRecord;
-        public SimulationEngine.SimulationEventTail Events = new();
+        public readonly SimulationEngine.SimulationEventTail Events = new();
 
         public void Record(IPlayerResourceContext player, Guid? actionInstanceId, double atUnixSeconds,
             in PlayerStatsDelta delta)
@@ -2446,7 +2446,7 @@ public sealed partial class ActionParticipationSessionEngine
             Assets.Clear();
             DuelCooldownUntil = 0;
             DuelRecord = null;
-            Events = new();
+            Events.Reset();
         }
     }
 }

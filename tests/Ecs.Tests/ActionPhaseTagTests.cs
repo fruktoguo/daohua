@@ -28,6 +28,40 @@ public sealed class ActionPhaseTagTests
     private static readonly ItemId Fuel = new("item.phase-fuel");
 
     [Fact]
+    public void ReusedWindowClearsOnlyItsOwnMutationsAndDroppedEventCount()
+    {
+        var player = PlayerId.New();
+        var window = new ActionMutationBatch
+        {
+            ActionCount = 4, RepeatCount = 3, IdleSkillChanged = true,
+            StagedItems = [new(Material.Value, 1, From.ToUnixTimeSeconds())]
+        };
+        var request = new ActionMutationBatch();
+        var item = new AssetKey(Material);
+        window.AddAsset(new(player, item, 2, "采集"));
+        window.AddLingtianConsumption("node.test", Material.Value, 1);
+        window.AddEvent(new(From, "action.completed", "采集成功"));
+        window.EventTail!.Fold(7);
+        request.MergeEvents(window);
+        request.MergeLingtianConsumptions(window);
+        var previous = window.ToAssetDeltas(player);
+
+        window.ResetWindow();
+        Assert.Empty(window.Events);
+        Assert.Empty(window.ItemDeltas);
+        Assert.Null(window.ToLingtianConsumptions());
+        Assert.Empty(window.StagedItems);
+        Assert.False(window.IdleSkillChanged);
+        Assert.Equal((0d, 0d, 0L), (window.CompletedActions, window.CompletedRepeats, window.DroppedEventCount));
+        window.AddEvent(new(From.AddSeconds(1), "action.completed", "下一轮"));
+        window.AddAsset(new(player, item, -1, "消耗"));
+        Assert.Equal(2, Assert.Single(previous).QuantityDelta);
+        Assert.Equal("采集成功", Assert.Single(request.Events).Message);
+        Assert.Equal(7, request.DroppedEventCount);
+        Assert.Equal(1, Assert.Single(request.ToLingtianConsumptions()!).Quantity);
+    }
+
+    [Fact]
     public void WindowAndRequestDeltasRetainDistinctRoundingAndOrder()
     {
         var id = PlayerId.New();

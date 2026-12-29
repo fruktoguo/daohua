@@ -31,7 +31,7 @@ internal static class PoJingMedicineRules
         => NextConsumableWake(battle, [Runtime(data, battle.PoJing!.SelfMedicine!)],
             [Runtime(data, battle.PoJing.Medicine!)], [], []);
 
-    internal static List<AssetDelta> Apply(CombatEncounterState battle, IPlayerResourceContext player, GameDataCatalog data,
+    internal static IReadOnlyList<AssetDelta> Apply(CombatEncounterState battle, IPlayerResourceContext player, GameDataCatalog data,
         AssetWallet wallet, IReadOnlyDictionary<AssetKey, double>? pending, DateTimeOffset at, out bool activated)
     {
         activated = false;
@@ -80,7 +80,7 @@ internal static class PoJingMedicineRules
             }
         }
         return a.Balances.Where(pair => pair.Value < before[pair.Key])
-            .Select(pair => new AssetDelta(player.PlayerId, new AssetKey(new ItemId(pair.Key)), pair.Value - before[pair.Key], "auto-use")).ToList();
+            .Select(pair => new AssetDelta(player.PlayerId, new AssetKey(new ItemId(pair.Key)), pair.Value - before[pair.Key], "auto-use")).ToArray();
     }
 
     private static PoJingMedicine Capture(PoJingMedicine previous, DuelConsumableRuntime runtime)

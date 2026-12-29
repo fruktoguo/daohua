@@ -304,9 +304,10 @@ internal sealed class ReferenceCombatConsumableWindow(PlayerAggregate player, Ga
             // 首趟且持续槽未注入新状态时按边界事实增量定向唤醒；后续趟为级联自触发，执行全量条件复查。
             var spent = ActionExecutionRules.ActivateInstantConsumables(player, catalog, wallet, at, events, out var activated, live, battle, deltas,
                 pass == 0 && !progressed ? wake : null, _subscriptions);
-            if (spent.Count > 0)
+            for (var i = 0; i < spent.Count; i++)
             {
-                foreach (var delta in spent) deltas[delta.Asset] = deltas.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
+                var delta = spent[i];
+                deltas[delta.Asset] = deltas.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
             }
             if (!progressed && !activated) break;
         }

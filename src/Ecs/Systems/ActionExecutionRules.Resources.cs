@@ -35,8 +35,9 @@ internal static partial class ActionExecutionRules
         request.EventTail ??= new();
         var boundary = PrepareResourceBoundaryCore(player, gameData, wallet, computeTarget,
             request.EventTail, null, out var instantDeltas, execution: execution);
-        foreach (var delta in instantDeltas)
+        for (var i = 0; i < instantDeltas.Count; i++)
         {
+            var delta = instantDeltas[i];
             wallet.Apply(delta);
             request.AddAsset(delta);
         }
@@ -49,7 +50,7 @@ internal static partial class ActionExecutionRules
     /// </summary>
     internal static ResourceBoundaryPlan PrepareResourceBoundaryCore(IPlayerResourceContext player,
         GameDataCatalog gameData, AssetWallet wallet, DateTimeOffset computeTarget,
-        SimulationEventTail events, LiveCombatBattle? live, out List<AssetDelta> instantDeltas,
+        SimulationEventTail events, LiveCombatBattle? live, out IReadOnlyList<AssetDelta> instantDeltas,
         ConsumableScheduleMode consumableSchedule = ConsumableScheduleMode.EventDriven, EcsActionExecutionComponent? execution = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.resource.prepare");
@@ -675,7 +676,7 @@ internal static partial class ActionExecutionRules
     /// </summary>
     /// <param name="wakeDelta">边界事实增量（订阅索引）：非 null 时仅唤醒
     /// 订阅事实已翻转的槽位；null 为全量判定（入场复查/冷却到期唤醒/未追踪路径）。</param>
-    internal static List<AssetDelta> ActivateInstantConsumables(IPlayerResourceContext player,
+    internal static IReadOnlyList<AssetDelta> ActivateInstantConsumables(IPlayerResourceContext player,
         GameDataCatalog catalog, AssetWallet wallet, DateTimeOffset at, SimulationEventTail events,
         LiveCombatBattle? live = null, CombatEncounterState? liveState = null,
         IReadOnlyDictionary<AssetKey, double>? pendingSpends = null,
@@ -683,7 +684,7 @@ internal static partial class ActionExecutionRules
         => ActivateInstantConsumables(player, catalog, wallet, at, events, out _, live, liveState, pendingSpends, wakeDelta);
 
     /// <summary>节用命中仍算成功激活，级联唤醒和脏标记不能依赖是否产生扣件。</summary>
-    internal static List<AssetDelta> ActivateInstantConsumables(IPlayerResourceContext player,
+    internal static IReadOnlyList<AssetDelta> ActivateInstantConsumables(IPlayerResourceContext player,
         GameDataCatalog catalog, AssetWallet wallet, DateTimeOffset at, SimulationEventTail events,
         out bool activated, LiveCombatBattle? live = null, CombatEncounterState? liveState = null,
         IReadOnlyDictionary<AssetKey, double>? pendingSpends = null,
@@ -1284,7 +1285,7 @@ internal static partial class ActionExecutionRules
                         : $"自动使用 {item.Name}。";
             events.Add(new SimulationEvent(at, "auto-use.activated", potionMsg, ItemDeltas: itemDeltas));
         }
-        return deltas ?? [];
+        return deltas is null ? [] : deltas;
     }
 
     /// <summary>即时消耗品的自身视图。读条按入战时的技能槽解释。</summary>

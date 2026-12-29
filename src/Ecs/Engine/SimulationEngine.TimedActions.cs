@@ -31,6 +31,16 @@ public sealed class ActionMutationBatch
     /// <summary>窗口内完成的轮次数。</summary>
     public double CompletedRepeats => RepeatCount;
 
+    /// <summary>上一资源窗口已经并入请求批，复用当前请求独占的工作区，不触碰已发布的数据。</summary>
+    internal void ResetWindow()
+    {
+        Deltas?.Clear();
+        LingtianConsumptions?.Clear();
+        EventTail?.Reset();
+        StagedItems?.Clear();
+        ActionCount = RepeatCount = 0;
+        IdleSkillChanged = false;
+    }
 
     /// <summary>窗口资产按 Core 口径过滤浮点残差后排序；请求汇总保持首次入账顺序。</summary>
     public IReadOnlyList<AssetDelta> ToAssetDeltas(PlayerId playerId, bool sortByItem = true)

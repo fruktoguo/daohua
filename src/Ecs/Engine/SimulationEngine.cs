@@ -89,6 +89,13 @@ public static partial class SimulationEngine
 
         /// <summary>合并流中被尾窗裁剪、从未构造实体的事件数直接计入丢弃（不占用列表空间）。</summary>
         public void Fold(long count) => Dropped += count;
+
+        /// <summary>只在保留段已经转交给另一份列表后复用当前窗口。</summary>
+        internal void Reset()
+        {
+            _events.Clear();
+            Dropped = 0;
+        }
     }
 
     /// <summary>
@@ -397,8 +404,9 @@ public static partial class SimulationEngine
                 computeTarget, events, live, out var instantDeltas, consumableSchedule);
             var windowChanged = resourceBoundary.Changed || instantDeltas.Count > 0;
             changed |= resourceBoundary.Changed;
-            foreach (var delta in instantDeltas)
+            for (var i = 0; i < instantDeltas.Count; i++)
             {
+                var delta = instantDeltas[i];
                 wallet.Apply(delta);
                 deltas[delta.Asset] = deltas.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
             }
@@ -545,8 +553,7 @@ public static partial class SimulationEngine
             // 恢复成功即转 Running 由正常分派接管；仍受阻才出队/轮转/停泊。
             if (action.Status == ActionQueueStatus.Blocked)
             {
-                if (blockedActions is not null && blockedActions.Contains(action.Id)) break;
-                (blockedActions ??= new HashSet<Guid>()).Add(action.Id);
+                if (!(blockedActions ??= []).Add(action.Id)) break;
                 var blockedActionId = action.Intent.ActionId;
                 if (lastDefinition is null || lastActionId != blockedActionId)
                 {
