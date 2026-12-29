@@ -288,12 +288,8 @@ export async function writeCategoryGroups(
 export async function loadAllConfigsFromDir(configDir: string = CONFIG_DIR): Promise<{
   ok: true;
   data: Record<string, any>;
-  rawFiles: Record<string, any>;
-  relativeFileList: string[];
-  directory: string;
 }> {
   const relativeFiles = await getAllJsonFiles(configDir);
-  const rawFiles: Record<string, any> = {};
   const categoryMap: Record<string, any[]> = {
     'actions.json': [],
     'items.json': [],
@@ -303,16 +299,15 @@ export async function loadAllConfigsFromDir(configDir: string = CONFIG_DIR): Pro
     'encounters.json': [],
     'maps.json': [],
     'buildings.json': [],
-    'shop.json': [],
     'dungeons.json': [],
   };
 
   let manifestData: any = null;
   let expectedData: any = null;
-  let duelData: any = null;
-  let marketData: any = null;
 
   for (const rel of relativeFiles) {
+    const catKey = `${rel.split('/')[0]}.json`;
+    if (rel !== 'manifest.json' && rel !== 'expected-attributes.json' && !Object.hasOwn(categoryMap, catKey)) continue;
     const fullPath = path.join(configDir, rel);
     const content = await fs.readFile(fullPath, 'utf-8');
     let parsed: any;
@@ -321,8 +316,6 @@ export async function loadAllConfigsFromDir(configDir: string = CONFIG_DIR): Pro
     } catch (e: any) {
       throw new ApiValidationError(500, `配表 JSON 解析失败 (${rel}): ${e?.message || '非法 JSON'}`);
     }
-    rawFiles[rel] = parsed;
-
     if (rel === 'manifest.json') {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${rel})`);
@@ -333,48 +326,35 @@ export async function loadAllConfigsFromDir(configDir: string = CONFIG_DIR): Pro
         throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${rel})`);
       }
       expectedData = parsed;
-    } else if (rel === 'duel.json') {
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${rel})`);
-      }
-      duelData = parsed;
-    } else if (rel === 'market.json') {
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${rel})`);
-      }
-      marketData = parsed;
     } else {
-      const topFolder = rel.split('/')[0];
-      const catKey = `${topFolder}.json`;
-      if (catKey in categoryMap) {
-        if (!Array.isArray(parsed)) {
-          throw new ApiValidationError(500, `分类子配表顶层必须为 JSON 数组 (${rel})`);
+      if (!Array.isArray(parsed)) {
+        throw new ApiValidationError(500, `分类子配表顶层必须为 JSON 数组 (${rel})`);
+      }
+      for (let idx = 0; idx < parsed.length; idx++) {
+        const item = parsed[idx];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          throw new ApiValidationError(500, `分类子配表条目必须为 JSON 对象 (${rel}[${idx}])`);
         }
-        for (let idx = 0; idx < parsed.length; idx++) {
-          const item = parsed[idx];
-          if (!item || typeof item !== 'object' || Array.isArray(item)) {
-            throw new ApiValidationError(500, `分类子配表条目必须为 JSON 对象 (${rel}[${idx}])`);
-          }
+        // 地图编辑器只引用这两张表的索引，完整数据仍由 DataTool 在磁盘上校验。
+        if (catKey === 'dungeons.json') {
+          const { id, name, nodeId, tier, baseLevel } = item;
+          categoryMap[catKey].push({ id, name, nodeId, tier, baseLevel });
+        } else if (catKey === 'buildings.json') {
+          const { id, name, category } = item;
+          categoryMap[catKey].push({ id, name, category });
+        } else {
           categoryMap[catKey].push({ ...item, _sourceFile: rel });
         }
       }
     }
   }
 
-  const aggregated: Record<string, any> = {
-    'manifest.json': manifestData || { schemaVersion: 1, contentVersion: '2026.08.24.1' },
-    'expected-attributes.json': expectedData || {},
-    ...(duelData !== null ? { 'duel.json': duelData } : {}),
-    ...(marketData !== null ? { 'market.json': marketData } : {}),
-    ...categoryMap,
-  };
-
+  if (manifestData === null || expectedData === null) {
+    throw new ApiValidationError(500, `缺少根配置文件 ${manifestData === null ? 'manifest.json' : 'expected-attributes.json'}`);
+  }
   return {
     ok: true,
-    data: aggregated,
-    rawFiles,
-    relativeFileList: relativeFiles,
-    directory: configDir,
+    data: { 'manifest.json': manifestData, 'expected-attributes.json': expectedData, ...categoryMap },
   };
 }
 
@@ -437,6 +417,14 @@ export async function loadSingleConfigFromDir(
 function configStoragePlugin(): Plugin {
   return {
     name: 'daohua-config-storage-plugin',
+    configResolved(config) {
+      if (config.command !== 'serve') return;
+      // 在合并命令行参数后检查，插件接入本地配表时禁止将开发或预览服务暴露到局域网。
+      const hosts = [config.server.host, config.preview.host];
+      if (hosts.some(host => typeof host !== 'string' || !isLoopbackHostName(host))) {
+        throw new Error('配表编辑器仅允许监听本机回环地址');
+      }
+    },
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const rawPath = (req.url || '').split('?')[0];
@@ -444,6 +432,7 @@ function configStoragePlugin(): Plugin {
           return next();
         }
 
+        res.setHeader('Cache-Control', 'no-store');
         const sendJson = (data: any, status = 200) => {
           res.statusCode = status;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -586,8 +575,11 @@ export default defineConfig({
     port: 5199,
     strictPort: true,
     host: '127.0.0.1',
+    cors: false,
+    fs: { strict: true, allow: [CURRENT_DIR] },
     watch: {
       ignored: ['**/node_modules/**', '**/.git/**', '**/vendor/**', '**/bin/**', '**/obj/**', '**/dist/**']
     }
-  }
+  },
+  preview: { host: '127.0.0.1', cors: false }
 });

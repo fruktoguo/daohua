@@ -3,7 +3,7 @@
 // 主要职责: 配置编辑器全局状态管理、跨表索引构建、未保存变更追踪与统一保存机制
 // ==============================================================================
 
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type {
   AllGameConfigFiles,
   ConfigFileName,
@@ -94,22 +94,25 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
   const [validating, setValidating] = useState(false);
   const [backendValidationResult, setBackendValidationResult] = useState<ApiResponse | null>(null);
 
-  // 加载数据
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await fetchAllConfigs();
+  // StrictMode 重跑挂载副作用时，共用同一次读取，避免后到的旧结果覆盖已经开始的编辑。
+  const pendingLoad = useRef<Promise<void> | null>(null);
+  const loadData = useCallback(() => {
+    if (pendingLoad.current) return pendingLoad.current;
+    setLoading(true);
+    setError(null);
+    pendingLoad.current = fetchAllConfigs().then(data => {
       // 深拷贝一份作为磁盘基准快照：originalConfigs 与 configs 必须不共享引用，
       // 否则编辑会原地污染基准，导致「放弃修改」失效、脏检测永远为假。
       setOriginalConfigs(JSON.parse(JSON.stringify(data)));
       setConfigs(data);
       setDirtyFiles(new Set());
-    } catch (err: any) {
+    }).catch(err => {
       setError(err.message || '加载配置失败');
-    } finally {
+    }).finally(() => {
+      pendingLoad.current = null;
       setLoading(false);
-    }
+    });
+    return pendingLoad.current;
   }, []);
 
   useEffect(() => {

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5199 --host 127.0.0.1",
+    "test": "node --experimental-strip-types --test",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },
