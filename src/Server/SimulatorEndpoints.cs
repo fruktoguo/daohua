@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Domain.GameData;
 using Domain.Player;
 using Domain.World;
 using Protocol.Simulator;
@@ -23,16 +24,7 @@ public static class SimulatorEndpoints
             context.Response.Headers.CacheControl = "no-store";
             if (!IsPlayer(user, playerId)) return Results.Forbid();
             var targetId = targetPlayerId ?? playerId;
-            if (targetId != playerId)
-            {
-                var partyId = await social.GetPartyIdAsync(playerId, ct);
-                var party = partyId is { } id ? await social.GetPartyAsync(id, ct) : null;
-                // 读取方与目标必须同时在队伍名单：挡住「读取方刚退队但 partyId 仍返回」的窗口。
-                if (party is null
-                    || !party.Members.Any(member => member.PlayerId == playerId)
-                    || !party.Members.Any(member => member.PlayerId == targetId))
-                    return Results.Forbid();
-            }
+            if (targetId != playerId && !await InSamePartyAsync(social, playerId, targetId, ct)) return Results.Forbid();
             var loaded = runtime.TryGetLoaded(targetId);
             var state = loaded?.State;
             if (state is null)
@@ -44,14 +36,25 @@ public static class SimulatorEndpoints
                     : PlayerAggregate.Create(new PlayerId(targetId), new AccountId(targetId),
                         bundle.Identity.DisplayName, bundle.Identity.CreatedAt, gameData.Fingerprint).ExportState();
             }
-            // 队友可查名片不等于允许导入模拟；不能从旧预演入口取得隐藏配装。
-            if (targetId != playerId && !state.Settings.PublicLoadoutVisible) return Results.Forbid();
-            var balances = loaded?.Assets ?? await assetBalances.LoadBalancesAsync(targetId, ct);
-            if (targetId != playerId && runtime.TryGetLoaded(targetId)?.State.Settings.PublicLoadoutVisible == false)
-                return Results.Forbid();
+            if (targetId != playerId)
+            {
+                // 同队公开配装不授权读取钱包。预演器按启用的战斗槽和符箓生成虚拟库存。
+                if (!state.Settings.PublicLoadoutVisible) return Results.Forbid();
+                if (loaded is null)
+                {
+                    // 读取离线分段期间可能已经退队，或重新上线并关闭了配装公开。
+                    if (!await InSamePartyAsync(social, playerId, targetId, ct)) return Results.Forbid();
+                    state = runtime.TryGetLoaded(targetId)?.State ?? state;
+                    if (!state.Settings.PublicLoadoutVisible) return Results.Forbid();
+                }
+                return Results.Ok(SimulatorProfileCapture.Capture(state, [], gameData));
+            }
+            var balances = loaded?.Assets ?? await assetBalances.LoadBalancesAsync(playerId, ct);
             return Results.Ok(SimulatorProfileCapture.Capture(state,
                 balances
-                    .Where(balance => gameData.Items.ContainsKey(new Domain.Common.ItemId(balance.AssetId)))
+                    .Where(balance => gameData.Items.TryGetValue(new ItemId(balance.AssetId), out var item)
+                        && item.Category == ItemDefinition.CategoryConsumable
+                        && item.Consumable?.UsableInBars.Contains(AutoUseBar.Combat) == true)
                     .Select(balance => new SimulatorAssetDto(balance.AssetId, balance.Variant, balance.Quantity)),
                 gameData));
         }).RequireRateLimiting("command");
@@ -101,6 +104,14 @@ public static class SimulatorEndpoints
             return Results.Ok(new SimulatorEnvironmentDto(
                 SimulatorContractVersions.Environment, gameData.Fingerprint, nowUnixSeconds, nodes));
         }).RequireRateLimiting("command");
+    }
+
+    private static async ValueTask<bool> InSamePartyAsync(ISocialRepository social, Guid playerId, Guid targetId, CancellationToken ct)
+    {
+        if (await social.GetPartyIdAsync(playerId, ct) is not { } id) return false;
+        var party = await social.GetPartyAsync(id, ct);
+        return party is not null && party.Members.Any(member => member.PlayerId == playerId)
+            && party.Members.Any(member => member.PlayerId == targetId);
     }
 
     private static bool IsPlayer(ClaimsPrincipal principal, Guid playerId) =>

@@ -19,7 +19,7 @@ await build({
     loader: 'ts',
     contents: `
       export { computeConsumedByItem, resolveDisplayCombatSlots } from './simulator/SimulatorResults.tsx'
-      export { formatSimulatorWorkerError } from './simulator/CombatSimulatorModal.tsx'
+      export { formatSimulatorWorkerError, withoutSimulatorWallets, withSimulatedConsumableStock } from './simulator/CombatSimulatorModal.tsx'
       export { LOCALES, getT, useI18nStore } from '../i18n/index.ts'
     `,
   },
@@ -52,7 +52,7 @@ const [
   { buildGameDataCatalog },
   { generateRandomDaoName, RANDOM_DAO_NAMES_EN },
   { resolvePartyLinkDisplay },
-  { computeConsumedByItem, resolveDisplayCombatSlots, formatSimulatorWorkerError, LOCALES, getT, useI18nStore },
+  { computeConsumedByItem, resolveDisplayCombatSlots, formatSimulatorWorkerError, withoutSimulatorWallets, withSimulatedConsumableStock, LOCALES, getT, useI18nStore },
 ] = await Promise.all([
   import('../game/simulator/engine/simultaneousWave.ts'),
   import('../game/simulator/engine/combatModels.ts'),
@@ -62,6 +62,20 @@ const [
   import('../game/entityNames.ts'),
   import(pathToFileURL(tempSimBundle).href),
 ])
+
+test('分享预演不携带真实余额，导入后按战斗栏和主动符箓重建虚拟库存', () => {
+  const member = {
+    assets: [{ itemId: 'item.gongde', variant: '', quantity: 314 }, { itemId: 'item.zhixue-powder', variant: '', quantity: 7 }],
+    combatAutoUseSlots: [{ enabled: true, itemId: 'item.zhixue-powder', quantity: 1 }],
+    abilitySlots: [{}, { abilityId: 'item.talisman' }],
+  }
+  const exported = withoutSimulatorWallets([member])
+  assert.deepEqual(exported[0].assets, [])
+  assert.equal(member.assets.length, 2)
+  const [simulated] = withSimulatedConsumableStock(JSON.parse(JSON.stringify(exported)))
+  assert.deepEqual(simulated.assets.map(a => a.itemId), ['item.zhixue-powder', 'item.talisman'])
+  assert.ok(simulated.assets.every(a => a.quantity > 7))
+})
 
 function parseColorRgb(colorStr) {
   const trimmed = colorStr.trim()

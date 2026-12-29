@@ -333,8 +333,13 @@ export function formatSimulatorWorkerError(err: unknown, t: TFunction = getT()):
   return localized
 }
 
+/** 分享文件只保留配装。包括从本机导入的配置在内，均不将个人库存转交给接收方。 */
+export function withoutSimulatorWallets(members: readonly SimulatorProfileDto[]): SimulatorProfileDto[] {
+  return members.map(member => ({ ...member, assets: [] }))
+}
+
 /** 模拟推演前补足已启用消耗品槽位及主动术法槽符箓所需虚拟库存，不污染面板状态且不在 UI 展示库存。 */
-function withSimulatedConsumableStock(members: readonly SimulatorProfileDto[]): SimulatorProfileDto[] {
+export function withSimulatedConsumableStock(members: readonly SimulatorProfileDto[]): SimulatorProfileDto[] {
   return members.map(member => {
     const enabledIds = new Set<string>()
     for (const slot of member.combatAutoUseSlots) {
@@ -903,7 +908,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       formatVersion: SIMULATOR_FORMAT_VERSION,
       simMode,
       trial: simMode === 'jindan' ? trial : undefined,
-      members,
+      members: withoutSimulatorWallets(members),
       environment,
       selectedNodeIds,
       difficulties,

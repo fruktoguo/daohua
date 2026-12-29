@@ -90,7 +90,10 @@ public sealed class CombatSimulatorEndpointAuthTests
             name, DateTimeOffset.UnixEpoch, catalog.Fingerprint).ExportState();
         return new PlayerRuntimeSnapshot(playerId, playerId.ToString("D"), name, 1,
             DateTimeOffset.UnixEpoch, state, 0,
-            [new AssetBalanceRecord(playerId, "item.zhixue-powder", "", 7, 1)]);
+            [new AssetBalanceRecord(playerId, "item.zhixue-powder", "", 7, 1),
+             new AssetBalanceRecord(playerId, "currency.spirit-stone", "", 12345, 1),
+             new AssetBalanceRecord(playerId, "item.gongde", "", 314, 1),
+             new AssetBalanceRecord(playerId, "item.monthly-card", "", 2, 1)]);
     }
 
     private static void As(HttpClient client, Guid playerId)
@@ -136,7 +139,7 @@ public sealed class CombatSimulatorEndpointAuthTests
     }
 
     [Fact]
-    public async Task Profile_SelfLoaded_Returns200WithWallet()
+    public async Task Profile_SelfLoaded_Returns200WithOnlyCombatConsumables()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         await using var host = await StartAsync(catalog);
@@ -147,6 +150,7 @@ public sealed class CombatSimulatorEndpointAuthTests
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         var profile = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("预演本人", profile.GetProperty("displayName").GetString());
+        Assert.Equal(1, profile.GetProperty("assets").GetArrayLength());
         Assert.Contains(profile.GetProperty("assets").EnumerateArray(),
             asset => asset.GetProperty("itemId").GetString() == "item.zhixue-powder"
                 && asset.GetProperty("quantity").GetDouble() == 7);
@@ -188,15 +192,26 @@ public sealed class CombatSimulatorEndpointAuthTests
         Assert.Equal("队友", profile.GetProperty("displayName").GetString());
         Assert.Equal(1, host.Sections.LoadCalls);
         Assert.Equal(0, host.Runtime.LoadCalls);
-        Assert.Equal(1, host.Assets.LoadCalls);
+        Assert.Empty(profile.GetProperty("assets").EnumerateArray());
+        Assert.Equal(0, host.Assets.LoadCalls);
 
         var loaded = LoadedSnapshot(catalog, Ally, "队友");
+        host.Runtime.Loaded[Ally] = loaded;
+        var online = await host.Client.GetFromJsonAsync<JsonElement>($"/api/v1/players/{Self}/simulator-profile?targetPlayerId={Ally}");
+        Assert.Empty(online.GetProperty("assets").EnumerateArray());
+        Assert.Equal(0, host.Assets.LoadCalls);
         host.Runtime.Loaded[Ally] = loaded with { State = loaded.State with
         {
             Settings = loaded.State.Settings with { PublicLoadoutVisible = false, LoadoutInspectPrice = 500 }
         } };
         var denied = await host.Client.GetAsync($"/api/v1/players/{Self}/simulator-profile?targetPlayerId={Ally}");
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        host.Runtime.Loaded.Remove(Ally);
+        host.Sections.OnLoad = () => host.Social.PartyRecords.Remove(partyId);
+        var afterLeave = await host.Client.GetAsync($"/api/v1/players/{Self}/simulator-profile?targetPlayerId={Ally}");
+        Assert.Equal(HttpStatusCode.Forbidden, afterLeave.StatusCode);
+        Assert.Equal(0, host.Assets.LoadCalls);
     }
 
     [Fact]
@@ -266,10 +281,12 @@ public sealed class CombatSimulatorEndpointAuthTests
     private sealed class FakePlayerStateRepository : IPlayerStateRepository
     {
         public readonly Dictionary<Guid, PlayerStateBundle> Bundles = new();
+        public Action? OnLoad;
         public int LoadCalls;
         public ValueTask<PlayerStateBundle?> LoadAsync(Guid playerId, CancellationToken ct = default)
         {
             LoadCalls++;
+            OnLoad?.Invoke();
             return new(Bundles.GetValueOrDefault(playerId));
         }
         public ValueTask EnqueueSectionsAsync(IReadOnlyCollection<SectionWrite> sections, CancellationToken ct = default)
