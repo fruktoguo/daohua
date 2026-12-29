@@ -7710,7 +7710,8 @@ input[type="checkbox"] {
 }
 
 .market-browse.is-compact .filter-grade-select {
-  height: 25px;
+  min-height: 0;
+  height: 26px;
   padding: 0 4px;
   font-size: 11px;
 }
@@ -10525,6 +10526,22 @@ img.badge-item-icon[src^="https://"] {
   .skill-page .action-sections { margin-bottom: 1px; }
   .skill-page .action-group-section { gap: 2px; }
   .main-content > .skill-page > .panel-header { margin-bottom: 4px; }
+
+  /* 低矮横屏留出至少一整行商品格，长词条优先收窄下拉框而非挤走网格。 */
+  .main-content > .market-page > .market-header { margin-bottom: 4px; padding-block: 0 4px; }
+  .market-browse.is-compact .market-browse-toolbar { margin-bottom: 3px; }
+  .market-browse.is-compact .filter-bar {
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding-bottom: 3px;
+    margin-bottom: 1px;
+  }
+  .market-browse.is-compact .filter-bar .filter-grade-field {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .market-browse.is-compact .filter-bar select { min-width: 48px; }
+  .market-browse.is-compact .market-browse-grid { padding-block: 3px; }
 }
 
 @media (max-width: 355px) {

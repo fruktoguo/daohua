@@ -63,22 +63,32 @@ const MATERIAL_SUB_TABS: ReadonlyArray<TabConfig<MaterialSubCategory>> = [
 /** 品阶下拉档位：与品质档 `ITEM_GRADE_ORDER`（1~8 阶）同域 */
 const GRADE_TIERS: ReadonlyArray<number> = [1, 2, 3, 4, 5, 6, 7, 8]
 
-/** 竖屏或窄屏断点：将坊市各级分类与筛选组收拢为紧凑下拉框，释放物品网格可视高度 */
+/** 竖屏、手机与桌面窄中栏均使用下拉筛选，避免多行选项挤掉整个商品网格。 */
 const COMPACT_MARKET_FILTER_QUERY = '(orientation: portrait), (max-width: 960px)'
 
-function useCompactMarketFilters(): boolean {
+function useCompactMarketFilters() {
+  const browseRef = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(
     () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(COMPACT_MARKET_FILTER_QUERY).matches,
   )
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+  useLayoutEffect(() => {
+    const panel = browseRef.current
+    if (!panel) return
     const media = window.matchMedia(COMPACT_MARKET_FILTER_QUERY)
-    const update = () => setCompact(media.matches)
+    const update = () => {
+      if (!panel.clientWidth) return
+      setCompact(media.matches || panel.clientWidth < 540 || panel.clientHeight < 284)
+    }
     update()
+    const observer = new ResizeObserver(update)
+    observer.observe(panel)
     media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
+    return () => {
+      observer.disconnect()
+      media.removeEventListener('change', update)
+    }
   }, [])
-  return compact
+  return { browseRef, compactFilters: compact }
 }
 
 interface FilterDimensionProps<T extends string> {
@@ -319,7 +329,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
   onSelect,
 }: MarketBrowseGridProps): React.JSX.Element {
   const t = useT()
-  const compactFilters = useCompactMarketFilters()
+  const { browseRef, compactFilters } = useCompactMarketFilters()
   const tradableIdSet = useMemo(
     () => new Set(instruments.map(inst => inst.itemId)),
     [instruments],
@@ -579,7 +589,7 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
   ])
 
   return (
-    <div className={`market-browse${compactFilters ? ' is-compact' : ''}`}>
+    <div className={`market-browse${compactFilters ? ' is-compact' : ''}`} ref={browseRef}>
       <div className="market-browse-toolbar">
         <div className="market-category-bar">
           {!compactFilters ? (
