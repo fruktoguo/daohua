@@ -46,6 +46,7 @@ import {
   type PongResponse,
   type SocialAction,
   type SocialActionDto,
+  type SocialPresenceDeltaDto,
   type SocialStateDto,
   UnknownWireMessageTypeError,
   WireMessageType,
@@ -136,6 +137,8 @@ export class GameClient {
   private readonly awaitingReconnectRequests = new Map<string, string | undefined>()
   /** 当前连接是否已完成 HelloAck：区分「从未握上就断」与「正常会话中断」 */
   private helloAckReceived = false
+  /** 只取本连接最近成功合入的社交帧序号，其他业务帧可在两次社交更新间穿插。 */
+  private lastSocialSequence = 0
   /** 连续握手未成次数：达到阈值后探测 HTTP 会话有效性，把「会话已过期」从无限静默重连中识别出来 */
   private consecutiveConnectFailures = 0
   /** 连续自动重连次数：超过熔断上限后停止后台无限空转重连，转入手动重试 */
@@ -747,6 +750,7 @@ export class GameClient {
     this.stopHeartbeat()
     this.stopMarketStatsSync()
     this.helloAckReceived = false
+    this.lastSocialSequence = 0
     this.hasConnectionBaseline = false
     this.baselineSince = null
     this.snapshotRecoveryPending = false
@@ -984,6 +988,7 @@ export class GameClient {
       authoritative = envelope.messageType === WireMessageType.Snapshot
         || envelope.messageType === WireMessageType.SnapshotDelta
         || envelope.messageType === WireMessageType.CommandResult
+        || envelope.messageType === WireMessageType.SocialPresenceDelta
       let appliedBusinessPayload = false
 
       switch (envelope.messageType) {
@@ -1195,10 +1200,21 @@ export class GameClient {
           // 带 requestId 的应答即社交指令成功回执：配对清除超时计时器；主动推送无 requestId。
           if (!state) throw new Error('社交状态载荷无效。')
           useSocialStore.getState().applyState(state)
+          this.lastSocialSequence = envelope.sequence
           if (state.requestId === envelope.requestId) {
             this.finishRequest(state.requestId, true)
             this.awaitingReconnectRequests.delete(state.requestId)
           }
+          appliedBusinessPayload = true
+          break
+        }
+        case WireMessageType.SocialPresenceDelta: {
+          const delta = decodeJsonPayload<SocialPresenceDeltaDto>(envelope)
+          if (!this.lastSocialSequence || delta?.baseSequence !== this.lastSocialSequence) {
+            throw new Error('同道状态已过期。')
+          }
+          useSocialStore.getState().applyPresenceDelta(delta)
+          this.lastSocialSequence = envelope.sequence
           appliedBusinessPayload = true
           break
         }

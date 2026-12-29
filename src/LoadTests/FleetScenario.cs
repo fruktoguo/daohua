@@ -681,6 +681,7 @@ public static class FleetScenario
         private async Task ReceiveLoopAsync(ClientWebSocket socket)
         {
             var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+            long lastSocialSequence = 0;
             try
             {
                 while (socket.State == WebSocketState.Open && !_stop)
@@ -729,7 +730,16 @@ public static class FleetScenario
                                     && _pendingSocial.TryGetValue(srid.GetString()!, out var pendingSocial))
                                     pendingSocial.TrySetResult(social);
                                 OnSocialState(social);
+                                lastSocialSequence = envelope.Sequence;
                             }
+                            break;
+                        case WireMessageType.SocialPresenceDelta:
+                            // 纯在场更新不改变邀请、队伍名册和开战状态，不重复触发入队决策。
+                            if (lastSocialSequence == 0 ||
+                                !WireEnvelopeCodec.TryDeserializeJson<SocialPresenceDeltaDto>(envelope, out var presenceDelta)
+                                || presenceDelta?.BaseSequence != lastSocialSequence)
+                                Interlocked.Increment(ref Stats.ErrorFrames);
+                            else lastSocialSequence = envelope.Sequence;
                             break;
                         case WireMessageType.Error:
                             Interlocked.Increment(ref Stats.ErrorFrames);

@@ -85,7 +85,9 @@ public enum WireMessageType : byte
     /// <summary>服务端下发传音的点赞状态与版本（仅 WebSocket 下行）</summary>
     ChatLikeChanged = 32,
     /// <summary>服务端下发道友论坛未读提问回复红点摘要（仅 WebSocket 下行）</summary>
-    ForumSummary = 33
+    ForumSummary = 33,
+    /// <summary>仅变更社交视图中的附近道友、好友和队员状态，基线为上一份成功入队的社交帧。</summary>
+    SocialPresenceDelta = 34
 }
 
 /// <summary>信封内有效载荷的编码格式</summary>
@@ -1398,6 +1400,16 @@ public sealed record SocialStateDto(
     DouDiZhuGameDto? DouDiZhuGame = null,
     int? DouDiZhuMatchingTier = null,
     IReadOnlyList<int>? DouDiZhuQueueCounts = null);
+
+/// <summary>从基线的 Start 起删除 RemoveCount 行并插入 Items。同一列表的所有区间按原下标升序排列，不重叠。</summary>
+public sealed record SocialListPatchDto<T>(int Start, int RemoveCount, IReadOnlyList<T> Items);
+
+/// <summary>纯存在感刷新，缺省的列表沿用基线。BaseSequence 指上次社交帧的信封序号，重连后从完整社交视图重新开始。</summary>
+public sealed record SocialPresenceDeltaDto(
+    long BaseSequence,
+    IReadOnlyList<SocialListPatchDto<NearbyPlayerDto>>? NearbyPlayers,
+    IReadOnlyList<SocialListPatchDto<FriendDto>>? Friends,
+    IReadOnlyList<SocialListPatchDto<PartyMemberDto>>? PartyMembers);
 
 /// <summary>组队大厅筛选请求。</summary>
 /// <param name="RequestId">请求唯一标识，回执配对键</param>

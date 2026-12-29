@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { getT } from '../i18n'
 import type {
   FriendDto,
   FriendRequestDto,
@@ -12,6 +13,8 @@ import type {
   PlayerCardDto,
   RespawnPolicyCommandPayload,
   SocialActionDto,
+  SocialListPatchDto,
+  SocialPresenceDeltaDto,
   SocialStateDto,
   ValuationBreakdownDto,
 } from '../network/protocol'
@@ -26,6 +29,25 @@ export const PARTY_OPEN_SLOTS_MIN = 2
 export const PARTY_OPEN_SLOTS_DEFAULT = 3
 /** 队伍开启槽位数上限 */
 export const PARTY_OPEN_SLOTS_MAX = 5
+
+/** 所有下标基于同一份旧列表。一次遍历生成新列表，保留未变行的引用，拒绝越界或重叠的区间。 */
+function patchPresenceRows<T extends { playerId: string }>(before: readonly T[], patches: SocialListPatchDto<T>[]): T[] {
+  if (!Array.isArray(patches) || !patches.length) throw new Error(getT()('common.net.parsePacketFailed'))
+  const next: T[] = []
+  let cursor = 0
+  for (const { start, removeCount, items } of patches) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(removeCount) || start < cursor || removeCount < 0
+      || start + removeCount > before.length || !Array.isArray(items)
+      || items.some(item => typeof item?.playerId !== 'string' || !item.playerId)) {
+      throw new Error(getT()('common.net.parsePacketFailed'))
+    }
+    while (cursor < start) next.push(before[cursor++])
+    cursor += removeCount
+    for (const item of items) next.push(item)
+  }
+  while (cursor < before.length) next.push(before[cursor++])
+  return next
+}
 
 
 /** 队伍成员当前行动收益缓存项 */
@@ -125,6 +147,8 @@ interface SocialStore {
   requestSimulatorCard: (playerId: string, onCard: SimulatorCardListener) => boolean
   /** 应用服务端下发的社交状态 */
   applyState: (state: SocialStateDto) => void
+  /** 只更新在场信息，不重置邀请、待确认的就绪选择和进行中的对弈。 */
+  applyPresenceDelta: (delta: SocialPresenceDeltaDto) => void
   /** 应用服务端下发的大厅视图（整体替换） */
   applyLobby: (lobby: PartyLobbyDto) => void
   /** 发起角色信息卡查询（§21.14）：发送成功即进入加载态，失败不打开弹窗 */
@@ -270,6 +294,23 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
         const me = myId ? state.nearbyPlayers?.find(p => p.playerId === myId) : null
         return me?.valuationBreakdown ?? current.myValuationBreakdown
       })(),
+    }
+  }),
+  applyPresenceDelta: delta => set(current => {
+    if (!delta.nearbyPlayers && !delta.friends && !delta.partyMembers) throw new Error(getT()('common.net.parsePacketFailed'))
+    const friends = delta.friends ? patchPresenceRows(current.friends, delta.friends) : current.friends
+    const nearbyPlayers = delta.nearbyPlayers ? patchPresenceRows(current.nearbyPlayers, delta.nearbyPlayers) : current.nearbyPlayers
+    let party = current.party
+    if (delta.partyMembers) {
+      if (!party) throw new Error(getT()('common.net.parsePacketFailed'))
+      party = { ...party, members: patchPresenceRows(party.members, delta.partyMembers) }
+    }
+    const myId = useGameStore.getState().playerId
+    const me = delta.nearbyPlayers && myId ? nearbyPlayers.find(entry => entry.playerId === myId) : null
+    return {
+      friends, nearbyPlayers, party,
+      myValuation: me?.valuation ?? current.myValuation,
+      myValuationBreakdown: me?.valuationBreakdown ?? current.myValuationBreakdown,
     }
   }),
   applyDouDiZhuQueues: payload => set(current => {

@@ -269,6 +269,80 @@ test('稀疏增量沿用法宝和道号，同版储灵、时钟和卸下独立�
   assert.equal(current().name, full.displayName)
 })
 
+test('同道在场增量按社交帧序号合并，缺口、越界和重连前的基线均拒绝整包', async t => {
+  const env = setup(t)
+  const open = async socket => {
+    await socket.hello(getCatalogFingerprint() || 'test')
+    await socket.deliver(Wire.Snapshot, snapshot(account().playerId))
+    return socket
+  }
+  let socket = await open(env.login())
+  const self = { playerId: account().playerId, displayName: '本人', valuation: 10 }
+  const peer = { playerId: 'peer', displayName: '道友', online: true }
+  const social = {
+    friends: [peer], nearbyPlayers: [self, peer], incomingRequests: [], outgoingRequests: [],
+    party: { partyId: '同行', members: [{ ...peer, ready: true }] },
+    partyInvitation: { partyId: '邀请' },
+  }
+  const current = useSocialStore.getState
+  await socket.deliver(Wire.SocialState, social)
+  const baseline = socket.sequence
+  const original = current()
+  await socket.deliver(Wire.Pong, {})
+  const offline = { ...peer, online: false }
+  await socket.deliver(Wire.SocialPresenceDelta, {
+    baseSequence: baseline,
+    friends: [{ start: 0, removeCount: 1, items: [offline] }],
+    partyMembers: [{ start: 0, removeCount: 1, items: [{ ...offline, ready: true }] }],
+    nearbyPlayers: [{ start: 1, removeCount: 1, items: [] }],
+  })
+  assert.deepEqual(current().nearbyPlayers, [self])
+  assert.equal(current().nearbyPlayers[0], original.nearbyPlayers[0])
+  assert.equal(current().friends[0].online, false)
+  assert.equal(current().party.members[0].online, false)
+  assert.equal(current().party.members[0].ready, true)
+  assert.equal(current().partyInvitation, original.partyInvitation)
+  const updated = current()
+  await socket.deliver(Wire.SocialPresenceDelta, {
+    baseSequence: socket.sequence,
+    nearbyPlayers: [
+      { start: 0, removeCount: 0, items: [peer] },
+      { start: 0, removeCount: 1, items: [{ ...self, valuation: 48 }] },
+    ],
+  })
+  assert.deepEqual(current().nearbyPlayers.map(entry => entry.playerId), ['peer', self.playerId])
+  assert.equal(current().myValuation, 48)
+  assert.equal(current().friends, updated.friends)
+  assert.equal(current().party, updated.party)
+
+  const priorSequence = socket.sequence
+  const staleSocket = socket
+  await socket.deliver(Wire.SocialPresenceDelta, {
+    baseSequence: baseline, nearbyPlayers: [{ start: 0, removeCount: 2, items: [] }],
+  })
+  assert.equal(socket.readyState, WebSocket.CLOSED)
+  assert.equal(current().nearbyPlayers.length, 2)
+  socket = await open(env.fire(500))
+  await socket.deliver(Wire.SocialPresenceDelta, {
+    baseSequence: priorSequence, nearbyPlayers: [{ start: 0, removeCount: 2, items: [] }],
+  })
+  assert.equal(socket.readyState, WebSocket.CLOSED)
+  socket = await open(env.fire(1000))
+  await socket.deliver(Wire.SocialState, social)
+  assert.equal(current().myValuation, 10)
+  // 退队由完整状态更新。上一连接迟到的完整社交帧不能让已离开的队伍重新出现。
+  await socket.deliver(Wire.SocialState, { ...social, party: null })
+  await staleSocket.deliver(Wire.SocialState, social)
+  assert.equal(current().party, null)
+  await socket.deliver(Wire.SocialPresenceDelta, {
+    baseSequence: socket.sequence,
+    friends: [{ start: 0, removeCount: 1, items: [offline] }],
+    nearbyPlayers: [{ start: 1, removeCount: 5, items: [] }],
+  })
+  assert.equal(socket.readyState, WebSocket.CLOSED)
+  assert.equal(current().friends[0].online, true, '错误区间不能留下部分写入的好友状态')
+})
+
 test('首快照缺席且仍有好帧时限期重连；连续坏命令快照熔断', async t => {
   const env = setup(t)
   let socket = env.login()

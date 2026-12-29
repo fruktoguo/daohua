@@ -472,6 +472,7 @@ public static class WebSocketScenario
         var handshakeCompleted = false;
         var gotHelloAck = false;
         var gotSnapshot = false;
+        long lastSocialSequence = 0;
         var commandStarted = 0L;
         var commandRequestId = Guid.Empty;
         var businessCompleted = false;
@@ -575,6 +576,16 @@ public static class WebSocketScenario
                         break;
                     case WireMessageType.LogBatch:
                         Interlocked.Increment(ref stats.LogBatchFrames);
+                        break;
+                    case WireMessageType.SocialState:
+                        lastSocialSequence = envelope.Sequence;
+                        break;
+                    case WireMessageType.SocialPresenceDelta:
+                        if (lastSocialSequence == 0 ||
+                            !WireEnvelopeCodec.TryDeserializeJson<SocialPresenceDeltaDto>(envelope, out var presenceDelta)
+                            || presenceDelta?.BaseSequence != lastSocialSequence)
+                            Interlocked.Increment(ref stats.ProtocolErrors);
+                        else lastSocialSequence = envelope.Sequence;
                         break;
                     case WireMessageType.Error:
                         Interlocked.Increment(ref stats.ErrorFrames);

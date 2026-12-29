@@ -60,6 +60,12 @@ public sealed class WebSocketSession(
     /// <summary>同一会话的社交读与发布按顺序执行；不占玩家写锁，不阻塞心跳或普通玩法指令。</summary>
     internal SemaphoreSlim SocialViewGate { get; } = new(1, 1);
     internal Social.SocialRuntime.SocialView? LastSocialView { get; private set; }
+    private long _lastSocialSequence;
+    private volatile Social.SocialRuntime.SocialView? _pendingSocialView;
+    internal Social.SocialRuntime.SocialView? SocialProjectionSource
+    {
+        get { lock (OutboundSync) return _pendingSocialView ?? LastSocialView; }
+    }
     internal sealed record PlayerUpdates(
         Func<PlayerRuntimeSnapshot, ValueTask> Snapshot,
         Func<IReadOnlyList<LogEventDto>, ValueTask> Logs,
@@ -213,21 +219,52 @@ public sealed class WebSocketSession(
         }
     }
 
-    internal bool TryPublishSocialView(Social.SocialRuntime.SocialView view)
+    internal bool TryPublishSocialView(Social.SocialRuntime.SocialView view, bool presenceOnly = false)
     {
         lock (OutboundSync)
         {
-            if (!TrySendJsonDroppable(WireMessageType.SocialState, Guid.NewGuid(), view.State)) return false;
-            LastSocialView = view;
+            SocialPresenceDeltaDto? delta = null;
+            if (presenceOnly && _pendingSocialView is null && LastSocialView is { } previous)
+            {
+                delta = Social.SocialPresenceDeltaMapper.Build(_lastSocialSequence, previous.State, view.State);
+                if (delta is null) return true;
+            }
+            // 先留最新投影再检查队列，避免消费端恰好排空却错过补投。拥塞时仅保留一份，
+            // 下一次刷新从这份投影继续合并，恢复时发完整视图，未交付的状态绝不作为差分基线。
+            _pendingSocialView = view;
+            if (!CanQueueDroppable()) return false;
+            var sequence = NextOutboundSequence();
+            var frame = delta is null
+                ? WireEnvelopeCodec.EncodeJson(WireMessageType.SocialState, Guid.NewGuid(), sequence, view.State)
+                : WireEnvelopeCodec.EncodeJson(WireMessageType.SocialPresenceDelta, Guid.NewGuid(), sequence, delta);
+            if (!TryWriteDroppable(frame)) return false;
+            CommitSocialView(view, sequence);
             return true;
         }
+    }
+
+    internal void FlushPendingSocialView()
+    {
+        if (_pendingSocialView is null || Outbound.Count != 0) return;
+        lock (OutboundSync)
+        {
+            if (_pendingSocialView is { } pending) TryPublishSocialView(pending);
+        }
+    }
+
+    private void CommitSocialView(Social.SocialRuntime.SocialView view, long sequence)
+    {
+        LastSocialView = view;
+        _lastSocialSequence = sequence;
+        _pendingSocialView = null;
     }
 
     internal ValueTask SendSocialViewAsync(Guid requestId, Social.SocialRuntime.SocialView view, CancellationToken token) =>
         SendReliableAsync((requestId, view), static (target, data) =>
         {
-            var frame = WireEnvelopeCodec.EncodeJson(WireMessageType.SocialState, data.requestId, target.NextOutboundSequence(), data.view.State);
-            if (target.TrySend(frame)) target.LastSocialView = data.view;
+            var sequence = target.NextOutboundSequence();
+            var frame = WireEnvelopeCodec.EncodeJson(WireMessageType.SocialState, data.requestId, sequence, data.view.State);
+            if (target.TrySend(frame)) target.CommitSocialView(data.view, sequence);
         }, token);
 
     private static InitialViewKind HistoryKind(string channel) => channel switch
@@ -720,9 +757,9 @@ public static class WebSocketEndpoint
             await session.SocialViewGate.WaitAsync(token);
             try
             {
-                if (session.LastSocialView is { } baseline
+                if (session.SocialProjectionSource is { } baseline
                     && await social.ProjectPresenceAsync(session.PlayerId, baseline, change, token) is { } projection)
-                    session.TryPublishSocialView(projection);
+                    session.TryPublishSocialView(projection, presenceOnly: true);
             }
             finally { session.SocialViewGate.Release(); }
         }
@@ -892,6 +929,7 @@ public static class WebSocketEndpoint
                 // 排空是最早可补投时机；若竞态再满，则保留标记等待下一次排空。
                 if (session.DeltaResyncPending && session.Outbound.Count == 0)
                     deltaResync();
+                session.FlushPendingSocialView();
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -1448,7 +1486,7 @@ public static class WebSocketEndpoint
             await session.SocialViewGate.WaitAsync(token);
             try
             {
-                if (session.LastSocialView is null)
+                if (session.SocialProjectionSource is null)
                     await ReadAndSend(WireMessageType.SocialState, ct => social.BuildViewAsync(session.PlayerId, null, ct),
                         view => session.SendSocialViewAsync(Guid.NewGuid(), view, token));
             }

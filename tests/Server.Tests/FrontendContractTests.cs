@@ -59,19 +59,28 @@ public sealed class FrontendContractTests
             Assert.Equal(2, projectedRoot.GetProperty("heavenGateRerollCount").GetInt32());
         }
         var fixture = Path.Combine(Path.GetTempPath(), $"daohua-frontend-contract-{Guid.NewGuid():N}.json");
+        var presenceFrame = Path.ChangeExtension(fixture, ".bin");
         try
         {
             await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(dto, ProtocolJson.Options));
+            var presence = new SocialPresenceDeltaDto(7, [new(2, 1, [new("nearby", "道友")])], null, null);
+            await File.WriteAllBytesAsync(presenceFrame,
+                WireEnvelopeCodec.EncodeJson(WireMessageType.SocialPresenceDelta, Guid.NewGuid(), 9, presence));
             using var process = new Process { StartInfo = new("node") { WorkingDirectory = root, RedirectStandardError = true, RedirectStandardOutput = true } };
             process.StartInfo.ArgumentList.Add("scripts/check-frontend-contracts.mjs");
             process.StartInfo.ArgumentList.Add(fixture);
+            process.StartInfo.ArgumentList.Add(presenceFrame);
             process.Start();
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
             Assert.True(process.ExitCode == 0, await stdout + await stderr);
         }
-        finally { File.Delete(fixture); }
+        finally
+        {
+            File.Delete(fixture);
+            File.Delete(presenceFrame);
+        }
     }
 
     /// <summary>遭遇静态目录投影中的 playerRespawnMilliseconds 必须与领域默认值（180000ms）严格一致，防前端复活读条错位。</summary>

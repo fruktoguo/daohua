@@ -144,6 +144,137 @@ public sealed class WebSocketRuntimeTests
     }
 
     [Fact]
+    public async Task PresenceDelta_UsesLastSocialSequenceAndOnlyCarriesChangedRanges()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 4);
+        var nearby = Enumerable.Range(0, 500).Select(i =>
+            new NearbyPlayerDto(Guid.NewGuid().ToString("D"), $"道友{i}")).ToArray();
+        var friend = new FriendDto(nearby[0].PlayerId, "道友0", true);
+        var member = new PartyMemberDto(friend.PlayerId, friend.DisplayName, true, 100, true);
+        var party = new PartyDto("party", friend.PlayerId, "同行", "combat", "node", 0, false, false, [member], 2);
+        var initial = new SocialRuntime.SocialView(new(null, [friend], [], [], party, null, nearby),
+            new Dictionary<Guid, DateTimeOffset?>(), new Dictionary<Guid, DateTimeOffset?>());
+        await session.SendSocialViewAsync(Guid.NewGuid(), initial, CancellationToken.None);
+        Assert.True(session.Outbound.TryRead(out var full));
+        var first = WireEnvelopeCodec.Decode(full);
+        Assert.Equal(WireMessageType.SocialState, first.MessageType);
+        Assert.True(session.TryPublishSocialView(initial with
+        {
+            State = initial.State with { NearbyPlayers = [.. nearby] }
+        }, presenceOnly: true));
+        Assert.False(session.Outbound.TryRead(out _));
+
+        await session.SendJsonAsync(WireMessageType.Pong, Guid.NewGuid(), new { }, CancellationToken.None);
+        Assert.True(session.Outbound.TryRead(out _));
+        var newcomer = new NearbyPlayerDto(Guid.NewGuid().ToString("D"), "新道友");
+        var changed = initial with
+        {
+            State = initial.State with
+            {
+                NearbyPlayers = [.. nearby[..250], newcomer, .. nearby[250..]],
+                Friends = [friend with { Online = false }],
+                Party = party with { Members = [member with { Avatar = "other" }] }
+            }
+        };
+        Assert.True(session.TryPublishSocialView(changed, presenceOnly: true));
+        Assert.True(session.Outbound.TryRead(out var packet));
+        Assert.True(packet.Length < full.Length / 50);
+        var envelope = WireEnvelopeCodec.Decode(packet);
+        Assert.Equal(WireMessageType.SocialPresenceDelta, envelope.MessageType);
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<SocialPresenceDeltaDto>(envelope, out var delta));
+        Assert.Equal(first.Sequence, delta!.BaseSequence);
+        var arrival = Assert.Single(delta.NearbyPlayers!);
+        Assert.Equal(250, arrival.Start);
+        Assert.Equal(0, arrival.RemoveCount);
+        Assert.Equal(newcomer, Assert.Single(arrival.Items));
+        Assert.False(Assert.Single(Assert.Single(delta.Friends!).Items).Online);
+        Assert.Equal("other", Assert.Single(Assert.Single(delta.PartyMembers!).Items).Avatar);
+
+        Assert.True(session.TryPublishSocialView(changed with { State = changed.State with { NearbyPlayers = nearby } },
+            presenceOnly: true));
+        Assert.True(session.Outbound.TryRead(out var departed));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<SocialPresenceDeltaDto>(WireEnvelopeCodec.Decode(departed), out var removed));
+        Assert.Equal(envelope.Sequence, removed!.BaseSequence);
+        var departure = Assert.Single(removed.NearbyPlayers!);
+        Assert.Equal(250, departure.Start);
+        Assert.Equal(1, departure.RemoveCount);
+        Assert.Empty(departure.Items);
+        Assert.Null(removed.Friends);
+        Assert.Null(removed.PartyMembers);
+
+        var ends = nearby.ToArray();
+        ends[0] = ends[0] with { Avatar = "left" };
+        ends[^1] = ends[^1] with { Avatar = "right" };
+        Assert.True(session.TryPublishSocialView(changed with { State = changed.State with { NearbyPlayers = ends } },
+            presenceOnly: true));
+        Assert.True(session.Outbound.TryRead(out var both));
+        Assert.True(both.Length < full.Length / 50);
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<SocialPresenceDeltaDto>(WireEnvelopeCodec.Decode(both), out var two));
+        Assert.Equal([0, 499], two!.NearbyPlayers!.Select(range => range.Start));
+        Assert.Equal(ends, Apply(nearby, two.NearbyPlayers!));
+    }
+
+    [Fact]
+    public void PresenceRanges_ReconstructMultipleInsertionsMovesAndRemovalsInServerOrder()
+    {
+        var random = new Random(674);
+        var all = Enumerable.Range(0, 30).Select(i => new NearbyPlayerDto(i.ToString(), $"同道{i}")).ToArray();
+        var previous = new SocialStateDto(null, [], [], [], null, null, all);
+        for (var step = 0; step < 100; step++)
+        {
+            var next = previous with
+            {
+                NearbyPlayers = all.OrderBy(_ => random.Next()).Take(random.Next(all.Length + 1)).ToArray()
+            };
+            var changes = SocialPresenceDeltaMapper.Build(step + 1, previous, next);
+            Assert.Equal(next.NearbyPlayers, Apply(previous.NearbyPlayers, changes?.NearbyPlayers ?? []));
+            previous = next;
+        }
+    }
+
+    private static IReadOnlyList<NearbyPlayerDto> Apply(IReadOnlyList<NearbyPlayerDto> rows,
+        IReadOnlyList<SocialListPatchDto<NearbyPlayerDto>> changes)
+    {
+        var result = rows.ToList();
+        foreach (var patch in changes.Reverse())
+        {
+            result.RemoveRange(patch.Start, patch.RemoveCount);
+            result.InsertRange(patch.Start, patch.Items);
+        }
+        return result;
+    }
+
+    [Fact]
+    public async Task SocialCongestion_CoalescesUntilDrainAndNeverOverwritesNewerReceipt()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 1);
+        var original = new SocialRuntime.SocialView(new(null, [], [], [], null, null, []),
+            new Dictionary<Guid, DateTimeOffset?>(), new Dictionary<Guid, DateTimeOffset?>());
+        await session.SendSocialViewAsync(Guid.NewGuid(), original, CancellationToken.None);
+        var pending = original with { State = original.State with { NearbyPlayers = [new("peer", "同城")] } };
+        Assert.False(session.TryPublishSocialView(pending, presenceOnly: true));
+        Assert.Same(pending, session.SocialProjectionSource);
+        var latest = pending with { State = pending.State with { Friends = [new("friend", "道友", false)] } };
+        Assert.False(session.TryPublishSocialView(latest));
+        Assert.Same(original, session.LastSocialView);
+        Assert.True(session.Outbound.TryRead(out _));
+        session.FlushPendingSocialView();
+        Assert.True(session.Outbound.TryRead(out var recovery));
+        Assert.Equal(WireMessageType.SocialState, WireEnvelopeCodec.Decode(recovery).MessageType);
+        Assert.Same(latest, session.LastSocialView);
+        Assert.True(session.TrySend([1]));
+        Assert.False(session.TryPublishSocialView(pending));
+        Assert.True(session.Outbound.TryRead(out _));
+        var request = Guid.NewGuid();
+        await session.SendSocialViewAsync(request, original, CancellationToken.None);
+        Assert.True(session.Outbound.TryRead(out var receipt));
+        Assert.Equal(request, WireEnvelopeCodec.Decode(receipt).RequestId);
+        session.FlushPendingSocialView();
+        Assert.False(session.Outbound.TryRead(out _));
+        Assert.Same(original, session.LastSocialView);
+    }
+
+    [Fact]
     public async Task SocialBaselineAndInitialReplacementAdvanceOnlyAfterEnqueue()
     {
         var session = new WebSocketSession(Guid.NewGuid(), 1);

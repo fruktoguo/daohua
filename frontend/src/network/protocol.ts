@@ -82,6 +82,8 @@ export const WireMessageType = {
   ChatLikeChanged: 32,
   /** 服务端下发道友论坛未读提问回复红点摘要（仅下行） */
   ForumSummary: 33,
+  /** 纯存在感变化，按上次社交帧的序号校验后合并。 */
+  SocialPresenceDelta: 34,
 } as const
 /** WireMessageType 常量表对应的值联合类型（帧类型编号） */
 export type WireMessageType = (typeof WireMessageType)[keyof typeof WireMessageType]
@@ -916,6 +918,20 @@ export interface SocialStateDto {
   douDiZhuQueueCounts?: number[] | null
 }
 
+/** 从原列表的 start 起删除 removeCount 行并插入 items。各区间按原下标升序排列，不重叠。 */
+export interface SocialListPatchDto<T> {
+  start: number
+  removeCount: number
+  items: T[]
+}
+
+export interface SocialPresenceDeltaDto {
+  baseSequence: number
+  nearbyPlayers?: SocialListPatchDto<NearbyPlayerDto>[]
+  friends?: SocialListPatchDto<FriendDto>[]
+  partyMembers?: SocialListPatchDto<PartyMemberDto>[]
+}
+
 /** PartyLobbyRequest 组队大厅筛选请求载荷 */
 export interface PartyLobbyRequestDto {
   /** 请求唯一标识（回执配对键） */
@@ -1313,7 +1329,7 @@ function dotnetBytesToUuid(bytes: Uint8Array): string {
 }
 
 function isWireMessageType(value: number): value is WireMessageType {
-  return Number.isInteger(value) && value >= WireMessageType.Hello && value <= WireMessageType.ForumSummary
+  return Number.isInteger(value) && value >= WireMessageType.Hello && value <= WireMessageType.SocialPresenceDelta
 }
 
 function isWireCodec(value: number): value is WireCodec {

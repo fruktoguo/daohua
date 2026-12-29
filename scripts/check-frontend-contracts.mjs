@@ -126,6 +126,18 @@ try {
     assert.equal(decoded.fabao.maxFabaoMana, fixture.fabao.maxFabaoMana)
     assert.ok(decoded.combatAttributes.hpRegenPerFiveSeconds > 0)
   }
+  if (process.argv[3]) {
+    const envelope = decodeEnvelope(new Uint8Array(await readFile(process.argv[3])))
+    assert.equal(envelope.messageType, WireMessageType.SocialPresenceDelta)
+    assert.equal(envelope.sequence, 9)
+    const delta = decodeJsonPayload(envelope)
+    assert.equal(delta.baseSequence, 7)
+    assert.equal(delta.nearbyPlayers.length, 1)
+    assert.equal(delta.nearbyPlayers[0].start, 2)
+    assert.equal(delta.nearbyPlayers[0].removeCount, 1)
+    assert.equal(delta.nearbyPlayers[0].items[0].displayName, '道友')
+    assert.equal(delta.friends, undefined)
+  }
   // 角色卡仅公开自动使用栏位配置，不能把普通钱包或离线储备数量当作配装信息公开。
   const cardRequestId = createRequestId()
   const playerCard = { requestId: cardRequestId, playerId: 'player.test', autoUseSlots: [
