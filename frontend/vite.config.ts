@@ -129,9 +129,13 @@ export default defineConfig({
     port: 15172,
     strictPort: true,
     fs: {
-      // 战斗特效真源在 docs/design/战斗演武画廊/v2/（frontend 之外），
-      // dev server 需放开到仓库根目录才能让 import.meta.glob 引入共享 PixelFX 脚本。
-      allow: ['..'],
+      // 仅授权实际引用的仓库外层资源，避免将本地存档、运维记录和构建目录纳入静态服务。
+      allow: [
+        frontendDir,
+        resolve(frontendDir, '../config/game-data/expected-attributes.json'),
+        resolve(frontendDir, '../docs/design/战斗演武画廊/v2/engine'),
+        resolve(frontendDir, '../docs/design/战斗演武画廊/v2/fx'),
+      ],
     },
     proxy: {
       '/api': 'http://127.0.0.1:5128',
