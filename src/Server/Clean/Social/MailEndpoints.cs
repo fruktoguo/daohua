@@ -16,12 +16,20 @@ public static class MailEndpoints
 
         var group = endpoints.MapGroup("/api/v1/mails").RequireAuthorization().RequireRateLimiting("command");
 
-        group.MapGet("/", async (ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
+        group.MapGet("/summary", async (HttpContext context, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
+        {
+            if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
+            context.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(await runtime.GetSummaryAsync(playerId, ct: ct).ConfigureAwait(false));
+        });
+
+        group.MapGet("/", async (HttpContext context, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
         {
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await runtime.ListMailsAsync(playerId, ct).ConfigureAwait(false));
+                var list = await runtime.ListMailsAsync(playerId, ct).ConfigureAwait(false);
+                return CatalogHttpCache.WritePrivatePollingJson(context, list);
             }
             catch (MailOperationException ex)
             {
@@ -29,11 +37,12 @@ public static class MailEndpoints
             }
         });
 
-        group.MapGet("/{mailKey}", async (string mailKey, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
+        group.MapGet("/{mailKey}", async (string mailKey, HttpContext context, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
         {
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
+                context.Response.Headers.CacheControl = "private, no-store";
                 return Results.Ok(await runtime.GetDetailAndMarkReadAsync(playerId, mailKey, ct).ConfigureAwait(false));
             }
             catch (MailOperationException ex)

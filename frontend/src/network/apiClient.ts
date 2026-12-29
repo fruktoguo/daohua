@@ -20,6 +20,7 @@ import {
   type MailDetailResponseDto,
   type MailListResponseDto,
   type MailReadResponseDto,
+  type MailSummaryDto,
   type RedeemCodeResponseDto,
   type SetGuideLikeResponseDto,
   type TipForumCommentMeritResponseDto,
@@ -362,10 +363,10 @@ export function postPlayerCommand<TPayload extends object, TResult = unknown>(
 }
 
 /**
- * 每个轮询端点仅保留最近一份已映射结果。完整 URL 含品种、强化、档深或玩家，登录世代隔离重登。
- * 关闭浏览器持久缓存，304 只复用发起该次请求的基线，避免弹窗与行情页重叠请求时串用其他品种。
+ * 每个私有端点仅保留最近一份已映射结果。完整 URL 区分筛选条件，登录世代隔离重登。
+ * 关闭浏览器持久缓存，304 只复用发起该次请求的基线，避免并发查询串用其他页面的数据。
  */
-function createMarketReader<Dto, Result>() {
+function createPrivatePollingReader<Dto, Result>() {
   let cached: { generation: number; path: string; sequence: number; etag: string | null; value: Result } | null = null
   let latest = 0
   return (path: string, signal: AbortSignal | undefined, project: (dto: Dto) => Result): Promise<Result> => {
@@ -397,7 +398,7 @@ interface MarketBookDto {
   version: number
 }
 
-const readMarketBook = createMarketReader<MarketBookDto, MarketBook>()
+const readMarketBook = createPrivatePollingReader<MarketBookDto, MarketBook>()
 
 /** 拉取指定标的盘口深度（wire 的 assetId/variant 映射为 itemId/enhancementLevel，version 映射为 sequence） */
 export async function fetchMarketBook(
@@ -428,7 +429,7 @@ interface MarketVariantDto {
   bestBid: number | null
 }
 
-const readMarketVariants = createMarketReader<MarketVariantDto[], MarketVariantSummary[]>()
+const readMarketVariants = createPrivatePollingReader<MarketVariantDto[], MarketVariantSummary[]>()
 
 /**
  * 拉取指定标的存在活动挂单（买或卖任一侧）的全部资产变体摘要。
@@ -614,7 +615,7 @@ export async function fetchShopState(playerId: string, signal?: AbortSignal): Pr
   }
 }
 
-const readMarketOrders = createMarketReader<MarketOrderDto[], MarketOrder[]>()
+const readMarketOrders = createPrivatePollingReader<MarketOrderDto[], MarketOrder[]>()
 
 function mapMarketOrders(rows: MarketOrderDto[]): MarketOrder[] {
   const receivedAtMs = Date.now()
@@ -641,9 +642,9 @@ export async function fetchMarketOrders(playerId: string, signal?: AbortSignal):
 }
 
 const auctionReaders = {
-  guild: createMarketReader<AuctionLot[], AuctionLot[]>(),
-  players: createMarketReader<AuctionLot[], AuctionLot[]>(),
-  mine: createMarketReader<AuctionLot[], AuctionLot[]>(),
+  guild: createPrivatePollingReader<AuctionLot[], AuctionLot[]>(),
+  players: createPrivatePollingReader<AuctionLot[], AuctionLot[]>(),
+  mine: createPrivatePollingReader<AuctionLot[], AuctionLot[]>(),
 }
 
 export async function fetchAuctionLots(source: 'guild' | 'players', signal?: AbortSignal): Promise<AuctionLot[]> {
@@ -906,8 +907,14 @@ export function fetchLeaderboardBoard(
 }
 
 /** 拉取玩家可见邮件列表（列表投影不含正文 body）与摘要计数 */
+const readMailList = createPrivatePollingReader<MailListResponseDto, MailListResponseDto>()
+
 export function fetchMailList(signal?: AbortSignal): Promise<MailListResponseDto> {
-  return requestJson<MailListResponseDto>('/api/v1/mails', { signal })
+  return readMailList('/api/v1/mails', signal, list => list)
+}
+
+export function fetchMailSummary(signal?: AbortSignal): Promise<MailSummaryDto> {
+  return requestJson<MailSummaryDto>('/api/v1/mails/summary', { signal, cache: 'no-store' })
 }
 
 /** 按需拉取单封邮件详情（首次打开未读邮件时服务端同步落库已读并返回最新摘要） */
@@ -976,8 +983,8 @@ export function fetchForumSummary(signal?: AbortSignal): Promise<ForumSummaryDto
 }
 
 // 首屏和详情各保留一份同登录世代的协商基线。翻页不挤掉首屏，详情即使未变也须让服务端核验权限并标记已读。
-const readForumFirstPage = createMarketReader<GuideListResponseDto, GuideListResponseDto>()
-const readForumDetail = createMarketReader<GuidePostDetailDto, GuidePostDetailDto>()
+const readForumFirstPage = createPrivatePollingReader<GuideListResponseDto, GuideListResponseDto>()
+const readForumDetail = createPrivatePollingReader<GuidePostDetailDto, GuidePostDetailDto>()
 
 /** 拉取道友论坛指定板块列表（支持攻略/提问/Bug/交易及排序/状态/买卖筛选） */
 export function fetchGuideList(

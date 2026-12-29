@@ -12,7 +12,7 @@ const extension = existsSync(extensionUrl) ? await import(extensionUrl) : null
 const modules = {
   account: ['useAccountStore'],
   apiClient: ['fetchGameCatalog', 'getCatalogFingerprint', 'fetchMarketBook', 'fetchMarketVariants', 'fetchMarketOrders',
-    'fetchAuctionLots', 'fetchAuctionMine', 'fetchGuideList', 'fetchGuideDetail'],
+    'fetchAuctionLots', 'fetchAuctionMine', 'fetchGuideList', 'fetchGuideDetail', 'fetchMailList', 'fetchMailSummary'],
   gameClient: ['gameClient'],
   protocol: ['WireMessageType', 'UnknownWireMessageTypeError', 'createRequestId', 'encodeJsonEnvelope', 'decodeEnvelope'],
   sessionState: ['setSessionAccount', 'getSessionAccount', 'getSessionGeneration'],
@@ -50,6 +50,7 @@ const {
   useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore, useMarketStore,
   ANTI_MULTI_CLOSE_NOTICE_KEYS,
   fetchMarketBook, fetchMarketVariants, fetchMarketOrders, fetchAuctionLots, fetchAuctionMine, fetchGuideList, fetchGuideDetail,
+  fetchMailList, fetchMailSummary,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
   formatDisplayVersion, _resetVersionStateForTest,
@@ -393,6 +394,29 @@ test('不可读版本进入更新终态；更高标签但可读地板仍正常�
   await socket.hello()
   await socket.deliver(Wire.Snapshot, snapshot(account('c').playerId))
   assert.equal(useGameStore.getState().connection, 'online')
+})
+
+test('私信列表只复用本会话未变化的正文，摘要请求独立且不携带列表标签', async t => {
+  const responses = [
+    Response.json({ mails: [{ mailKey: 'p:1' }] }, { headers: { ETag: '"one"' } }),
+    json({ unreadCount: 1 }), new Response(null, { status: 304 }), json({ mails: [] }),
+  ]
+  const requests = []
+  setup(t, async (url, init) => {
+    assert.equal(init.cache, 'no-store')
+    requests.push([new URL(url).pathname, init.headers.get('If-None-Match')])
+    return responses.shift()
+  })
+  setSessionAccount(account())
+  const first = await fetchMailList()
+  assert.equal((await fetchMailSummary()).unreadCount, 1)
+  assert.equal(await fetchMailList(), first)
+  setSessionAccount(account())
+  assert.deepEqual((await fetchMailList()).mails, [])
+  assert.deepEqual(requests, [
+    ['/api/v1/mails', null], ['/api/v1/mails/summary', null],
+    ['/api/v1/mails', '"one"'], ['/api/v1/mails', null],
+  ])
 })
 
 test('论坛首屏和单篇详情独立校验，翻页不挤出首屏，改筛选、换号和旧回执不复用付费正文', async t => {

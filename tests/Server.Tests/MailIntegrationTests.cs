@@ -684,20 +684,44 @@ public sealed class MailIntegrationTests
 
             // 3. 玩家端点：未登录 401；登录后 GET 列表不带 body。
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/mails/")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/mails/summary")).StatusCode);
             client.DefaultRequestHeaders.Add("x-test-player", playerId.ToString("D"));
 
             var listResp = await client.GetAsync("/api/v1/mails/");
             Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+            using var summaryResp = await client.GetAsync("/api/v1/mails/summary");
+            Assert.True(summaryResp.Headers.CacheControl?.Private);
+            Assert.True(summaryResp.Headers.CacheControl?.NoStore);
+            var summary = await summaryResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(3, summary.EnumerateObject().Count());
+            Assert.Equal(1, summary.GetProperty("unreadCount").GetInt32());
             using (var doc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync()))
             {
+                Assert.True(JsonElement.DeepEquals(doc.RootElement.GetProperty("summary"), summary));
                 var row = doc.RootElement.GetProperty("mails")[0];
                 Assert.Equal(mailKey, row.GetProperty("mailKey").GetString());
                 Assert.False(row.TryGetProperty("body", out _));
             }
 
+            async Task<HttpResponseMessage> RecheckList()
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/mails/");
+                request.Headers.IfNoneMatch.Add(listResp.Headers.ETag!);
+                return await client.SendAsync(request);
+            }
+            using var unchanged = await RecheckList();
+            Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+            Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync());
+
             // 4. 点开详情（同步标已读并下发 body），未领时 DELETE 必须返回 409 Conflict。
             var detailResp = await client.GetAsync($"/api/v1/mails/{Uri.EscapeDataString(mailKey)}");
             Assert.Equal(HttpStatusCode.OK, detailResp.StatusCode);
+            Assert.True(detailResp.Headers.CacheControl?.NoStore);
+            using var readList = await RecheckList();
+            Assert.Equal(HttpStatusCode.OK, readList.StatusCode);
+            Assert.NotEqual(listResp.Headers.ETag, readList.Headers.ETag);
+            var readSummary = await client.GetFromJsonAsync<MailSummaryDto>("/api/v1/mails/summary");
+            Assert.Equal(new MailSummaryDto(0, 1, false), readSummary);
             using (var doc = JsonDocument.Parse(await detailResp.Content.ReadAsStringAsync()))
             {
                 Assert.Equal("请领取灵石", doc.RootElement.GetProperty("mail").GetProperty("body").GetString());
