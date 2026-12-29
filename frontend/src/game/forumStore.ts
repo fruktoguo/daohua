@@ -5,25 +5,27 @@ import type { ForumSummaryDto } from '../network/protocol'
 export interface ForumStore {
   /** 本人未结帖提问中存在他人新回复的帖子数量（> 0 时亮红点） */
   unreadQuestionCount: number
-  /** 应用服务端推送或响应携带的论坛红点摘要 */
-  applySummary: (summary: ForumSummaryDto) => void
-  /** 直接覆盖未读提问计数 */
-  setUnreadQuestionCount: (count: number) => void
+  /** HTTP 在请求开始时取号。推送、登出和更新的响应都能使迟到的旧计数失效。 */
+  beginSummaryRead: () => number
+  /** WS 主动推送不带请求号，摘要即使与现有数值相同也会更新水位。 */
+  applySummary: (summary: ForumSummaryDto, read?: number) => void
   /** 登出或切号时清零 */
   reset: () => void
 }
 
-export const useForumStore = create<ForumStore>(set => ({
-  unreadQuestionCount: 0,
-  applySummary: summary => {
-    const next = Number.isFinite(summary?.unreadQuestionCount)
-      ? Math.max(0, Math.floor(summary.unreadQuestionCount))
-      : 0
-    set(state => (state.unreadQuestionCount === next ? state : { unreadQuestionCount: next }))
-  },
-  setUnreadQuestionCount: count => {
+export const useForumStore = create<ForumStore>(set => {
+  let issued = 0
+  let applied = 0
+  const publish = (count: number, read = ++issued) => {
+    if (read <= applied) return
+    applied = read
     const next = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
     set(state => (state.unreadQuestionCount === next ? state : { unreadQuestionCount: next }))
-  },
-  reset: () => set({ unreadQuestionCount: 0 }),
-}))
+  }
+  return {
+    unreadQuestionCount: 0,
+    beginSummaryRead: () => ++issued,
+    applySummary: (summary, read) => publish(summary.unreadQuestionCount, read),
+    reset: () => publish(0),
+  }
+})

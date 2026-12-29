@@ -514,6 +514,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     const controller = new AbortController()
     const querySeq = ++listQuerySeqRef.current
     const sessionGen = getSessionGeneration()
+    const summaryRead = useForumStore.getState().beginSummaryRead()
     setLoading(true)
     setLoadingMore(false)
     setLoadError(null)
@@ -544,7 +545,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         setTotalCount(res.totalCount)
         setPermissions(res.permissions)
         if (typeof res.permissions.unreadQuestionCount === 'number') {
-          useForumStore.getState().setUnreadQuestionCount(res.permissions.unreadQuestionCount)
+          useForumStore.getState().applySummary({ unreadQuestionCount: res.permissions.unreadQuestionCount }, summaryRead)
         }
         setLoading(false)
       })
@@ -571,6 +572,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     loadMoreAbortRef.current = controller
     const querySeq = listQuerySeqRef.current
     const sessionGen = getSessionGeneration()
+    const summaryRead = useForumStore.getState().beginSummaryRead()
     const effectiveSort = board === 'guide' ? sort : 'latest'
     const effectiveFilters = resolveEffectiveForumFilters(board, statusFilter, tradeSideFilter)
     const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
@@ -592,7 +594,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       setTotalCount(res.totalCount)
       setPermissions(res.permissions)
       if (typeof res.permissions.unreadQuestionCount === 'number') {
-        useForumStore.getState().setUnreadQuestionCount(res.permissions.unreadQuestionCount)
+        useForumStore.getState().applySummary({ unreadQuestionCount: res.permissions.unreadQuestionCount }, summaryRead)
       }
       setItems(prev => {
         const existingIds = new Set(prev.map(p => p.postId))
@@ -639,6 +641,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     const sessionGen = getSessionGeneration()
     const targetId = selectedPostId
     const requestBoard = boardRef.current
+    const summaryRead = useForumStore.getState().beginSummaryRead()
     const fallbackKey = requestBoard === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
     setDetailLoading(true)
     setDetailError(null)
@@ -661,7 +664,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         setDetail(dto)
         setDetailLoading(false)
         if (dto.forumSummary) {
-          useForumStore.getState().applySummary(dto.forumSummary)
+          useForumStore.getState().applySummary(dto.forumSummary, summaryRead)
         }
         setItems(prev => prev.map(p => (p.postId === dto.postId
           ? {
@@ -986,6 +989,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     const sessionGen = getSessionGeneration()
     setAccepting(true)
     try {
+      const summaryRead = useForumStore.getState().beginSummaryRead()
       const res = await acceptQuestionComment(targetPostId, targetCommentId, parsedTip)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       if (selectedPostIdRef.current === targetPostId) {
@@ -994,7 +998,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       }
       setDetail(prev => (prev?.postId === targetPostId ? res.detail : prev))
       if (res.detail.forumSummary) {
-        useForumStore.getState().applySummary(res.detail.forumSummary)
+        useForumStore.getState().applySummary(res.detail.forumSummary, summaryRead)
       }
       setRefreshTick(n => n + 1)
       let msg = res.pairCooldownHit
