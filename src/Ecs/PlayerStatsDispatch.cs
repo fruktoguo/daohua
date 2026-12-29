@@ -10,6 +10,9 @@ public interface IRecordPlayerStats : ISystemTag;
 /// <summary>常驻统计信箱，只在同步派发期间持有上下文与增量，不进入存档。</summary>
 public sealed class PlayerStatsInboxComponent : YuoComponent
 {
+    private EcsPlayerStatsSink? _sink;
+    internal EcsPlayerStatsSink Sink => _sink ??= new(Entity);
+
     internal TagProgress Progress;
     /// <summary>本次记账绑定的玩家状态视图，派发期间借用，返回前清空。</summary>
     public IPlayerResourceContext? Player { get; internal set; }
@@ -21,7 +24,7 @@ public sealed class PlayerStatsInboxComponent : YuoComponent
     public PlayerStatsDelta Delta { get; internal set; }
 }
 
-/// <summary>请求内的统计派发器；业务完成入账后立即运行 tag，返回前清除借用的状态与集合引用。</summary>
+/// <summary>信箱所属的统计派发器；业务完成入账后立即运行 tag，返回前清除借用的状态与集合引用。</summary>
 public sealed class EcsPlayerStatsSink(YuoEntity entity) : IPlayerStatsSink
 {
     private readonly PlayerStatsInboxComponent _inbox = entity.GetComponent<PlayerStatsInboxComponent>()!;

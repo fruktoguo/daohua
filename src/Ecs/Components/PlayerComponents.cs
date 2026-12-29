@@ -191,6 +191,11 @@ public sealed class PlayerBuffComponent : YuoComponent
 /// </summary>
 public sealed class PlayerActionQueueComponent : YuoComponent
 {
+    private EcsPlayerActionContext? _context;
+
+    /// <summary>分片所有者在请求入口取得当前组件视图；队列及视图与玩家实体同寿命。</summary>
+    internal EcsPlayerActionContext BindContext() => _context is null ? _context = new(Entity) : _context.Rebind();
+
     /// <summary>排队中的行动实例；队首为当前推进目标，出队/轮转经行动队列变更通道执行。</summary>
     public List<QueuedAction> Actions { get; } = [];
     /// <summary>推进游标：上次模拟推进到达的时刻，快照导出为聚合 LastSimulatedAt。</summary>

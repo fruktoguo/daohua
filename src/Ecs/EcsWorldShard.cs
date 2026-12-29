@@ -351,7 +351,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             var entity = GetPlayer(playerId);
             var queue = entity.GetComponent<PlayerActionQueueComponent>()!;
             entity.GetComponent<PlayerActionQueueMutationComponent>()!.Sink.Dispatch(
-                new EcsPlayerActionContext(entity), queue.Actions,
+                queue.BindContext(), queue.Actions,
                 new(PlayerActionQueueMutationKind.Enqueue, actionInstanceId ?? Guid.Empty,
                     new ActionIntent(actionId, repeatCount), _clock.Current, GameData.Actions));
         });
@@ -365,7 +365,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             var entity = GetPlayer(playerId);
             var queue = entity.GetComponent<PlayerActionQueueComponent>()!;
             entity.GetComponent<PlayerActionQueueMutationComponent>()!.Sink.Dispatch(
-                new EcsPlayerActionContext(entity), queue.Actions,
+                queue.BindContext(), queue.Actions,
                 new(PlayerActionQueueMutationKind.Enqueue, actionInstanceId ?? Guid.Empty,
                     intent, _clock.Current, GameData.Actions));
         });
@@ -400,7 +400,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
 
     /// <summary>查询指定玩家的下一个可见行动边界；只读，不创建临时运行时对象。</summary>
     public DateTimeOffset? NextAdvanceBoundary(Guid playerId)
-        => ExecuteOwned(() => NextAdvanceBoundaryCore(playerId));
+        => ExecuteOwned(() => NextAdvanceBoundaryCore(GetPlayer(playerId)));
 
     /// <summary>所有已加载玩家的最早边界，供宿主后台时钟动态休眠。</summary>
     public DateTimeOffset? NextAdvanceBoundaryUtc
@@ -416,7 +416,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         => ExecuteOwned(() =>
         {
             DateTimeOffset? earliest = null;
-            foreach (var id in _players.Keys)
+            foreach (var (id, entityId) in _players)
             {
                 if (excludedPlayerIds is not null && excludedPlayerIds.Contains(id)) continue;
                 DateTimeOffset? value;
@@ -425,7 +425,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                     value = overrideBoundariesUtc is not null
                         && overrideBoundariesUtc.TryGetValue(id, out var overridden)
                         ? overridden
-                        : NextAdvanceBoundaryCore(id);
+                        : NextAdvanceBoundaryCore(World.GetEntity(entityId)!);
                 }
                 catch
                 {
@@ -438,11 +438,10 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             return earliest;
         });
 
-    private DateTimeOffset? NextAdvanceBoundaryCore(Guid playerId)
+    private DateTimeOffset? NextAdvanceBoundaryCore(YuoEntity entity)
     {
-        var entity = GetPlayer(playerId);
         var balances = entity.GetComponent<PlayerInventoryComponent>()!.Items;
-        var actor = new EcsPlayerActionContext(entity);
+        var actor = entity.GetComponent<PlayerActionQueueComponent>()!.BindContext();
         var next = SimulationSchedule.NextVisibleBoundaryUtc(actor, GameData,
             entity.GetComponent<PlayerCombatComponent>()?.Encounter, balances);
         if (actor.World.Yuanshen is not { Actions.Count: > 0 }) return next;
@@ -623,7 +622,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             entity.GetComponent<PlayerSettingsComponent>()!.Settings,
             entity.GetComponent<PlayerDuelComponent>()!.Duel,
             queue.Actions,
-            new EcsPlayerStatsSink(entity),
+            entity.GetComponent<PlayerStatsInboxComponent>()!.Sink,
             entity.GetComponent<PlayerActionQueueMutationComponent>()!.Sink);
 
     /// <summary>分段脏流水号快照；差集判定语义与 PlayerAggregateState.DirtySectionMarks 一致。</summary>

@@ -111,20 +111,24 @@ public static class SimulationSchedule
                         if (expedition.PlayerRespawnAtSeconds is { } respawnAt)
                         {
                             Consider(Math.Max(0, respawnAt - expedition.BattleElapsedSeconds));
-                            ConsiderFallbackCombatEffects(player, action, expedition, gameData, Consider);
+                            Consider(NextFallbackCombatEffect(player, action, expedition, gameData));
                             break;
                         }
                         // 出手边界：存活方最早出手时刻（战斗时钟 → 墙钟换算按相位不变前提）。
                         var nextAttack = expedition.PlayerHitpoints > 0
                             ? expedition.PlayerNextAttackAtSeconds
                             : double.PositiveInfinity;
-                        if (expedition.Enemies is not null)
-                            foreach (var enemy in expedition.Enemies)
+                        if (expedition.Enemies is { } enemies)
+                            for (var i = 0; i < enemies.Count; i++)
+                            {
+                                var enemy = enemies[i];
                                 if (enemy.State.Hitpoints > 0)
                                     nextAttack = Math.Min(nextAttack, enemy.State.NextAttackAtSeconds);
-                        if (expedition.Allies is not null)
-                            foreach (var ally in expedition.Allies)
+                            }
+                        if (expedition.Allies is { } allies)
+                            for (var i = 0; i < allies.Count; i++)
                             {
+                                var ally = allies[i];
                                 if (ally.State.RespawnAtSeconds is { } allyRespawn)
                                     Consider(Math.Max(0, allyRespawn - expedition.BattleElapsedSeconds));
                                 else if (ally.State.Hitpoints > 0)
@@ -138,7 +142,7 @@ public static class SimulationSchedule
                         // 战斗内技能边界（吟唱/冷却按战斗时钟扣减）。
                         var battleSkillBoundary = player.Combat.Skills.NextBoundarySeconds;
                         if (double.IsFinite(battleSkillBoundary)) Consider(Math.Max(0, battleSkillBoundary));
-                        ConsiderFallbackCombatEffects(player, action, expedition, gameData, Consider);
+                        Consider(NextFallbackCombatEffect(player, action, expedition, gameData));
                         break;
                     // DuelPending 不排边界：撮合由每拍兜底处理。
                 }
@@ -285,13 +289,18 @@ public static class SimulationSchedule
     /// 在无存活内存战斗对象时，从远征快照兜底扫描双方战内 Buff 到期、5 秒回复/阵法、1 秒威压/养剑术以及星陨等周期性效果，
     /// 将其下次触发时刻纳入可见边界估算，避免后台时钟跨过战内周期结算点。
     /// </summary>
-    private static void ConsiderFallbackCombatEffects(
+    private static double NextFallbackCombatEffect(
         IPlayerResourceContext player,
         IPlayerActionState action,
         CombatExpeditionState expedition,
-        GameDataCatalog gameData,
-        Action<double> consider)
+        GameDataCatalog gameData)
     {
+        var best = double.PositiveInfinity;
+        void Consider(double seconds)
+        {
+            if (seconds < best) best = seconds;
+        }
+
         var elapsed = expedition.BattleElapsedSeconds;
         var regenPending = false;
         var threatTickPending = false;
@@ -303,7 +312,7 @@ public static class SimulationSchedule
             {
                 var buff = buffs[i];
                 if (double.IsFinite(buff.ExpiresAtSeconds))
-                    consider(Math.Max(0, buff.ExpiresAtSeconds - elapsed));
+                    Consider(Math.Max(0, buff.ExpiresAtSeconds - elapsed));
                 if (buff.Stacks > 0 && CombatPeriodicClock.IsFiveSecondFormation(buff.BuffId))
                     regenPending = true;
                 if (buff.Stacks > 0 && buff.BuffId == CombatTraitRules.ShengjiZhanfangBuffId)
@@ -338,7 +347,7 @@ public static class SimulationSchedule
             regenPending = true;
         if (CombatPeriodicClock.HasPendingStarfall(expedition.PlayerHitpoints > 0, playerState?.StarfallTriggered ?? false, elapsed, playerAttrs.EquipmentPassives))
         {
-            consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
+            Consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
         }
 
         if (expedition.Allies is { Count: > 0 } allies)
@@ -355,7 +364,7 @@ public static class SimulationSchedule
                     if (mStats.HpRegen != 0 || mStats.MpRegen != 0) regenPending = true;
                     if (CombatPeriodicClock.HasPendingStarfall(ally.State.Hitpoints > 0, ally.State.StarfallTriggered, elapsed, mStats.EquipmentPassives))
                     {
-                        consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
+                        Consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
                     }
                 }
             }
@@ -393,7 +402,7 @@ public static class SimulationSchedule
                 CombatPeriodicClock.IncludeTraits(monster.Stats.Traits, ref regenPending, ref threatTickPending);
                 if (CombatPeriodicClock.HasPendingStarfall(enemy.State.Hitpoints > 0, enemy.State.StarfallTriggered, elapsed, monster.Stats.EquipmentPassives))
                 {
-                    consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
+                    Consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
                 }
             }
         }
@@ -401,12 +410,13 @@ public static class SimulationSchedule
         if (regenPending)
         {
             var nextRegenAt = CombatPeriodicClock.NextGrid(elapsed, CombatBuffTickSystem.TickSeconds);
-            consider(Math.Max(0, nextRegenAt - elapsed));
+            Consider(Math.Max(0, nextRegenAt - elapsed));
         }
         if (threatTickPending || !string.IsNullOrEmpty(player.Loadout.FabaoItemId))
         {
             var nextTickAt = CombatPeriodicClock.NextGrid(elapsed, CombatBuffTickSystem.ThreatTickSeconds);
-            consider(Math.Max(0, nextTickAt - elapsed));
+            Consider(Math.Max(0, nextTickAt - elapsed));
         }
+        return best;
     }
 }

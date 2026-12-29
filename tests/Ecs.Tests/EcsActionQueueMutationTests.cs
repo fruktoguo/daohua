@@ -44,6 +44,34 @@ public sealed class EcsActionQueueMutationTests
     }
 
     [Fact]
+    public void ReusedQueueContextFollowsCombatComponentReplacementAndRestore()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(CreatePlayer(catalog));
+        var original = runtime.ExportSnapshot(id);
+        var entity = runtime.GetWorld(id).GetEntity(original.EntityId)!;
+        var queue = entity.GetComponent<PlayerActionQueueComponent>()!;
+        var context = queue.BindContext();
+        var previous = context.Combat;
+        var before = runtime.NextAdvanceBoundary(id);
+        entity.RemoveComponent<PlayerCombatComponent>();
+        var next = entity.AddComponent<PlayerCombatComponent>();
+        next.Combat = new PlayerCombatState();
+        next.Combat.TalismanCooldowns["item.leiji-talisman"] = From.ToUnixTimeSeconds() + 1;
+
+        Assert.Equal(From.AddSeconds(1), runtime.NextAdvanceBoundaryUtc);
+        Assert.Same(next.Combat, context.Combat);
+        Assert.NotSame(previous, context.Combat);
+        var replacement = next.Combat;
+        runtime.RestorePlayer(id, original.State, []);
+        Assert.Equal(before, runtime.NextAdvanceBoundary(id));
+        Assert.Same(context, queue.BindContext());
+        Assert.NotSame(replacement, context.Combat);
+        Assert.Empty(context.Combat.TalismanCooldowns);
+    }
+
+    [Fact]
     public void RemovingARequiredComponentCannotLeaveAnEnqueueHalfCommitted()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
