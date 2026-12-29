@@ -142,7 +142,7 @@ export function GlobalValidator({ isOpen, onClose }: GlobalValidatorProps) {
                 </pre>
               ) : (
                 <pre className="p-3.5 bg-zinc-950 border border-rose-900/40 rounded-lg text-xs font-mono text-rose-300 overflow-x-auto">
-                  {backendValidationResult.error || backendValidationResult.stderr || backendValidationResult.rawStderr}
+                  {backendValidationResult.error || backendValidationResult.stderr}
                 </pre>
               )}
             </div>

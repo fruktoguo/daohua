@@ -7,51 +7,56 @@
 
 import type { AllGameConfigFiles, ConfigFileName } from '../types/config';
 
-/** Vite API 插件统一响应信封。ok 为业务成败；output/rawStdout/rawStderr 承载 DataTool 校验结果，message/error 为人类可读提示。 */
+/** Vite API 插件统一响应信封。output 承载 DataTool 校验结果，message/error 为人类可读提示。 */
 export interface ApiResponse<T = any> {
   ok: boolean;
   data?: T;
+  revisions?: Partial<ConfigRevisions>;
   error?: string;
   message?: string;
   output?: any;
   stderr?: string;
   stdout?: string;
-  rawStdout?: string;
-  rawStderr?: string;
 }
 
-/** 拉取全量配置：Vite 插件递归读取 config/game-data 目录树并按逻辑文件名聚合（子目录条目附加 _sourceFile 归属标记）。失败时抛出带后端错误信息的异常。 */
-export async function fetchAllConfigs(): Promise<AllGameConfigFiles> {
+export type ConfigRevisions = Record<ConfigFileName, string>;
+
+/** 聚合配置和写入所需的文件版本一次返回，子目录条目附加 _sourceFile 归属标记。 */
+export async function fetchAllConfigs(): Promise<{ data: AllGameConfigFiles; revisions: ConfigRevisions }> {
   const res = await fetch('/api/config/all');
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: '网络错误' }));
     throw new Error(err.error || '无法读取游戏配置文件');
   }
-  const body = await res.json();
-  return body.data;
+  return res.json();
 }
 
 /** 保存单个逻辑配置文件。数组类数据按条目 _sourceFile 分组写回对应子目录文件；注意返回的是响应信封而非抛异常，调用方须检查 ok 字段。 */
 export async function saveSingleConfigFile<K extends ConfigFileName>(
   filename: K,
-  data: AllGameConfigFiles[K]
+  data: AllGameConfigFiles[K],
+  revision: string,
 ): Promise<ApiResponse> {
   const res = await fetch(`/api/config/file/${encodeURIComponent(filename)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data })
+    body: JSON.stringify({ data, revision })
   });
   return res.json();
 }
 
 /** 批量保存多个逻辑配置文件（仅传 dirty 文件），插件写盘前会先对全目录做时间戳快照备份。 */
 export async function saveAllConfigFiles(
-  files: Partial<AllGameConfigFiles>
+  files: Partial<AllGameConfigFiles>,
+  revisions: ConfigRevisions,
 ): Promise<ApiResponse> {
   const res = await fetch('/api/config/save-all', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ files })
+    body: JSON.stringify({
+      files,
+      revisions: Object.fromEntries((Object.keys(files) as ConfigFileName[]).map(name => [name, revisions[name]]))
+    })
   });
   return res.json();
 }
@@ -65,7 +70,7 @@ export async function validateDomainConfigs(): Promise<ApiResponse> {
   return res.json();
 }
 
-/** 手动创建全量配置快照备份到 config/game-data/.backup/（文件名带 ISO 时间戳）。 */
+/** 手动创建全量配置快照到 output/config-editor/backups/，保留原始相对目录。 */
 export async function createConfigBackup(): Promise<ApiResponse> {
   const res = await fetch('/api/config/backup', {
     method: 'POST',

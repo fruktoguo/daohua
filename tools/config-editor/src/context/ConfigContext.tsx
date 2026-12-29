@@ -21,7 +21,8 @@ import {
   saveAllConfigFiles,
   validateDomainConfigs,
   createConfigBackup,
-  type ApiResponse
+  type ApiResponse,
+  type ConfigRevisions
 } from '../api/client';
 import { MONSTER_MODIFIER_KEYS } from '../types/enums';
 
@@ -93,6 +94,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
   const [activeFile, setActiveFile] = useState<ConfigFileName>('items.json');
   const [validating, setValidating] = useState(false);
   const [backendValidationResult, setBackendValidationResult] = useState<ApiResponse | null>(null);
+  const revisions = useRef<ConfigRevisions | null>(null);
 
   // StrictMode 重跑挂载副作用时，共用同一次读取，避免后到的旧结果覆盖已经开始的编辑。
   const pendingLoad = useRef<Promise<void> | null>(null);
@@ -100,7 +102,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     if (pendingLoad.current) return pendingLoad.current;
     setLoading(true);
     setError(null);
-    pendingLoad.current = fetchAllConfigs().then(data => {
+    pendingLoad.current = fetchAllConfigs().then(({ data, revisions: loaded }) => {
+      revisions.current = loaded;
       // 深拷贝一份作为磁盘基准快照：originalConfigs 与 configs 必须不共享引用，
       // 否则编辑会原地污染基准，导致「放弃修改」失效、脏检测永远为假。
       setOriginalConfigs(JSON.parse(JSON.stringify(data)));
@@ -761,10 +764,11 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
 
   // 保存当前单文件
   const saveCurrentFile = useCallback(async (): Promise<boolean> => {
-    if (!configs || !configs[activeFile]) return false;
+    if (!configs || !revisions.current || !configs[activeFile]) return false;
     try {
-      const res = await saveSingleConfigFile(activeFile, configs[activeFile]);
+      const res = await saveSingleConfigFile(activeFile, configs[activeFile], revisions.current[activeFile]);
       if (res.ok) {
+        Object.assign(revisions.current, res.revisions);
         setDirtyFiles(prev => {
           const next = new Set(prev);
           next.delete(activeFile);
@@ -789,7 +793,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
 
   // 保存全部修改的文件
   const saveAllFiles = useCallback(async (): Promise<boolean> => {
-    if (!configs) return false;
+    if (!configs || !revisions.current) return false;
     const modified: Partial<AllGameConfigFiles> = {};
     for (const file of dirtyFiles) {
       modified[file] = configs[file] as any;
@@ -798,8 +802,9 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     if (Object.keys(modified).length === 0) return true;
 
     try {
-      const res = await saveAllConfigFiles(modified);
+      const res = await saveAllConfigFiles(modified, revisions.current);
       if (res.ok) {
+        Object.assign(revisions.current, res.revisions);
         setDirtyFiles(new Set());
         setOriginalConfigs(JSON.parse(JSON.stringify(configs)));
         return true;
