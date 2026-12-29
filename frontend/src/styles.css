@@ -124,7 +124,13 @@ body,
   user-select: none;
 }
 
-/* 表单输入与文本域保持可交互与文本选择 */
+/* 剪贴板权限被拒绝时，仍能长按选择号码或链接。 */
+.copyable-text {
+  -webkit-touch-callout: default;
+  cursor: text;
+}
+
+.copyable-text,
 input,
 textarea,
 [contenteditable="true"] {

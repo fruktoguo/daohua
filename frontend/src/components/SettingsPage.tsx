@@ -1,5 +1,4 @@
 import '../styles/guide.css'
-import { copyTextToClipboard } from '../utils/clipboard'
 import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
@@ -22,14 +21,8 @@ import { useUiStore } from '../uiStore'
 import { TUTORIAL_DONE } from '../tutorial/steps'
 import { resetFloatingHints } from './FloatingHint'
 import { CLIENT_DISPLAY_VERSION, CLIENT_VERSION } from '../network/versionManager'
-import {
-  OFFICIAL_QQ_GROUP,
-  GITHUB_REPO_URL,
-  GITHUB_LATEST_APK_DOWNLOAD_URL,
-  resolveQqGroupLink,
-  openProtocolUrl,
-} from './TopbarCommunityLinks'
-import { useMountedTimeout } from '../hooks/useMountedTimeout'
+import { OFFICIAL_QQ_GROUP, useQqGroupActions } from '../hooks/useQqGroupActions'
+import { GITHUB_REPO_URL, GITHUB_LATEST_APK_DOWNLOAD_URL } from './TopbarCommunityLinks'
 
 
 /** 设置页面分类（账号、显示偏好、隐私、形象、引导、关于） */
@@ -178,7 +171,7 @@ const RedeemRewardCard = memo(function RedeemRewardCard({
  */
 export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
   const t = useT()
-  const mountedTimeout = useMountedTimeout()
+  const { handleOpenQq, handleCopyQqOnly } = useQqGroupActions(t)
   const [activeTab, setActiveTab] = useState<SettingsTab>('account')
   const [renameModalOpen, setRenameModalOpen] = useState(false)
   const [passwordModalOpen, setPasswordModalOpen] = useState(false)
@@ -309,31 +302,6 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
 
   const cooldownStr = formatCooldown(remainingCooldown, t)
   const accountValue = `${account || name}${sequenceId > 0 ? `#${sequenceId}` : ''}`
-
-  const handleOpenQqInSettings = useCallback(async () => {
-    const deepLink = resolveQqGroupLink()
-    const copyPromise = copyTextToClipboard(OFFICIAL_QQ_GROUP)
-    const opened = openProtocolUrl(deepLink)
-    const copied = await copyPromise
-
-    mountedTimeout(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
-        return
-      }
-      if (!opened) {
-        useGameStore.getState().setNotice(t('app.topbar.qqLaunchBlocked', { group: OFFICIAL_QQ_GROUP }))
-      } else if (copied) {
-        useGameStore.getState().setNotice(t('app.topbar.qqLaunchedWithCopied', { group: OFFICIAL_QQ_GROUP }))
-      } else {
-        useGameStore.getState().setNotice(t('app.topbar.qqLaunched', { group: OFFICIAL_QQ_GROUP }))
-      }
-    }, 600)
-  }, [mountedTimeout, t])
-
-  const handleCopyQqOnly = useCallback(async () => {
-    await copyTextToClipboard(OFFICIAL_QQ_GROUP)
-    useGameStore.getState().setNotice(t('app.topbar.qqCopied', { group: OFFICIAL_QQ_GROUP }))
-  }, [t])
 
   const handleRedeemSubmit = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -901,13 +869,13 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                 <div className="setting-row">
                   <div>
                     <span className="setting-label">{t('app.settings.qqGroupLabel')}</span>
-                    <p className="setting-desc">{OFFICIAL_QQ_GROUP}</p>
+                    <p className="setting-desc copyable-text">{OFFICIAL_QQ_GROUP}</p>
                   </div>
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button
                       type="button"
                       className="inline-modify-btn"
-                      onClick={handleOpenQqInSettings}
+                      onClick={handleOpenQq}
                     >
                       {t('app.settings.qqActionBtn')}
                     </button>
