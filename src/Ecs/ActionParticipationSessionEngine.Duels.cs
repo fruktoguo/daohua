@@ -122,7 +122,7 @@ public sealed partial class ActionParticipationSessionEngine
                 for (var n = 0; n < used; n++) SpendBalance(i, asset.ItemId.Value);
                 if (amount + used > 0) _collectors[i].Assets[asset] = amount + used;
             }
-            _collectors[i].Add(mutation, member.PlayerId, includeAssets: false);
+            _collectors[i].AddEvents(mutation);
             if (!finishing) continue;
             var endAt = ToUnix(target.AddSecondsExact(-left));
             if (view.ViewerOutcome == CombatOutcome.EnemyWon)

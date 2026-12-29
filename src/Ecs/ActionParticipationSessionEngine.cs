@@ -167,7 +167,7 @@ public sealed partial class ActionParticipationSessionEngine
         var initialization = new ActionMutationBatch();
         CombatActionRules.InitializeCombatAction(Canonical, Action, catalog.Actions.Get(spec.ActionId), catalog,
             _advancedAt, initialization);
-        foreach (var collector in _collectors) collector.Add(initialization, Canonical.PlayerId, includeAssets: false);
+        foreach (var collector in _collectors) collector.AddEvents(initialization);
         // 同一物品同一槽共用时钟；异物品即便占同一槽也不能把药效和冷却互相覆盖。
         List<SessionConsumableSlot>? ledger = null;
         for (var i = 0; i < spec.Members.Count; i++)
@@ -405,20 +405,21 @@ public sealed partial class ActionParticipationSessionEngine
     private void CollectMutation(ActionMutationBatch mutation, int memberIndex)
     {
         var collector = _collectors[memberIndex];
-        var playerId = _members[memberIndex].PlayerId;
-        collector.Add(mutation, playerId, includeAssets: false);
+        collector.AddEvents(mutation);
+        if (mutation.Deltas is not { Count: > 0 } deltas) return;
         var ownerIndex = _spec.Members[memberIndex].IsYuanshen ? memberIndex - 1 : memberIndex;
-        foreach (var delta in mutation.ToAssetDeltas(playerId, sortByItem: false))
+        foreach (var (asset, quantity) in deltas)
         {
-            if (IsRelevantConsumable(ownerIndex, delta.Asset.ItemId))
+            if (quantity == 0) continue;
+            if (IsRelevantConsumable(ownerIndex, asset.ItemId))
             {
                 // 已归属的相关奖励直接入普通钱包；离线判定只读储备，不能把新掉落回补到历史。
-                var key = (ownerIndex, delta.Asset);
-                _workingWallet[key] = _workingWallet.GetValueOrDefault(key) + delta.QuantityDelta;
-                AddAssetDelta(key, delta.QuantityDelta);
+                var key = (ownerIndex, asset);
+                _workingWallet[key] = _workingWallet.GetValueOrDefault(key) + quantity;
+                AddAssetDelta(key, quantity);
                 _walletDirty = true;
             }
-            else collector.Assets[delta.Asset] = collector.Assets.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
+            else collector.Assets[asset] = collector.Assets.GetValueOrDefault(asset) + quantity;
         }
     }
 
@@ -2422,15 +2423,16 @@ public sealed partial class ActionParticipationSessionEngine
             ActionReportBook.RecordActionStats(player, actionInstanceId, atUnixSeconds, delta);
         }
 
-        public void Add(ActionMutationBatch mutation, PlayerId playerId, bool includeAssets = true)
+        public void AddEvents(ActionMutationBatch mutation)
         {
             Events.Fold(mutation.DroppedEventCount);
             // 自动使用的实扣走会话钱包和个人统计，收件箱日志只需完整文案，不重复序列化 ItemId 键字典。
-            foreach (var entry in mutation.Events)
+            var events = mutation.Events;
+            for (var i = 0; i < events.Count; i++)
+            {
+                var entry = events[i];
                 Events.Add(entry is { Code: "auto-use.activated", ItemDeltas: not null } ? entry with { ItemDeltas = null } : entry);
-            if (!includeAssets) return;
-            foreach (var delta in mutation.ToAssetDeltas(playerId, sortByItem: false))
-                Assets[delta.Asset] = Assets.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
+            }
         }
 
         public void Reset()

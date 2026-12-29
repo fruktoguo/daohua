@@ -27,6 +27,33 @@ public sealed class ActionPhaseTagTests
     private static readonly ItemId Product = new("item.phase-product");
     private static readonly ItemId Fuel = new("item.phase-fuel");
 
+    [Fact]
+    public void WindowAndRequestDeltasRetainDistinctRoundingAndOrder()
+    {
+        var id = PlayerId.New();
+        var batch = new ActionMutationBatch();
+        var high = new AssetKey(Product, "z");
+        var low = new AssetKey(Product, "a");
+        var tiny = new AssetKey(Material, "tiny");
+        var exact = new AssetKey(Material, "exact");
+        var negative = new AssetKey(Material);
+        var zero = new AssetKey(Fuel);
+        Assert.True(Assert.IsAssignableFrom<IDictionary<AssetKey, double>>(batch.ItemDeltas).IsReadOnly);
+        batch.AddAsset(new(id, high, 1, "结算"));
+        batch.AddAsset(new(id, tiny, 1e-13, "结算"));
+        batch.AddAsset(new(id, exact, -1e-12, "结算"));
+        batch.AddAsset(new(id, negative, -3, "结算"));
+        batch.AddAsset(new(id, low, 2, "结算"));
+        batch.AddAsset(new(id, zero, 1, "结算"));
+        batch.AddAsset(new(id, zero, -1, "结算"));
+        var window = batch.ToAssetDeltas(id);
+        Assert.Equal(new[] { negative, low, high }, window.Select(row => row.Asset));
+        var request = batch.ToAssetDeltas(id, sortByItem: false);
+        Assert.Equal(new[] { high, tiny, exact, negative, low }, request.Select(row => row.Asset));
+        Assert.Equal(new[] { 1d, 1e-13, -1e-12, -3, 2 }, request.Select(row => row.QuantityDelta));
+        Assert.All(request, row => Assert.Equal(id, row.PlayerId));
+    }
+
     [Theory]
     [InlineData(false, typeof(TimedActionPreparationSystem), nameof(IPrepareTimedAction))]
     [InlineData(false, typeof(TimedActionProgressSystem), nameof(IAdvanceTimedAction))]

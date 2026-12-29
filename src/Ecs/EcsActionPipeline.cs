@@ -30,8 +30,10 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal void PublishSharedAssets()
     {
         if (!SharesWallet || Core.Deltas is not { Count: > 0 }) return;
-        foreach (var delta in Core.ToAssetDeltas(Player.PlayerId))
+        var deltas = Core.ToAssetDeltas(Player.PlayerId);
+        for (var i = 0; i < deltas.Count; i++)
         {
+            var delta = deltas[i];
             WorkingWallet.Apply(delta);
             Request.AddAsset(delta);
         }
@@ -405,7 +407,7 @@ public static class EcsActionSession
             }
             var external = new AssetWallet(e.Player.PlayerId);
             external.Restore(initial);
-            foreach (var delta in deltas) external.Apply(delta);
+            for (var i = 0; i < deltas.Count; i++) external.Apply(deltas[i]);
             foreach (var balance in external.Balances) inventory[balance.Asset] = balance.Quantity;
         }
         var currentDirtyMarkSum = SumDirtyMarks(e.Entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
@@ -427,8 +429,14 @@ public static class EcsActionSession
     internal static long SumDirtyMarks(IReadOnlyDictionary<PlayerSectionKind, long> marks)
     {
         long sum = 0;
-        foreach (var mark in marks.Values)
-            sum = checked(sum + mark);
+        if (marks is Dictionary<PlayerSectionKind, long> dictionary)
+        {
+            foreach (var (_, mark) in dictionary) sum = checked(sum + mark);
+        }
+        else
+        {
+            foreach (var mark in marks.Values) sum = checked(sum + mark);
+        }
         return sum;
     }
 

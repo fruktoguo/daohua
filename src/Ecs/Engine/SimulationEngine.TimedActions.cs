@@ -38,13 +38,21 @@ public sealed class ActionMutationBatch
         if (Deltas is null || Deltas.Count == 0) return [];
         // 两种过滤口径：排序路径（窗口/提交汇总）过滤 ±1e-12 内的浮点残差；
         // 请求汇总路径保留全部非零增量，保证账本与协议侧逐位一致。
-        var rows = Deltas.Where(pair => sortByItem ? Math.Abs(pair.Value) > 1e-12 : pair.Value != 0).ToList();
-        if (sortByItem) rows.Sort(static (a, b) =>
+        static bool Keep(double value, bool sorted) => sorted ? Math.Abs(value) > 1e-12 : value != 0;
+        var count = 0;
+        foreach (var (_, value) in Deltas)
+            if (Keep(value, sortByItem)) count++;
+        if (count == 0) return [];
+        var rows = new AssetDelta[count];
+        var index = 0;
+        foreach (var (asset, value) in Deltas)
+            if (Keep(value, sortByItem)) rows[index++] = new(playerId, asset, value, "simulation");
+        if (sortByItem && count > 1) Array.Sort(rows, static (a, b) =>
         {
-            var order = string.CompareOrdinal(a.Key.ItemId.Value, b.Key.ItemId.Value);
-            return order != 0 ? order : string.CompareOrdinal(a.Key.Variant, b.Key.Variant);
+            var order = string.CompareOrdinal(a.Asset.ItemId.Value, b.Asset.ItemId.Value);
+            return order != 0 ? order : string.CompareOrdinal(a.Asset.Variant, b.Asset.Variant);
         });
-        return rows.Select(pair => new AssetDelta(playerId, pair.Key, pair.Value, "simulation")).ToArray();
+        return rows;
     }
 
     /// <summary>记录队列事件；时间与实例准入顺序由状态所有者确定。</summary>
@@ -76,10 +84,15 @@ public sealed class ActionMutationBatch
     public IReadOnlyList<LingtianConsumptionDelta>? ToLingtianConsumptions()
     {
         if (LingtianConsumptions is not { Count: > 0 } map) return null;
-        return map
-            .Where(static pair => pair.Value > 1e-12)
-            .Select(static pair => new LingtianConsumptionDelta(pair.Key.NodeId, pair.Key.ItemId, pair.Value))
-            .ToArray();
+        var count = 0;
+        foreach (var (_, quantity) in map)
+            if (quantity > 1e-12) count++;
+        if (count == 0) return [];
+        var rows = new LingtianConsumptionDelta[count];
+        var index = 0;
+        foreach (var (key, quantity) in map)
+            if (quantity > 1e-12) rows[index++] = new(key.NodeId, key.ItemId, quantity);
+        return rows;
     }
 
     internal void MergeEvents(ActionMutationBatch other)
@@ -87,10 +100,11 @@ public sealed class ActionMutationBatch
         if (other.EventTail is not { } tail) return;
         EventTail ??= new();
         EventTail.Fold(tail.Dropped);
-        foreach (var entry in tail.View) EventTail.Add(entry);
+        var events = tail.View;
+        for (var i = 0; i < events.Count; i++) EventTail.Add(events[i]);
     }
 
-    private static readonly IReadOnlyDictionary<AssetKey, double> EmptyDeltas = new Dictionary<AssetKey, double>();
+    private static readonly IReadOnlyDictionary<AssetKey, double> EmptyDeltas = ReadOnlyDictionary<AssetKey, double>.Empty;
 }
 
 public static partial class SimulationEngine

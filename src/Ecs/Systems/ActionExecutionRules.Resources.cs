@@ -249,8 +249,9 @@ internal static partial class ActionExecutionRules
         }
         var coreDeltas = core.ToAssetDeltas(player.PlayerId);
         changed |= coreDeltas.Count > 0;
-        foreach (var delta in coreDeltas)
+        for (var i = 0; i < coreDeltas.Count; i++)
         {
+            var delta = coreDeltas[i];
             wallet.Apply(delta);
             request.AddAsset(delta);
         }
