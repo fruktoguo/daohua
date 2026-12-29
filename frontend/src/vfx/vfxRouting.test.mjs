@@ -188,7 +188,7 @@ test('vfxRouting：消耗品自动使用日志解析与 18 项消耗品字典完
   assert.equal(INSTANT_CONSUMABLE_ITEM_IDS.size, 21)
 })
 
-function createHeadlessPixelFxSandbox() {
+function createHeadlessPixelFxSandbox(observeBand) {
   const __dirname = path.dirname(fileURLToPath(import.meta.url))
   const v2Dir = path.resolve(__dirname, '../../../docs/design/战斗演武画廊/v2')
   const coreSrc = fs.readFileSync(path.join(v2Dir, 'engine/pixelfx-core.js'), 'utf8')
@@ -287,6 +287,13 @@ function createHeadlessPixelFxSandbox() {
   sandbox.window = sandbox
 
   vm.runInNewContext(coreSrc, sandbox, { filename: 'pixelfx-core.js' })
+  if (observeBand) {
+    const original = sandbox.DaoHuaPixelFX.band
+    sandbox.DaoHuaPixelFX.band = (...args) => {
+      observeBand(...args)
+      return original(...args)
+    }
+  }
   for (const mod of fxModules) {
     vm.runInNewContext(mod.src, sandbox, { filename: mod.name })
   }
@@ -341,6 +348,35 @@ function createHeadlessPixelFxSandbox() {
     stepRaf,
   }
 }
+
+test('火焰风暴：前后半环跨像素倍率仍以敌阵为中心，主目标和次目标分段命中', () => {
+  const rings = []
+  const { pixelStage, PixelFX } = createHeadlessPixelFxSandbox((p, x, y, radius, _ratio, _width, _alpha, _colors, half) => {
+    if (half) rings.push({ p, x, y, radius })
+  })
+  const effect = PixelFX.effects.find(fx => fx.id === 'ability.huoyan-fengbao')
+  const targets = [35, 90, 145].map((y, i) => ({ id: 'enemy-' + i, x: 224, y, footY: y + 20, headY: y - 20, w: 32, h: 40 }))
+  for (const scale of [1, 2, 4]) {
+    pixelStage.clear()
+    pixelStage.setPixelScale(scale)
+    rings.length = 0
+    const hits = []
+    let step = 0
+    pixelStage.triggerHit = info => hits.push([step, info.casterAction ?? Array.from(info.targetIds)])
+    const { inst, duration } = pixelStage.spawn(effect, {
+      caster: { ...targets[1], id: 'player', x: 52 }, primaryTarget: targets[0], secondaryTargets: targets.slice(1),
+    })
+    assert.equal(duration, 0.6)
+    for (step = 1; step <= 24; step++) inst.update(1 / 120)
+    assert.deepEqual(hits, [[2, 'cast'], [12, ['enemy-0']], [20, ['enemy-1', 'enemy-2']]])
+    inst.drawBack(pixelStage.gPainter.reset())
+    inst.draw(pixelStage.sPainter.reset())
+    const halves = painter => rings.filter(ring => ring.p === painter).map(({ x, y, radius }) => [x, y, radius])
+    const back = halves(pixelStage.gPainter)
+    assert.deepEqual(back.map(([x, y]) => [x, y]), targets.map(target => [target.x, target.footY]))
+    assert.deepEqual(halves(pixelStage.sPainter), back)
+  }
+})
 
 test('feedback.attack：PixelFX 六式随机普攻与五态随机结算（普通/命中/未命中/破招/被化解/暴击均清晰可见）', () => {
   const { VFX, pixelStage, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepRaf } = createHeadlessPixelFxSandbox()

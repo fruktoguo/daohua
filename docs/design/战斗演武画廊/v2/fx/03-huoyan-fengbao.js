@@ -4,7 +4,7 @@
  * 完整适配真实战场 2D 敌方阵地（含 3v3 竖排大纵深 / 5v5 双列 / 1v1 单体 / 竖屏全屏）：
  * - 群体主体：起点喷射赤炎火线直击 primaryTarget 点燃全场，瞬息在整片敌方阵地拔起一座
  *   「从最下方敌人脚底（tb.footY）直冲穿破最上方敌人头顶（tb.headY）」、宽幅包覆全体敌人的巨型 3D 吞天火焰大风暴！
- *   配 44 颗贯穿全高的 3D 前后公转拉丝火星龙、24 舌底部漫地火海大环、中上层翻卷火环与百粒火花黑烟；
+ *   配 44 颗贯穿全高的 3D 前后公转拉丝火星龙、20 舌底部漫地火海大环、中上层翻卷火环与百粒火花黑烟；
  * - 主目标焦点：primaryTarget 身上引爆最炽白刺目的核燃炎芯与白热星闪；
  * - 每个 secondaryTarget 独立小特效：在滔天火风暴裹挟下，各自再独立绽放旋转五芒「燃魂」炽印 + 脚下爆燃火环 + 专属迸射火花！
  */
@@ -16,19 +16,106 @@
   var clamp = FX.clamp, smooth = FX.smooth, ease = FX.ease, noise = FX.noise, pnoise = FX.pnoise;
   var TAU = FX.TAU, WHITE = FX.WHITE, mix = FX.mix;
 
-  // 1024 点正弦查表（火焰风暴 4× 密度逐像素螺旋涡流极速渲染，帧耗直降 55%+）
+  // 螺旋涡流使用 1024 点正弦查表。
   var SIN_MASK = 1023, SIN_SCALE = 1024 / TAU, SIN_LUT = new Float32Array(1024);
   for (var _si = 0; _si < 1024; _si++) SIN_LUT[_si] = 0.5 + 0.5 * Math.sin((_si / 1024) * TAU);
 
-  function drawStarSigil(p, cx, cy, r, rot, c, alpha) {
-    var pts = [];
-    for (var i = 0; i < 5; i++) {
-      var a = rot + (i * TAU) / 5 - Math.PI / 2;
-      pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+  function drawStarSigil(p, cx, cy, r, rot, c, edge, alpha) {
+    if (alpha <= 0) return;
+    var start = rot - Math.PI / 2;
+    var x0 = cx + Math.cos(start) * r, y0 = cy + Math.sin(start) * r;
+    var x = x0, y = y0;
+    for (var i = 1; i <= 5; i++) {
+      var a = start + (i * 2 % 5) * TAU / 5;
+      var nx = i === 5 ? x0 : cx + Math.cos(a) * r, ny = i === 5 ? y0 : cy + Math.sin(a) * r;
+      // 贴一层暗红边，火柱最亮处仍能辨认次目标的燃魂印。
+      p.line(x, y + 1, nx, ny + 1, edge, alpha);
+      p.line(x, y, nx, ny, c, alpha);
+      x = nx;
+      y = ny;
     }
-    for (var j = 0; j < 5; j++) {
-      var aPt = pts[j], bPt = pts[(j + 2) % 5];
-      p.line(aPt[0], aPt[1], bPt[0], bPt[1], c, alpha);
+  }
+
+  function colX(sx, v, tt) {
+    return sx + 6.5 * Math.sin(v * 5.2 - tt * 19) * (0.35 + 0.65 * v);
+  }
+  // 吞天火龙卷剖面：底部稳固包住最下方敌人、中段澎湃卷烧中排敌人、顶部大幅狂扩成遮天火穹包住最上方敌人！
+  function colRad(stormHalfW, v, ek) {
+    var profile = 0.66 + 0.16 * Math.sin(v * Math.PI) + 0.62 * Math.pow(v, 1.3);
+    return stormHalfW * profile * (0.45 + 0.55 * ek);
+  }
+
+  // band 按 [0, 2π) 扫过一周，半环分界无需再算一次正弦。
+  function backHalf(angle) { return angle > Math.PI; }
+  function frontHalf(angle) { return angle <= Math.PI; }
+
+  // 扫描线内核由所有施法实例共用，避免每次播放在热循环中切换闭包。
+  function drawStormWall(p, t, ek, wall) {
+    var S = wall.seed, HT = wall.height, footY = wall.footY, sK = wall.scale;
+    var H = wall.palette, primary = wall.primary;
+    var fl = 0.88 + 0.12 * noise(t * 14, S + 1);
+    // 高度迅速顶天并保持覆压最上方敌人头顶，收尾时按宽度/透明度燃尽消散而非矮塌漏出上方敌人！
+    var hGrow = ease.outExpo(clamp((t - 0.028) / 0.095));
+    var hCur = HT * (0.28 + 0.72 * hGrow) * (0.72 + 0.28 * ek), yMax = Math.ceil(hCur * 1.06);
+    var Cbuf = p.C, pw = p.w, ph = p.h;
+    var rs = p.resScale, invRs = p.invRes;
+    var syStart = Math.min(ph - 1, Math.floor(footY * rs - 0.5));
+    var syEnd = Math.max(0, Math.ceil((footY - yMax) * rs));
+    var stepY = syStart - syEnd + 1 > 170 ? 2 : 1;
+    var pBoostW = 18 * sK, pBoostH = 26 * sK;
+    var lastGlowY = 1e9;
+    var th1K = 2.15 * 2.5 * SIN_SCALE;
+    var th2K = 3.8 * 1.7 * SIN_SCALE;
+    // 高纵深时相邻两条扫描线取共同中心；仅复制本次写入的火焰像素，保留引火线及其他特效。
+    for (var sy = syStart; sy >= syEnd; sy -= stepY) {
+      var paired = stepY === 2 && sy > syEnd;
+      var ly = (paired ? sy : sy + 0.5) * invRs;
+      var dy = ly - footY;
+      var v = -dy / Math.max(1, hCur), vv = v > 1 ? 1 : v;
+      var c = colX(wall.x, vv, t), r = colRad(wall.halfW, vv, ek);
+      var invR = 1 / Math.max(1, r), sp = t * 24 + v * 6.4;
+      var cut = clamp((v - 0.74) / 0.34);
+      var lickL = 0.36 * Math.max(0, pnoise(-dy * 0.16 + t * 24, 18, S + 3));
+      var lickR = 0.36 * Math.max(0, pnoise(-dy * 0.16 + t * 24 + 9, 18, S + 4));
+      var rowOff = sy * pw;
+      var x0 = Math.max(0, Math.ceil((c - r * (1 + lickL)) * rs - 0.5));
+      var x1 = Math.min(pw - 1, Math.floor((c + r * (1 + lickR)) * rs - 0.5));
+      var dyPrim = Math.abs(ly - primary.y);
+      var pyBoost = dyPrim < pBoostH ? (1 - dyPrim / pBoostH) : 0;
+      var rowTurb = pnoise(dy * 0.11 + t * 18, 24, S + 11) * 0.65;
+      var turbShift = rowTurb * (0.4 + 0.6 * vv);
+      var sp1Base = sp * 2.5 * SIN_SCALE;
+      var sp2Base = (sp * 1.35 + vv * 2.8) * 1.7 * SIN_SCALE;
+      var cutThresh = 0.32 + cut * 0.62;
+      for (var ix = x0; ix <= x1; ix++) {
+        var lx = (ix + 0.5) * invRs;
+        var dx = (lx - c) * invR, adx = dx < 0 ? -dx : dx;
+        var cdx = dx < -1 ? -1 : dx > 1 ? 1 : dx;
+        var cdx2 = cdx * cdx;
+        // 单向螺旋涡流，先裁去火舌外部，再算内部热度。
+        var th = cdx * (1 + 0.22 * cdx2) + turbShift;
+        var spiral1 = SIN_LUT[((th * th1K + sp1Base) | 0) & SIN_MASK];
+        if (cut > 0 && spiral1 < cutThresh) continue;
+        var spiral2 = SIN_LUT[((th * th2K + sp2Base) | 0) & SIN_MASK];
+        var streak = spiral1 * spiral1 * 0.72 + spiral2 * spiral2 * 0.28;
+        if (adx > 0.78 && streak < 0.26 + (adx - 0.78) * 0.7) continue;
+        var primBoost = 0;
+        if (pyBoost > 0) {
+          var dPrim = Math.abs(lx - primary.x);
+          if (dPrim < pBoostW) primBoost = pyBoost * (1 - dPrim / pBoostW) * 0.32;
+        }
+        var depth = 1 - 0.5 * cdx2 - 0.125 * cdx2 * cdx2;
+        var heat = (0.20 + 0.34 * depth + 0.54 * streak - 0.14 * vv - 0.24 * cut + primBoost) * fl;
+        if (adx > 1) heat = 0.36 - (adx - 1) * 1.45;
+        var col = heat > 0.94 ? H[0] : heat > 0.8 ? H[1] : heat > 0.66 ? H[2] : heat > 0.52 ? H[3]
+          : heat > 0.38 ? H[4] : heat > 0.26 ? H[5] : heat > 0.16 ? H[6] : H[7];
+        Cbuf[rowOff + ix] = col;
+        if (paired) Cbuf[rowOff + ix - pw] = col;
+      }
+      if (lastGlowY - ly >= 24 && v <= 1) {
+        lastGlowY = ly;
+        p.glow(c, ly, Math.min(r + 6, wall.columnGlow), wall.glow, 0.18 * fl * ek);
+      }
     }
   }
 
@@ -64,6 +151,13 @@
       var stormHalfW = Math.min(env.w * 0.42, Math.max(32 * sK, tb.halfW + 18 * sK));
       var GLOW = mix(mix(H[3], H[4], 0.5), WHITE, 0.22);
       var EMB = [H[0], H[1], H[3], H[5]];
+      var ringPalette = [H[6], H[4], H[2], WHITE];
+      // 宽阵的三盏径向光还会沿纵轴相叠，按高度限幅，保留命中点白热高光。
+      var glowRadius = Math.min(stormHalfW * 1.25 + 6, HT * 0.4, 60 * sK);
+      var wall = {
+        seed: S, x: sx, footY: footY, height: HT, halfW: stormHalfW,
+        scale: sK, palette: H, primary: primary, glow: GLOW, columnGlow: Math.min(glowRadius, 34 * sK),
+      };
 
       var ps = new Particles({ rng: R, ground: function () { return footY; }, sparks: [H[0], H[1], H[3], H[5]] });
       var lights = new Lights();
@@ -83,15 +177,15 @@
       function envK(tt) {
         return ease.outExpo(clamp((tt - 0.028) / 0.092)) * (1 - smooth(0.41, 0.58, tt));
       }
-      function colX(v, tt) {
-        return sx + 6.5 * Math.sin(v * 5.2 - tt * 19) * (0.35 + 0.65 * v);
-      }
-      // 吞天火龙卷剖面：底部稳固包住最下方敌人、中段澎湃卷烧中排敌人、顶部大幅狂扩成遮天火穹包住最上方敌人！
-      function colRad(v, ek) {
-        var profile = 0.66 + 0.16 * Math.sin(v * Math.PI) + 0.62 * Math.pow(v, 1.3);
-        return stormHalfW * profile * (0.45 + 0.55 * ek);
-      }
       function N(rate, seed, off) { return noise(t * rate + (off || 0), seed || 0); }
+
+      // 前后半环共用同一组逻辑坐标，不能误用火柱最后一个像素的横坐标。
+      function drawTargetRings(p, keep, ek) {
+        for (var i = 0; i < allTargets.length; i++) {
+          var radius = stormHalfW * (0.95 + 0.14 * (i / allTargets.length)) * ek;
+          band(p, sx, allTargets[i].footY, radius, 0.2, 4.2 * ek, 0.85 * ek, ringPalette, keep, t < 0.13);
+        }
+      }
 
       function drawFootRing(p, front, ek) {
         if (ek <= 0.06) return;
@@ -104,7 +198,7 @@
           var radY = Math.min(18 * sK, stormHalfW * 0.25) * ek;
           var x = sx + Math.cos(a) * radX, y = footY + z * radY;
           var h = (10 + 9 * (0.5 + 0.5 * N(9, n + 1))) * ek;
-          flameTongue(p, x, y, h, 2.4 * sK, -Math.cos(a + Math.PI / 2) * 4.5, N, n, H, front ? FX.FLAME_LAYERS : FX.FLAME_BACK_LAYERS);
+          flameTongue(p, x, y, h, 2.4 * sK, z * 4.5, N, n, H, front ? FX.FLAME_LAYERS : FX.FLAME_BACK_LAYERS);
         }
       }
 
@@ -115,11 +209,12 @@
           var v = (q.v0 + q.rise * t) % 1.04;
           var a = q.a + q.w * t, z = Math.sin(a);
           if ((z >= 0) !== front) continue;
-          var rr = colRad(Math.min(1, v), ek) + q.out;
+          var unitV = Math.min(1, v), cosA = Math.cos(a);
+          var rr = colRad(stormHalfW, unitV, ek) + q.out;
           var ry = Math.min(18 * sK, rr * 0.22);
-          var x = colX(Math.min(1, v), t) + Math.cos(a) * rr;
+          var x = colX(sx, unitV, t) + cosA * rr;
           var y = footY - v * HT * ek + z * ry;
-          var vx = -Math.sin(a) * rr * q.w, vy = Math.cos(a) * ry * q.w;
+          var vx = -z * rr * q.w, vy = cosA * ry * q.w;
           var sp = Math.hypot(vx, vy) || 1, L = Math.min(11, 3 + sp * 0.022);
           p.line(x - (vx / sp) * L, y - (vy / sp) * L, x, y, front ? EMB[0] : EMB[2]);
           if (i % 3 === 0) p.glow(x, y, front ? 5 : 3, EMB[1], (front ? 0.38 : 0.14) * ek);
@@ -149,10 +244,10 @@
               badge: '吞天火风暴',
             });
             // 沿整列敌阵上中下铺开三盏高能暖光，照亮整片战场
-            lights.add(sx, footY - HT * 0.2, stormHalfW * 1.9, H[2], 0.85, 0.34);
-            lights.add(sx, footY - HT * 0.55, stormHalfW * 2.1, H[2], 0.9, 0.34);
-            lights.add(sx, footY - HT * 0.85, stormHalfW * 1.9, H[3], 0.78, 0.32);
-            lights.add(primary.x, primary.y, 44 * sK, WHITE, 0.95, 0.1);
+            lights.add(sx, footY - HT * 0.2, glowRadius, H[3], 0.42, 0.34);
+            lights.add(sx, footY - HT * 0.55, glowRadius, H[3], 0.46, 0.34);
+            lights.add(sx, footY - HT * 0.85, glowRadius, H[3], 0.38, 0.32);
+            lights.add(primary.x, primary.y, 44 * sK, WHITE, 0.8, 0.1);
             // 贯穿整个敌阵纵横范围喷涌 84 颗弹跳火星 + 36 颗灼热余烬
             for (var i = 0; i < 84; i++) {
               var a = R.range(0, TAU), sp = R.range(100, 350) * sK;
@@ -176,7 +271,7 @@
             });
             for (var si = 0; si < secs.length; si++) {
               var su = secs[si];
-              lights.add(su.x, su.y, 42 * sK, H[3], 0.85, 0.24);
+              lights.add(su.x, su.y, 30 * sK, H[3], 0.46, 0.24);
               for (var k = 0; k < 18; k++) {
                 var aa = R.range(0, TAU), sp2 = R.range(75, 240) * sK;
                 ps.spawn(P.SPARK, su.x, su.y, Math.cos(aa) * sp2, Math.sin(aa) * sp2 - 45, R.range(0.14, 0.32));
@@ -189,8 +284,8 @@
           if (ek > 0.24) {
             if (R.chance(125 * dt)) {
               var v = R.range(0.04, 0.98), side = R.sign(), sp = R.range(55, 165) * sK;
-              var rad = colRad(v, ek);
-              ps.spawn(P.FIRE, colX(v, t) + R.range(-rad, rad), footY - v * HT * ek, side * sp, -sp * 0.48, R.range(0.12, 0.26), 0, R.range(2.8, 5.2) * sK, 0, R.chance(0.45) ? PF.SMOKES : 0);
+              var rad = colRad(stormHalfW, v, ek);
+              ps.spawn(P.FIRE, colX(sx, v, t) + R.range(-rad, rad), footY - v * HT * ek, side * sp, -sp * 0.48, R.range(0.12, 0.26), 0, R.range(2.8, 5.2) * sK, 0, R.chance(0.45) ? PF.SMOKES : 0);
             }
             if (R.chance(58 * dt)) {
               ps.spawn(P.SMOKE, sx + R.range(-stormHalfW * 1.2, stormHalfW * 1.2), footY - HT * ek * R.range(0.7, 1.05), R.range(-50, 50), -R.range(28, 72), R.range(0.22, 0.36), 0, R.range(5, 8.5) * sK, 0, PF.BIG);
@@ -204,10 +299,7 @@
           if (ek > 0.04) {
             // 底部、中部与全部受击目标脚下同步展开烈焰旋风环带（让纵向排布的每个敌人都踩在风暴涡流中！）
             floorLight(p, sx, footY, (stormHalfW * 1.45) * ek, 15 * sK, GLOW, 0.6 * ek);
-            for (var bi = 0; bi < allTargets.length; bi++) {
-              var tu = allTargets[bi];
-              band(p, sx, tu.footY, stormHalfW * (0.95 + 0.14 * (bi / Math.max(1, allTargets.length))) * ek, 0.2, 4.2 * ek, 0.85 * ek, [H[6], H[4], H[2], WHITE], function (g) { return Math.sin(g) < 0; }, t < 0.13);
-            }
+            drawTargetRings(p, backHalf, ek);
             drawOrbitEmbers(p, false, ek);
             drawFootRing(p, false, ek);
           }
@@ -225,75 +317,10 @@
 
           var ek = envK(t);
           if (ek > 0.05) {
-            var fl = 0.88 + 0.12 * N(14, S + 1);
-            // 高度迅速顶天并保持覆压最上方敌人头顶，收尾时按宽度/透明度燃尽消散而非矮塌漏出上方敌人！
-            var hGrow = ease.outExpo(clamp((t - 0.028) / 0.095));
-            var hCur = HT * (0.28 + 0.72 * hGrow) * (0.72 + 0.28 * ek), yMax = Math.ceil(hCur * 1.06);
-            var Cbuf = p.C, pw = p.w, ph = p.h;
-            var rs = p.resScale || 1, invRs = 1 / rs;
-            var syStart = Math.min(ph - 1, Math.floor(footY * rs));
-            var syEnd = Math.max(0, Math.ceil((footY - yMax) * rs));
-            var pBoostW = 18 * sK, pBoostH = 26 * sK;
-            var lastGlowY = 1e9;
-            // 纵贯整片敌方阵地的超巨型 3D 螺旋火焰风暴主墙（逐精细物理像素渲染，1/4 像素格下火舌翻卷极其细腻！）
-            for (var sy = syStart; sy >= syEnd; sy--) {
-              var ly = (sy + 0.5) * invRs;
-              var dy = ly - footY;
-              if (dy > 0 || -dy > yMax) continue;
-              var v = -dy / Math.max(1, hCur), vv = v > 1 ? 1 : v;
-              var c = colX(vv, t), r = colRad(vv, ek);
-              var invR = 1 / Math.max(1, r), sp = t * 24 + v * 6.4;
-              var cut = clamp((v - 0.74) / 0.34);
-              var lickL = 0.36 * Math.max(0, pnoise(-dy * 0.16 + t * 24, 18, S + 3));
-              var lickR = 0.36 * Math.max(0, pnoise(-dy * 0.16 + t * 24 + 9, 18, S + 4));
-              var rowOff = sy * pw;
-              var x0 = Math.max(0, Math.floor((c - r * (1 + lickL)) * rs));
-              var x1 = Math.min(pw - 1, Math.ceil((c + r * (1 + lickR)) * rs));
-              var dyPrim = Math.abs(ly - primary.y);
-              var pyBoost = dyPrim < pBoostH ? (1 - dyPrim / pBoostH) : 0;
-              var rowTurb = pnoise(dy * 0.11 + t * 18, 24, S + 11) * 0.65;
-              var turbShift = rowTurb * (0.4 + 0.6 * vv);
-              var sp1Base = sp * 2.5 * SIN_SCALE;
-              var sp2Base = (sp * 1.35 + vv * 2.8) * 1.7 * SIN_SCALE;
-              var th1K = 2.15 * 2.5 * SIN_SCALE;
-              var th2K = 3.8 * 1.7 * SIN_SCALE;
-              var cutThresh = 0.32 + cut * 0.62;
-              for (var sx = x0; sx <= x1; sx++) {
-                var lx = (sx + 0.5) * invRs;
-                var dx = (lx - c) * invR, adx = dx < 0 ? -dx : dx;
-                if (adx > 1 + (dx < 0 ? lickL : lickR)) continue;
-                var cdx = dx < -1 ? -1 : dx > 1 ? 1 : dx;
-                var cdx2 = cdx * cdx;
-                var depth = 1 - 0.5 * cdx2 - 0.125 * cdx2 * cdx2;
-                // 真实单向狂暴螺旋烈焰涡流（查表零 sin/sqrt，1/4 细像素格也能轻松满帧！）
-                var th = cdx * (1 + 0.22 * cdx2) + turbShift;
-                var spiral1 = SIN_LUT[((th * th1K + sp1Base) | 0) & SIN_MASK];
-                if (cut > 0 && spiral1 < cutThresh) continue;
-                var spiral2 = SIN_LUT[((th * th2K + sp2Base) | 0) & SIN_MASK];
-                var streak = spiral1 * spiral1 * 0.72 + spiral2 * spiral2 * 0.28;
-                if (adx > 0.78 && streak < 0.26 + (adx - 0.78) * 0.7) continue;
-                var primBoost = 0;
-                if (pyBoost > 0) {
-                  var dPrim = Math.abs(lx - primary.x);
-                  if (dPrim < pBoostW) primBoost = pyBoost * (1 - dPrim / pBoostW) * 0.32;
-                }
-                var heat = (0.28 + 0.38 * depth + 0.52 * streak - 0.14 * vv - 0.24 * cut + primBoost) * fl;
-                if (adx > 1) heat = 0.36 - (adx - 1) * 1.45;
-                var col = heat > 0.94 ? H[0] : heat > 0.8 ? H[1] : heat > 0.66 ? H[2] : heat > 0.52 ? H[3]
-                  : heat > 0.38 ? H[4] : heat > 0.26 ? H[5] : heat > 0.16 ? H[6] : H[7];
-                Cbuf[rowOff + sx] = col;
-              }
-              if (lastGlowY - ly >= 24 && v <= 1) {
-                lastGlowY = ly;
-                p.glow(c, ly, r * 1.45 + 10, GLOW, 0.24 * fl * ek);
-              }
-            }
+            drawStormWall(p, t, ek, wall);
 
             // 前景旋风火环横扫每一位敌方单位身前！
-            for (var fi = 0; fi < allTargets.length; fi++) {
-              var ftu = allTargets[fi];
-              band(p, sx, ftu.footY, stormHalfW * (0.95 + 0.14 * (fi / Math.max(1, allTargets.length))) * ek, 0.2, 4.2 * ek, 0.85 * ek, [H[6], H[4], H[2], WHITE], function (g) { return Math.sin(g) >= 0; }, t < 0.13);
-            }
+            drawTargetRings(p, frontHalf, ek);
 
             // 主目标专属核燃白热聚焦爆炸（一目了然标出主目标暴击核心！）
             if (t >= 0.08 && t < 0.44) {
@@ -312,10 +339,10 @@
             if (t >= 0.165 && t < 0.58) {
               var ru = (t - 0.165) / 0.415;
               var rf = Math.sin(Math.PI * Math.min(1, ru * 1.15)) * (1 - ru * 0.22);
-              band(p, su.x, su.footY, (9 + 19 * ease.outCubic(ru)) * sK, 0.22, 3.0 * (1 - ru), 1 - ru, [H[6], H[4], H[2], WHITE], null, ru < 0.22);
-              drawStarSigil(p, su.x, su.y - 2, (14 + 4 * ease.outBack(clamp(ru / 0.22))) * sK, t * 5.6 + si, ru < 0.22 ? WHITE : H[1], clamp(rf * 1.45));
+              band(p, su.x, su.footY, (9 + 19 * ease.outCubic(ru)) * sK, 0.22, 3.0 * (1 - ru), 1 - ru, ringPalette, null, ru < 0.22);
+              drawStarSigil(p, su.x, su.y - 2, (14 + 4 * ease.outBack(clamp(ru / 0.22))) * sK, t * 5.6 + si, ru < 0.22 ? WHITE : H[1], H[8], clamp(rf * 1.45));
               if (ru < 0.34) flare(p, su.x, su.y, 22 * sK * (1 - ru / 0.34), 1 - ru / 0.34, F);
-              p.glow(su.x, su.y, 24 * sK, H[3], 0.34 * (1 - ru));
+              p.glow(su.x, su.y, 22 * sK, H[3], 0.24 * (1 - ru));
             }
           }
 
