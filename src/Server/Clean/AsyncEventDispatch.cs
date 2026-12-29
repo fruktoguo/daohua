@@ -16,9 +16,8 @@ public static class AsyncEventDispatch
         string errorMessage)
     {
         if (handlers is null) return;
-        foreach (var candidate in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
-            if (candidate is not Action<T1> handler) continue;
             try
             {
                 handler(arg1);
@@ -38,9 +37,8 @@ public static class AsyncEventDispatch
         string errorMessage)
     {
         if (handlers is null) return;
-        foreach (var candidate in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
-            if (candidate is not Func<T1, ValueTask> handler) continue;
             try
             {
                 await handler(arg1).ConfigureAwait(false);
@@ -65,9 +63,8 @@ public static class AsyncEventDispatch
         string errorMessage)
     {
         if (handlers is null) return;
-        foreach (var candidate in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
-            if (candidate is not Func<T1, T2, ValueTask> handler) continue;
             try
             {
                 await handler(arg1, arg2).ConfigureAwait(false);

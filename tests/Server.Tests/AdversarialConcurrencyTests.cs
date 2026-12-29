@@ -2,8 +2,10 @@ using System.Text.Json;
 using Domain.Common;
 using Domain.GameData;
 using Domain.Player;
+using Microsoft.Extensions.Logging.Abstractions;
 using Protocol;
 using Server.Clean;
+using Server.Clean.Social;
 using Xunit;
 using StoredHead = Domain.Persistence.PlayerStateHead;
 
@@ -55,7 +57,16 @@ public sealed class AdversarialConcurrencyTests
             new NoopEconomyRepository(),
             gameData);
 
-        // 为每个 session 挂载模拟 WebSocketEndpoint 内部的分发监听
+        var social = new SocialRuntime(null!, new OnlinePresenceRegistry(), null!, null!, gameData,
+            NullLogger<SocialRuntime>.Instance, runtime);
+        var emittedSnapshots = 0;
+        var emittedLogs = 0;
+        var deliveredSnapshots = 0;
+        var deliveredLogs = 0;
+        runtime.SnapshotUpdated += _ => { Interlocked.Increment(ref emittedSnapshots); return ValueTask.CompletedTask; };
+        runtime.LogBatchEmitted += (_, _) => { Interlocked.Increment(ref emittedLogs); return ValueTask.CompletedTask; };
+
+        // 使用正式会话索引和增量入队路径。回调不再自行按玩家筛选，串发会直接暴露在帧和回调计数中。
         foreach (var client in clients)
         {
             var session = client.Session;
@@ -64,37 +75,19 @@ public sealed class AdversarialConcurrencyTests
             // 初始化基线
             var initialSnapshot = await runtime.LoadAsync(playerId);
             var initialDto = ProtocolSnapshotMapper.ToSnapshot(initialSnapshot, gameData.Fingerprint, gameData);
-            var initialChecksums = new Dictionary<string, string>(initialDto.Sections.Count, StringComparer.Ordinal);
-            foreach (var section in initialDto.Sections)
-                initialChecksums[section.Section] = section.Checksum;
-            session.CommitPushBaseline(initialChecksums, initialDto.Assets);
+            session.CommitFullSnapshot(initialDto);
+            session.Admitted = true;
 
             ValueTask OnSnapshotUpdated(PlayerRuntimeSnapshot snapshot)
             {
-                if (snapshot.PlayerId != session.PlayerId) return ValueTask.CompletedTask;
-                // 镜像生产推送路径：会话锁内读基线 → 窄化编码 → 入队成功才提交基线。
-                lock (session.OutboundSync)
-                {
-                    var (previousSections, previousAssets) = session.ReadPushBaseline();
-                    var delta = ProtocolSnapshotMapper.BuildDelta(
-                        snapshot, gameData.Fingerprint, gameData, snapshot.TouchedSections,
-                        previousSections, previousAssets,
-                        out var nextSections, out var nextAssets);
-                    var envelope = WireEnvelope.Json(
-                        WireMessageType.SnapshotDelta,
-                        Guid.NewGuid(),
-                        session.NextOutboundSequence(),
-                        delta);
-                    var bytes = WireEnvelopeCodec.Encode(envelope);
-                    if (!session.TrySendDroppable(bytes)) return ValueTask.CompletedTask;
-                    session.CommitPushBaseline(nextSections, nextAssets);
-                }
+                Interlocked.Increment(ref deliveredSnapshots);
+                WebSocketEndpoint.TryPushDelta(session, snapshot, gameData, snapshot.TouchedSections);
                 return ValueTask.CompletedTask;
             }
 
-            ValueTask OnLogBatchEmitted(Guid eventPlayerId, IReadOnlyList<LogEventDto> events)
+            ValueTask OnLogBatchEmitted(IReadOnlyList<LogEventDto> events)
             {
-                if (eventPlayerId != session.PlayerId) return ValueTask.CompletedTask;
+                Interlocked.Increment(ref deliveredLogs);
                 var batch = new LogBatchDto(events);
                 var envelope = WireEnvelope.Json(
                     WireMessageType.LogBatch,
@@ -106,9 +99,23 @@ public sealed class AdversarialConcurrencyTests
                 return ValueTask.CompletedTask;
             }
 
-            runtime.SnapshotUpdated += OnSnapshotUpdated;
-            runtime.LogBatchEmitted += OnLogBatchEmitted;
+            registry.SubscribePlayerUpdates(session, new(OnSnapshotUpdated, OnLogBatchEmitted,
+                static () => ValueTask.CompletedTask, NullLogger.Instance), runtime, social);
         }
+
+        // 同一玩家的异常副连接不得阻断后续共存连接。退订后的连接不会继续收到通知。
+        var player = clients[1].PlayerId;
+        var siblingCalls = 0;
+        var broken = new WebSocketSession(player, 1) { Admitted = true };
+        var sibling = new WebSocketSession(player, 1) { Admitted = true };
+        registry.TrackSession(broken);
+        registry.TrackSession(sibling);
+        registry.SubscribePlayerUpdates(broken, new(
+            static _ => throw new OperationCanceledException(), static _ => throw new InvalidOperationException(),
+            static () => ValueTask.CompletedTask, NullLogger.Instance), runtime, social);
+        registry.SubscribePlayerUpdates(sibling, new(
+            _ => { Interlocked.Increment(ref siblingCalls); return ValueTask.CompletedTask; },
+            static _ => ValueTask.CompletedTask, static () => ValueTask.CompletedTask, NullLogger.Instance), runtime, social);
 
         // 并发向奇数序号的玩家队列添加行动
         var tasks = new List<Task>();
@@ -127,6 +134,10 @@ public sealed class AdversarialConcurrencyTests
             }));
         }
         await Task.WhenAll(tasks);
+        Assert.True(siblingCalls > 0);
+        var callsBeforeUnsubscribe = siblingCalls;
+        registry.UnsubscribePlayerUpdates(broken, runtime, social);
+        registry.UnsubscribePlayerUpdates(sibling, runtime, social);
 
         // 并发推进 5 次模拟
         for (var tick = 1; tick <= 5; tick++)
@@ -134,11 +145,16 @@ public sealed class AdversarialConcurrencyTests
             await runtime.AdvanceAllAsync(DateTimeOffset.UtcNow.AddSeconds(tick * 5));
         }
 
+        Assert.Equal(callsBeforeUnsubscribe, siblingCalls);
+        Assert.Equal(emittedSnapshots, deliveredSnapshots);
+        Assert.Equal(emittedLogs, deliveredLogs);
+
         // 验证每个 Session 接收到的通道数据
         for (var i = 0; i < clientCount; i++)
         {
             var client = clients[i];
             var session = client.Session;
+            registry.UnsubscribePlayerUpdates(session, runtime, social);
             session.Complete();
 
             while (session.Outbound.TryRead(out var packet))

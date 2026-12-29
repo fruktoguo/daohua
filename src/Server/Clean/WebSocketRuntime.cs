@@ -60,6 +60,12 @@ public sealed class WebSocketSession(
     /// <summary>同一会话的社交读与发布按顺序执行；不占玩家写锁，不阻塞心跳或普通玩法指令。</summary>
     internal SemaphoreSlim SocialViewGate { get; } = new(1, 1);
     internal Social.SocialRuntime.SocialView? LastSocialView { get; private set; }
+    internal sealed record PlayerUpdates(
+        Func<PlayerRuntimeSnapshot, ValueTask> Snapshot,
+        Func<IReadOnlyList<LogEventDto>, ValueTask> Logs,
+        Func<ValueTask> SocialState,
+        ILogger Logger);
+    internal volatile PlayerUpdates? Updates;
 
     /// <summary>会话绑定的修仙者角色 ID</summary>
     public Guid PlayerId { get; } = playerId;
@@ -371,8 +377,66 @@ public sealed class SessionRegistry
     // 不为每个收件人复制、去重全部会话，也不在持锁期间等待网络写入。
     private readonly object _registrationSync = new();
     private readonly ConcurrentDictionary<Guid, ImmutableList<WebSocketSession>> _trackedSessions = new();
+    private int _subscriberCount;
     // 已准入角色的并发装载须为后到连接、在线命令和冷补算保留数据库处理能力。
     internal SemaphoreSlim RuntimeLoadGate { get; } = new(12, 12);
+
+    // 同一宿主的运行时与注册表都是单例。只向事件源订阅一次，再按玩家索引投递；
+    // 尚未准入和已被顶替的连接不在收件人列表内。跨玩家的存在感批次仍由社交运行时独立调度。
+    internal void SubscribePlayerUpdates(WebSocketSession session, WebSocketSession.PlayerUpdates updates,
+        IPlayerRuntime runtime, Social.SocialRuntime social)
+    {
+        lock (_registrationSync)
+        {
+            session.Updates = updates;
+            if (++_subscriberCount != 1) return;
+            runtime.SnapshotUpdated += DeliverSnapshotAsync;
+            runtime.LogBatchEmitted += DeliverLogsAsync;
+            social.StateChanged += DeliverSocialStateAsync;
+        }
+    }
+
+    internal void UnsubscribePlayerUpdates(WebSocketSession session, IPlayerRuntime runtime, Social.SocialRuntime social)
+    {
+        lock (_registrationSync)
+        {
+            session.Updates = null;
+            if (--_subscriberCount != 0) return;
+            runtime.SnapshotUpdated -= DeliverSnapshotAsync;
+            runtime.LogBatchEmitted -= DeliverLogsAsync;
+            social.StateChanged -= DeliverSocialStateAsync;
+        }
+    }
+
+    private ValueTask DeliverSnapshotAsync(PlayerRuntimeSnapshot snapshot) =>
+        DeliverAsync(snapshot.PlayerId, snapshot, static (target, data) => target.Snapshot(data));
+
+    private ValueTask DeliverLogsAsync(Guid playerId, IReadOnlyList<LogEventDto> events) =>
+        DeliverAsync(playerId, events, static (target, data) => target.Logs(data));
+
+    private ValueTask DeliverSocialStateAsync(Guid playerId) =>
+        DeliverAsync(playerId, playerId, static (target, _) => target.SocialState());
+
+    private async ValueTask DeliverAsync<T>(Guid playerId, T payload,
+        Func<WebSocketSession.PlayerUpdates, T, ValueTask> deliver)
+    {
+        var targets = SnapshotSessions(playerId);
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var session = targets[i];
+            if (!session.Admitted || session.Updates is not { } updates) continue;
+            try { await deliver(updates, payload).ConfigureAwait(false); }
+            catch (OperationCanceledException ex)
+            {
+                updates.Logger.LogDebug(ex, "会话推送已取消 playerId={PlayerId}", playerId);
+            }
+            catch (Exception ex)
+            {
+                // 共存连接各自隔离，单个连接失败不得阻断同一玩家其余连接。
+                updates.Logger.LogError(ex, "会话推送异常 playerId={PlayerId}", playerId);
+            }
+        }
+    }
 
     /// <summary>当前在线会话数。</summary>
     public int Count => _sessions.Count;
@@ -620,7 +684,7 @@ public static class WebSocketEndpoint
         }
         async ValueTask OnSnapshotUpdated(PlayerRuntimeSnapshot snapshot)
         {
-            if (snapshot.PlayerId != session.PlayerId || token.IsCancellationRequested) return;
+            if (token.IsCancellationRequested) return;
             // 权威位置随快照推进：迁地途中（EdgeId 非空）按「不在节点」上报——
             // 换节点会触发同节点修士的附近列表刷新，也是组队讨伐在场条件的仲裁触发源。
             try
@@ -636,13 +700,13 @@ public static class WebSocketEndpoint
             if (!TryPushDelta(session, snapshot, gameData, snapshot.TouchedSections) && session.Outbound.Count == 0)
                 ResyncDroppedDelta(); // 若发送循环在标记置位前已排空，生产者兜底唤起补投。
         }
-        ValueTask OnLogBatchEmitted(Guid eventPlayerId, IReadOnlyList<LogEventDto> events)
-            => eventPlayerId != session.PlayerId || token.IsCancellationRequested
+        ValueTask OnLogBatchEmitted(IReadOnlyList<LogEventDto> events)
+            => token.IsCancellationRequested
                 ? ValueTask.CompletedTask
                 : QueueJsonAsync(session, WireMessageType.LogBatch, Guid.NewGuid(), new LogBatchDto(events), token);
-        async ValueTask OnSocialStateChanged(Guid eventPlayerId)
+        async ValueTask OnSocialStateChanged()
         {
-            if (eventPlayerId != session.PlayerId || token.IsCancellationRequested || session.HandshakeSnapshotPending) return;
+            if (token.IsCancellationRequested || session.HandshakeSnapshotPending) return;
             await session.SocialViewGate.WaitAsync(token);
             try
             {
@@ -668,9 +732,8 @@ public static class WebSocketEndpoint
             context.RequestServices.GetService<Checkin.CheckinRuntime>(),
             context.RequestServices.GetService<Social.GuideRuntime>(),
             logger, token);
-        runtime.SnapshotUpdated += OnSnapshotUpdated;
-        runtime.LogBatchEmitted += OnLogBatchEmitted;
-        social.StateChanged += OnSocialStateChanged;
+        sessions.SubscribePlayerUpdates(session, new(OnSnapshotUpdated, OnLogBatchEmitted, OnSocialStateChanged, logger),
+            runtime, social);
         social.PresenceViewChanged += OnPresenceViewChanged;
         try
         {
@@ -712,9 +775,7 @@ public static class WebSocketEndpoint
         }
         finally
         {
-            runtime.SnapshotUpdated -= OnSnapshotUpdated;
-            runtime.LogBatchEmitted -= OnLogBatchEmitted;
-            social.StateChanged -= OnSocialStateChanged;
+            sessions.UnsubscribePlayerUpdates(session, runtime, social);
             social.PresenceViewChanged -= OnPresenceViewChanged;
             linked.Cancel();
             if (initialViews is not null) await initialViews;
