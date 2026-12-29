@@ -60,16 +60,24 @@ public sealed class FrontendContractTests
         }
         var fixture = Path.Combine(Path.GetTempPath(), $"daohua-frontend-contract-{Guid.NewGuid():N}.json");
         var presenceFrame = Path.ChangeExtension(fixture, ".bin");
+        var logFrame = Path.ChangeExtension(fixture, ".log.bin");
         try
         {
             await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(dto, ProtocolJson.Options));
             var presence = new SocialPresenceDeltaDto(7, [new(2, 1, [new("nearby", "道友")])], null, null);
             await File.WriteAllBytesAsync(presenceFrame,
                 WireEnvelopeCodec.EncodeJson(WireMessageType.SocialPresenceDelta, Guid.NewGuid(), 9, presence));
+            var logs = new LogBatchDto([
+                new(2, 4000, "系统事件", 2, LogChannels.System, "fixture-stream"),
+                new(3, 4100, "战斗事件", 1, LogChannels.Combat, "fixture-stream")
+            ]);
+            await File.WriteAllBytesAsync(logFrame,
+                WireEnvelopeCodec.EncodeJson(WireMessageType.LogBatch, Guid.NewGuid(), 4, logs));
             using var process = new Process { StartInfo = new("node") { WorkingDirectory = root, RedirectStandardError = true, RedirectStandardOutput = true } };
             process.StartInfo.ArgumentList.Add("scripts/check-frontend-contracts.mjs");
             process.StartInfo.ArgumentList.Add(fixture);
             process.StartInfo.ArgumentList.Add(presenceFrame);
+            process.StartInfo.ArgumentList.Add(logFrame);
             process.Start();
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
@@ -80,6 +88,7 @@ public sealed class FrontendContractTests
         {
             File.Delete(fixture);
             File.Delete(presenceFrame);
+            File.Delete(logFrame);
         }
     }
 

@@ -195,7 +195,36 @@ public sealed class WireEnvelopeTests
         Assert.True(WireEnvelopeCodec.TryDeserializeJson<LogBatchDto>(envelope, out var batch));
         Assert.Equal(log, Assert.Single(batch!.Events));
         using var payload = JsonDocument.Parse(envelope.Payload);
-        Assert.Equal(streamId, payload.RootElement.GetProperty("events")[0].GetProperty("streamId").GetString());
+        Assert.Equal(streamId, payload.RootElement.GetProperty("streamId").GetString());
+        Assert.False(payload.RootElement.GetProperty("events")[0].TryGetProperty("streamId", out _));
+    }
+
+    [Fact]
+    public void LogBatchEnvelope_DeduplicatesOnlySharedStreamAndKeepsMixedRowsOrdered()
+    {
+        var stream = Guid.NewGuid().ToString("D");
+        var rows = Enumerable.Range(1, 400).Select(i => new LogEventDto(i, 1000 + i, $"行{i}", 1,
+            i % 2 == 0 ? LogChannels.Combat : LogChannels.System, stream)).ToArray();
+        var envelope = WireEnvelopeCodec.Decode(WireEnvelopeCodec.EncodeJson(WireMessageType.LogBatch,
+            Guid.NewGuid(), 1, new LogBatchDto(rows)));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<LogBatchDto>(envelope, out var replay));
+        Assert.Equal(rows, replay!.Events);
+        var repeated = JsonSerializer.SerializeToUtf8Bytes(new { events = rows }, ProtocolJson.Options);
+        Assert.True(repeated.Length - envelope.Payload.Length >= 19_000);
+
+        rows[^1] = rows[^1] with { Sequence = 1, StreamId = Guid.NewGuid().ToString("D") };
+        var mixed = WireEnvelopeCodec.Decode(WireEnvelopeCodec.EncodeJson(WireMessageType.LogBatch,
+            Guid.NewGuid(), 2, new LogBatchDto(rows)));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<LogBatchDto>(mixed, out var decoded));
+        Assert.Equal(rows, decoded!.Events);
+        using var json = JsonDocument.Parse(mixed.Payload);
+        Assert.False(json.RootElement.TryGetProperty("streamId", out _));
+        Assert.Equal(stream, json.RootElement.GetProperty("events")[0].GetProperty("streamId").GetString());
+        var conflict = WireEnvelope.Json(WireMessageType.LogBatch, Guid.NewGuid(), 3, new { streamId = stream, events = rows });
+        Assert.False(WireEnvelopeCodec.TryDeserializeJson<LogBatchDto>(conflict, out _));
+        var empty = WireEnvelope.Json(WireMessageType.LogBatch, Guid.NewGuid(), 4, new LogBatchDto([]));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<LogBatchDto>(empty, out var emptyBatch));
+        Assert.Empty(emptyBatch!.Events);
     }
     /// <summary>社交三态存在感字段按 camelCase 往返；空离线锚点/截止时间缺省不写入 JSON。</summary>
     [Fact]

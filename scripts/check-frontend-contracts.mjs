@@ -274,7 +274,8 @@ try {
   // 旧 socket 的延迟 Blob 解码完成后必须被世代校验拦截，不能写入新会话。
   let releaseDelayedBlob
   const oldLogBytes = encodeJsonEnvelope(WireMessageType.LogBatch, createRequestId(), 3, {
-    events: [{ streamId: 'old-log-stream', sequence: 40, timestampUnixMilliseconds: 1000, template: '旧流晚到', count: 40, channel: 'system' }],
+    streamId: 'old-log-stream',
+    events: [{ sequence: 40, timestampUnixMilliseconds: 1000, template: '旧流晚到', count: 40, channel: 'system' }],
   })
   const delayedBlob = new Blob([oldLogBytes])
   delayedBlob.arrayBuffer = () => new Promise(resolve => { releaseDelayedBlob = resolve })
@@ -283,21 +284,35 @@ try {
   client.socket = replacementSocket
   client.sessionGeneration = 8
   client.lastServerSequence = 0
-  const newLogEvents = [{ streamId: 'new-log-stream', sequence: 2, timestampUnixMilliseconds: 2000, template: '新缓冲日志', count: 2, channel: 'system' }]
-  await client.handleMessage(encodeJsonEnvelope(WireMessageType.LogBatch, createRequestId(), 1, { events: newLogEvents }), replacementSocket, 8, 'player.test')
+  const newLog = { sequence: 2, timestampUnixMilliseconds: 2000, template: '新缓冲日志', count: 2, channel: 'system' }
+  const newLogBatch = { streamId: 'new-log-stream', events: [newLog] }
+  await client.handleMessage(encodeJsonEnvelope(WireMessageType.LogBatch, createRequestId(), 1, newLogBatch), replacementSocket, 8, 'player.test')
   releaseDelayedBlob(oldLogBytes)
   await delayed
   assert.equal(client.parseFailureCount, 0)
   let logEntries = mod.gameLogService.getSnapshot().latest
   assert.deepEqual(logEntries.map(entry => [entry.streamId, entry.sequence, entry.count]), [['new-log-stream', 2, 2]])
   assert.ok(logEntries[0].id.includes('new-log-stream'), '日志唯一键必须保留流标识')
-  await client.handleMessage(encodeJsonEnvelope(WireMessageType.LogBatch, createRequestId(), 2, { events: newLogEvents }), replacementSocket, 8, 'player.test')
+  await client.handleMessage(encodeJsonEnvelope(WireMessageType.LogBatch, createRequestId(), 2, newLogBatch), replacementSocket, 8, 'player.test')
   assert.equal(mod.gameLogService.getSnapshot().latest[0].count, 2, '同流累计回放不增加计数')
   await client.handleMessage(encodeJsonEnvelope(WireMessageType.LogBatch, createRequestId(), 3, {
-    events: [{ ...newLogEvents[0], streamId: 'restarted-log-stream', sequence: 1, count: 1 }],
+    events: [{ ...newLog, streamId: 'new-log-stream' }, { ...newLog, streamId: 'restarted-log-stream', sequence: 1, count: 1 }],
   }), replacementSocket, 8, 'player.test')
   logEntries = mod.gameLogService.getSnapshot().latest
   assert.deepEqual(logEntries.map(entry => [entry.streamId, entry.count]), [['new-log-stream', 2], ['restarted-log-stream', 1]])
+  if (process.argv[4]) {
+    const bytes = new Uint8Array(await readFile(process.argv[4]))
+    const envelope = decodeEnvelope(bytes)
+    assert.equal(envelope.messageType, WireMessageType.LogBatch)
+    const batch = decodeJsonPayload(envelope)
+    assert.equal(batch.streamId, 'fixture-stream')
+    assert.ok(batch.events.every(event => !Object.hasOwn(event, 'streamId')))
+    await client.handleMessage(bytes.buffer, replacementSocket, 8, 'player.test')
+    await client.handleMessage(encodeJsonEnvelope(WireMessageType.LogBatch, createRequestId(), 5, batch),
+      replacementSocket, 8, 'player.test')
+    const replay = mod.gameLogService.getSnapshot().latest.filter(entry => entry.streamId === 'fixture-stream')
+    assert.deepEqual(replay.map(entry => [entry.sequence, entry.count, entry.channel]), [[2, 2, 'system'], [3, 1, 'combat']])
+  }
 
   // 命令回执增量形态：snapshotForm=delta 时 changedSections 位于 snapshot 成员内，
   // data 字节区间按同一校验和口径复算（与服务端 CommandResultDto 内嵌结构一致）。

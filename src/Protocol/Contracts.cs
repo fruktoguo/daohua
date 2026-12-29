@@ -884,6 +884,16 @@ public sealed record ComputeAdvanceResponseDto(
 /// <param name="RequestId">关联请求标识，可选</param>
 public sealed record ErrorDto(string Code, string Message, string? RequestId = null);
 
+/// <summary>同一日志流内逐行传输的字段，按此接口序列化可直接复用原事件对象。</summary>
+internal interface ILogEventBody
+{
+    long Sequence { get; }
+    long TimestampUnixMilliseconds { get; }
+    string Template { get; }
+    int Count { get; }
+    string Channel { get; }
+}
+
 /// <summary>战报/系统日志事件；template 采用前端引用语法 {{kind:id|label|extra}}，前端仅做解析渲染。Count 表示连续相同模板的合并次数。</summary>
 /// <param name="Sequence">事件序列号</param>
 /// <param name="TimestampUnixMilliseconds">事件时间戳（Unix 毫秒）</param>
@@ -891,11 +901,44 @@ public sealed record ErrorDto(string Code, string Message, string? RequestId = n
 /// <param name="Count">连续相同模板合并次数，默认为 1</param>
 /// <param name="Channel">日志分组频道：`system`（系统）或 `combat`（战斗），缺省 `system`</param>
 /// <param name="StreamId">内存日志流标识；玩家缓冲重建或进程重启后更换，真实宿主始终填充</param>
-public sealed record LogEventDto(long Sequence, long TimestampUnixMilliseconds, string Template, int Count = 1, string Channel = "system", string? StreamId = null);
+public sealed record LogEventDto(long Sequence, long TimestampUnixMilliseconds, string Template, int Count = 1, string Channel = "system", string? StreamId = null) : ILogEventBody;
 
-/// <summary>日志事件批次载荷，sequence 在同一 streamId 内单调递增。</summary>
+/// <summary>日志事件批次载荷。同流标识只在批头发送一次，混合流逐行标识，sequence 在同一 streamId 内单调递增。</summary>
 /// <param name="Events">日志事件列表</param>
+[JsonConverter(typeof(LogBatchJsonConverter))]
 public sealed record LogBatchDto(IReadOnlyList<LogEventDto> Events);
+
+internal sealed class LogBatchJsonConverter : JsonConverter<LogBatchDto>
+{
+    private readonly record struct Payload<T>(string? StreamId, IReadOnlyList<T> Events);
+    private readonly record struct Incoming(string? StreamId, LogEventDto[] Events);
+
+    public override void Write(Utf8JsonWriter writer, LogBatchDto value, JsonSerializerOptions options)
+    {
+        var rows = value.Events;
+        var stream = rows.Count == 0 ? null : rows[0].StreamId;
+        for (var i = 1; stream is not null && i < rows.Count; i++)
+            if (rows[i].StreamId != stream) stream = null;
+        if (stream is not null)
+            JsonSerializer.Serialize(writer, new Payload<ILogEventBody>(stream, rows), options);
+        else
+            JsonSerializer.Serialize(writer, new Payload<LogEventDto>(null, rows), options);
+    }
+
+    public override LogBatchDto Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var payload = JsonSerializer.Deserialize<Incoming>(ref reader, options);
+        var rows = payload.Events ?? throw new JsonException("日志批次缺少事件列表。");
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var row = rows[i] ?? throw new JsonException("日志事件为空。");
+            if (payload.StreamId is not { } stream) continue;
+            if (row.StreamId is not null) throw new JsonException("日志流标识重复。");
+            rows[i] = row with { StreamId = stream };
+        }
+        return new(rows);
+    }
+}
 
 /// <summary>日志分组频道标识常量（前端日志面板 Tab 分流口径）。</summary>
 public static class LogChannels

@@ -466,6 +466,8 @@ export const LogChannel = {
 
 /** LogBatch 日志批次推送载荷 */
 export interface LogBatchDto {
+  /** 同流批次只在这里携带一次标识，跨流批次由各行独立标识。 */
+  streamId?: string | null
   events: LogEventDto[]
 }
 

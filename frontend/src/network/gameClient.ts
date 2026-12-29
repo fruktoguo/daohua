@@ -1166,6 +1166,14 @@ export class GameClient {
           const batch = decodeJsonPayload<LogBatchDto>(envelope)
           if (!batch || !Array.isArray(batch.events)) throw new Error('日志批次载荷无效。')
           if (batch.events.length > 0) {
+            // 新解析的行只属于本帧。还原批头标识后，未读计数与回放去重共用原有逐流语义。
+            if (batch.streamId != null) {
+              if (typeof batch.streamId !== 'string') throw new Error(getT()('common.net.parsePacketFailed'))
+              for (const event of batch.events) {
+                if (event.streamId != null) throw new Error(getT()('common.net.parsePacketFailed'))
+                event.streamId = batch.streamId
+              }
+            }
             const newEvents = gameLogService.ingestBatch(this.playerId, batch.events)
             notifyIncomingLogEvents(newEvents)
           }
