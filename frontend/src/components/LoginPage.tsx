@@ -1,4 +1,4 @@
-import { memo, useState, useEffect } from 'react'
+import { memo, useState, useEffect, useRef } from 'react'
 import { isExternalLocaleActive } from '../game/entityNames'
 import { resolveTapTapLoginErrorKey, useAccountStore } from '../network/account'
 import { getApiUrl } from '../network/apiUrl'
@@ -60,6 +60,29 @@ function readInviteCodeFromLocation(): string {
   return code?.trim() ?? ''
 }
 
+/** 桥接回调只属于当前这次授权。完成、启动失败或页面卸载后都不能再消费它。 */
+export function beginNativeTapTapLogin(onResult: (result: TapTapNativeLoginResult) => void): (() => void) | null {
+  const bridge = window.DaoHuaNative
+  if (!bridge?.hasNativeTapTapLogin?.()) return null
+  if (typeof bridge.startNativeTapTapLogin !== 'function') throw new Error('缺少原生授权入口')
+  const release = () => {
+    if (window.onTapTapNativeLogin === complete) delete window.onTapTapNativeLogin
+  }
+  const complete = (result: TapTapNativeLoginResult) => {
+    if (window.onTapTapNativeLogin !== complete) return
+    release()
+    onResult(result)
+  }
+  window.onTapTapNativeLogin = complete
+  try {
+    bridge.startNativeTapTapLogin()
+    return release
+  } catch (error) {
+    release()
+    throw error
+  }
+}
+
 export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps): React.JSX.Element {
   const t = useT()
   // 邀请链接进入时自动切到注册页并预填邀请码（仍可手动修改）。
@@ -85,6 +108,8 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const releaseNative = useRef<(() => void) | null>(null)
+  useEffect(() => () => releaseNative.current?.(), [])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -104,10 +129,8 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
     setLoading(true)
     setError(null)
 
-    // 原生 Android 客户端壳子：直接调起 TapSDK 原生半屏授权卡片（零跳转，类似 Bilibili 原生体验）
-    const nativeBridge = window.DaoHuaNative
-    if (nativeBridge && typeof nativeBridge.hasNativeTapTapLogin === 'function' && nativeBridge.hasNativeTapTapLogin()) {
-      window.onTapTapNativeLogin = async (result: TapTapNativeLoginResult) => {
+    try {
+      releaseNative.current = beginNativeTapTapLogin(async result => {
         if (!result || !result.success || !result.openId) {
           setLoading(false)
           if (result?.error !== 'canceled') {
@@ -134,13 +157,10 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
           setError(t('app.login.tapTapLaunchFailed'))
           setLoading(false)
         }
-      }
-      nativeBridge.startNativeTapTapLogin?.()
-      return
-    }
+      })
+      if (releaseNative.current) return
 
-    // 网页版回退流程
-    try {
+      // 普通浏览器走网页授权。声明原生支持但启动失败时直接提示重试。
       const res = await fetch(getApiUrl('/api/v1/auth/taptap/url'), { credentials: 'include', signal: AbortSignal.timeout(10_000) })
       if (!res.ok) throw new Error('Failed to get TapTap auth url')
       const data = await res.json()
