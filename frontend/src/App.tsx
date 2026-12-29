@@ -796,7 +796,11 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
           aria-expanded={open}
           className="qc-expand"
           disabled={queue.entries.length === 0}
-          onClick={() => setOpen(value => !value)}
+          onClick={event => {
+            const queueRoot = event.currentTarget.closest<HTMLElement>('.queue-center')
+            if (!open && queueRoot) dismissFloatingHint(queueRoot)
+            setOpen(value => !value)
+          }}
           type="button"
         >
           {t('app.queue.queueButton', { count: queue.entries.length, arrow: open ? '▴' : '▾' })}
