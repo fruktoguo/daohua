@@ -55,7 +55,7 @@ const {
   fetchMarketBook, fetchMarketVariants, fetchMarketOrders, fetchAuctionLots, fetchAuctionMine, fetchGuideList, fetchGuideDetail,
   fetchMailList, fetchMailSummary,
   fetchMailDetail, markMailRead, claimMailAttachments, claimAllMailAttachments, deleteMail, deleteReadMails,
-  watchDailyReset, useUiStore, getChinaDayIndex,
+  watchDailyReset, watchOpenMailList, useUiStore, getChinaDayIndex,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
   formatDisplayVersion, _resetVersionStateForTest,
@@ -536,6 +536,66 @@ test('传书回执丢失只核实列表一次，业务拒绝不重试', async t 
   ])
 })
 
+test('信箱在后台只更新红点，恢复只校验一次，同计数变更也刷新，关闭后不再请求', async t => {
+  const pending = []
+  setup(t, () => {
+    const task = deferred()
+    pending.push(task)
+    return task.promise
+  })
+  const mail = useMailStore.getState
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'hidden' })
+  const show = visibility => {
+    document.visibilityState = visibility
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  useUiStore.setState({ mailOpen: true })
+  t.after(() => useUiStore.setState({ mailOpen: false }))
+  const stop = watchOpenMailList()
+  mail().applySummary({ unreadCount: 1 })
+  assert.equal(pending.length, 0)
+  show('visible')
+  assert.equal(pending.length, 1)
+  show('hidden')
+  for (let i = 2; i <= 5; i++) mail().applySummary({ unreadCount: i })
+  pending[0].resolve(json({ mails: [], summary: { unreadCount: 1 } }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(mail().summary.unreadCount, 5)
+  assert.equal(mail().loadingList, false)
+  assert.equal(pending.length, 1)
+  show('visible')
+  assert.equal(pending.length, 2)
+  pending[1].resolve(json({ mails: [], summary: { unreadCount: 5 } }))
+  await new Promise(resolve => setImmediate(resolve))
+  show('hidden')
+  show('visible')
+  assert.equal(pending.length, 2)
+  mail().applySummary({ unreadCount: 5 })
+  assert.equal(pending.length, 3)
+  stop()
+  useUiStore.setState({ mailOpen: false })
+  mail().applySummary({ unreadCount: 6 })
+  pending[2].resolve(json({ mails: [], summary: { unreadCount: 5 } }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(mail().summary.unreadCount, 6)
+  assert.equal(pending.length, 3)
+})
+
+test('切后台后迟到的阅信回执保留新红点，仍保存已读正文', async t => {
+  const response = deferred()
+  setup(t, () => response.promise)
+  const mail = useMailStore.getState
+  const item = { mailKey: 'p:2', isRead: false }
+  useMailStore.setState({ mails: [item], listLoaded: true })
+  const read = mail().selectMail(item.mailKey)
+  const newer = { unreadCount: 2, claimableCount: 1, forceRedDot: true }
+  mail().applySummary(newer)
+  response.resolve(json({ mail: { ...item, body: '正文', isRead: true }, summary: { unreadCount: 0, claimableCount: 0 } }))
+  await read
+  assert.equal(mail().summary, newer)
+  assert.equal(mail().detailsByKey[item.mailKey].isRead, true)
+})
+
 test('传书并行列表只取一次，在途推送合并为一次校验，双击不重复读信', async t => {
   const pending = []
   const requests = []
@@ -546,6 +606,9 @@ test('传书并行列表只取一次，在途推送合并为一次校验，双�
     return task.promise
   })
   const mail = useMailStore.getState
+  document.visibilityState = 'visible'
+  useUiStore.setState({ mailOpen: true })
+  t.after(() => useUiStore.setState({ mailOpen: false }))
   const first = mail().refreshList({ silent: true })
   const second = mail().refreshList()
   assert.equal(mail().loadingList, true)

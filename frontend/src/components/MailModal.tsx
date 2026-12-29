@@ -3,7 +3,7 @@ import { isExternalLocaleActive } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata } from '../game/ids'
-import { filterMailItems, useMailStore, type MailFilter } from '../game/mailStore'
+import { filterMailItems, useMailStore, watchOpenMailList, type MailFilter } from '../game/mailStore'
 import { useT, type TFunction } from '../i18n'
 import type { MailAttachmentDto, MailListItemDto } from '../network/protocol'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -254,7 +254,7 @@ export const MailModal = memo(function MailModal({ open, onClose }: MailModalPro
       setConfirmDeleteReadOpen(false)
       return
     }
-    void useMailStore.getState().refreshList()
+    return watchOpenMailList()
   }, [open])
 
   const visibleMails = useMemo(() => filterMailItems(mails, filter), [mails, filter])

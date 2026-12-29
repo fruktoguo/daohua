@@ -1,6 +1,7 @@
 import { getSessionGeneration } from '../network/sessionState'
 import { create } from 'zustand'
 import { getT } from '../i18n'
+import { useUiStore } from '../uiStore'
 import {
   claimAllMailAttachments,
   claimMailAttachments,
@@ -43,6 +44,8 @@ export function filterMailItems(mails: readonly MailListItemDto[], filter: MailF
 export interface MailStore {
   /** 顶栏红点与待办计数摘要 */
   summary: MailSummaryDto
+  /** 即使未读数相同，另一端删除已读信或收到群发也会让列表过期。 */
+  listRevision: number
   /** 当前列表投影（不含正文 body） */
   mails: MailListItemDto[]
   /** 已按需拉取并缓存的邮件详情映射（mailKey -> detail） */
@@ -126,8 +129,13 @@ function resolveRetainedSelection(
   return visible.some(item => item.mailKey === currentKey) ? currentKey : null
 }
 
+// 操作途中若收到其他连接的变化，保留新红点，等列表核实两次修改的先后顺序。
+function receiptSummary(state: MailStore, revision: number, summary: MailSummaryDto) {
+  return state.listRevision === revision ? { summary } : { listRevision: state.listRevision + 1 }
+}
+
 /** 领取后月卡合并信件已经结清，普通邮件则保留已领取的记录。 */
-function applyClaim(state: MailStore, response: MailClaimResponseDto): Partial<MailStore> {
+function applyClaim(state: MailStore, response: MailClaimResponseDto, revision: number): Partial<MailStore> {
   const claimed = new Set(response.claimedMailKeys)
   const nextMails: MailListItemDto[] = []
   const nextDetails = { ...state.detailsByKey }
@@ -143,7 +151,7 @@ function applyClaim(state: MailStore, response: MailClaimResponseDto): Partial<M
     }
   }
   return {
-    summary: response.summary,
+    ...receiptSummary(state, revision, response.summary),
     mails: nextMails,
     detailsByKey: nextDetails,
     selectedMailKey: resolveRetainedSelection(state.selectedMailKey, nextMails, state.filter),
@@ -178,6 +186,29 @@ let activeList: Promise<void> | null = null
 let detailRequestSeq = 0
 let mailResetEpoch = 0
 
+/** 只有信箱打开且在前台时才取列表。后台只更新红点，恢复可见时合并处理积压通知。 */
+export function watchOpenMailList(): () => void {
+  const epoch = mailResetEpoch
+  let requested = -1
+  const refresh = () => {
+    const state = useMailStore.getState()
+    if (epoch !== mailResetEpoch || requested === state.listRevision || document.visibilityState !== 'visible' ||
+        !useUiStore.getState().mailOpen) return
+    const silent = requested >= 0
+    requested = state.listRevision
+    void state.refreshList({ silent })
+  }
+  const unsubscribe = useMailStore.subscribe((state, previous) => {
+    if (state.listRevision !== previous.listRevision) refresh()
+  })
+  document.addEventListener('visibilitychange', refresh)
+  refresh()
+  return () => {
+    document.removeEventListener('visibilitychange', refresh)
+    unsubscribe()
+  }
+}
+
 // 服务端可能已提交但 HTTP 回执在途中丢失。只重新核实列表，绝不重发领取或删除命令。
 function recheckUnconfirmedChange(error: unknown): void {
   if (error instanceof TypeError || error instanceof SyntaxError ||
@@ -195,6 +226,7 @@ function recheckUnconfirmedChange(error: unknown): void {
  */
 export const useMailStore = create<MailStore>((set, get) => ({
   summary: EMPTY_MAIL_SUMMARY,
+  listRevision: 0,
   mails: [],
   detailsByKey: {},
   selectedMailKey: null,
@@ -206,7 +238,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
   error: null,
 
   applySummary: summary => {
-    set({ summary })
+    set(state => ({ summary, listRevision: state.listRevision + 1 }))
   },
 
   setFilter: filter => {
@@ -225,11 +257,16 @@ export const useMailStore = create<MailStore>((set, get) => ({
     const pending = (async () => {
       try {
         for (;;) {
-          const before = get().summary
+          const before = get()
           const response = await fetchMailList()
           if (!current()) return
           // 列表在途时可能连续收到多封新信或完成领奖，丢弃先前结果并合并为一轮新读取。
-          if (before !== get().summary) continue
+          const after = get()
+          if (before.summary !== after.summary || before.mails !== after.mails || before.listRevision !== after.listRevision) {
+            if (document.visibilityState === 'visible' && useUiStore.getState().mailOpen) continue
+            set({ loadingList: false, listRevision: after.listRevision + 1 })
+            return
+          }
           set(state => applyList(state, response))
           return
         }
@@ -302,7 +339,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
               unreadCount: Math.min(state.summary.unreadCount, response.summary.unreadCount),
             }
         return {
-          summary: nextSummary,
+          ...receiptSummary(state, current.listRevision, nextSummary),
           detailsByKey: { ...state.detailsByKey, [mailKey]: mergedDetail },
           mails: nextMails,
           selectedMailKey: resolveRetainedSelection(state.selectedMailKey, nextMails, state.filter),
@@ -323,13 +360,14 @@ export const useMailStore = create<MailStore>((set, get) => ({
     const generation = getSessionGeneration()
     const resetEpoch = mailResetEpoch
     const busyKey = `claim:${mailKey}`
+    const revision = get().listRevision
     if (get().actionBusyKey) return
     set({ actionBusyKey: busyKey, error: null })
     suppressMascotLootAlert(4_000)
     try {
       const response = await claimMailAttachments(mailKey)
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
-      set(state => applyClaim(state, response))
+      set(state => applyClaim(state, response, revision))
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
@@ -344,12 +382,13 @@ export const useMailStore = create<MailStore>((set, get) => ({
     const generation = getSessionGeneration()
     const resetEpoch = mailResetEpoch
     if (get().actionBusyKey) return
+    const revision = get().listRevision
     set({ actionBusyKey: 'claim-all', error: null })
     suppressMascotLootAlert(4_000)
     try {
       const response = await claimAllMailAttachments()
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
-      set(state => applyClaim(state, response))
+      set(state => applyClaim(state, response, revision))
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
@@ -382,7 +421,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
         for (const key of deletedSet) delete nextDetails[key]
         const nextSelected = resolveRetainedSelection(state.selectedMailKey, nextMails, state.filter)
         return {
-          summary: response.summary,
+          ...receiptSummary(state, stateSnapshot.listRevision, response.summary),
           mails: nextMails,
           detailsByKey: nextDetails,
           selectedMailKey: nextSelected,
@@ -403,6 +442,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     const generation = getSessionGeneration()
     const resetEpoch = mailResetEpoch
     if (get().actionBusyKey) return
+    const revision = get().listRevision
     set({ actionBusyKey: 'delete-read', error: null })
     try {
       const response = await deleteReadMails()
@@ -414,7 +454,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
         for (const key of deletedSet) delete nextDetails[key]
         const nextSelected = resolveRetainedSelection(state.selectedMailKey, nextMails, state.filter)
         return {
-          summary: response.summary,
+          ...receiptSummary(state, revision, response.summary),
           mails: nextMails,
           detailsByKey: nextDetails,
           selectedMailKey: nextSelected,
@@ -447,6 +487,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     mailResetEpoch += 1
     set({
       summary: EMPTY_MAIL_SUMMARY,
+      listRevision: 0,
       mails: [],
       detailsByKey: {},
       selectedMailKey: null,

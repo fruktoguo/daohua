@@ -1251,10 +1251,6 @@ export class GameClient {
           const summary = decodeJsonPayload<MailSummaryDto>(envelope)
           if (!summary) throw new Error('邮件摘要载荷无效。')
           useMailStore.getState().applySummary(summary)
-          // 若玩家正停留在邮件界面且收到新广播/私信推送，后台刷新列表以便新邮件即时可见
-          if (useUiStore.getState().mailOpen) {
-            void useMailStore.getState().refreshList({ silent: true })
-          }
           appliedBusinessPayload = true
           break
         }
