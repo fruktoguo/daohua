@@ -16,6 +16,35 @@ namespace Server.Tests;
 public sealed class CatalogHttpCacheTests
 {
     [Fact]
+    public async Task PrivatePolling_UsesTheSameUtf8BodyAndEscapingAsHttpJson()
+    {
+        var value = string.Concat(Enumerable.Repeat("云溪村\n道友😀<>&\"\\\u2028\u2029\0</script>", 12));
+        var data = new { DisplayName = value };
+        foreach (var explicitOptions in new[] { false, true })
+        {
+            var services = new ServiceCollection();
+            services.AddSingleton<ILoggerFactory>(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+            if (explicitOptions)
+                services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default);
+            await using var provider = services.BuildServiceProvider();
+            DefaultHttpContext Context() => new() { RequestServices = provider, Response = { Body = new MemoryStream() } };
+            var regular = Context();
+            await Results.Ok(data).ExecuteAsync(regular);
+            var polling = Context();
+            await CatalogHttpCache.WritePrivatePollingJson(polling, data).ExecuteAsync(polling);
+            var body = ((MemoryStream)polling.Response.Body).ToArray();
+            Assert.Equal(((MemoryStream)regular.Response.Body).ToArray(), body);
+            Assert.Equal("application/json; charset=utf-8", polling.Response.ContentType);
+            Assert.Equal("private, no-store", polling.Response.Headers.CacheControl.ToString());
+            Assert.Equal("Accept-Encoding", polling.Response.Headers.Vary.ToString());
+            Assert.Equal(CatalogHttpCache.ComputeWeakETag(body).ToString(), polling.Response.Headers.ETag.ToString());
+            using var parsed = JsonDocument.Parse(body);
+            Assert.Equal(value, parsed.RootElement.GetProperty("displayName").GetString());
+            Assert.Equal(!explicitOptions, Encoding.UTF8.GetString(body).Contains("云溪村", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
     public async Task StartupCatalog_ServesOneConsistentBatchAndItsExactSections_WhileTraitsStayLazy()
     {
         var builder = WebApplication.CreateBuilder();

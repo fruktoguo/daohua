@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
+using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace Server.Clean;
 
@@ -17,6 +18,7 @@ public static class CatalogHttpCache
     internal const string FingerprintHeader = "X-Game-Data-Fingerprint";
     internal const string RevisionHeader = "X-Game-Data-Revision";
     private const string CachePolicy = "public, max-age=300, stale-while-revalidate=60";
+    private static readonly JsonSerializerOptions DefaultHttpOptions = new HttpJsonOptions().SerializerOptions;
 
     /// <summary>按 UTF-8 JSON 正文计算弱 ETag，兼容 Caddy 的 identity/gzip/zstd 编码表示。</summary>
     public static EntityTagHeaderValue ComputeWeakETag(ReadOnlySpan<byte> body)
@@ -44,7 +46,9 @@ public static class CatalogHttpCache
     public static IResult WritePrivatePollingJson<T>(HttpContext context, T data)
     {
         const string policy = "private, no-store";
-        var body = JsonSerializer.SerializeToUtf8Bytes(data, JsonSerializerOptions.Web);
+        // 与 Results.Ok 共用宿主的 JSON 表示。只向独立的 application/json 响应写入，不能内联进 HTML。
+        var options = context.RequestServices?.GetService<IOptions<HttpJsonOptions>>()?.Value.SerializerOptions ?? DefaultHttpOptions;
+        var body = JsonSerializer.SerializeToUtf8Bytes(data, options);
         if (body.Length >= 192) return WriteConditionalJson(context, ComputeWeakETag(body), body, policy);
         context.Response.Headers.CacheControl = policy;
         return Results.Bytes(body, "application/json; charset=utf-8");
@@ -57,7 +61,7 @@ public static class CatalogHttpCache
         var representation = new Lazy<CatalogResponse>(() =>
         {
             var data = services.GetRequiredService<GameDataCatalog>();
-            var options = services.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+            var options = services.GetRequiredService<IOptions<HttpJsonOptions>>().Value.SerializerOptions;
             var body = JsonSerializer.SerializeToUtf8Bytes(select(data), options);
             var etag = ComputeWeakETag(body);
             return new CatalogResponse(data.Fingerprint, etag, body);
@@ -84,7 +88,7 @@ public static class CatalogHttpCache
         private Dictionary<string, CatalogResponse> Build(IServiceProvider services)
         {
             var data = services.GetRequiredService<GameDataCatalog>();
-            var options = services.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+            var options = services.GetRequiredService<IOptions<HttpJsonOptions>>().Value.SerializerOptions;
             var buffer = new ArrayBufferWriter<byte>();
             using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = options.Encoder });
             var parts = new Dictionary<string, (Range Range, EntityTagHeaderValue Tag)>(StringComparer.Ordinal);
