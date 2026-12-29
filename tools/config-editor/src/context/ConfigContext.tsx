@@ -3,7 +3,7 @@
 // 主要职责: 配置编辑器全局状态管理、跨表索引构建、未保存变更追踪与统一保存机制
 // ==============================================================================
 
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import type {
   AllGameConfigFiles,
   ConfigFileName,
@@ -24,6 +24,7 @@ import {
   type ApiResponse,
   type ConfigRevisions
 } from '../api/client';
+import { prepareChanges, remainingChanges } from './editSession';
 import { MONSTER_MODIFIER_KEYS } from '../types/enums';
 
 /** 跨表引用索引：每张表提供 O(1) 的 id→完整配置 Map 与供下拉搜索的轻量条目列表；nodes 索引跨地图聚合并附 mapId/mapName 归属。全部由 configs 派生，随编辑实时重建。 */
@@ -75,7 +76,8 @@ interface ConfigContextValue {
   saveCurrentFile: () => Promise<boolean>;
   saveAllFiles: () => Promise<boolean>;
   resetCurrentFile: () => void;
-  resetAllFiles: () => void;
+  saving: boolean;
+  backingUp: boolean;
   reloadAllConfigs: () => Promise<void>;
   runFullValidation: () => Promise<void>;
   triggerBackup: () => Promise<boolean>;
@@ -95,22 +97,29 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
   const [validating, setValidating] = useState(false);
   const [backendValidationResult, setBackendValidationResult] = useState<ApiResponse | null>(null);
   const revisions = useRef<ConfigRevisions | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const editedDuringSave = useRef<Set<ConfigFileName> | null>(null);
 
   // StrictMode 重跑挂载副作用时，共用同一次读取，避免后到的旧结果覆盖已经开始的编辑。
   const pendingLoad = useRef<Promise<void> | null>(null);
   const loadData = useCallback(() => {
     if (pendingLoad.current) return pendingLoad.current;
+    if (editedDuringSave.current) return Promise.resolve();
     setLoading(true);
     setError(null);
     pendingLoad.current = fetchAllConfigs().then(({ data, revisions: loaded }) => {
       revisions.current = loaded;
+      setBackendValidationResult(null);
       // 深拷贝一份作为磁盘基准快照：originalConfigs 与 configs 必须不共享引用，
       // 否则编辑会原地污染基准，导致「放弃修改」失效、脏检测永远为假。
-      setOriginalConfigs(JSON.parse(JSON.stringify(data)));
+      setOriginalConfigs(structuredClone(data));
       setConfigs(data);
       setDirtyFiles(new Set());
     }).catch(err => {
-      setError(err.message || '加载配置失败');
+      const message = err.message || '加载配置失败';
+      if (revisions.current) alert('重载失败，已保留之前的编辑内容。' + message);
+      else setError(message);
     }).finally(() => {
       pendingLoad.current = null;
       setLoading(false);
@@ -121,6 +130,13 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useLayoutEffect(() => {
+    if (!dirtyFiles.size) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirtyFiles.size]);
 
   // 构建全局跨表索引字典
   const lookups = useMemo<GlobalLookups>(() => {
@@ -747,6 +763,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     filename: K,
     updater: (prev: AllGameConfigFiles[K]) => AllGameConfigFiles[K]
   ) => {
+    editedDuringSave.current?.add(filename);
     setConfigs(prev => {
       if (!prev) return prev;
       const updated = updater(prev[filename]);
@@ -756,75 +773,55 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
       };
     });
     setDirtyFiles(prev => {
+      if (prev.has(filename)) return prev;
       const next = new Set(prev);
       next.add(filename);
       return next;
     });
   }, []);
 
-  // 保存当前单文件
-  const saveCurrentFile = useCallback(async (): Promise<boolean> => {
-    if (!configs || !revisions.current || !configs[activeFile]) return false;
+  const save = useCallback(async (single?: ConfigFileName): Promise<boolean> => {
+    if (editedDuringSave.current || pendingLoad.current || !configs || !originalConfigs || !revisions.current) return false;
+    const names = single ? [single].filter(name => dirtyFiles.has(name)) : [...dirtyFiles];
+    if (!names.length) return true;
+    const edited = new Set<ConfigFileName>();
+    editedDuringSave.current = edited;
+    setSaving(true);
     try {
-      const res = await saveSingleConfigFile(activeFile, configs[activeFile], revisions.current[activeFile]);
-      if (res.ok) {
-        Object.assign(revisions.current, res.revisions);
-        setDirtyFiles(prev => {
-          const next = new Set(prev);
-          next.delete(activeFile);
-          return next;
-        });
-        if (originalConfigs) {
-          // 保存成功后同步刷新磁盘基准快照，保证后续脏检测与「放弃修改」以新内容为准。
-          setOriginalConfigs({
-            ...originalConfigs,
-            [activeFile]: JSON.parse(JSON.stringify(configs[activeFile]))
-          });
-        }
-        return true;
+      const files = prepareChanges(configs, originalConfigs, names);
+      const res = single
+        ? await saveSingleConfigFile(single, files[single]!, revisions.current[single])
+        : await saveAllConfigFiles(files, revisions.current);
+      if (!res.ok || !res.revisions) {
+        alert('保存失败：' + (res.error || '未收到保存版本'));
+        return false;
       }
-      alert('保存失败: ' + (res.error || '未知原因'));
-      return false;
+      revisions.current = { ...revisions.current, ...res.revisions };
+      setOriginalConfigs(previous => previous && { ...previous, ...files });
+      setDirtyFiles(current => remainingChanges(current, names, edited));
+      setBackendValidationResult(null);
+      return true;
     } catch (e: any) {
-      alert('保存发生异常: ' + e.message);
+      alert('保存发生异常：' + e.message);
       return false;
+    } finally {
+      editedDuringSave.current = null;
+      setSaving(false);
     }
-  }, [activeFile, configs, originalConfigs]);
+  }, [configs, dirtyFiles, originalConfigs]);
 
-  // 保存全部修改的文件
-  const saveAllFiles = useCallback(async (): Promise<boolean> => {
-    if (!configs || !revisions.current) return false;
-    const modified: Partial<AllGameConfigFiles> = {};
-    for (const file of dirtyFiles) {
-      modified[file] = configs[file] as any;
-    }
-    // 无脏文件时直接视为成功，避免向后端发送空批量请求。
-    if (Object.keys(modified).length === 0) return true;
-
-    try {
-      const res = await saveAllConfigFiles(modified, revisions.current);
-      if (res.ok) {
-        Object.assign(revisions.current, res.revisions);
-        setDirtyFiles(new Set());
-        setOriginalConfigs(JSON.parse(JSON.stringify(configs)));
-        return true;
-      }
-      alert('批量保存失败: ' + (res.error || '未知原因'));
-      return false;
-    } catch (e: any) {
-      alert('批量保存发生异常: ' + e.message);
-      return false;
-    }
-  }, [configs, dirtyFiles]);
+  const saveCurrentFile = useCallback(() => save(activeFile), [activeFile, save]);
+  const saveAllFiles = useCallback(() => save(), [save]);
 
   // 放弃单文件修改
   const resetCurrentFile = useCallback(() => {
-    if (!originalConfigs || !originalConfigs[activeFile]) return;
+    if (editedDuringSave.current || !originalConfigs || !dirtyFiles.has(activeFile)) return;
+    if (!confirm(`确认放弃 ${activeFile} 未保存的改动？`)) return;
     setConfigs(prev => {
       if (!prev) return prev;
       return {
         ...prev,
-        [activeFile]: JSON.parse(JSON.stringify(originalConfigs[activeFile]))
+        [activeFile]: structuredClone(originalConfigs[activeFile])
       };
     });
     setDirtyFiles(prev => {
@@ -832,23 +829,17 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
       next.delete(activeFile);
       return next;
     });
-  }, [activeFile, originalConfigs]);
-
-  // 放弃全部修改
-  const resetAllFiles = useCallback(() => {
-    if (!originalConfigs) return;
-    setConfigs(JSON.parse(JSON.stringify(originalConfigs)));
-    setDirtyFiles(new Set());
-  }, [originalConfigs]);
+  }, [activeFile, originalConfigs, dirtyFiles]);
 
   // 触发后端领域校验
   const runFullValidation = useCallback(async () => {
+    const target = revisions.current;
     try {
       setValidating(true);
       const res = await validateDomainConfigs();
-      setBackendValidationResult(res);
+      if (target === revisions.current) setBackendValidationResult(res);
     } catch (e: any) {
-      setBackendValidationResult({ ok: false, error: e.message });
+      if (target === revisions.current) setBackendValidationResult({ ok: false, error: e.message });
     } finally {
       setValidating(false);
     }
@@ -857,6 +848,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
   // 触发快照备份
   const triggerBackup = useCallback(async (): Promise<boolean> => {
     try {
+      setBackingUp(true);
       const res = await createConfigBackup();
       if (res.ok) {
         alert(res.message || '备份成功');
@@ -867,6 +859,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     } catch (e: any) {
       alert('备份异常: ' + e.message);
       return false;
+    } finally {
+      setBackingUp(false);
     }
   }, []);
 
@@ -887,7 +881,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         saveCurrentFile,
         saveAllFiles,
         resetCurrentFile,
-        resetAllFiles,
+        saving,
+        backingUp,
         reloadAllConfigs: loadData,
         runFullValidation,
         triggerBackup

@@ -15,6 +15,8 @@ export function Header() {
     dirtyFiles,
     saveCurrentFile,
     saveAllFiles,
+    saving,
+    backingUp,
     resetCurrentFile,
     reloadAllConfigs,
     triggerBackup,
@@ -23,21 +25,8 @@ export function Header() {
 
   const [isValidatorOpen, setIsValidatorOpen] = useState(false);
   const [isJsonModalOpen, setIsJsonModalOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
 
   const isCurrentDirty = dirtyFiles.has(activeFile);
-
-  const handleSaveCurrent = async () => {
-    setSaving(true);
-    await saveCurrentFile();
-    setSaving(false);
-  };
-
-  const handleSaveAll = async () => {
-    setSaving(true);
-    await saveAllFiles();
-    setSaving(false);
-  };
 
   return (
     <>
@@ -51,10 +40,10 @@ export function Header() {
             </span>
           </div>
 
-          {isCurrentDirty ? (
+          {dirtyFiles.size > 0 ? (
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-              <span>未保存改动</span>
+              <span>{isCurrentDirty ? '未保存改动' : `另有 ${dirtyFiles.size} 张表未保存`}</span>
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
@@ -102,10 +91,11 @@ export function Header() {
           <button
             type="button"
             onClick={triggerBackup}
+            disabled={saving || backingUp}
             className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-300 hover:text-zinc-100 rounded-lg transition-colors"
-            title="创建配置文件快照备份"
+            title="备份已写入磁盘的配置，不含未保存的编辑"
           >
-            快照备份
+            {backingUp ? '备份中…' : '快照备份'}
           </button>
 
           {/* 刷新重载 */}
@@ -117,6 +107,7 @@ export function Header() {
             }}
             className="px-2.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-400 hover:text-zinc-200 rounded-lg transition-colors"
             title="从磁盘重新加载全量配置"
+            disabled={saving}
           >
             ↻
           </button>
@@ -126,6 +117,7 @@ export function Header() {
             <button
               type="button"
               onClick={resetCurrentFile}
+              disabled={saving}
               className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-rose-300 text-xs font-medium rounded-lg transition-colors"
             >
               放弃修改
@@ -136,7 +128,7 @@ export function Header() {
           <button
             type="button"
             disabled={saving || !isCurrentDirty}
-            onClick={handleSaveCurrent}
+            onClick={saveCurrentFile}
             className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-30 text-white text-xs font-semibold rounded-lg transition-all duration-150 shadow-sm flex items-center gap-1.5"
           >
             <span>{saving ? '保存中...' : '保存'}</span>
@@ -146,11 +138,11 @@ export function Header() {
           </button>
 
           {/* 保存全部修改 */}
-          {dirtyFiles.size > 1 && (
+          {(dirtyFiles.size > 1 || (dirtyFiles.size === 1 && !isCurrentDirty)) && (
             <button
               type="button"
               disabled={saving}
-              onClick={handleSaveAll}
+              onClick={saveAllFiles}
               className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 border border-emerald-500/40 text-white text-xs font-bold rounded-lg shadow-lg shadow-emerald-950/40 transition-colors"
             >
               保存全部 ({dirtyFiles.size})

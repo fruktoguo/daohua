@@ -25,9 +25,9 @@ function EditorLayout() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // 拦截浏览器默认 Ctrl/Cmd+S（打开保存网页对话框），改触当前文件保存。
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        saveCurrentFile();
+        if (!e.repeat && !e.isComposing) void saveCurrentFile();
       }
     };
     window.addEventListener('keydown', handleKeyDown);

@@ -17,6 +17,8 @@ export function GlobalValidator({ isOpen, onClose }: GlobalValidatorProps) {
     validationErrors,
     backendValidationResult,
     validating,
+    saving,
+    dirtyFiles,
     runFullValidation,
     setActiveFile
   } = useConfigContext();
@@ -49,7 +51,7 @@ export function GlobalValidator({ isOpen, onClose }: GlobalValidatorProps) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={validating}
+              disabled={validating || saving}
               onClick={runFullValidation}
               className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg transition-colors shadow-sm disabled:opacity-40 flex items-center gap-1.5"
             >
@@ -74,6 +76,11 @@ export function GlobalValidator({ isOpen, onClose }: GlobalValidatorProps) {
 
         {/* 内容区 */}
         <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-5">
+          {dirtyFiles.size > 0 && (
+            <p className="text-xs text-amber-300">
+              后端校验仅读取磁盘。还有 {dirtyFiles.size} 张表未保存，当前编辑内容只参与下方实时检测。
+            </p>
+          )}
           {/* 前端实时死链列表 */}
           <div className="flex flex-col gap-2.5">
             <h3 className="text-xs font-semibold text-zinc-400">
