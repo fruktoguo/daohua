@@ -108,7 +108,7 @@ export function clearGuideLocalDraft(playerId: string): void {
 }
 
 const EMPTY_DRAFT: GuideLocalDraft = { title: '', summary: '', body: '', paidMode: false, priceInput: '50' }
-const SINGLE_PANE_QUERY = '(max-width: 820px), (orientation: portrait)'
+const SINGLE_PANE_QUERY = '(max-width: 960px), (orientation: portrait)'
 
 /** 每次打开新建窗口拥有独立的待写草稿，关闭、切号与页面挂起时仍写回原角色。 */
 export function createGuideDraftWriter(playerId: string) {
@@ -455,8 +455,9 @@ function GuideEditorSession({
   return (
     <Modal
       className="guide-editor-modal"
+      dismissible={!submitting}
       labelledBy="guide-editor-title"
-      onClose={submitting ? () => {} : onClose}
+      onClose={onClose}
       open
       size="large"
     >
@@ -501,15 +502,6 @@ function GuideEditorSession({
             ))}
           </div>
 
-          <button
-            aria-label={t('social.zongmen.cancel')}
-            className="guide-editor-close-btn"
-            disabled={submitting}
-            onClick={onClose}
-            type="button"
-          >
-            <Icon name="close" size={16} />
-          </button>
         </header>
 
         {/* 元数据栏：标题、导语与付费门槛 */}
