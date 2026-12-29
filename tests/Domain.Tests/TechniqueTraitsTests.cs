@@ -13,6 +13,35 @@ public sealed class TechniqueTraitsTests
 {
     private static readonly DateTimeOffset Baseline = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
 
+    [Fact]
+    public void EmptyTechniqueLockIsImmutableAndDistinctFromAnUnlockedRound()
+    {
+        var levels = new Dictionary<string, TraitProgressState>();
+        var empty = CombatTraitRules.CaptureTechniqueTraits([], levels);
+        var unrelated = CombatTraitRules.CaptureTechniqueTraits([CombatTraitRules.RanhunTraitId], levels.Values.ToArray());
+        Assert.Empty(empty);
+        Assert.Same(empty, unrelated);
+        Assert.Same(empty, CombatTraitRules.CloneLockedTechniqueTraits(empty));
+        Assert.Null(CombatTraitRules.CloneLockedTechniqueTraits(null));
+        Assert.True(Assert.IsAssignableFrom<IDictionary<string, int>>(empty).IsReadOnly);
+    }
+
+    [Fact]
+    public void TechniqueLockUsesOnlyEquippedTechniqueLevelsAndCopiesNonemptyInputs()
+    {
+        const string equipped = CombatTraitRules.PipelineTraitId;
+        const string missing = CombatTraitRules.XunhuoTraitId;
+        var selected = new[] { equipped, missing, CombatTraitRules.RanhunTraitId };
+        TraitProgressState[] levels = [new(equipped, 2, 0), new(CombatTraitRules.RanhunTraitId, 3, 0), new(equipped, 4, 0)];
+        var locked = CombatTraitRules.CaptureTechniqueTraits(selected, levels);
+        var copy = CombatTraitRules.CloneLockedTechniqueTraits(locked);
+        Assert.Equal(new[] { equipped, missing }, locked.Keys);
+        Assert.Equal(4, locked[equipped]);
+        Assert.Equal(1, locked[missing]);
+        Assert.NotSame(locked, copy);
+        Assert.Equal(locked, copy);
+    }
+
     private static PlayerAggregate CreateHighRealmPlayer(string name = "百艺修士", int realmLevel = 40)
     {
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), name, Baseline, "catalog-tech");

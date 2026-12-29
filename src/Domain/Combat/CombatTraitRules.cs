@@ -177,8 +177,8 @@ public static class CombatTraitRules
         IReadOnlyList<string>? traitIds,
         IReadOnlyDictionary<string, TraitProgressState>? unlockedTraits)
     {
-        var locked = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (traitIds is null || traitIds.Count == 0) return locked;
+        if (traitIds is not { Count: > 0 }) return ReadOnlyDictionary<string, int>.Empty;
+        Dictionary<string, int>? locked = null;
         for (var i = 0; i < traitIds.Count; i++)
         {
             var id = traitIds[i];
@@ -186,9 +186,9 @@ public static class CombatTraitRules
             var level = unlockedTraits is not null && unlockedTraits.TryGetValue(id, out var progress)
                 ? Math.Max(1, progress.Level)
                 : 1;
-            locked[id] = level;
+            (locked ??= new(StringComparer.Ordinal))[id] = level;
         }
-        return locked;
+        return locked is null ? ReadOnlyDictionary<string, int>.Empty : locked;
     }
 
     /// <summary>从快照状态（PlayerProgressionState）捕获当前技艺特质与等级映射。</summary>
@@ -196,27 +196,33 @@ public static class CombatTraitRules
         IReadOnlyList<string>? traitIds,
         IReadOnlyList<TraitProgressState>? unlockedTraits)
     {
-        var locked = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (traitIds is null || traitIds.Count == 0) return locked;
-        Dictionary<string, int>? levels = null;
-        if (unlockedTraits is { Count: > 0 })
-        {
-            levels = new Dictionary<string, int>(unlockedTraits.Count, StringComparer.Ordinal);
-            for (var i = 0; i < unlockedTraits.Count; i++)
-                levels[unlockedTraits[i].Id] = Math.Max(1, unlockedTraits[i].Level);
-        }
+        if (traitIds is not { Count: > 0 }) return ReadOnlyDictionary<string, int>.Empty;
+        Dictionary<string, int>? locked = null;
         for (var i = 0; i < traitIds.Count; i++)
         {
             var id = traitIds[i];
             if (!IsTechniqueTrait(id)) continue;
-            locked[id] = levels is not null && levels.TryGetValue(id, out var lv) ? lv : 1;
+            (locked ??= new(StringComparer.Ordinal))[id] = 1;
         }
+        if (locked is null) return ReadOnlyDictionary<string, int>.Empty;
+        // 只保留已装配的技艺特质，按输入顺序写入，避免为全部已觉醒特质另建索引。
+        if (unlockedTraits is not null)
+            for (var i = 0; i < unlockedTraits.Count; i++)
+            {
+                var progress = unlockedTraits[i];
+                if (locked.ContainsKey(progress.Id)) locked[progress.Id] = Math.Max(1, progress.Level);
+            }
         return locked;
     }
 
     /// <summary>浅克隆轮内锁定特质字典；输入 null 返回 null，非 null 返回只读副本防止外部篡改。</summary>
     public static IReadOnlyDictionary<string, int>? CloneLockedTechniqueTraits(IReadOnlyDictionary<string, int>? locked)
-        => locked is null ? null : new Dictionary<string, int>(locked, StringComparer.Ordinal);
+        => locked switch
+        {
+            null => null,
+            { Count: 0 } => ReadOnlyDictionary<string, int>.Empty,
+            _ => new Dictionary<string, int>(locked, StringComparer.Ordinal)
+        };
 
     /// <summary>计算给定技艺行动从本轮锁定技艺特质中获得的速度加成比率（并入技艺速度除数池加算）。</summary>
     public static double ResolveTechniqueSpeedRatio(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique)
