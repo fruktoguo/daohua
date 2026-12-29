@@ -2,6 +2,7 @@
 // 用法：validate <目录> [--strict] 输出校验报告 JSON；fingerprint <目录> 复用同一管线输出指纹。
 // 退出码：0 校验通过，1 校验失败/目录不存在，2 用法错误。指纹口径为 gamedata.v1，
 // 必须与 ComputeNode 的 GameDataFingerprint 逐字节一致，否则双方会误判配表不一致。
+using System.IO.Enumeration;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -44,9 +45,20 @@ catch (DataValidationException exception)
     return 1;
 }
 
+// 与领域嵌入资源和模拟器一致，历史配表快照不参与当前 ID 校验和指纹。
+static IEnumerable<string> CatalogJsonFiles(string directory) =>
+    new FileSystemEnumerable<string>(directory, static (ref FileSystemEntry entry) => entry.ToFullPath(),
+        new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+    {
+        ShouldRecursePredicate = static (ref FileSystemEntry entry) =>
+            !entry.FileName.Equals(".backup", StringComparison.OrdinalIgnoreCase),
+        ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
+            !entry.IsDirectory && entry.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+    };
+
 static ValidationResult Validate(string directory, bool strict)
 {
-    var files = Directory.EnumerateFiles(directory, "*.json", SearchOption.AllDirectories)
+    var files = CatalogJsonFiles(directory)
         .OrderBy(path => Path.GetRelativePath(directory, path).Replace('\\', '/'), StringComparer.Ordinal)
         .ToArray();
     if (files.Length == 0) throw new DataValidationException("目录中没有 JSON 配置文件。");
@@ -1209,7 +1221,7 @@ static IEnumerable<string> JsonFiles(string directory, string subfolder)
 {
     var path = Path.Combine(directory, subfolder);
     return Directory.Exists(path)
-        ? Directory.EnumerateFiles(path, "*.json", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal)
+        ? CatalogJsonFiles(path).OrderBy(f => f, StringComparer.Ordinal)
         : [];
 }
 

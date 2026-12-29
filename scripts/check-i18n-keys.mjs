@@ -7,7 +7,7 @@
 // 1. 源码字面量键 ↔ 词典；2. 配表驱动动态键族；3. 前端静态元数据；4. 引用完整性；
 // 5. 模板字面量键（t(`prefix.${x}`) 前缀必须是词典父路径）；6. 占位符契约（无参调用不得命中带 {x} 占位符的词条）；
 // 7. CJK 硬编码（UI 层绕过 i18n 的中文字面量）与 template.csv ↔ 词典双向同步。
-import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, extname } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -20,19 +20,12 @@ const failures = []
 
 /** 递归列出目录下指定后缀的文件 */
 function walk(dir, exts, out = []) {
-  for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name === 'dist' || name === 'private-impl' || name === 'private-cdn') continue
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const name = entry.name
+    if (name === 'node_modules' || name === 'dist' || name === 'private-impl' || name === 'private-cdn' || name === '.backup') continue
     const path = join(dir, name)
-    try {
-      const stat = statSync(path)
-      if (stat.isDirectory()) {
-        walk(path, exts, out)
-      } else if (exts.includes(extname(path))) {
-        out.push(path)
-      }
-    } catch {
-      // 跨平台挂载点/无权限路径安全跳过
-    }
+    if (entry.isDirectory()) walk(path, exts, out)
+    else if (entry.isFile() && exts.includes(extname(path))) out.push(path)
   }
   return out
 }

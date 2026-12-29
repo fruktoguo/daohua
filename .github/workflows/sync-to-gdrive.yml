@@ -56,6 +56,7 @@ jobs:
         env:
           INCLUDE_YUOCORE: ${{ steps.core.outputs.present }}
         run: |
+          python3 scripts/test-source-snapshot.py
           python3 scripts/pack-source-snapshot.py "$RUNNER_TEMP/daohua-latest.zip"
           ls -lh "$RUNNER_TEMP/daohua-latest.zip"
 

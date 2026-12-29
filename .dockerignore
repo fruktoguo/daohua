@@ -40,6 +40,11 @@
 **/data/snapshots
 **/data/outbox
 **/private-ops
+**/.backup
+**/.gradle
+**/local.properties
+**/*.apk
+**/*.aab
 **/.env
 **/.env.*
 **/.npmrc
@@ -50,6 +55,7 @@
 **/*.log
 **/*.tmp
 **/*.db
+**/*.db-*
 **/*.sqlite*
 **/*.dump
 **/*.bak

@@ -29,6 +29,22 @@ frontend/src/private-cdn/
 /data/
 **/data/snapshots/
 **/data/outbox/
+/config/game-data/**/.backup/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.dump
+*.bak
+
+# 本机独立 Android 壳、构建目录和签名包
+/tools/android-shell/
+.gradle/
+local.properties
+*.apk
+*.aab
 
 # 美术切图管线的中间产物（由 art/sheets.json 可完全重建，母版与运行资源才是交付物）
 art/_build/
@@ -37,6 +53,9 @@ art/_build/
 .env
 .env.*
 !.env.example
+.npmrc
+id_rsa
+id_ed25519
 
 # IDE、系统与临时文件
 **/.vs/
@@ -69,10 +88,9 @@ output/
 *.keystore
 *.pem
 
-# Python 缓存与临时调试库
+# Python 缓存
 __pycache__/
 *.pyc
-history_tmp.db
 
 # 本地单次运维脚本
 scripts/update-player-*.mjs

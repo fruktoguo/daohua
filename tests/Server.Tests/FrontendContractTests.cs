@@ -23,8 +23,7 @@ public sealed class FrontendContractTests
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "scripts/check-frontend-contracts.mjs"))) directory = directory.Parent;
         var root = directory?.FullName ?? throw new DirectoryNotFoundException("找不到仓库根目录。");
-        var catalog = GameDataCatalog.Parse(Directory.EnumerateFiles(Path.Combine(root, "config/game-data"), "*.json", SearchOption.AllDirectories)
-            .Order(StringComparer.Ordinal).Select(path => (ReadOnlyMemory<byte>)File.ReadAllBytes(path)));
+        var catalog = GameDataCatalog.LoadEmbedded();
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "协议契约", DateTimeOffset.UtcNow, catalog.Fingerprint);
         player.LearnAbility(new AbilityId("ability.heavy-slash"));
         player.ReplaceCombatSlots([new("ability.heavy-slash", 1)], []);
@@ -245,11 +244,7 @@ public sealed class FrontendContractTests
     [Fact]
     public void ExpeditionMonsterStatsScaledByDifficultyInQueueProjection()
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "scripts/check-frontend-contracts.mjs"))) directory = directory.Parent;
-        var root = directory?.FullName ?? throw new DirectoryNotFoundException("找不到仓库根目录。");
-        var catalog = GameDataCatalog.Parse(Directory.EnumerateFiles(Path.Combine(root, "config/game-data"), "*.json", SearchOption.AllDirectories)
-            .Order(StringComparer.Ordinal).Select(path => (ReadOnlyMemory<byte>)File.ReadAllBytes(path)));
+        var catalog = GameDataCatalog.LoadEmbedded();
 
         var enemyId = "enemy.wood-spirit";
         var baseStats = catalog.CombatMonsters[enemyId].Stats;

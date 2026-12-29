@@ -10,23 +10,26 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 SKIP_DIRS = {
-    ".git", ".forge", ".idea", ".vs", ".vite", "artifacts", "bin", "obj", "dist",
+    ".git", ".forge", ".idea", ".vs", ".vite", ".gradle", ".backup", "artifacts", "bin", "obj", "dist",
     "node_modules", "coverage", "private-impl", "private-cdn", "private-ops", "testresults",
 }
 SKIP_TYPES = {
     ".webp", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".avif", ".bmp", ".mp4",
     ".woff", ".woff2", ".ttf", ".otf", ".env", ".pem", ".key", ".pfx", ".p12",
-    ".keystore", ".jks", ".log", ".dump", ".bak", ".sqlite", ".sqlite3", ".db",
+    ".keystore", ".jks", ".apk", ".aab", ".log", ".dump", ".bak", ".sqlite", ".sqlite3", ".db",
 }
 
 
 def allowed(name: str) -> bool:
     path = PurePosixPath(name.lower())
-    return (not path.is_absolute() and "\\" not in name and ".." not in path.parts
+    return (bool(path.parts) and not path.is_absolute() and "\\" not in name and ":" not in name and ".." not in path.parts
             and path.parts[0] not in {"data", "art", "output", "temp"}
+            and path.parts[:2] not in {("src", "private"), ("tools", "android-shell")}
             and SKIP_DIRS.isdisjoint(path.parts)
             and path.suffix not in SKIP_TYPES and not path.name.startswith(".env")
-            and path.name not in {"snapshot_meta.txt", "id_rsa", "id_ed25519", "forum-bugs-pending.md"})
+            and not path.suffix.startswith((".db-", ".sqlite-", ".sqlite3-"))
+            and path.name not in {"snapshot_meta.txt", "id_rsa", "id_ed25519", ".npmrc",
+                                  "local.properties", "forum-bugs-pending.md"})
 
 
 def add_commit(output: ZipFile, directory: Path, revision: str, prefix: str = "") -> None:
