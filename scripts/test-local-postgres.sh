@@ -50,6 +50,8 @@ expect 0 '尚未初始化' "${reset_check[@]}"
 expect 2 '用法' bash scripts/reset-outdated-players.sh --dry-rnu
 expect 1 '回环' env DB_HOST=example.invalid "${reset_check[@]}"
 expect 1 '库名' env DB_NAME=postgresql://example.invalid/db "${seed_check[@]}"
+expect 2 'UUID' env SYSTEM_PLAYER_ID=invalid "${seed_check[@]}"
+expect 2 '非负整数' env MARKET_PARTITION_ID=3a "${seed_check[@]}"
 expect 1 '远程 Docker' env -u DOCKER_CONTEXT DOCKER_HOST=tcp://example.invalid:1234 "${reset_check[@]}"
 
 run_psql <<'SQL'
@@ -62,8 +64,8 @@ expect 1 '不完整' "${reset_check[@]}"
 run_psql <<'SQL'
 CREATE TABLE game.player_state_sections(player_id uuid, schema_version int);
 CREATE TABLE platform.section_flush_queue(player_id uuid, schema_version int);
-CREATE TABLE market.orders(idempotency_key text, status text);
-INSERT INTO market.orders VALUES ('system-seed:sample','partially_filled');
+CREATE TABLE market.orders(idempotency_key text, status text, owner_player_id uuid, partition_id int, side text);
+INSERT INTO market.orders VALUES ('system-seed:sample','partially_filled','f0000000-0000-4000-8000-000000000002',0,'sell');
 CREATE TABLE platform.schema_version(version int);
 SQL
 expect 1 '不完整' "${reset_check[@]}"

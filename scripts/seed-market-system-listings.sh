@@ -58,15 +58,26 @@ for arg in "$@"; do
   esac
 done
 
+uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+if [[ ! "$SYSTEM_ACCOUNT_ID" =~ $uuid_pattern || ! "$SYSTEM_PLAYER_ID" =~ $uuid_pattern ]]; then
+  printf '错误: 系统账号与角色必须使用完整的 UUID。\n' >&2
+  exit 2
+fi
+if [[ ! "$SEED_PARTITION_ID" =~ ^[0-9]{1,10}$ ]] || (( 10#$SEED_PARTITION_ID > 2147483647 )); then
+  printf '错误: 市场分区必须是非负整数。\n' >&2
+  exit 2
+fi
+SYSTEM_PLAYER_ID="${SYSTEM_PLAYER_ID,,}"
 source scripts/local-postgres.sh
 bind_local_postgres
 # 不能把不存在的表放进 SQL 的 CASE 分支。psql 在同一连接中按探测结果执行查询。
-PROBE="$(run_psql -At <<'SQL'
+PROBE="$(run_psql -At -v "owner=$SYSTEM_PLAYER_ID" -v "partition=$SEED_PARTITION_ID" <<'SQL'
 SELECT to_regclass('market.orders') IS NOT NULL AS ready
 \gset
 \if :ready
   SELECT 'true|' || EXISTS(SELECT 1 FROM market.orders
-    WHERE idempotency_key LIKE 'system-seed:%' AND status IN ('active','partially_filled'))::text;
+    WHERE owner_player_id = :'owner' AND partition_id = :'partition' AND side = 'sell'
+      AND idempotency_key LIKE 'system-seed:%' AND status IN ('active','partially_filled'))::text;
 \else
   SELECT 'false|false';
 \endif
@@ -287,71 +298,81 @@ lines.push(`INSERT INTO identity.accounts
     (account_id, login_normalized, password_hash, password_salt, password_iterations, status, is_bot, created_at, updated_at)
 VALUES ('${accountId}', '${systemLogin}',
         sha256(random()::text::bytea), sha256(random()::text::bytea), 100000, 1, true, now(), now())
-ON CONFLICT (account_id) DO UPDATE SET is_bot = true;`);
+ON CONFLICT (account_id) DO NOTHING;`);
 lines.push('');
 lines.push(`INSERT INTO identity.players
     (player_id, account_id, display_name, display_name_normalized, created_at, last_seen_at, status)
 VALUES ('${playerId}', '${accountId}', '${esc(systemDisplayName)}', '${esc(systemDisplayName)}', now(), now(), 1)
 ON CONFLICT (player_id) DO NOTHING;`);
 
-for (const listing of listings) {
-  const price = listing.price;
+lines.push(`DO $identity$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM identity.accounts a JOIN identity.players p USING (account_id)
+        WHERE a.account_id = '${accountId}' AND a.login_normalized = '${systemLogin}'
+          AND a.is_bot AND p.player_id = '${playerId}'
+    ) THEN
+        RAISE EXCEPTION '系统账号或角色与已有身份冲突，已中止播种';
+    END IF;
+END $identity$;`);
+
+// 一条语句插入全批，按原配表顺序只给缺失品种分配连续序号。
+// 账本与冻结记录仅消费 INSERT RETURNING 的新单，已有订单不重建、不重复发货。
+const seeds = listings.map((listing, index) => {
   const variant = listing.variant;
-  // 幂等键后缀：基础变体沿用历史键 system-seed:{assetId}，强化变体追加 :{variant} 互不冲突。
   const keySuffix = variant === '' ? '' : `:${variant}`;
   const uuidSuffix = variant === '' ? '' : `|${variant}`;
-  const orderId = deterministicUuid(`order|${listing.id}${uuidSuffix}`);
-  const reservationId = deterministicUuid(`reservation|${listing.id}${uuidSuffix}`);
-  const grantTxId = deterministicUuid(`grant-tx|${listing.id}${uuidSuffix}`);
-  const orderTxId = deterministicUuid(`order-tx|${listing.id}${uuidSuffix}`);
-  const grantHash = marketRequestHash(listing.id, variant, listingQuantity);
-  const orderHash = marketRequestHash(listing.id, variant, -listingQuantity);
-  lines.push('');
-  lines.push(`-- ${listing.id} ${listing.name}（${listing.basis}）`);
-  lines.push(`-- 库存语义：系统玩家的 1 亿库存全部冻结进卖单（reservation 持有），余额表不落行；
--- 账本记「注入 +1亿 / 冻结 -1亿」两行流水，净额 0 与余额一致；撤单/到期退款按需自动建余额行。
-WITH new_order AS (
+  const idFor = kind => deterministicUuid(`${kind}|${listing.id}${uuidSuffix}`);
+  const key = esc(listing.id + keySuffix);
+  const hash = delta => marketRequestHash(listing.id, variant, delta);
+  const label = `${listing.name}（${listing.basis}）`.replace(/[\r\n]/g, ' ');
+  return `    -- ${label}
+    (${index}, '${esc(listing.id)}', '${esc(variant)}', ${listing.price}, '${key}', '${idFor('order')}'::uuid,
+     '${idFor('reservation')}'::uuid, '${idFor('grant-tx')}'::uuid, '${idFor('order-tx')}'::uuid,
+     '${hash(listingQuantity)}', '${hash(-listingQuantity)}')`;
+});
+lines.push(`WITH seed(ordinal, asset_id, variant, price, key_suffix, order_id, reservation_id,
+          grant_id, freeze_id, grant_hash, freeze_hash) AS (VALUES
+${seeds.join(',\n')}
+), new_orders AS (
     INSERT INTO market.orders
         (order_id, partition_id, owner_player_id, side, asset_id, variant, price,
          quantity, filled_quantity, status, version, sequence, idempotency_key,
          created_at, expires_at, updated_at)
-    VALUES ('${orderId}', ${partitionId}, '${playerId}', 'sell', '${esc(listing.id)}', '${esc(variant)}', ${price},
-            ${listingQuantity}, 0, 'active', 1,
-            (SELECT COALESCE(max(sequence), 0) + 1 FROM market.orders WHERE partition_id = ${partitionId}),
-            'system-seed:${esc(listing.id)}${esc(keySuffix)}', now(), now() + interval '${listingDays} days', now())
-    ON CONFLICT DO NOTHING
-    RETURNING order_id, asset_id, variant, quantity
-), grant_tx AS (
+    SELECT s.order_id, ${partitionId}, '${playerId}', 'sell', s.asset_id, s.variant, s.price,
+           ${listingQuantity}, 0, 'active', 1,
+           (SELECT coalesce(max(sequence), 0) FROM market.orders WHERE partition_id = ${partitionId})
+               + row_number() OVER (ORDER BY s.ordinal),
+           'system-seed:' || s.key_suffix, now(), now() + interval '${listingDays} days', now()
+    FROM seed s
+    WHERE NOT EXISTS (SELECT FROM market.orders o WHERE o.idempotency_key = 'system-seed:' || s.key_suffix)
+    ON CONFLICT (idempotency_key) DO NOTHING
+    RETURNING order_id
+), issued AS (
+    SELECT s.* FROM seed s JOIN new_orders USING (order_id)
+), entries AS (
+    SELECT grant_id AS tx_id, 'system-grant:' || key_suffix AS key, grant_hash AS hash,
+           'system-grant' AS kind, asset_id, variant, ${listingQuantity} AS delta FROM issued
+    UNION ALL
+    SELECT freeze_id, 'market-order:system-seed:' || key_suffix, freeze_hash,
+           'market', asset_id, variant, -${listingQuantity} FROM issued
+), written AS (
     INSERT INTO economy.transactions
         (transaction_id, idempotency_key, request_hash, transaction_type, actor_id, created_at)
-    SELECT '${grantTxId}', 'system-grant:${esc(listing.id)}${esc(keySuffix)}', '${grantHash}', 'system-grant', '${playerId}', now() FROM new_order
-    ON CONFLICT (idempotency_key) DO NOTHING
-), grant_lines AS (
+    SELECT tx_id, key, hash, kind, '${playerId}', now() FROM entries
+    RETURNING transaction_id
+), recorded AS (
     INSERT INTO economy.transaction_lines
         (transaction_id, line_no, player_id, asset_id, variant, delta)
-    SELECT '${grantTxId}', 0, '${playerId}', asset_id, variant, quantity FROM new_order
-    ON CONFLICT (transaction_id, line_no) DO NOTHING
-), order_tx AS (
-    INSERT INTO economy.transactions
-        (transaction_id, idempotency_key, request_hash, transaction_type, actor_id, created_at)
-    SELECT '${orderTxId}', 'market-order:system-seed:${esc(listing.id)}${esc(keySuffix)}', '${orderHash}', 'market', '${playerId}', now() FROM new_order
-    ON CONFLICT (idempotency_key) DO NOTHING
-), order_lines AS (
-    INSERT INTO economy.transaction_lines
-        (transaction_id, line_no, player_id, asset_id, variant, delta)
-    SELECT '${orderTxId}', 0, '${playerId}', asset_id, variant, -quantity FROM new_order
-    ON CONFLICT (transaction_id, line_no) DO NOTHING
-), reservation AS (
-    INSERT INTO economy.reservations
-        (reservation_id, order_id, player_id, asset_id, variant, instance_id, side,
-         quantity, reserved_value, status, created_at, updated_at)
-    SELECT '${reservationId}', order_id, '${playerId}', asset_id, variant, NULL, 'sell',
-           quantity, 0, 'active', now(), now()
-    FROM new_order
-    ON CONFLICT DO NOTHING
+    SELECT e.tx_id, 0, '${playerId}', e.asset_id, e.variant, e.delta
+    FROM entries e JOIN written w ON w.transaction_id = e.tx_id
 )
-SELECT count(*) FROM new_order;`);
-}
+INSERT INTO economy.reservations
+    (reservation_id, order_id, player_id, asset_id, variant, instance_id, side,
+     quantity, reserved_value, status, created_at, updated_at)
+SELECT reservation_id, order_id, '${playerId}', asset_id, variant, NULL, 'sell',
+       ${listingQuantity}, 0, 'active', now(), now()
+FROM issued;`);
 
 lines.push('');
 lines.push('COMMIT;');
@@ -364,21 +385,21 @@ if [[ "$DRY_RUN" == "1" ]]; then
   exit 0
 fi
 
-printf '正在写入系统身份与 %s 个品种的挂售种子（分区 %s）...\n' \
-  "$(grep -c '^WITH new_order' "$SQL_FILE")" "$SEED_PARTITION_ID"
+printf '正在批量写入系统身份与挂售种子（分区 %s）...\n' "$SEED_PARTITION_ID"
 if ! run_psql < "$SQL_FILE" > /dev/null; then
-  printf '错误: 种子 SQL 执行失败，事务已回滚，本地库未变更。\n' >&2
+  printf '错误: 种子 SQL 未确认提交，请检查本地事务结果。\n' >&2
   exit 1
 fi
 
 printf '种子落库完成。汇总：\n'
-psql_scalar "SELECT '系统卖单(活跃/全部): ' || count(*) FILTER (WHERE status IN ('active','partially_filled')) || '/' || count(*)
-    FROM market.orders WHERE idempotency_key LIKE 'system-seed:%';"
-psql_scalar "SELECT '系统冻结记录(活跃): ' || count(*) FROM economy.reservations WHERE player_id = '${SYSTEM_PLAYER_ID}' AND status = 'active';"
-psql_scalar "SELECT '系统余额行(应为0，库存全部冻结进卖单): ' || count(*)
-    FROM economy.player_asset_balances WHERE player_id = '${SYSTEM_PLAYER_ID}';"
-psql_scalar "SELECT '样本: ' || asset_id || ' 挂售价 ' || price || ' × ' || quantity
-    FROM market.orders WHERE idempotency_key LIKE 'system-seed:%' AND status = 'active'
-    ORDER BY asset_id LIMIT 3;"
+run_psql -At <<SQL
+SELECT '系统卖单(活跃/全部): ' || count(*) FILTER (WHERE status IN ('active','partially_filled')) || '/' || count(*)
+    FROM market.orders WHERE idempotency_key LIKE 'system-seed:%' AND owner_player_id = '$SYSTEM_PLAYER_ID';
+SELECT '系统冻结记录(活跃): ' || count(*) FROM economy.reservations WHERE player_id = '$SYSTEM_PLAYER_ID' AND status = 'active';
+SELECT '系统余额行: ' || count(*) FROM economy.player_asset_balances WHERE player_id = '$SYSTEM_PLAYER_ID';
+SELECT '样本: ' || asset_id || variant || ' 挂售价 ' || price || ' × ' || quantity
+    FROM market.orders WHERE idempotency_key LIKE 'system-seed:%' AND owner_player_id = '$SYSTEM_PLAYER_ID' AND status = 'active'
+    ORDER BY asset_id, variant LIMIT 3;
+SQL
 
 printf '\n坊市盘口为内存投影：请重启后端（dev-hot 守护会自动拉起）以重建盘口上架。\n'
