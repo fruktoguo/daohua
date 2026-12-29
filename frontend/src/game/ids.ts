@@ -1484,29 +1484,80 @@ export function resolveInventoryItemUnitPrice(
   return 0
 }
 
-/**
- * 汇总计算储物袋某一组中所有可支配物品的合计总价值（以灵石计价）：
- * 自动扣除已被穿戴或正在强化锁定的件数；无有效价值时返回 0。
- */
-export function calculateInventoryGroupTotalValue(
-  items: readonly InventoryItem[],
-  itemMap?: Map<string, ItemDefinition> | readonly ItemDefinition[] | null,
-  eqMap?: Map<string, CombatEquipmentDefinition> | readonly CombatEquipmentDefinition[] | null,
-  occupiedCounts?: ReadonlyMap<string, number> | null,
-): number {
-  let total = 0
-  for (const item of items) {
+interface InventoryDisplayEntry {
+  item: InventoryItem
+  definition?: ItemDefinition
+  equipmentDef?: CombatEquipmentDefinition
+  locateKey: string
+  unitPrice: number
+  occupiedCount: number
+}
+
+interface InventoryDisplayGroup {
+  key: InventoryGroupKey
+  entries: InventoryDisplayEntry[]
+  totalValue: number
+}
+
+/** 只在背包、目录或语言变化时准备陈列。名称、等级和单价只解析一次，不进入排序比较器。 */
+export function prepareInventoryGroups(
+  inventory: readonly InventoryItem[],
+  items: readonly ItemDefinition[],
+  equipment: readonly CombatEquipmentDefinition[],
+  t: TFunction,
+) {
+  const itemMap = getItemMap(items)
+  const eqMap = getEquipmentMap(equipment)
+  const compareName = new Intl.Collator(isExternalLocaleActive() ? 'en' : 'zh-CN').compare
+  type SortRow = InventoryDisplayEntry & { tier: number; level: number; label: string }
+  const buckets = new Map<InventoryGroupKey, SortRow[]>()
+  for (const item of inventory) {
     if (item.amount <= 0) continue
-    const enhanceLevel = parseEnhancementVariant(item.variant)
-    const occupied = occupiedCounts?.get(`${item.itemId}#${enhanceLevel}`) ?? 0
-    const availableAmount = Math.max(0, item.amount - occupied)
-    if (availableAmount <= 0) continue
-    const unitPrice = resolveInventoryItemUnitPrice(item.itemId, item.variant, itemMap, eqMap)
-    if (unitPrice > 0) {
-      total += availableAmount * unitPrice
+    const key = resolveInventoryGroup(item.itemId, items, equipment)
+    const definition = itemMap.get(item.itemId)
+    const equipmentDef = eqMap.get(item.itemId)
+    const level = parseEnhancementVariant(item.variant)
+    let bucket = buckets.get(key)
+    if (!bucket) {
+      bucket = []
+      buckets.set(key, bucket)
     }
+    bucket.push({
+      item, definition, equipmentDef, level,
+      tier: equipmentDef?.tier ?? definition?.tier ?? item.tier ?? 1,
+      label: resolveAssetName(t, item.itemId, item.name),
+      locateKey: `${item.itemId}#${level}`,
+      unitPrice: resolveInventoryItemUnitPrice(item.itemId, item.variant, itemMap, eqMap),
+      occupiedCount: 0,
+    })
   }
-  return total
+  return INVENTORY_GROUP_ORDER.map(key => {
+    const entries = buckets.get(key) ?? []
+    entries.sort((a, b) =>
+      b.tier - a.tier || b.level - a.level || compareName(a.label, b.label) || a.item.itemId.localeCompare(b.item.itemId))
+    return { key, entries }
+  })
+}
+
+/** 穿戴或强化锁变化时仅重算可用量和总价。格子与小计复用同一份单价及强化等级。 */
+export function availableInventoryGroups(
+  sorted: readonly Pick<InventoryDisplayGroup, 'key' | 'entries'>[],
+  occupiedCounts: ReadonlyMap<string, number>,
+): InventoryDisplayGroup[] {
+  const groups: InventoryDisplayGroup[] = []
+  for (const group of sorted) {
+    const entries: InventoryDisplayEntry[] = []
+    let totalValue = 0
+    for (const entry of group.entries) {
+      const occupiedCount = occupiedCounts.get(entry.locateKey) ?? 0
+      const available = entry.item.amount - occupiedCount
+      if (available <= 0) continue
+      entries.push(occupiedCount ? { ...entry, occupiedCount } : entry)
+      if (entry.unitPrice > 0) totalValue += available * entry.unitPrice
+    }
+    if (entries.length) groups.push({ key: group.key, entries, totalValue })
+  }
+  return groups
 }
 
 /**

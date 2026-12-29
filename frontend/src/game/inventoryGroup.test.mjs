@@ -36,7 +36,8 @@ const {
   resolveInventoryGroup,
   resolveItemCategoryLabel,
   resolveInventoryItemUnitPrice,
-  calculateInventoryGroupTotalValue,
+  prepareInventoryGroups,
+  availableInventoryGroups,
   collectOccupiedEquipmentCounts,
   getOccupiedEquipmentCounts,
   resolveQueueEntryEnhancementLevel,
@@ -154,7 +155,7 @@ test('inventoryGroup: 强化装备回收价按保护白名单最低回收价折�
   assert.equal(resolveInventoryItemUnitPrice('equipment.plain-sword', '+10', items, equipment), 9426)
 })
 
-test('inventoryGroup: calculateInventoryGroupTotalValue 正确扣除占用并合计总价值', () => {
+test('inventoryGroup: 单价和分组总值共用同一条目，穿戴或强化锁变化时不重复估价', () => {
   const items = [
     { itemId: 'item.ningxue-grass', kind: 'material', category: 'material', sellPrice: 5 },
     { itemId: 'item.peach-wood', kind: 'material', category: 'material', sellPrice: 5 },
@@ -168,7 +169,8 @@ test('inventoryGroup: calculateInventoryGroupTotalValue 正确扣除占用并合
     { itemId: 'item.ningxue-grass', amount: 100 },
     { itemId: 'item.peach-wood', amount: 20 },
   ]
-  assert.equal(calculateInventoryGroupTotalValue(bagItems, items, equipment), 600)
+  const sorted = prepareInventoryGroups(bagItems, items, equipment, key => key)
+  assert.equal(availableInventoryGroups(sorted, new Map())[0].totalValue, 600)
 
   // 装备组扣除占用测试：持有 2 件清风剑（400灵石/件），其中 1 件被占用（已穿戴）
   const eqBagItems = [
@@ -178,13 +180,42 @@ test('inventoryGroup: calculateInventoryGroupTotalValue 正确扣除占用并合
     ['equipment.qingfeng-sword#0', 1],
   ])
   // 仅剩余 1 件可用 -> 400
-  assert.equal(calculateInventoryGroupTotalValue(eqBagItems, items, equipment, occupiedCounts), 400)
+  const sortedEquipment = prepareInventoryGroups(eqBagItems, items, equipment, key => key)
+  const [group] = availableInventoryGroups(sortedEquipment, occupiedCounts)
+  assert.equal(group.totalValue, 400)
+  assert.equal(group.entries[0].unitPrice, 400)
+  assert.equal(group.entries[0].occupiedCount, 1)
 
   // 若 2 件全被占用 -> 0
   const allOccupiedCounts = new Map([
     ['equipment.qingfeng-sword#0', 2],
   ])
-  assert.equal(calculateInventoryGroupTotalValue(eqBagItems, items, equipment, allOccupiedCounts), 0)
+  assert.deepEqual(availableInventoryGroups(sortedEquipment, allOccupiedCounts), [])
+  const [unlocked] = availableInventoryGroups(sortedEquipment, new Map())
+  assert.equal(unlocked.totalValue, 800)
+  assert.equal(unlocked.entries[0].occupiedCount, 0)
+})
+
+test('inventoryGroup: 品阶、强化、中文名与同名编号依次排序，缺失配表保留原物品，锁定仅扣同等级', () => {
+  const catalog = [{ equipmentId: 'equipment.blade', tier: 3, sellPrice: 100 }]
+  const bag = [
+    { itemId: 'equipment.blade', name: '剑', amount: 1, tier: 1, variant: '+1' },
+    { itemId: 'equipment.blade', name: '剑', amount: 3, variant: '+3' },
+    { itemId: 'equipment.unlisted', name: '刀', amount: 2, tier: 2, variant: '+5' },
+    { itemId: 'missing.z', name: '竹', amount: 3 },
+    { itemId: 'missing.b', name: '安', amount: 1 },
+    { itemId: 'missing.a', name: '安', amount: 2 },
+    { itemId: 'missing.none', name: '不显示', amount: 0 },
+  ]
+  const original = structuredClone(bag)
+  const sorted = prepareInventoryGroups(bag, [], catalog, key => key)
+  const [equipment, material] = availableInventoryGroups(sorted, new Map([['equipment.blade#3', 2]]))
+  assert.deepEqual(equipment.entries.map(entry => entry.locateKey), ['equipment.blade#3', 'equipment.blade#1', 'equipment.unlisted#5'])
+  assert.deepEqual(equipment.entries.map(entry => entry.occupiedCount), [2, 0, 0])
+  assert.equal(equipment.totalValue, equipment.entries[0].unitPrice + equipment.entries[1].unitPrice)
+  assert.deepEqual(material.entries.map(entry => entry.item.itemId), ['missing.a', 'missing.b', 'missing.z'])
+  assert.equal(material.totalValue, 0)
+  assert.deepEqual(bag, original)
 })
 
 test('inventoryGroup: collectOccupiedEquipmentCounts 仅锁定已穿戴与装备强化，不误锁秘法队列目标', () => {
