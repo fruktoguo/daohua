@@ -101,13 +101,17 @@ public static class SectionCodec
             throw new InvalidDataException($"section {section.SectionKind} schema 版本不受支持。");
         if (section.Payload.Length == 0 || section.Payload.Length > MaxRawBytes)
             throw new InvalidDataException($"section {section.SectionKind} 存储载荷大小无效。");
-        var raw = DecodeRaw(section.Codec, section.Payload);
+        // 载荷由外部提供，校验和反序列化必须消费同一份定格的字节。
+        using var decoded = new DecodedPayload(section.Codec, section.Payload, snapshotRaw: true);
+        var raw = decoded.Bytes;
         if (raw.Length > MaxRawBytes)
             throw new InvalidDataException($"section {section.SectionKind} 原始载荷超过大小上限。");
         if (raw.Length != section.RawBytes)
             throw new InvalidDataException($"section {section.SectionKind} 原始长度不匹配。");
-        var checksum = Convert.ToHexStringLower(SHA256.HashData(raw));
-        if (!FixedTimeChecksumEquals(checksum, section.Checksum))
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        Span<char> hex = stackalloc char[SHA256.HashSizeInBytes * 2];
+        SHA256.HashData(raw, hash);
+        if (!Convert.TryToHexStringLower(hash, hex, out _) || !FixedTimeChecksumEquals(hex, section.Checksum))
         {
             throw new InvalidDataException($"section {section.SectionKind} 校验和不匹配。");
         }
@@ -116,7 +120,7 @@ public static class SectionCodec
     }
 
     /// <summary>恒定时间比对 64 位小写十六进制 SHA-256 校验和；任何空值、非 64 字符或非 ASCII 输入统一返回 false。</summary>
-    private static bool FixedTimeChecksumEquals(string computedLowerHex64, string? candidate)
+    private static bool FixedTimeChecksumEquals(ReadOnlySpan<char> computedLowerHex64, string? candidate)
     {
         if (candidate is not { Length: 64 } || !Ascii.IsValid(candidate))
             return false;
@@ -125,6 +129,12 @@ public static class SectionCodec
         return Encoding.ASCII.GetBytes(computedLowerHex64, computedBytes) == 64
             && Encoding.ASCII.GetBytes(candidate, expectedBytes) == 64
             && CryptographicOperations.FixedTimeEquals(computedBytes, expectedBytes);
+    }
+
+    private static bool DigestMatchesOrdinal(ReadOnlySpan<byte> hash, string? candidate)
+    {
+        Span<char> hex = stackalloc char[SHA256.HashSizeInBytes * 2];
+        return Convert.TryToHexStringLower(hash, hex, out _) && hex.SequenceEqual(candidate.AsSpan());
     }
 
     /// <summary>
@@ -138,16 +148,21 @@ public static class SectionCodec
     {
         ArgumentNullException.ThrowIfNull(section);
         corrected = null;
-        byte[] raw;
-        try { raw = DecodeRaw(section.Codec, section.Payload); }
+        DecodedPayload decoded;
+        try { decoded = new DecodedPayload(section.Codec, section.Payload); }
         catch { return false; }
-        if (raw.Length == 0 || raw.Length > MaxRawBytes) return false;
-        var checksum = Convert.ToHexStringLower(SHA256.HashData(raw));
-        if (string.Equals(checksum, section.Checksum, StringComparison.Ordinal) && raw.Length == section.RawBytes)
+        using (decoded)
+        {
+            var raw = decoded.Bytes;
+            if (raw.Length == 0 || raw.Length > MaxRawBytes) return false;
+            Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+            SHA256.HashData(raw, hash);
+            if (raw.Length == section.RawBytes && DigestMatchesOrdinal(hash, section.Checksum))
+                return true;
+            corrected = new StoredSection(section.PlayerId, section.SectionKind, section.StateVersion,
+                section.SchemaVersion, section.Codec, section.Payload, raw.Length, Convert.ToHexStringLower(hash), section.UpdatedAt);
             return true;
-        corrected = new StoredSection(section.PlayerId, section.SectionKind, section.StateVersion,
-            section.SchemaVersion, section.Codec, section.Payload, raw.Length, checksum, section.UpdatedAt);
-        return true;
+        }
     }
 
     /// <summary>
@@ -156,40 +171,91 @@ public static class SectionCodec
     /// </summary>
     public static void VerifyIntegrity(string codec, ReadOnlyMemory<byte> payload, int rawBytes, string checksum, string sectionKind)
     {
-        var raw = DecodeRaw(codec, payload);
-        if (raw.Length != rawBytes
-            || !string.Equals(Convert.ToHexStringLower(SHA256.HashData(raw)), checksum, StringComparison.Ordinal))
+        using var decoded = new DecodedPayload(codec, payload);
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        if (decoded.Bytes.Length != rawBytes || SHA256.HashData(decoded.Bytes, hash) != hash.Length
+            || !DigestMatchesOrdinal(hash, checksum))
             throw new InvalidDataException($"section {sectionKind} 载荷与校验元数据不一致，拒绝落库。");
     }
 
     /// <summary>按 codec 标识把存储载荷还原为原始 JSON 字节；不认识的 codec 直接拒绝。</summary>
     public static byte[] DecodeRaw(string codec, ReadOnlyMemory<byte> payload)
     {
-        return codec switch
-        {
-            RawJson => payload.ToArray(),
-            BrotliJson => Decompress(payload),
-            _ => throw new InvalidDataException($"不支持的 section codec: {codec}。")
-        };
+        using var decoded = new DecodedPayload(codec, payload);
+        return decoded.Bytes.ToArray();
     }
 
-    private static byte[] Decompress(ReadOnlyMemory<byte> payload)
+    /// <summary>单次同步调用独占的原始字节视图。直接读一次时可借用明文，对外返回前必须复制。</summary>
+    private readonly ref struct DecodedPayload
     {
-        using var input = new MemoryStream(payload.ToArray(), writable: false);
-        using var brotli = new BrotliStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream(Math.Min(MaxRawBytes, Math.Max(payload.Length * 2, 1024)));
-        var buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
-        try
+        private readonly byte[]? _buffer;
+        public ReadOnlySpan<byte> Bytes { get; }
+
+        public DecodedPayload(string codec, ReadOnlyMemory<byte> payload, bool snapshotRaw = false)
         {
-            int read;
-            while ((read = brotli.Read(buffer, 0, buffer.Length)) > 0)
+            if (codec == BrotliJson)
             {
-                if (output.Length + read > MaxRawBytes) throw new InvalidDataException("section 解压后超过大小上限。");
-                output.Write(buffer, 0, read);
+                _buffer = Decompress(payload.Span, out var length);
+                Bytes = _buffer.AsSpan(0, length);
+                return;
+            }
+            if (codec != RawJson) throw new InvalidDataException($"不支持的 section codec: {codec}。");
+            var raw = payload.Span;
+            if (snapshotRaw)
+            {
+                _buffer = ArrayPool<byte>.Shared.Rent(raw.Length);
+                raw.CopyTo(_buffer);
+                Bytes = _buffer.AsSpan(0, raw.Length);
+            }
+            else
+            {
+                Bytes = raw;
             }
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
-        return output.ToArray();
+
+        public void Dispose()
+        {
+            if (_buffer is not null) ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+        }
+    }
+
+    private static byte[] Decompress(ReadOnlySpan<byte> payload, out int length)
+    {
+        const int blockSize = 16 * 1024;
+        var compressed = ArrayPool<byte>.Shared.Rent(payload.Length);
+        byte[]? output = null;
+        try
+        {
+            payload.CopyTo(compressed);
+            using var input = new MemoryStream(compressed, 0, payload.Length, writable: false);
+            using var brotli = new BrotliStream(input, CompressionMode.Decompress);
+            output = ArrayPool<byte>.Shared.Rent(Math.Clamp(payload.Length, 4096, blockSize));
+            length = 0;
+            while (length < MaxRawBytes)
+            {
+                // 不按存档声明的 rawBytes 提前租用大数组，只按实际产出的字节扩容。
+                if (length == output.Length)
+                {
+                    var larger = ArrayPool<byte>.Shared.Rent(Math.Min(length * 2, MaxRawBytes));
+                    output.AsSpan(0, length).CopyTo(larger);
+                    ArrayPool<byte>.Shared.Return(output, clearArray: true);
+                    output = larger;
+                }
+                var available = Math.Min(blockSize, Math.Min(output.Length, MaxRawBytes) - length);
+                var read = brotli.Read(output, length, available);
+                if (read == 0) return output;
+                length += read;
+            }
+            // 恰好写满 4 MiB 仍合法，多读一个字节才能区分真实结尾和超限载荷。
+            if (brotli.ReadByte() != -1) throw new InvalidDataException("section 解压后超过大小上限。");
+            return output;
+        }
+        catch
+        {
+            if (output is not null) ArrayPool<byte>.Shared.Return(output, clearArray: true);
+            throw;
+        }
+        finally { ArrayPool<byte>.Shared.Return(compressed, clearArray: true); }
     }
 
     /// <summary>将领域聚合按稳定 section 边界编码；资产钱包不包含在这里。</summary>

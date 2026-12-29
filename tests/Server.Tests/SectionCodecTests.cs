@@ -4,6 +4,7 @@ using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
 using Server.Clean;
+using System.IO.Compression;
 using System.Text.Json;
 using Xunit;
 using CleanSectionCodec = Domain.Persistence.SectionCodec;
@@ -48,6 +49,59 @@ public sealed class SectionCodecTests
         var restored = CleanSectionCodec.Decode<Dictionary<string, JsonElement>>(stored);
         Assert.Equal(42d, restored["value"].GetDouble());
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DecodeRaw_SlicesAndPublishedValuesStayIndependentAcrossPlayers(bool compress)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var original = new string('a', 64 * 1024 + 5);
+        var write = CleanSectionCodec.Encode(Guid.NewGuid(), PlayerSectionKinds.Settings, 7, original, now, compress: compress);
+        Assert.Equal(compress ? CleanSectionCodec.BrotliJson : CleanSectionCodec.RawJson, write.Codec);
+        var bytes = new byte[write.Payload.Length + 10];
+        write.Payload.Span.CopyTo(bytes.AsSpan(5));
+        var slice = bytes.AsMemory(5, write.Payload.Length);
+        (write with { Payload = slice }).VerifyIntegrity();
+        var raw = CleanSectionCodec.DecodeRaw(write.Codec, slice);
+        var stored = new StoredSection(write.PlayerId, write.SectionKind, write.StateVersion, write.SchemaVersion,
+            write.Codec, slice.ToArray(), write.RawBytes, write.Checksum, now);
+        var decoded = CleanSectionCodec.Decode<JsonElement>(stored);
+        Array.Clear(bytes);
+        Array.Clear(stored.Payload);
+
+        var other = CleanSectionCodec.Encode(Guid.NewGuid(), PlayerSectionKinds.Settings, 1,
+            new string('b', original.Length), now, compress: compress);
+        other.VerifyIntegrity();
+        Assert.Equal(original, JsonSerializer.Deserialize<string>(raw));
+        Assert.Equal(original, decoded.GetString());
+    }
+
+    [Fact]
+    public void Brotli_ExactLimitSucceedsAndOverflowOrMissingOutputIsRejected()
+    {
+        const int limit = 4 * 1024 * 1024;
+        var now = DateTimeOffset.UtcNow;
+        var write = CleanSectionCodec.Encode(Guid.NewGuid(), PlayerSectionKinds.Settings, 1, new string('x', limit - 2), now);
+        Assert.Equal(limit, write.RawBytes);
+        Assert.Equal(CleanSectionCodec.BrotliJson, write.Codec);
+        write.VerifyIntegrity();
+        Assert.Equal(limit, CleanSectionCodec.DecodeRaw(write.Codec, write.Payload).Length);
+        var truncated = write with { Payload = write.Payload[..1] };
+        Assert.Throws<InvalidDataException>(truncated.VerifyIntegrity);
+
+        using var overflow = new MemoryStream();
+        using (var stream = new BrotliStream(overflow, CompressionLevel.Fastest, leaveOpen: true))
+            stream.Write(new byte[limit + 1]);
+        var oversized = write with { Payload = overflow.ToArray() };
+        Assert.Throws<InvalidDataException>(() => CleanSectionCodec.DecodeRaw(oversized.Codec, oversized.Payload));
+        Assert.Throws<InvalidDataException>(oversized.VerifyIntegrity);
+        var stored = new StoredSection(write.PlayerId, write.SectionKind, write.StateVersion, write.SchemaVersion,
+            write.Codec, oversized.Payload.ToArray(), write.RawBytes, write.Checksum, now);
+        Assert.False(CleanSectionCodec.TryRepairSection(stored, out _));
+        write.VerifyIntegrity();
+    }
+
     /// <summary>载荷任一字节被篡改时解码必须抛 InvalidDataException（checksum 防静默损坏）。</summary>
 
     [Fact]

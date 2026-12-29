@@ -68,6 +68,34 @@ public sealed class PersistenceResilienceV59Tests
     }
 
     [Fact]
+    public async Task SectionEnqueue_RechecksBorrowedBytesAfterWaitingAndRejectsInvalidInputBeforeCancellation()
+    {
+        var cs = new NpgsqlConnectionStringBuilder(PostgresTestSchema.RequireConnectionString("分段入队的两次校验"))
+        {
+            MaxPoolSize = 1
+        };
+        await using var source = NpgsqlDataSource.Create(cs.ConnectionString);
+        await PostgresTestSchema.EnsureAsync(source);
+        var repository = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var id = await SeedPlayerAsync(source);
+        var write = SectionCodec.Encode(id, PlayerSectionKinds.Settings, 1, new { language = "zh" }, DateTimeOffset.UtcNow);
+        var borrowed = write.Payload.ToArray();
+        var input = write with { Payload = borrowed };
+        Task pending;
+        await using (var occupied = await source.OpenConnectionAsync())
+        {
+            pending = repository.EnqueueSectionsAsync([input]).AsTask();
+            Assert.False(pending.IsCompleted);
+            Array.Clear(borrowed);
+        }
+        await Assert.ThrowsAsync<InvalidDataException>(() => pending);
+        var cancelled = new CancellationToken(canceled: true);
+        await Assert.ThrowsAsync<InvalidDataException>(() => repository.EnqueueSectionsAsync([input], cancelled).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.EnqueueSectionsAsync([write], cancelled).AsTask());
+        Assert.Equal(0L, await ScalarAsync(source, "SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1", id));
+    }
+
+    [Fact]
     public async Task SectionClaims_SkipLockedAndKeepTheNextPlayerIndependentlyFlushable()
     {
         var cs = PostgresTestSchema.RequireConnectionString("分段队列跳过锁定角色");
