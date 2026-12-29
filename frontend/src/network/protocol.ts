@@ -1476,6 +1476,12 @@ export interface DongfuStateDto {
   dongfu: DongfuDto | null
 }
 
+/** 全局传音、地图和邀请共用的驻地投影，不含宗门名录、成员与管理请求。 */
+export interface PlayerResidencesDto extends DongfuStateDto {
+  zongmen: Pick<ZongmenDto, 'zongmenId' | 'name' | 'prefix' | 'anchorNodeId' | 'nodeId'> | null
+  invitations: ZongmenRequestDto[]
+}
+
 /** 单个已开垦灵田槽位实时状态（GET /api/v1/lingtian/slots）。 */
 export interface LingtianSlotDto {
   slotIndex: number

@@ -983,6 +983,13 @@ if (processRole == ServerProcessRole.Api)
         return Results.Ok(new { success = true, openId = profile.OpenId, name = profile.Name });
     }).RequireAuthorization().RequireRateLimiting("auth");
 
+    app.MapGet("/api/v1/world/residences", async (ClaimsPrincipal user,
+        Server.Clean.Social.PostgresZongmenRepository zongmen, Server.Clean.IPlayerSimulationClock clock, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        return Results.Ok(await zongmen.ResidencesAsync(playerId, clock.UtcNow, ct));
+    }).RequireAuthorization().RequireRateLimiting("command");
+
     app.MapGet("/api/v1/zongmen", async (ClaimsPrincipal user, string? search,
         Server.Clean.Social.PostgresZongmenRepository zongmen,
         Server.Clean.Social.OnlinePresenceRegistry presence,

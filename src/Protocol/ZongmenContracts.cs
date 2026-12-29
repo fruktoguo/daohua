@@ -25,3 +25,9 @@ public sealed record ZongmenDto(string ZongmenId, string Name, string Prefix, st
 /// <summary>宗门界面读取结果；自身资料、可加入组织名录、收到的邀请与本人待批拜帖分域提供。</summary>
 public sealed record ZongmenStateDto(ZongmenDto? Zongmen, IReadOnlyList<ZongmenSummaryDto> Directory,
     IReadOnlyList<ZongmenRequestDto> Invitations, IReadOnlyList<ZongmenRequestDto> Applications);
+
+/// <summary>地图、传音和角色字号所需的本人宗门资料，不含成员名册与管理请求。</summary>
+public sealed record ZongmenResidenceDto(string ZongmenId, string Name, string Prefix, string AnchorNodeId, string NodeId);
+
+/// <summary>宗门界面未打开时使用的驻地投影，合并个人洞府与本人收到的邀请。</summary>
+public sealed record PlayerResidencesDto(ZongmenResidenceDto? Zongmen, DongfuDto? Dongfu, IReadOnlyList<ZongmenRequestDto> Invitations);

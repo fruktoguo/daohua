@@ -1109,6 +1109,7 @@ const ZongmenlessView = memo(function ZongmenlessView({
 export const ZongmenPage = memo(function ZongmenPage(): React.JSX.Element {
   const t = useT()
   const own = useZongmenStore(state => state.zongmen)
+  const detailsReady = useZongmenStore(state => state.detailsReady)
   const error = useZongmenStore(state => state.error)
   const refresh = useZongmenStore(state => state.refresh)
   const worldNodeId = useGameStore(state => state.world?.nodeId ?? null)
@@ -1142,7 +1143,9 @@ export const ZongmenPage = memo(function ZongmenPage(): React.JSX.Element {
           <button onClick={() => void refresh()} type="button">{t('social.zongmen.refresh')}</button>
         </div>
       )}
-      {own ? (
+      {!detailsReady ? (
+        !error && <p role="status">{t('social.arena.loading')}</p>
+      ) : own ? (
         <ZongmenView
           ask={ask}
           currentAnchorNodeId={worldAnchorNodeId}

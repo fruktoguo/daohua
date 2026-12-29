@@ -207,7 +207,7 @@ export const ChatChannelPanel = memo(function ChatChannelPanel({ channel }: { ch
   const t = useT()
   const nodeId = useGameStore(state => state.world.nodeId)
   const partyId = useSocialStore(state => state.party?.partyId ?? null)
-  const zongmenId = useZongmenStore(state => state.zongmen?.zongmenId ?? null)
+  const zongmenId = useZongmenStore(state => state.residence?.zongmenId ?? null)
   const chatState = useSyncExternalStore(chatService.subscribe, chatService.getSnapshot)
   const scope = (channel === 'nearby' ? nodeId : channel === 'party' ? partyId : channel === 'sect' ? zongmenId : '') ?? ''
   const messages = selectChannelMessages(chatState, channel, scope)

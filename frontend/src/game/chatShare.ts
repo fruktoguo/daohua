@@ -18,7 +18,7 @@ function resolveDestination(group: LogGroupId, friendId = useSocialStore.getStat
       return scope ? { channel: group, scope } : null
     }
     case 'sect': {
-      const scope = useZongmenStore.getState().zongmen?.zongmenId
+      const scope = useZongmenStore.getState().residence?.zongmenId
       return scope ? { channel: group, scope } : null
     }
     case 'party': {

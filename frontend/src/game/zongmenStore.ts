@@ -4,8 +4,9 @@ import { gameClient } from '../network/gameClient'
 import { getSessionGeneration } from '../network/sessionState'
 import { useGameStore } from './gameStore'
 
-import type { ZongmenStateDto } from '../network/protocol'
+import type { PlayerResidencesDto, ZongmenStateDto } from '../network/protocol'
 import { chatService } from '../logging/chatService'
+import { captureDongfuReceiver } from './dongfuStore'
 
 let refreshSeq = 0
 let pendingVisibleSeq = 0
@@ -13,13 +14,17 @@ let refreshAbortController: AbortController | null = null
 
 /** 宗门读投影独立于角色快照，命令仍通过现有权威命令通道提交。 */
 export const useZongmenStore = create<ZongmenStateDto & {
+  residence: PlayerResidencesDto['zongmen']
+  detailsReady: boolean
   loading: boolean; pending: boolean; error: string; searchQuery: string
-  refresh: (search?: string, options?: { silent?: boolean }) => Promise<void>
+  refresh: (search?: string, options?: { silent?: boolean; poll?: boolean; residencesOnly?: boolean }) => Promise<void>
   act: (action: string, payload?: Record<string, unknown>) => void
   reset: () => void
 }>((set, get) => ({
+  residence: null, detailsReady: false,
   zongmen: null, directory: [], invitations: [], applications: [], loading: false, pending: false, error: '', searchQuery: '',
   refresh: async (search, options) => {
+    if (options?.poll && refreshAbortController) return
     const playerId = useGameStore.getState().playerId
     const sessionGen = getSessionGeneration()
     const query = search ?? get().searchQuery
@@ -35,15 +40,25 @@ export const useZongmenStore = create<ZongmenStateDto & {
       set({ ...(showLoading ? { loading: true } : {}), ...(search !== undefined ? { searchQuery: query } : {}) })
     }
     try {
-      const state = await requestJson<ZongmenStateDto>(
-        `/api/v1/zongmen?search=${encodeURIComponent(query)}`,
-        { signal: controller.signal },
-      )
+      const receiveDongfu = options?.residencesOnly ? captureDongfuReceiver() : null
+      const state = receiveDongfu
+        ? await requestJson<PlayerResidencesDto>('/api/v1/world/residences', { signal: controller.signal })
+        : await requestJson<ZongmenStateDto>(`/api/v1/zongmen?search=${encodeURIComponent(query)}`, { signal: controller.signal })
       if (controller.signal.aborted || seq !== refreshSeq || sessionGen !== getSessionGeneration()) return
       if (playerId !== useGameStore.getState().playerId || useGameStore.getState().connection !== 'online') return
-      if (get().zongmen?.zongmenId !== state.zongmen?.zongmenId) chatService.clearChannel('sect')
-      set({ ...state, error: '' })
-      useGameStore.getState().syncZongmenResidence(state.zongmen)
+      const residence = state.zongmen ?? null
+      const changed = get().residence?.zongmenId !== residence?.zongmenId
+      if (changed) chatService.clearChannel('sect')
+      if ('directory' in state) {
+        set({ ...state, residence, detailsReady: true, error: '' })
+      } else {
+        receiveDongfu!(state.dongfu ?? null)
+        set({
+          residence, invitations: state.invitations, error: '',
+          ...(changed ? { zongmen: null, directory: [], applications: [], detailsReady: false } : {}),
+        })
+      }
+      useGameStore.getState().syncZongmenResidence(residence)
     } catch (error) {
       if (controller.signal.aborted) return
       if (seq === refreshSeq && sessionGen === getSessionGeneration() && playerId === useGameStore.getState().playerId) {
@@ -68,7 +83,7 @@ export const useZongmenStore = create<ZongmenStateDto & {
     pendingVisibleSeq = 0
     refreshAbortController?.abort()
     refreshAbortController = null
-    set({ zongmen: null, directory: [], invitations: [], applications: [], loading: false, pending: false, error: '', searchQuery: '' })
+    set({ residence: null, detailsReady: false, zongmen: null, directory: [], invitations: [], applications: [], loading: false, pending: false, error: '', searchQuery: '' })
     useGameStore.getState().syncZongmenResidence(null)
   },
 }))

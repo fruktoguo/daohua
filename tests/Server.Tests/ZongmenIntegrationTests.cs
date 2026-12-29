@@ -18,6 +18,45 @@ namespace Server.Tests;
 [Trait("Category", "PostgresIntegration")]
 public sealed class ZongmenIntegrationTests
 {
+    [Fact]
+    public async Task ResidenceOverviewOnlyContainsCurrentPlayersMapAndInvitations()
+    {
+        await using var fixture = await Fixture.CreateAsync(3);
+        var leader = fixture.Players[0];
+        var invitee = fixture.Players[1];
+        var outsider = fixture.Players[2];
+        var now = DateTimeOffset.UtcNow;
+        const string anchor = "node.yunxi-village";
+        await fixture.Apply(leader, "create", new { name = "驻地" + Guid.NewGuid().ToString("N")[..10], prefix = "简", anchorNodeId = anchor });
+        await fixture.Apply(leader, "invite", new { targetPlayerId = invitee });
+        await fixture.Sql("""
+            INSERT INTO game.dongfu(player_id,name,anchor_node_id,created_at,last_relocated_at)
+            VALUES ($1,'青云洞',$2,$3,$3)
+            """, invitee, anchor, now);
+
+        var own = await fixture.Repository.ResidencesAsync(leader, now, default);
+        var full = await fixture.Repository.StateAsync(leader, new(), "", default, now);
+        Assert.Equal(full.Zongmen!.NodeId, own.Zongmen!.NodeId);
+        Assert.Equal(full.Zongmen.Prefix, own.Zongmen.Prefix);
+        Assert.Null(own.Dongfu);
+        Assert.Empty(own.Invitations);
+        Assert.Empty(full.Directory);
+        Assert.Single(full.Zongmen.Members);
+        Assert.Single(full.Zongmen.Requests);
+
+        var invited = await fixture.Repository.ResidencesAsync(invitee, now, default);
+        Assert.Null(invited.Zongmen);
+        Assert.Equal(own.Zongmen.ZongmenId, Assert.Single(invited.Invitations).ZongmenId);
+        var dongfu = new PostgresDongfuRepository(fixture.Source, fixture.Catalog);
+        Assert.Equal((await dongfu.StateAsync(invitee, now)).Dongfu, invited.Dongfu);
+        var other = await fixture.Repository.ResidencesAsync(outsider, now, default);
+        Assert.Null(other.Zongmen);
+        Assert.Null(other.Dongfu);
+        Assert.Empty(other.Invitations);
+        Assert.Contains((await fixture.Repository.StateAsync(outsider, new(), "", default, now)).Directory,
+            row => row.ZongmenId == own.Zongmen.ZongmenId);
+    }
+
     /// <summary>创建原子性、重复扣物、并发同名、迁址和解散各自覆盖数据库事务边界。</summary>
     [Fact]
     public async Task CreationReplayAndDuplicateNameKeepTokenAndOrganizationAtomic()

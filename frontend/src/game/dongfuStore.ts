@@ -9,12 +9,22 @@ let refreshSeq = 0
 let pendingVisibleSeq = 0
 let refreshAbortController: AbortController | null = null
 
+/** 合并轮询不得覆盖更晚发起的洞府命令回读，或登录后已重置的状态。 */
+export function captureDongfuReceiver(): (dongfu: DongfuStateDto['dongfu']) => void {
+  const seq = refreshSeq
+  return dongfu => {
+    if (refreshSeq !== seq || refreshAbortController) return
+    useDongfuStore.setState({ dongfu, error: '' })
+    useGameStore.getState().syncDongfuResidence(dongfu)
+  }
+}
+
 /** 个人洞府读投影独立于角色快照，命令仍经权威 WebSocket 命令通道提交。 */
 export const useDongfuStore = create<DongfuStateDto & {
   loading: boolean
   pending: boolean
   error: string
-  refresh: (options?: { silent?: boolean }) => Promise<void>
+  refresh: (options?: { silent?: boolean; poll?: boolean }) => Promise<void>
   act: (action: 'create' | 'relocate' | 'rename', payload?: Record<string, unknown>) => void
   reset: () => void
 }>((set, get) => ({
@@ -23,6 +33,7 @@ export const useDongfuStore = create<DongfuStateDto & {
   pending: false,
   error: '',
   refresh: async (options) => {
+    if (options?.poll && refreshAbortController) return
     const playerId = useGameStore.getState().playerId
     const sessionGen = getSessionGeneration()
     const seq = ++refreshSeq

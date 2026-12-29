@@ -1121,7 +1121,7 @@ const LifetimeSpiritTooltipContent = memo(function LifetimeSpiritTooltipContent(
 const TopBar = memo(function TopBar(): React.JSX.Element {
   const t = useT()
   const name = useGameStore(state => state.name)
-  const zongmenPrefix = useZongmenStore(state => state.zongmen?.prefix)
+  const zongmenPrefix = useZongmenStore(state => state.residence?.prefix)
   const experience = useGameStore(state => state.stats.experience)
   const realmLevel = useGameStore(state => state.stats.realmLevel)
   const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
@@ -4207,6 +4207,7 @@ export default function App(): React.JSX.Element {
   const hasReceivedSnapshot = useGameStore(state => state.hasReceivedSnapshot)
   const disconnectReason = useGameStore(state => state.disconnectReason)
   const zongmenPlayerId = useGameStore(state => state.playerId)
+  const viewingZongmen = useUiStore(state => state.activeTab === 'social' && state.socialSubTab === 'zongmen')
   useArenaTitles(connection === 'online' && hasReceivedSnapshot)
   const idleModeOpen = useUiStore(state => state.idleModeOpen)
   const setIdleModeOpen = useUiStore(state => state.setIdleModeOpen)
@@ -4217,19 +4218,20 @@ export default function App(): React.JSX.Element {
       return
     }
     if (idleModeOpen) return
-    const refresh = (): void => {
+    const refresh = (poll: boolean): void => {
       if (document.visibilityState !== 'visible') return
-      void useZongmenStore.getState().refresh(undefined, { silent: true })
-      void useDongfuStore.getState().refresh({ silent: true })
+      void useZongmenStore.getState().refresh(undefined, { silent: true, poll, residencesOnly: !viewingZongmen })
+      if (viewingZongmen) void useDongfuStore.getState().refresh({ silent: true, poll: true })
     }
-    refresh()
-    const timer = window.setInterval(refresh, 15_000)
-    document.addEventListener('visibilitychange', refresh)
+    refresh(false)
+    const poll = () => refresh(true)
+    const timer = window.setInterval(poll, 15_000)
+    document.addEventListener('visibilitychange', poll)
     return () => {
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
+      document.removeEventListener('visibilitychange', poll)
     }
-  }, [connection, hasReceivedSnapshot, zongmenPlayerId, idleModeOpen])
+  }, [connection, hasReceivedSnapshot, zongmenPlayerId, idleModeOpen, viewingZongmen])
 
   const tabBlocked = useAntiMultiOpenStore(state => state.tabBlocked)
   const currentAccount = useAccountStore(state => state.currentAccount)

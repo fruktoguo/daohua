@@ -120,7 +120,45 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         return access;
     }
 
-    /// <summary>自身驻地与组织名录分开投影，他宗门的节点、挂靠点和私密成员不进入名录。</summary>
+    /// <summary>全局轮询按角色主键合并两处驻地，不读取大殿建材、成员名册或可加入宗门名录。</summary>
+    public async ValueTask<PlayerResidencesDto> ResidencesAsync(Guid playerId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = Command(connection, null, """
+            SELECT z.zongmen_id,z.name,z.prefix,z.anchor_node_id,
+                   d.name,d.anchor_node_id,d.created_at,d.last_relocated_at,
+                   i.zongmen_id,i.name,p.display_name
+            FROM identity.players p
+            LEFT JOIN social.zongmen_members m ON m.player_id=p.player_id
+            LEFT JOIN social.zongmen z ON z.zongmen_id=m.zongmen_id AND z.disbanded_at IS NULL
+            LEFT JOIN game.dongfu d ON d.player_id=p.player_id
+            LEFT JOIN (
+                SELECT r.zongmen_id,s.name,r.created_at FROM social.zongmen_requests r
+                JOIN social.zongmen s USING(zongmen_id)
+                WHERE r.player_id=$1 AND r.kind='invitation' AND s.disbanded_at IS NULL
+                ORDER BY r.created_at LIMIT 100
+            ) i ON true
+            WHERE p.player_id=$1 ORDER BY i.created_at
+            """, playerId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("驻地查询缺少当前角色。");
+        ZongmenResidenceDto? own = reader.IsDBNull(0) ? null : new(reader.GetGuid(0).ToString("D"),
+            reader.GetString(1), reader.GetString(2), reader.GetString(3), ZongmenRules.ResidenceNodeId(reader.GetGuid(0)));
+        DongfuRecord? dongfu = reader.IsDBNull(4) ? null : new(playerId, reader.GetString(4), reader.GetString(5),
+            reader.GetFieldValue<DateTimeOffset>(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7));
+        List<ZongmenRequestDto>? invitations = null;
+        if (!reader.IsDBNull(8))
+        {
+            var id = playerId.ToString("D");
+            do
+            {
+                (invitations ??= []).Add(new(reader.GetGuid(8).ToString("D"), reader.GetString(9), id, reader.GetString(10), "invitation"));
+            } while (await reader.ReadAsync(ct));
+        }
+        return new(own, PostgresDongfuRepository.ToDto(dongfu, now), invitations ?? []);
+    }
+
+    /// <summary>自身驻地与组织名录分开投影，他宗门的私有节点和成员不进入名录。</summary>
     public async ValueTask<ZongmenStateDto> StateAsync(
         Guid playerId,
         OnlinePresenceRegistry presence,
@@ -132,7 +170,6 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var readTransaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var ownId = await ScalarAsync(connection, readTransaction, "SELECT zongmen_id FROM social.zongmen_members WHERE player_id=$1", ct, playerId);
-        ZongmenDto? own = null;
         if (ownId is Guid id && await ReadAsync(connection, readTransaction, id, false, ct, currentTime) is { } record)
         {
             var members = new List<ZongmenMemberDto>();
@@ -162,14 +199,18 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                         offlineDurationSeconds,
                         canManageLingtian));
                 }
-            var selfMember = members.FirstOrDefault(member => member.PlayerId == playerId.ToString("D"))
+            var selfId = playerId.ToString("D");
+            var selfMember = members.FirstOrDefault(member => member.PlayerId == selfId)
                 ?? throw new InvalidOperationException("宗门成员名册缺少自身行。");
             var role = selfMember.Role;
             var requests = ZongmenRules.CanManage(role)
                 ? await RequestsAsync(connection, readTransaction, "r.zongmen_id=$1", id, ct) : [];
-            own = new(id.ToString("D"), record.Name, record.Prefix, record.LeaderId.ToString("D"), role,
+            var own = new ZongmenDto(id.ToString("D"), record.Name, record.Prefix, record.LeaderId.ToString("D"), role,
                 record.AnchorNodeId, record.NodeId, record.HallLevel, record.Capacity, members, requests,
                 selfMember.CanManageLingtian);
+            // 在籍角色只能查看本宗门，名录与本人的入宗表单仅在散修界面展示。
+            await readTransaction.CommitAsync(ct);
+            return new(own, [], [], []);
         }
         var directory = new List<ZongmenSummaryDto>();
         var safeSearch = Utf8TextSanitizer.TruncateSafe(Utf8TextSanitizer.SanitizeSingleLine(search), 64);
@@ -194,7 +235,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         var invitations = await RequestsAsync(connection, readTransaction, "r.player_id=$1 AND r.kind='invitation'", playerId, ct);
         var applications = await RequestsAsync(connection, readTransaction, "r.player_id=$1 AND r.kind='application'", playerId, ct);
         await readTransaction.CommitAsync(ct);
-        return new(own, directory, invitations, applications);
+        return new(null, directory, invitations, applications);
     }
 
     /// <summary>宗门成员三态存在感：实时在线优先；非在线只按 offline_since 与统一挂机上限裁定，锚点缺失保守判离线。</summary>

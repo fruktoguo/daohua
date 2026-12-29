@@ -66,17 +66,18 @@ public sealed class PostgresDongfuRepository(NpgsqlDataSource dataSource, GameDa
     /// <summary>读取玩家洞府界面 DTO，实时计算搬迁 24 小时剩余冷却秒数。</summary>
     public async ValueTask<DongfuStateDto> StateAsync(Guid playerId, DateTimeOffset now, CancellationToken ct = default)
     {
-        var record = await FindForPlayerAsync(playerId, ct);
-        if (record is null) return new DongfuStateDto(null);
-        return new DongfuStateDto(new DongfuDto(
+        return new DongfuStateDto(ToDto(await FindForPlayerAsync(playerId, ct), now));
+    }
+
+    internal static DongfuDto? ToDto(DongfuRecord? record, DateTimeOffset now)
+        => record is null ? null : new DongfuDto(
             record.PlayerId.ToString("D"),
             record.Name,
             record.AnchorNodeId,
             record.NodeId,
             record.CreatedAt.ToUnixTimeMilliseconds(),
             record.LastRelocatedAt?.ToUnixTimeMilliseconds(),
-            DongfuRules.RelocateCooldownRemainingSeconds(record.LastRelocatedAt, now)));
-    }
+            DongfuRules.RelocateCooldownRemainingSeconds(record.LastRelocatedAt, now));
 
     /// <summary>执行洞府开辟、搬迁或改名命令：扣费、状态写回与幂等回执同事务原子提交。</summary>
     public async ValueTask<EconomyTransactionResult> ExecuteAsync(

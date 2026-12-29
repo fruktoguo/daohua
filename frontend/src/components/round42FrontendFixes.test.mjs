@@ -40,6 +40,7 @@ await build({
       export { resolveLocalizedLocationDescription, resolveMapOrNodeTarget } from '../game/entityNames.ts'
       export { hasOpenEscPopover, isTopEscPopover, popEscPopover, pushEscPopover } from './Modal.tsx'
       export { useZongmenStore } from '../game/zongmenStore.ts'
+      export { useDongfuStore } from '../game/dongfuStore.ts'
       export { useGameStore } from '../game/gameStore.ts'
       export { getT, useI18nStore } from '../i18n/index.ts'
     `,
@@ -80,6 +81,7 @@ const {
   popEscPopover,
   pushEscPopover,
   useZongmenStore,
+  useDongfuStore,
   useGameStore,
   getT,
   useI18nStore,
@@ -183,6 +185,53 @@ test('GA-FIX-20261213-27: 图鉴与实体引用功法主卡隐藏重复加成且
   const entityRefSrc = fs.readFileSync(new URL('./EntityReference.tsx', import.meta.url), 'utf8')
   assert.match(codexSrc, /<AbilityInfoCard[\s\S]*?hideBonuses/)
   assert.match(entityRefSrc, /hideBonuses\?: boolean/)
+})
+
+test('驻地合并轮询不打断宗门检索，不覆盖新搬迁，离宗后清理旧成员详情', async () => {
+  useGameStore.setState({ playerId: 'p-residence', connection: 'online' })
+  useZongmenStore.getState().reset()
+  useDongfuStore.getState().reset()
+  const requests = []
+  customFetchHandler = (url, init) => new Promise(resolve => {
+    requests.push({ url, signal: init.signal, send: data => resolve({ ok: true, status: 200, json: async () => data }) })
+  })
+  const summary = { zongmenId: 'id1', nodeId: 'node.zongmen.id1', name: '松泉', prefix: '松', anchorNodeId: 'anchor' }
+  const oldHome = { nodeId: 'node.dongfu.p1', name: '云居', anchorNodeId: 'anchor' }
+  const poll = () => useZongmenStore.getState().refresh(undefined, { silent: true, residencesOnly: true, poll: true })
+  try {
+    const first = poll()
+    assert.match(requests[0].url, /\/world\/residences$/)
+    requests[0].send({ zongmen: summary, dongfu: oldHome, invitations: [] })
+    await first
+    assert.equal(useZongmenStore.getState().residence.prefix, '松')
+    assert.equal(useZongmenStore.getState().detailsReady, false)
+    assert.deepEqual(useDongfuStore.getState().dongfu, oldHome)
+
+    const full = useZongmenStore.getState().refresh('松')
+    await poll()
+    assert.equal(requests.length, 2)
+    assert.equal(requests[1].signal.aborted, false)
+    requests[1].send({ zongmen: { ...summary, members: [{}] }, directory: [], invitations: [], applications: [] })
+    await full
+    assert.equal(useZongmenStore.getState().zongmen.members.length, 1)
+    assert.equal(useZongmenStore.getState().detailsReady, true)
+
+    const late = poll()
+    const move = useDongfuStore.getState().refresh()
+    requests[3].send({ dongfu: { ...oldHome, anchorNodeId: 'after' } })
+    await move
+    requests[2].send({ dongfu: oldHome, zongmen: null, invitations: [{ zongmenId: 'id2' }] })
+    await late
+    assert.equal(useDongfuStore.getState().dongfu.anchorNodeId, 'after')
+    assert.equal(useZongmenStore.getState().residence, null)
+    assert.equal(useZongmenStore.getState().zongmen, null)
+    assert.equal(useZongmenStore.getState().invitations[0].zongmenId, 'id2')
+    assert.equal(useZongmenStore.getState().detailsReady, false)
+  } finally {
+    customFetchHandler = null
+    useZongmenStore.getState().reset()
+    useDongfuStore.getState().reset()
+  }
 })
 
 test('GA-FIX-20261213-28: 宗门 Store 静默轮询抢占清 loading 与驻地弹窗/库存订阅窄化', async () => {
