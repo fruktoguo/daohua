@@ -10,7 +10,7 @@
  *      `src/Bench`、`src/ComputeNode`、`src/DataTool`、`src/LoadTests` 不参与 `src/Server/Server.csproj`
  *      构建，改动它们不触发重启（避免无关改动打断调试会话）；
  *   2. 防抖冷却机制: 每次文件变动刷新防抖计时器（默认静默 3s，可通过 SERVER_DEV_RESTART_DEBOUNCE_MS 调整，0 为立即触发）；
- *   3. 零中断构建保护: 防抖期满先在后台执行 dotnet build；若编译报错则保持旧服务端实例继续对外提供服务，避免调试中断；
+ *   3. 构建保护: 非 Windows 编译期间保留旧服务，Windows 先停本次服务解锁文件，编译失败拉回上次成功产物；
  *   4. 优雅停止与生命周期: 编译成功后向旧服务发送 SIGTERM 触发存档持久化与市场写者租约释放，确认退出后再启动新实例；
  *   5. 崩溃自动拉起: 监听子进程生命周期，进程异常崩溃退出时采用退避策略（1s~5s）自动重启拉起；
  *   6. 级联信号清理: 捕获 SIGINT / SIGTERM 信号，确保守护进程与服务端子进程树全部安全优雅退出。
@@ -46,6 +46,9 @@ let shuttingDown = false;
 let building = false;
 let restartPending = false;
 let debounceTimer = null;
+let restartTimer = null;
+let buildProcess = null;
+let builtOnce = false;
 let serverProcess = null;
 let expectedExitPid = null;
 const recentUnexpectedExits = [];
@@ -156,36 +159,50 @@ function computeBackoffDelayMs() {
   return recentUnexpectedExits.length >= 3 ? 5_000 : 1_000;
 }
 
-function stopServer(onStopped, reason) {
+function stopChild(child) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32") {
+    // 只结束本次启动的进程树。taskkill 结束不能替代服务进程本身的退出事件。
+    const taskkill = spawn("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    taskkill.once("error", error => log(`无法停止子进程 ${child.pid}，${error.message}`));
+    taskkill.once("exit", code => {
+      if (code !== 0 && child.exitCode === null && child.signalCode === null) log(`停止子进程 ${child.pid} 失败，仍在等待其退出`);
+    });
+    return;
+  }
+  child.kill("SIGTERM");
+  const timer = setTimeout(() => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    log(`子进程 ${child.pid} 未在 ${gracefulStopTimeoutMs}ms 内优雅退出，改为强制结束`);
+    child.kill("SIGKILL");
+  }, gracefulStopTimeoutMs);
+  timer.unref();
+  child.once("exit", () => clearTimeout(timer));
+}
+
+function stopServer(onStopped) {
   const child = serverProcess;
-  if (!child || child.exitCode !== null) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
     serverProcess = null;
     onStopped?.();
     return;
   }
+  if (onStopped) child.once("exit", onStopped);
+  if (expectedExitPid === child.pid) return;
+  expectedExitPid = child.pid;
+  stopChild(child);
+}
 
-  expectedExitPid = child.pid ?? null;
-  let finished = false;
-  const done = () => {
-    if (finished) return;
-    finished = true;
-    if (serverProcess === child) serverProcess = null;
-    onStopped?.();
-  };
-
-  child.once("exit", done);
-  if (process.platform === "win32") {
-    spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }).on("exit", () => {
-      spawn("taskkill", ["/IM", "Server.exe", "/F"], { stdio: "ignore" }).on("exit", done);
-    });
-  } else {
-    child.kill("SIGTERM");
-    setTimeout(() => {
-      if (finished) return;
-      log(`服务端未在 ${gracefulStopTimeoutMs}ms 内优雅退出，改为强制结束`);
-      child.kill("SIGKILL");
-    }, gracefulStopTimeoutMs).unref();
-  }
+function spawnDotnet(args, env = process.env) {
+  const child = spawn("dotnet", args, {
+    cwd: rootDir, env, stdio: ["ignore", "inherit", "inherit"], windowsHide: true,
+  });
+  child.once("error", error => {
+    log(`执行 dotnet ${args[0]} 失败，${error.message}`);
+    process.exitCode = 1;
+    shutdown();
+  });
+  return child;
 }
 
 /** 可选加载本地被 .gitignore 忽略的 .env.beeimg.local（不覆盖已显式设置的环境变量），供本地联调月卡会员传音图床。 */
@@ -214,17 +231,11 @@ function loadOptionalLocalBeeImgEnv() {
 }
 
 function startServer() {
-  if (shuttingDown) return;
+  if (shuttingDown || serverProcess || building) return;
+  clearTimeout(restartTimer);
   log("启动服务端进程...");
-  const child = spawn("dotnet", [
-    "run",
-    "--no-build",
-    "--project",
-    project,
-  ], {
-    cwd: rootDir,
-    env: { ...loadOptionalLocalBeeImgEnv(), ...process.env, ASPNETCORE_ENVIRONMENT: "Development" },
-    stdio: ["ignore", "inherit", "inherit"],
+  const child = spawnDotnet(["run", "--no-build", "--project", project], {
+    ...loadOptionalLocalBeeImgEnv(), ...process.env, ASPNETCORE_ENVIRONMENT: "Development",
   });
   serverProcess = child;
 
@@ -235,55 +246,40 @@ function startServer() {
     if (shuttingDown || wasExpected || building) return;
     const delayMs = computeBackoffDelayMs();
     log(`服务端异常退出 (code=${code ?? "null"}, signal=${signal ?? "none"})，${delayMs}ms 后自动拉起`);
-    setTimeout(() => startServer(), delayMs);
+    restartTimer = setTimeout(startServer, delayMs);
   });
 }
 
 function buildAndRestart(reason) {
   if (shuttingDown) return;
   building = true;
-  log(`${reason}，开始重新构建...`);
+  log(reason);
 
-  // Windows 上产物文件被运行中的实例占用，必须先停进程再构建；此时旧进程已不可用，
-  // 构建失败只能把上一次的可执行产物重新拉起。其他平台构建期旧进程照常服务。
-  let stoppedBeforeBuild = false;
-
-  const onBuildExit = (code) => {
+  const finish = () => {
     building = false;
     if (shuttingDown) return;
-    if (code !== 0) {
-      log(`构建失败 (code=${code})，${stoppedBeforeBuild ? "拉起上一次产物继续运行" : "保持旧进程继续运行"}`);
-      if (stoppedBeforeBuild) startServer();
-      drainQueuedRestart();
-      return;
-    }
-    if (stoppedBeforeBuild) {
-      // 进程已在构建前停掉，startServer 自身会输出启动日志，此处不再重复。
-      startServer();
-      drainQueuedRestart();
-      return;
-    }
-    log("构建成功，重启服务端进程...");
-    stopServer(() => {
-      startServer();
-      drainQueuedRestart();
-    }, reason);
+    // 初次失败继续监听。Windows 构建前必须先解锁旧产物，失败时拉回上次成功实例。
+    if (builtOnce && !serverProcess) startServer();
+    drainQueuedRestart();
   };
-
   const runBuild = () => {
-    spawn("dotnet", ["build", project], {
-      cwd: rootDir,
-      env: { ...process.env },
-      stdio: ["ignore", "inherit", "inherit"],
-    }).on("exit", onBuildExit);
+    if (shuttingDown) return;
+    buildProcess = spawnDotnet(["build", project]);
+    buildProcess.once("exit", code => {
+      buildProcess = null;
+      if (shuttingDown) return;
+      if (code !== 0) {
+        log(`构建失败 (code=${code})，${builtOnce ? "沿用上次成功产物" : "等待源码变更修复后重试"}`);
+        finish();
+        return;
+      }
+      builtOnce = true;
+      // 等到旧进程真正退出后再解除构建标记，停机期间的修改也合并进下一轮。
+      stopServer(finish);
+    });
   };
-
-  if (process.platform === "win32" && serverProcess) {
-    stoppedBeforeBuild = true;
-    stopServer(runBuild, reason);
-  } else {
-    runBuild();
-  }
+  if (process.platform === "win32" && serverProcess) stopServer(runBuild);
+  else runBuild();
 }
 
 /** 构建期间收到过变更时补跑一轮，避免“变更落在构建窗口里就永远不生效”。 */
@@ -320,7 +316,11 @@ function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   clearTimeout(debounceTimer);
+  clearTimeout(restartTimer);
+  clearInterval(watcher);
   log("正在停止热重启守护进程...");
+  stopChild(buildProcess);
+  stopServer();
 }
 
 process.on("SIGINT", shutdown);
@@ -328,7 +328,7 @@ process.on("SIGTERM", shutdown);
 
 // 主循环：每秒轮询一次源码快照；发现差异即进入防抖等待。
 let previous = snapshotSourceFiles();
-setInterval(() => {
+const watcher = setInterval(() => {
   if (shuttingDown) return;
   const current = snapshotSourceFiles();
   const changed = [];
@@ -344,31 +344,6 @@ setInterval(() => {
     const suffix = changed.length > 3 ? ` 等 ${changed.length} 个文件` : "";
     scheduleDebouncedRestart(`检测到变更 ${names}${suffix}`);
   }
-}, 1_000).unref();
+}, 1_000);
 
-function initialBuildAndStart() {
-  building = true;
-  log("正在执行初次构建...");
-  const build = spawn("dotnet", ["build", project], {
-    cwd: rootDir,
-    env: { ...process.env },
-    stdio: ["ignore", "inherit", "inherit"],
-  });
-
-  build.on("exit", (code) => {
-    building = false;
-    if (shuttingDown) return;
-    if (code !== 0) {
-      log(`初次构建失败 (code=${code})，等待源码变更修复后重试`);
-      drainQueuedRestart();
-      return;
-    }
-    startServer();
-    if (process.stdout.isTTY) {
-      log(`已就绪。防抖 ${debounceMs / 1_000}s，Ctrl+C 停止全部服务。`);
-    }
-    drainQueuedRestart();
-  });
-}
-
-initialBuildAndStart();
+buildAndRestart("正在执行初次构建...");
