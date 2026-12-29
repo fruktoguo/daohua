@@ -30,7 +30,7 @@ import {
 import { isExternalLocaleActive } from '../game/entityNames'
 import { getT, type TFunction } from '../i18n'
 import { getApiUrl, getHttpBase } from './apiUrl'
-import { getSessionAccount, getSessionGeneration } from './sessionState'
+import { getReplyHelloId, getSessionAccount, getSessionGeneration } from './sessionState'
 
 export { getApiUrl, getHttpBase }
 
@@ -218,10 +218,12 @@ export interface ProblemDetailsLike {
 /** 保留接口错误码供调用方本地化；原有可读文案仍通过 message 提供。 */
 export class ApiResponseError extends Error {
   readonly code: string | undefined
+  readonly status: number | undefined
 
-  constructor(message: string, code: string | undefined) {
+  constructor(message: string, code: string | undefined, status?: number) {
     super(message)
     this.code = code
+    this.status = status
   }
 }
 
@@ -248,7 +250,7 @@ async function parseError(response: Response): Promise<ApiResponseError> {
   if (!code && response.status === 429) {
     code = 'TOO_MANY_REQUESTS'
   }
-  return new ApiResponseError(detail, code)
+  return new ApiResponseError(detail, code, response.status)
 }
 
 const BUILTIN_API_ERROR_CODE_KEYS: Readonly<Record<string, string>> = {
@@ -917,44 +919,43 @@ export function fetchMailSummary(signal?: AbortSignal): Promise<MailSummaryDto> 
   return requestJson<MailSummaryDto>('/api/v1/mails/summary', { signal, cache: 'no-store' })
 }
 
+/** 阅信和写操作的 HTTP 回执已包含摘要，避免向本连接再次推送并触发整箱刷新。 */
+function requestMailChange<T>(path: string, method: 'GET' | 'POST' | 'DELETE', signal?: AbortSignal): Promise<T> {
+  const hello = getReplyHelloId()
+  return requestJson<T>(path, {
+    method, signal, cache: 'no-store',
+    headers: hello ? { 'X-DaoHua-Hello': hello } : undefined,
+  })
+}
+
 /** 按需拉取单封邮件详情（首次打开未读邮件时服务端同步落库已读并返回最新摘要） */
 export function fetchMailDetail(mailKey: string, signal?: AbortSignal): Promise<MailDetailResponseDto> {
-  return requestJson<MailDetailResponseDto>(`/api/v1/mails/${encodeURIComponent(mailKey)}`, { signal })
+  return requestMailChange(`/api/v1/mails/${encodeURIComponent(mailKey)}`, 'GET', signal)
 }
 
 /** 显式标记指定邮件为已读 */
 export function markMailRead(mailKey: string): Promise<MailReadResponseDto> {
-  return requestJson<MailReadResponseDto>(`/api/v1/mails/${encodeURIComponent(mailKey)}/read`, { method: 'POST' })
+  return requestMailChange(`/api/v1/mails/${encodeURIComponent(mailKey)}/read`, 'POST')
 }
 
 /** 领取单封邮件全部附件（幂等 + Serializable 经济入账） */
 export function claimMailAttachments(mailKey: string): Promise<MailClaimResponseDto> {
-  return requestJson<MailClaimResponseDto>(`/api/v1/mails/${encodeURIComponent(mailKey)}/claim`, {
-    method: 'POST',
-    body: JSON.stringify({ requestId: createRequestId() }),
-  })
+  return requestMailChange(`/api/v1/mails/${encodeURIComponent(mailKey)}/claim`, 'POST')
 }
 
 /** 一键领取当前所有可领邮件附件 */
 export function claimAllMailAttachments(): Promise<MailClaimResponseDto> {
-  return requestJson<MailClaimResponseDto>('/api/v1/mails/claim-all', {
-    method: 'POST',
-    body: JSON.stringify({ requestId: createRequestId() }),
-  })
+  return requestMailChange('/api/v1/mails/claim-all', 'POST')
 }
 
 /** 删除单封已无未领附件的邮件 */
 export function deleteMail(mailKey: string): Promise<MailDeleteResponseDto> {
-  return requestJson<MailDeleteResponseDto>(`/api/v1/mails/${encodeURIComponent(mailKey)}`, {
-    method: 'DELETE',
-  })
+  return requestMailChange(`/api/v1/mails/${encodeURIComponent(mailKey)}`, 'DELETE')
 }
 
 /** 批量删除已读且无可领附件的邮件 */
 export function deleteReadMails(): Promise<MailDeleteResponseDto> {
-  return requestJson<MailDeleteResponseDto>('/api/v1/mails/delete-read', {
-    method: 'POST',
-  })
+  return requestMailChange('/api/v1/mails/delete-read', 'POST')
 }
 
 /** 查询当前角色每日签到状态（含连续签到、当日可签状态与期望均值预览） */

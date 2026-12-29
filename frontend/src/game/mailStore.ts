@@ -178,6 +178,15 @@ let activeList: Promise<void> | null = null
 let detailRequestSeq = 0
 let mailResetEpoch = 0
 
+// 服务端可能已提交但 HTTP 回执在途中丢失。只重新核实列表，绝不重发领取或删除命令。
+function recheckUnconfirmedChange(error: unknown): void {
+  if (error instanceof TypeError || error instanceof SyntaxError ||
+      (error instanceof Error && (('code' in error && error.code === 'REQUEST_TIMEOUT') ||
+        ('status' in error && typeof error.status === 'number' && error.status >= 500)))) {
+    void useMailStore.getState().refreshList({ silent: true })
+  }
+}
+
 /**
  * 传书邮件前端状态机：
  * 1. 未打开邮件界面前只持有轻量 `summary`（来自 Hello 与广播推送 `MailSummary`）；
@@ -302,6 +311,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       })
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
+      recheckUnconfirmedChange(cause)
       if (seq !== detailRequestSeq) return
       const message = extractErrorMessage(cause, 'app.mail.detailFailed')
       set({ loadingDetailKey: null, error: message })
@@ -323,6 +333,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
+      recheckUnconfirmedChange(cause)
       const message = extractErrorMessage(cause, 'app.mail.claimFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
@@ -342,6 +353,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
+      recheckUnconfirmedChange(cause)
       const message = extractErrorMessage(cause, 'app.mail.claimFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
@@ -380,6 +392,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       useGameStore.getState().setNotice(getT()('app.mail.deleteSuccessNotice'))
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
+      recheckUnconfirmedChange(cause)
       const message = extractErrorMessage(cause, 'app.mail.deleteFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
@@ -421,6 +434,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       }
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
+      recheckUnconfirmedChange(cause)
       const message = extractErrorMessage(cause, 'app.mail.deleteFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)

@@ -12,7 +12,8 @@ const extension = existsSync(extensionUrl) ? await import(extensionUrl) : null
 const modules = {
   account: ['useAccountStore'],
   apiClient: ['fetchGameCatalog', 'getCatalogFingerprint', 'fetchMarketBook', 'fetchMarketVariants', 'fetchMarketOrders',
-    'fetchAuctionLots', 'fetchAuctionMine', 'fetchGuideList', 'fetchGuideDetail', 'fetchMailList', 'fetchMailSummary'],
+    'fetchAuctionLots', 'fetchAuctionMine', 'fetchGuideList', 'fetchGuideDetail', 'fetchMailList', 'fetchMailSummary',
+    'fetchMailDetail', 'markMailRead', 'claimMailAttachments', 'claimAllMailAttachments', 'deleteMail', 'deleteReadMails'],
   gameClient: ['gameClient'],
   protocol: ['WireMessageType', 'UnknownWireMessageTypeError', 'createRequestId', 'encodeJsonEnvelope', 'decodeEnvelope'],
   sessionState: ['setSessionAccount', 'getSessionAccount', 'getSessionGeneration'],
@@ -53,6 +54,7 @@ const {
   ANTI_MULTI_CLOSE_NOTICE_KEYS,
   fetchMarketBook, fetchMarketVariants, fetchMarketOrders, fetchAuctionLots, fetchAuctionMine, fetchGuideList, fetchGuideDetail,
   fetchMailList, fetchMailSummary,
+  fetchMailDetail, markMailRead, claimMailAttachments, claimAllMailAttachments, deleteMail, deleteReadMails,
   watchDailyReset, useUiStore, getChinaDayIndex,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
@@ -486,6 +488,52 @@ test('新日签到不与前夜在途请求合并，同日其他设备已签到�
   assert.equal(checkin().summary.canClaimToday, false)
   checkin().applySummary({ dayIndex: day - 1, canClaimToday: true })
   assert.equal(checkin().summary.dayIndex, day)
+})
+
+test('只有已确认连接的传书操作回执才携带当前握手编号，断线与切号立即清除', async t => {
+  const requests = []
+  const env = setup(t, async (url, init) => {
+    requests.push([new URL(url).pathname, init.headers.get('X-DaoHua-Hello'), init.body])
+    return json({})
+  })
+  const socket = env.login()
+  const hello = await socket.sendHello()
+  await fetchMailDetail('p:1')
+  await socket.deliver(Wire.HelloAck, {
+    protocolVersion: 1, serverVersion: 'dev', gameDataFingerprint: getCatalogFingerprint() || 'data', serverSequence: 1,
+  }, hello.requestId)
+  await fetchMailDetail('p:1')
+  await markMailRead('p:1')
+  await claimMailAttachments('p:1')
+  await claimAllMailAttachments()
+  await deleteMail('p:1')
+  await deleteReadMails()
+  await fetchMailList()
+  await fetchMailSummary()
+  socket.close()
+  await fetchMailDetail('p:1')
+  env.login('b')
+  await fetchMailDetail('p:2')
+  assert.deepEqual(requests.map(([, id]) => id), [null, ...Array(6).fill(hello.requestId), null, null, null, null])
+  assert.ok(requests.every(([, , body]) => body === undefined))
+})
+
+test('传书回执丢失只核实列表一次，业务拒绝不重试', async t => {
+  const requests = []
+  const env = setup(t, async (url, init) => {
+    requests.push([new URL(url).pathname, init.method ?? 'GET'])
+    if (requests.length === 1) throw new TypeError('响应中断')
+    if (requests.length === 2) return json({ mails: [], summary: { unreadCount: 0 } })
+    return json({ title: 'MAIL_HAS_UNCLAIMED_ATTACHMENTS' }, 409)
+  })
+  await env.login().hello()
+  await useMailStore.getState().claimAllMails()
+  await new Promise(resolve => setImmediate(resolve))
+  await useMailStore.getState().deleteAllReadMails()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(requests, [
+    ['/api/v1/mails/claim-all', 'POST'], ['/api/v1/mails', 'GET'], ['/api/v1/mails/delete-read', 'POST'],
+  ])
 })
 
 test('传书并行列表只取一次，在途推送合并为一次校验，双击不重复读信', async t => {

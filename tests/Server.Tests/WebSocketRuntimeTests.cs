@@ -798,6 +798,34 @@ public sealed class WebSocketRuntimeTests
     }
 
     [Fact]
+    public void MailReplyHint_DoesNotSilenceAmbiguousUnknownOrOtherPlayersConnections()
+    {
+        var sessions = new SessionRegistry();
+        var admission = new Server.Clean.Admission.OpenHelloAdmissionHook(sessions);
+        var policy = new Server.Clean.AccountAbuse.AccountRiskPolicy(Enabled: false);
+        var player = Guid.NewGuid();
+        var duplicate = Guid.NewGuid();
+        var another = Guid.NewGuid();
+        var first = new WebSocketSession(player, 4);
+        var second = new WebSocketSession(player, 4);
+        var other = new WebSocketSession(Guid.NewGuid(), 4);
+        Assert.True(admission.Admit(first, "first", null, policy).Accepted);
+        Assert.True(admission.Admit(second, "second", null, policy).Accepted);
+        Assert.True(admission.Admit(other, "other", null, policy).Accepted);
+        first.CommitHelloAck(duplicate);
+        second.CommitHelloAck(duplicate);
+        other.CommitHelloAck(another);
+        var mail = new MailRuntime(null!, Domain.GameData.GameDataCatalog.LoadEmbedded(), sessions);
+        foreach (var hint in new[] { duplicate, another, Guid.NewGuid(), Guid.Empty })
+        {
+            mail.PushSummaryToSession(player, new MailSummaryDto(1, 2), hint);
+            Assert.True(first.Outbound.TryRead(out _));
+            Assert.True(second.Outbound.TryRead(out _));
+            Assert.False(other.Outbound.TryRead(out _));
+        }
+    }
+
+    [Fact]
     public void MailRuntime_ValidateContent_SanitizesTextAndRejectsFractionalOrMergedOverflowQuantities()
     {
         var catalog = Domain.GameData.GameDataCatalog.LoadEmbedded();

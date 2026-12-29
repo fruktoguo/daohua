@@ -626,6 +626,7 @@ public sealed class MailIntegrationTests
     {
         await using var fixture = await MailFixture.CreateAsync();
         var playerId = await fixture.CreatePlayerAsync("端点验证号", createdAtOffset: TimeSpan.FromHours(-1), isBot: false);
+        var sessions = new SessionRegistry();
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -634,7 +635,7 @@ public sealed class MailIntegrationTests
         builder.Services.AddAuthorization();
         builder.Services.AddRateLimiter(options =>
             options.AddFixedWindowLimiter("command", opt => { opt.PermitLimit = 100; opt.Window = TimeSpan.FromMinutes(1); }));
-        builder.Services.AddSingleton(fixture.Runtime);
+        builder.Services.AddSingleton(new MailRuntime(new PostgresMailRepository(fixture.Source, fixture), fixture.Catalog, sessions, fixture));
         builder.Services.AddSingleton(new OpsOptions(true, "/ops", 500, OpsToken));
 
         var app = builder.Build();
@@ -714,8 +715,22 @@ public sealed class MailIntegrationTests
             Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync());
 
             // 4. 点开详情（同步标已读并下发 body），未领时 DELETE 必须返回 409 Conflict。
+            var caller = new WebSocketSession(playerId, 4);
+            var peer = new WebSocketSession(playerId, 4);
+            var admission = new Server.Clean.Admission.OpenHelloAdmissionHook(sessions);
+            var policy = new Server.Clean.AccountAbuse.AccountRiskPolicy(Enabled: false);
+            Assert.True(admission.Admit(caller, "caller", null, policy).Accepted);
+            Assert.True(admission.Admit(peer, "peer", null, policy).Accepted);
+            var hello = Guid.NewGuid();
+            caller.CommitHelloAck(hello);
+            peer.CommitHelloAck(Guid.NewGuid());
+            client.DefaultRequestHeaders.Add("X-DaoHua-Hello", hello.ToString("D"));
             var detailResp = await client.GetAsync($"/api/v1/mails/{Uri.EscapeDataString(mailKey)}");
             Assert.Equal(HttpStatusCode.OK, detailResp.StatusCode);
+            Assert.False(caller.Outbound.TryRead(out _));
+            Assert.True(peer.Outbound.TryRead(out var pushed));
+            Assert.Equal(WireMessageType.MailSummary, WireEnvelopeCodec.Decode(pushed).MessageType);
+            client.DefaultRequestHeaders.Remove("X-DaoHua-Hello");
             Assert.True(detailResp.Headers.CacheControl?.NoStore);
             using var readList = await RecheckList();
             Assert.Equal(HttpStatusCode.OK, readList.StatusCode);

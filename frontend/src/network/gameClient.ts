@@ -54,7 +54,7 @@ import {
 import { decodePlayerSnapshotDeltaDto, decodePlayerSnapshotDto } from './snapshot'
 import { fetchMarketStats, getCatalogFingerprint } from './apiClient'
 import { getApiUrl } from './apiUrl'
-import { getSessionAccount, getSessionGeneration } from './sessionState'
+import { getSessionAccount, getSessionGeneration, setReplyHelloId } from './sessionState'
 import { SnapshotUpgradeRequiredError } from './snapshotSchemaGate'
 import { useUiStore } from '../uiStore'
 import type { AwakenedTraitResult } from '../game/types'
@@ -430,6 +430,7 @@ export class GameClient {
 
   /** 彻底停用客户端：停心跳/重连/挂起请求并关闭 socket；dispose 后不再自动重连 */
   dispose(): void {
+    setReplyHelloId(null)
     this.sessionGeneration += 1
     this.disposed = true
     this.clearFirstSnapshotTimer()
@@ -755,6 +756,7 @@ export class GameClient {
     this.stopHeartbeat()
     this.stopMarketStatsSync()
     this.helloAckReceived = false
+    setReplyHelloId(null)
     this.sentInspectTarget = null
     this.lastSocialSequence = 0
     this.hasConnectionBaseline = false
@@ -808,6 +810,7 @@ export class GameClient {
     socket.addEventListener('close', event => {
       // 旧连接关闭不能停止新连接心跳，也不能改变新会话状态。
       if (!this.isCurrentSession(socket, sourceGeneration, sourcePlayerId)) return
+      setReplyHelloId(null)
       this.clearFirstSnapshotTimer()
       this.stopHeartbeat()
       this.stopMarketStatsSync()
@@ -1025,6 +1028,7 @@ export class GameClient {
           }
           applyAntiMultiOpenConfig(hello.antiMultiOpen)
           this.helloAckReceived = true
+          setReplyHelloId(envelope.requestId)
           if (this.hasConnectionBaseline) useGameStore.getState().setConnection('online')
           this.consecutiveConnectFailures = 0
           this.lastOutageReasonKey = null

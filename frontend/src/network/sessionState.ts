@@ -17,6 +17,16 @@ export interface SessionAccount {
 
 let generation = 0
 let current: SessionAccount | null = null
+let helloRequestId: string | null = null
+
+/** 已确认连接的握手编号仅用于省略同标签页的重复通知，不是身份凭据。 */
+export function setReplyHelloId(value: string | null): void {
+  helloRequestId = value
+}
+
+export function getReplyHelloId(): string | null {
+  return helloRequestId
+}
 
 /** 读取当前会话身份（gameClient 握手时取 playerId 等字段） */
 export function getSessionAccount(): SessionAccount | null {
@@ -31,6 +41,7 @@ export function getSessionGeneration(): number {
 /** 建立或清除登录会话；显示名改动不更换会话。 */
 export function setSessionAccount(value: SessionAccount | null): void {
   generation += 1
+  helloRequestId = null
   current = value
 }
 

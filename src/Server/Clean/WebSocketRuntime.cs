@@ -31,6 +31,7 @@ public sealed class WebSocketSession(
     // 编码窗口内的模拟推进不得抢发增量（否则 delta 先于首帧全量到达，客户端尚未归属即抛错）。
     private volatile bool _handshakeSnapshotPending = true;
     private volatile bool _helloAckQueued;
+    private Guid _helloRequestId;
     private volatile Queue<EarlyPush>? _earlyPushes;
     private readonly record struct EarlyPush(WireMessageType Type, Guid RequestId, ReadOnlyMemory<byte> Payload,
         IReadOnlyList<LogEventDto>? Logs = null);
@@ -244,10 +245,15 @@ public sealed class WebSocketSession(
         return true;
     }
 
-    internal void CommitHelloAck()
+    // 仅作已鉴权角色内部的回执去重提示，绝不作为认证或选取收件人的依据。
+    internal bool MatchesHello(Guid requestId) =>
+        requestId != Guid.Empty && _helloAckQueued && _helloRequestId == requestId;
+
+    internal void CommitHelloAck(Guid requestId = default)
     {
         lock (OutboundSync)
         {
+            _helloRequestId = requestId;
             _helloAckQueued = true;
             FlushEarlyPushes();
         }
@@ -1278,7 +1284,7 @@ public static class WebSocketEndpoint
                                 var sequence = target.NextOutboundSequence();
                                 if (target.TrySend(EncodeJson(WireMessageType.HelloAck, data.RequestId, sequence,
                                     new HelloResponse(data.serverVersion, ProtocolConstants.CurrentVersion, data.Fingerprint, sequence,
-                                        data.tabGuardConfig, data.initialStats, data.evictedAccounts)))) target.CommitHelloAck();
+                                        data.tabGuardConfig, data.initialStats, data.evictedAccounts)))) target.CommitHelloAck(data.RequestId);
                             }, cancellationToken);
                         if (!await session.FinishHelloAsync(cancellationToken)) return;
                         PlayerRuntimeSnapshot initial;

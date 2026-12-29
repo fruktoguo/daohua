@@ -64,66 +64,66 @@ public sealed class MailRuntime(
     }
 
     /// <summary>按需读取单封邮件正文并在未读时自动标为已读。</summary>
-    public async ValueTask<MailDetailResponseDto> GetDetailAndMarkReadAsync(Guid playerId, string mailKey, CancellationToken ct = default)
+    public async ValueTask<MailDetailResponseDto> GetDetailAndMarkReadAsync(Guid playerId, string mailKey, CancellationToken ct = default, Guid replyHello = default)
     {
         var now = DateTimeOffset.UtcNow;
         var broadcasts = await GetActiveBroadcastsAsync(ct).ConfigureAwait(false);
         var result = await repository.GetDetailAndMarkReadAsync(playerId, mailKey, broadcasts, now, ct).ConfigureAwait(false);
-        PushSummaryToSession(playerId, result.Summary);
+        PushSummaryToSession(playerId, result.Summary, replyHello);
         return result;
     }
 
     /// <summary>显式标记单封邮件为已读。</summary>
-    public async ValueTask<MailReadResponseDto> MarkReadAsync(Guid playerId, string mailKey, CancellationToken ct = default)
+    public async ValueTask<MailReadResponseDto> MarkReadAsync(Guid playerId, string mailKey, CancellationToken ct = default, Guid replyHello = default)
     {
         var now = DateTimeOffset.UtcNow;
         var broadcasts = await GetActiveBroadcastsAsync(ct).ConfigureAwait(false);
         var result = await repository.MarkReadAsync(playerId, mailKey, broadcasts, now, ct).ConfigureAwait(false);
-        PushSummaryToSession(playerId, result.Summary);
+        PushSummaryToSession(playerId, result.Summary, replyHello);
         return result;
     }
 
     /// <summary>领取单封邮件附件，成功后热刷新在线玩家 ECS 钱包并推送红点摘要。</summary>
-    public async ValueTask<MailClaimResponseDto> ClaimSingleAsync(Guid playerId, string mailKey, CancellationToken ct = default)
+    public async ValueTask<MailClaimResponseDto> ClaimSingleAsync(Guid playerId, string mailKey, CancellationToken ct = default, Guid replyHello = default)
     {
         var now = DateTimeOffset.UtcNow;
         var broadcasts = await GetActiveBroadcastsAsync(ct).ConfigureAwait(false);
         var result = await repository.ClaimSingleAsync(playerId, mailKey, broadcasts, now, ct).ConfigureAwait(false);
         if (result.ClaimedMailKeys.Count > 0 && playerRuntime is not null)
             await playerRuntime.ReloadWalletAndNotifyAsync(playerId, CancellationToken.None).ConfigureAwait(false);
-        PushSummaryToSession(playerId, result.Summary);
+        PushSummaryToSession(playerId, result.Summary, replyHello);
         return result;
     }
 
     /// <summary>一键领取全部当前可领取附件，成功后热刷新在线玩家 ECS 钱包并推送红点摘要。</summary>
-    public async ValueTask<MailClaimResponseDto> ClaimAllAsync(Guid playerId, CancellationToken ct = default)
+    public async ValueTask<MailClaimResponseDto> ClaimAllAsync(Guid playerId, CancellationToken ct = default, Guid replyHello = default)
     {
         var now = DateTimeOffset.UtcNow;
         var broadcasts = await GetActiveBroadcastsAsync(ct).ConfigureAwait(false);
         var result = await repository.ClaimAllAsync(playerId, broadcasts, now, ct).ConfigureAwait(false);
         if (result.ClaimedMailKeys.Count > 0 && playerRuntime is not null)
             await playerRuntime.ReloadWalletAndNotifyAsync(playerId, CancellationToken.None).ConfigureAwait(false);
-        PushSummaryToSession(playerId, result.Summary);
+        PushSummaryToSession(playerId, result.Summary, replyHello);
         return result;
     }
 
     /// <summary>删除单封邮件（含未领附件时抛 409）。</summary>
-    public async ValueTask<MailDeleteResponseDto> DeleteSingleAsync(Guid playerId, string mailKey, CancellationToken ct = default)
+    public async ValueTask<MailDeleteResponseDto> DeleteSingleAsync(Guid playerId, string mailKey, CancellationToken ct = default, Guid replyHello = default)
     {
         var now = DateTimeOffset.UtcNow;
         var broadcasts = await GetActiveBroadcastsAsync(ct).ConfigureAwait(false);
         var result = await repository.DeleteSingleAsync(playerId, mailKey, broadcasts, now, ct).ConfigureAwait(false);
-        PushSummaryToSession(playerId, result.Summary);
+        PushSummaryToSession(playerId, result.Summary, replyHello);
         return result;
     }
 
     /// <summary>删除全部已读且无未领附件邮件（跳过未领附件并统计跳过数）。</summary>
-    public async ValueTask<MailDeleteResponseDto> DeleteAllReadAsync(Guid playerId, CancellationToken ct = default)
+    public async ValueTask<MailDeleteResponseDto> DeleteAllReadAsync(Guid playerId, CancellationToken ct = default, Guid replyHello = default)
     {
         var now = DateTimeOffset.UtcNow;
         var broadcasts = await GetActiveBroadcastsAsync(ct).ConfigureAwait(false);
         var result = await repository.DeleteAllReadAsync(playerId, broadcasts, now, ct).ConfigureAwait(false);
-        PushSummaryToSession(playerId, result.Summary);
+        PushSummaryToSession(playerId, result.Summary, replyHello);
         return result;
     }
 
@@ -532,19 +532,31 @@ public sealed class MailRuntime(
         PushSummaryToSessions(playerSessions, summary);
     }
 
-    internal void PushSummaryToSession(Guid playerId, MailSummaryDto summary)
+    internal void PushSummaryToSession(Guid playerId, MailSummaryDto summary, Guid replyHello = default)
     {
         if (sessions is null) return;
-        PushSummaryToSessions(sessions.SnapshotSessions(playerId), summary);
+        PushSummaryToSessions(sessions.SnapshotSessions(playerId), summary, replyHello);
     }
 
-    private static void PushSummaryToSessions(IReadOnlyList<WebSocketSession> playerSessions, MailSummaryDto summary)
+    private static void PushSummaryToSessions(IReadOnlyList<WebSocketSession> playerSessions, MailSummaryDto summary, Guid replyHello = default)
     {
         if (playerSessions.Count == 0) return;
-        var bytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(summary, ProtocolJson.Options);
+        WebSocketSession? replied = null;
+        if (replyHello != Guid.Empty)
+        {
+            // 本次 HTTP 已返回同一摘要。仅在本角色唯一匹配时跳过回推，其他设备仍要同步。
+            foreach (var session in playerSessions)
+            {
+                if (!session.MatchesHello(replyHello)) continue;
+                if (replied is not null) { replied = null; break; }
+                replied = session;
+            }
+        }
+        byte[]? bytes = null;
         foreach (var session in playerSessions)
         {
-            if (session.IsBot) continue;
+            if (session.IsBot || ReferenceEquals(session, replied)) continue;
+            bytes ??= JsonSerializer.SerializeToUtf8Bytes(summary, ProtocolJson.Options);
             try { session.TrySendDroppableEnvelope(WireMessageType.MailSummary, Guid.NewGuid(), bytes); }
             catch { /* 单会话通道异常或已关闭，忽略以防阻断其余共存标签页 */ }
         }

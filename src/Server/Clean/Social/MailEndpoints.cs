@@ -43,7 +43,7 @@ public static class MailEndpoints
             try
             {
                 context.Response.Headers.CacheControl = "private, no-store";
-                return Results.Ok(await runtime.GetDetailAndMarkReadAsync(playerId, mailKey, ct).ConfigureAwait(false));
+                return Results.Ok(await runtime.GetDetailAndMarkReadAsync(playerId, mailKey, ct, ReplyHello(context)).ConfigureAwait(false));
             }
             catch (MailOperationException ex)
             {
@@ -51,12 +51,12 @@ public static class MailEndpoints
             }
         });
 
-        group.MapPost("/{mailKey}/read", async (string mailKey, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
+        group.MapPost("/{mailKey}/read", async (string mailKey, HttpContext context, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
         {
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await runtime.MarkReadAsync(playerId, mailKey, ct).ConfigureAwait(false));
+                return Results.Ok(await runtime.MarkReadAsync(playerId, mailKey, ct, ReplyHello(context)).ConfigureAwait(false));
             }
             catch (MailOperationException ex)
             {
@@ -64,12 +64,12 @@ public static class MailEndpoints
             }
         });
 
-        group.MapPost("/{mailKey}/claim", async (string mailKey, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
+        group.MapPost("/{mailKey}/claim", async (string mailKey, HttpContext context, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
         {
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await runtime.ClaimSingleAsync(playerId, mailKey, ct).ConfigureAwait(false));
+                return Results.Ok(await runtime.ClaimSingleAsync(playerId, mailKey, ct, ReplyHello(context)).ConfigureAwait(false));
             }
             catch (MailOperationException ex)
             {
@@ -77,12 +77,12 @@ public static class MailEndpoints
             }
         }).RequireRateLimiting("command");
 
-        group.MapPost("/claim-all", async (ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
+        group.MapPost("/claim-all", async (HttpContext context, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
         {
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await runtime.ClaimAllAsync(playerId, ct).ConfigureAwait(false));
+                return Results.Ok(await runtime.ClaimAllAsync(playerId, ct, ReplyHello(context)).ConfigureAwait(false));
             }
             catch (MailOperationException ex)
             {
@@ -90,12 +90,12 @@ public static class MailEndpoints
             }
         }).RequireRateLimiting("command");
 
-        group.MapDelete("/{mailKey}", async (string mailKey, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
+        group.MapDelete("/{mailKey}", async (string mailKey, HttpContext context, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
         {
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await runtime.DeleteSingleAsync(playerId, mailKey, ct).ConfigureAwait(false));
+                return Results.Ok(await runtime.DeleteSingleAsync(playerId, mailKey, ct, ReplyHello(context)).ConfigureAwait(false));
             }
             catch (MailOperationException ex)
             {
@@ -103,12 +103,12 @@ public static class MailEndpoints
             }
         });
 
-        group.MapPost("/delete-read", async (ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
+        group.MapPost("/delete-read", async (HttpContext context, ClaimsPrincipal user, MailRuntime runtime, CancellationToken ct) =>
         {
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await runtime.DeleteAllReadAsync(playerId, ct).ConfigureAwait(false));
+                return Results.Ok(await runtime.DeleteAllReadAsync(playerId, ct, ReplyHello(context)).ConfigureAwait(false));
             }
             catch (MailOperationException ex)
             {
@@ -116,6 +116,9 @@ public static class MailEndpoints
             }
         });
     }
+
+    private static Guid ReplyHello(HttpContext context) =>
+        Guid.TryParseExact(context.Request.Headers["X-DaoHua-Hello"], "D", out var id) ? id : Guid.Empty;
 
     private static bool TryGetPlayerId(ClaimsPrincipal user, out Guid playerId)
         => Guid.TryParse(user.FindFirstValue("player_id"), out playerId) && playerId != Guid.Empty;
