@@ -5,7 +5,7 @@ import { getT, useT } from '../i18n'
 import { useGameStore } from '../game/gameStore'
 import type { MarketBook, MarketOrder, MarketVariantSummary } from '../game/types'
 import { useMarketStore, type MarketTab } from '../game/marketStore'
-import { fetchMarketBook, fetchMarketNpcOfferSummary, fetchMarketOrders, fetchMarketVariants } from '../network/apiClient'
+import { fetchMarketBook, fetchMarketOrders, fetchMarketVariants } from '../network/apiClient'
 import { countActiveNpcOffers } from '../game/marketNpcOffer'
 import { gameClient } from '../network/gameClient'
 import { getSessionGeneration } from '../network/sessionState'
@@ -203,24 +203,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const needOrders = activeTab === 'orders' || selectedItemId !== null || orderModal !== null
   const needPolling = !idleModeOpen && (selectedItemId !== null || needOrders)
 
-  useEffect(() => {
-    if (!playerId || idleModeOpen || needOrders || document.visibilityState !== 'visible') return undefined
-    let disposed = false
-    const generation = getSessionGeneration()
-    const controller = new AbortController()
-    void fetchMarketNpcOfferSummary(playerId, controller.signal)
-      .then(summary => {
-        if (!disposed && !controller.signal.aborted && generation === getSessionGeneration()) {
-          setNpcOfferBadgeCount(summary.pendingCount + summary.acceptingCount)
-        }
-      })
-      .catch(() => {})
-    return () => {
-      disposed = true
-      controller.abort()
-    }
-  }, [idleModeOpen, needOrders, playerId, setNpcOfferBadgeCount])
-
+  // 浏览列表沿用 App 的议价红点轮询。详情与我的订单直接从完整委托列表更新红点。
   useEffect(() => {
     if (!needPolling) {
       refreshRef.current = null
@@ -255,9 +238,9 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
         || lastOrdersAt === 0
         || now - lastOrdersAt >= ORDERS_REFRESH_INTERVAL_MS
       )
-      // 等级选择视图轮询变体摘要（各 "+N" 盘口买一/卖一），盘口详情视图轮询当前等级深度簿。
-      const shouldRefreshBook = selectedItemId !== null && !inPickerView
-      const shouldRefreshVariants = selectedItemId !== null && inPickerView
+      // 切到我的订单时保留选中项，停止拉取隐藏的盘口和等级摘要。
+      const shouldRefreshBook = activeTab === 'browse' && selectedItemId !== null && !inPickerView
+      const shouldRefreshVariants = activeTab === 'browse' && selectedItemId !== null && inPickerView
 
       try {
         const [bookResult, variantsResult, ordersResult] = await Promise.allSettled([
@@ -340,7 +323,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [selectedItemId, playerId, detailLevel, isEquipment, inPickerView, effectiveLevel, needOrders, needPolling, setNpcOfferBadgeCount])
+  }, [activeTab, selectedItemId, playerId, detailLevel, isEquipment, inPickerView, effectiveLevel, needOrders, needPolling, setNpcOfferBadgeCount])
 
   const refresh = useCallback(() => refreshRef.current?.(), [])
   const closeOrderModal = useCallback(() => setOrderModal(null), [])
@@ -413,7 +396,9 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
               {t('market.syncing')}
             </span>
           ) : null}
-          <button aria-label={t('market.refreshBook')} className="market-refresh" disabled={loading} onClick={refresh} title={t('market.refreshBook')} type="button">↻</button>
+          {needPolling && (
+            <button aria-label={t('market.refreshBook')} className="market-refresh" disabled={loading} onClick={refresh} title={t('market.refreshBook')} type="button">↻</button>
+          )}
         </div>
       </header>
 

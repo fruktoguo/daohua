@@ -2,6 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
+test('坊市切换到我的订单时停止隐藏盘口和等级摘要的轮询，浏览列表复用全局红点', () => {
+  const page = readFileSync(new URL('../components/MarketPage.tsx', import.meta.url), 'utf8')
+  assert.match(page, /const shouldRefreshBook = activeTab === 'browse' && selectedItemId !== null && !inPickerView/)
+  assert.match(page, /const shouldRefreshVariants = activeTab === 'browse' && selectedItemId !== null && inPickerView/)
+  assert.match(page, /\}, \[activeTab, selectedItemId,[^\]]*needPolling/)
+  assert.doesNotMatch(page, /fetchMarketNpcOfferSummary/)
+  assert.match(readFileSync(new URL('../App.tsx', import.meta.url), 'utf8'), /fetchMarketNpcOfferSummary\(playerId,/)
+})
+
 test('坊市挂单：超额手输量必须直达预览，失焦不能改为最大可买量', () => {
   const modal = readFileSync(new URL('../components/market/MarketOrderModal.tsx', import.meta.url), 'utf8')
   const selector = readFileSync(new URL('../components/QuantitySelector.tsx', import.meta.url), 'utf8')
