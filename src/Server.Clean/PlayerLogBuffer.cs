@@ -6,7 +6,8 @@ namespace Server.Clean;
 public sealed class PlayerLogBuffer(int capacity)
 {
     private readonly object _lock = new();
-    private readonly List<LogEventDto> _events = [];
+    private readonly LinkedList<LogEventDto> _events = [];
+    private readonly Dictionary<string, Queue<LinkedListNode<LogEventDto>>> _channels = new(StringComparer.Ordinal);
     private long _sequence;
 
     /// <summary>当前内存日志流的稳定代际；缓冲重建后更换，避免复用低序号吞掉客户端新日志。</summary>
@@ -28,14 +29,13 @@ public sealed class PlayerLogBuffer(int capacity)
     /// </summary>
     public void Append(LogEventDto logEvent)
     {
-        logEvent = logEvent with { StreamId = StreamId };
+        if (capacity <= 0) return;
         lock (_lock)
         {
-            if (_events.Count > 0 && _events[^1].Template == logEvent.Template && _events[^1].Channel == logEvent.Channel
-                && _events[^1].Sequence + logEvent.Count == logEvent.Sequence)
+            if (_events.Last is { Value: var last } tail && last.Template == logEvent.Template && last.Channel == logEvent.Channel
+                && last.Sequence + logEvent.Count == logEvent.Sequence)
             {
-                var last = _events[^1];
-                _events[^1] = last with
+                tail.Value = last with
                 {
                     Sequence = logEvent.Sequence,
                     TimestampUnixMilliseconds = Math.Max(last.TimestampUnixMilliseconds, logEvent.TimestampUnixMilliseconds),
@@ -43,26 +43,19 @@ public sealed class PlayerLogBuffer(int capacity)
                 };
                 return;
             }
-            _events.Add(logEvent);
-            var channelCount = 0;
-            for (var i = 0; i < _events.Count; i++)
+            if (logEvent.StreamId != StreamId) logEvent = logEvent with { StreamId = StreamId };
+            if (!_channels.TryGetValue(logEvent.Channel, out var channel))
+                _channels.Add(logEvent.Channel, channel = new());
+            // 保持所有频道的追加顺序，同时按频道直接回收最旧节点，不扫描或移动其他日志。
+            if (channel.Count == capacity)
             {
-                if (string.Equals(_events[i].Channel, logEvent.Channel, StringComparison.Ordinal))
-                    channelCount++;
+                var node = channel.Dequeue();
+                _events.Remove(node);
+                node.Value = logEvent;
+                _events.AddLast(node);
+                channel.Enqueue(node);
             }
-            while (channelCount > capacity)
-            {
-                var removed = false;
-                for (var i = 0; i < _events.Count; i++)
-                {
-                    if (!string.Equals(_events[i].Channel, logEvent.Channel, StringComparison.Ordinal)) continue;
-                    _events.RemoveAt(i);
-                    channelCount--;
-                    removed = true;
-                    break;
-                }
-                if (!removed) break;
-            }
+            else channel.Enqueue(_events.AddLast(logEvent));
         }
     }
 

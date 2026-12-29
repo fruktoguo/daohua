@@ -117,6 +117,52 @@ public sealed class SimulationLogMapperTests
         Assert.Equal((8L, 5), (history[1].Sequence, history[1].Count));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(200)]
+    public void LogBuffer_ChannelEvictionMatchesOrderedHistoryAndKeepsOldSnapshotsStable(int capacity)
+    {
+        var buffer = new PlayerLogBuffer(capacity);
+        var expected = new List<LogEventDto>();
+        var random = new Random(753);
+        IReadOnlyList<LogEventDto>? earlier = null;
+        LogEventDto[]? copy = null;
+        for (var i = 0; i < 2000; i++)
+        {
+            var count = random.Next(1, 5);
+            var sequence = buffer.NextSequenceRange(count + (i % 11 == 0 ? 1 : 0));
+            var incoming = new LogEventDto(sequence, random.Next(1000), $"模板{random.Next(3)}", count,
+                i % 7 == 0 ? LogChannels.System : LogChannels.Combat, i % 2 == 0 ? buffer.StreamId : "other");
+            buffer.Append(incoming);
+            if (expected.Count > 0 && expected[^1].Channel == incoming.Channel
+                && expected[^1].Template == incoming.Template && expected[^1].Sequence + count == sequence)
+            {
+                var last = expected[^1];
+                expected[^1] = last with
+                {
+                    Sequence = sequence, Count = last.Count + count,
+                    TimestampUnixMilliseconds = Math.Max(last.TimestampUnixMilliseconds, incoming.TimestampUnixMilliseconds)
+                };
+            }
+            else
+            {
+                expected.Add(incoming with { StreamId = buffer.StreamId });
+                if (expected.Count(row => row.Channel == incoming.Channel) > capacity)
+                    expected.RemoveAt(expected.FindIndex(row => row.Channel == incoming.Channel));
+            }
+            if (i == 500)
+            {
+                earlier = buffer.SnapshotRecent();
+                copy = expected.ToArray();
+            }
+            if (i % 100 == 0) Assert.Equal(expected, buffer.SnapshotRecent());
+        }
+        Assert.Equal(expected, buffer.SnapshotRecent());
+        Assert.Equal(copy, earlier);
+    }
+
     [Fact]
     public void RecreatedLogBuffer_UsesNewStreamForSameLowSequence()
     {
