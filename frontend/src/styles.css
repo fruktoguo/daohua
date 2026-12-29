@@ -5699,6 +5699,7 @@ input[type="checkbox"] {
 
 .crafting-sub-tab-btn {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   min-width: 72px;
@@ -6754,18 +6755,62 @@ input[type="checkbox"] {
   flex: 0 0 64px;
 }
 
-/* 装备强化页：左侧目标/方案配置 + 右侧实时预览双栏。
-   内容超高时在面板内部整体滚动（.skill-page 为 overflow: hidden 裁剪容器），
-   避免高分屏缩放或窄视口下右栏底部预览被裁掉；内容不足时吸附顶部。 */
+/* 左右侧栏会占用桌面视口的一半，强化与秘法面板按实际宽度安排配置、预览和记录。 */
+.crafting-page {
+  container: crafting / inline-size;
+}
+
+@container crafting (max-width: 340px) {
+  .crafting-sub-tab-btn {
+    min-width: 58px;
+    padding-inline: 8px;
+  }
+}
+
+/* 矮横屏把三格消耗品与页签并排，避免把下方配置栏压到比一个装备格还矮。 */
+@media (min-width: 540px) and (max-width: 960px) and (max-height: 460px) {
+  .crafting-page:has(> .enhancement-layout) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 178px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 4px 8px;
+  }
+
+  .crafting-page:has(> .enhancement-layout) > .auto-use-tray {
+    grid-area: 1 / 2;
+    padding-block: 0;
+    border-top: 0;
+  }
+
+  .crafting-page > .enhancement-layout {
+    grid-column: 1 / -1;
+  }
+}
+
 .enhancement-layout {
   display: grid;
   flex: 1 1 auto;
   min-height: 0;
   align-content: start;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.95fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 14px;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+
+.enhancement-layout:where(:has(.enhancement-history-group)) {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.95fr);
+}
+
+@container crafting (max-width: 780px) {
+  .enhancement-layout {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 10px;
+  }
+
+  .enhancement-history-group {
+    grid-column: 1 / -1;
+  }
 }
 
 .enhancement-layout .settings-group {
@@ -6787,11 +6832,20 @@ input[type="checkbox"] {
 
 .enhancement-target-config {
   display: flex;
-  min-width: 150px;
-  flex: 1 1 150px;
+  min-width: 0;
+  flex: 1 1 auto;
   align-items: flex-start;
   flex-direction: column;
   gap: 5px;
+}
+
+.enhancement-layout .quantity-selector {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.enhancement-layout .quantity-selector input {
+  min-width: 64px;
 }
 
 /* 术语悬停触发器：名词本体虚线下划线提示可查，说明卡片由 FloatingPopover 承载 */
@@ -6815,11 +6869,11 @@ input[type="checkbox"] {
 .enhancement-empty-note {
   color: var(--text-dim);
   font-size: 11px;
-  white-space: nowrap;
 }
 
 .enhancement-layout .setting-row {
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   padding: 6px 0;
 }
 
@@ -10747,6 +10801,7 @@ img.badge-item-icon[src^="https://"] {
 
 .insight-page {
   display: flex;
+  container: insight / size;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
@@ -10757,7 +10812,10 @@ img.badge-item-icon[src^="https://"] {
   border-bottom: 1px solid rgba(201, 180, 109, 0.2);
   padding: 10px 14px 0 14px;
   display: flex;
-  flex-direction: column;
+  flex-flow: column nowrap;
+  align-items: stretch;
+  margin-bottom: 0;
+  max-height: calc(100% - 90px);
   gap: 6px;
   background: rgba(14, 12, 7, 0.6);
   flex-shrink: 0;
@@ -10781,6 +10839,8 @@ img.badge-item-icon[src^="https://"] {
 
 .insight-hero {
   display: flex;
+  min-height: 0;
+  overflow-y: auto;
   gap: 18px;
   align-items: center;
   padding: 4px 0 8px 0;
@@ -10792,6 +10852,7 @@ img.badge-item-icon[src^="https://"] {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  align-self: flex-start;
 }
 
 .insight-title-row {
@@ -10803,6 +10864,7 @@ img.badge-item-icon[src^="https://"] {
 
 .insight-main-title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 19px;
   color: var(--gold-bright);
   letter-spacing: 1px;
@@ -10900,12 +10962,15 @@ img.badge-item-icon[src^="https://"] {
 
 .insight-progress-meta {
   display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   justify-content: space-between;
   font-size: 11px;
   color: var(--text-dim);
 }
 
 .insight-progress-bar {
+  width: 100%;
   height: 6px;
   background: #090a0f;
   border: 1px solid #000;
@@ -10926,12 +10991,18 @@ img.badge-item-icon[src^="https://"] {
 .tone-red { color: #f87171; }
 .insight-tabs {
   display: flex;
+  flex: 0 0 auto;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 4px;
-  padding: 4px 14px 0 14px;
+  padding-top: 4px;
 }
 
 .insight-tab-btn {
-  padding: 6px 16px;
+  flex: 1 0 auto;
+  max-width: 120px;
+  padding: 6px;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 700;
   color: var(--text-dim);
@@ -10958,6 +11029,21 @@ img.badge-item-icon[src^="https://"] {
   overflow-y: auto;
   min-height: 0;
   flex: 1;
+}
+
+@container insight (max-height: 320px) {
+  .insight-body { padding: 6px 12px; }
+  .insight-hero { padding-block: 4px; }
+  .insight-tabs { padding-top: 0; }
+}
+
+@container insight (max-height: 320px) and (min-width: 490px) {
+  .insight-hero-info {
+    display: grid;
+    grid-template-columns: fit-content(55%) minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+  }
 }
 
 .insight-panel-hint {
@@ -12078,6 +12164,7 @@ img.badge-item-icon[src^="https://"] {
 /* ========================================================================= */
 .settings-page {
   display: flex;
+  container: settings / inline-size;
   height: 100%;
   max-height: 100%;
   min-height: 0;
@@ -12100,6 +12187,7 @@ img.badge-item-icon[src^="https://"] {
 .settings-nav {
   display: flex;
   min-height: 0;
+  overflow-y: auto;
   flex-direction: column;
   gap: 4px;
   padding-right: 14px;
@@ -12108,6 +12196,7 @@ img.badge-item-icon[src^="https://"] {
 
 .settings-nav-item {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
@@ -12528,34 +12617,28 @@ img.badge-item-icon[src^="https://"] {
   letter-spacing: 0.5px;
 }
 
-/* 窄屏降级：左侧分类栏改为顶部横向滚动分类条 */
-@media (max-width: 960px) {
+/* 设置页位于中栏，按容器宽度将侧边分类改为顶部横向滚动条。 */
+@container settings (max-width: 620px) {
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
-    /* 行按内容排列，剩余空间沉到底部，分类条与内容之间不产生死空档 */
-    align-content: start;
-    gap: 12px;
-  }
-
-  /* 强化页双栏在窄屏收拢为单列纵向流 */
-  .enhancement-layout {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
   }
 
   .settings-nav {
     flex-direction: row;
     /* 布局网格行高会被剩余空间撑开，分类条自身按内容收高，避免激活项被拉长 */
     align-self: start;
-    gap: 8px;
-    padding: 0 0 10px;
+    gap: 4px;
+    padding: 0 0 6px;
     border-right: 0;
     border-bottom: 1px solid var(--gold-faint);
     overflow-x: auto;
   }
 
   .settings-nav-item {
-    flex-shrink: 0;
-    padding: 6px 12px;
+    gap: 6px;
+    padding: 6px 8px;
     font-size: 13px;
   }
 
@@ -12565,6 +12648,11 @@ img.badge-item-icon[src^="https://"] {
 
   .settings-content {
     max-width: none;
+  }
+
+  .settings-content .setting-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 }
 
