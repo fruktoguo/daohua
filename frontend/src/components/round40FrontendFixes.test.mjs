@@ -20,7 +20,7 @@ const {
     resolveDir: __dirname,
     contents: `
       export { resolveEffectiveForumFilters, resolveBugStatusTag } from './GuidePage'
-      export { buildTradableInventorySignature, parseTradableInventorySignature } from './market/MarketBrowseGrid'
+      export { createTradableInventorySelector } from './market/MarketBrowseGrid'
       export { GuideRichContent } from './GuideRichContent'
       export { ActionLoadoutGroup, resolveActionLoadoutGroup } from './ActionLoadoutSelect'
       export { LocationReference } from './EntityReference'
@@ -108,8 +108,7 @@ test('讨伐默认沿用当前，普通与妖王独立；取消斗法和非讨�
 const {
   resolveEffectiveForumFilters,
   resolveBugStatusTag,
-  buildTradableInventorySignature,
-  parseTradableInventorySignature,
+  createTradableInventorySelector,
   GuideRichContent,
   LocationReference,
   ItemReference,
@@ -147,7 +146,7 @@ test('GA-FIX-20261212-51: 论坛跨板块筛选消毒与 closed 反馈标签映�
   assert.equal(closedTag.label, t('social.forum.badgeTradeClosed'))
 })
 
-test('GA-FIX-20261212-52: 坊市可交易背包标量签名隔离非交易资产跳动 & 签到状态机 loading 不泄漏', async () => {
+test('GA-FIX-20261212-52: 坊市持有量隔离非交易资产更新、合并强化等级并复用未变化的结果', () => {
   const tradableIds = new Set(['item.herb-a', 'equipment.sword-b'])
   const inv1 = [
     { itemId: 'currency.spirit-stone', amount: 1000 },
@@ -161,15 +160,26 @@ test('GA-FIX-20261212-52: 坊市可交易背包标量签名隔离非交易资产
     { itemId: 'equipment.sword-b', amount: 3 },
     { itemId: 'item.herb-a', amount: 12 },
   ]
-  const sig1 = buildTradableInventorySignature(inv1, tradableIds)
-  const sig2 = buildTradableInventorySignature(inv2, tradableIds)
-  assert.equal(sig1, 'equipment.sword-b:3|item.herb-a:12')
-  assert.equal(sig1, sig2, '非交易灵石/感悟跳动及多变体行重排不得改变标量签名')
-  const parsed = parseTradableInventorySignature(sig1)
-  assert.equal(parsed.get('item.herb-a'), 12)
-  assert.equal(parsed.get('equipment.sword-b'), 3)
-  assert.equal(parsed.has('currency.spirit-stone'), false)
+  let reads = 0
+  const select = createTradableInventorySelector({ has: id => { reads++; return tradableIds.has(id) } })
+  const first = select({ inventory: inv1 })
+  assert.equal(first.get('item.herb-a'), 12)
+  assert.equal(first.get('equipment.sword-b'), 3)
+  assert.equal(first.has('currency.spirit-stone'), false)
+  assert.equal(select({ inventory: inv1 }), first)
+  assert.equal(reads, inv1.length, '背包引用未变时不应重复遍历')
+  assert.equal(select({ inventory: inv2 }), first)
+  const changed = select({ inventory: [...inv2, { itemId: 'item.herb-a', amount: 4 }] })
+  assert.notEqual(changed, first)
+  assert.equal(changed.get('item.herb-a'), 16)
+  assert.equal(first.get('item.herb-a'), 12, '新结果不得原地改写上次的快照')
+  const removed = select({ inventory: inv2.slice(2, 3) })
+  assert.equal(removed.has('item.herb-a'), false)
+  assert.equal(select({ inventory: [] }).size, 0)
+  assert.equal(createTradableInventorySelector(new Set(['item.herb-a']))({ inventory: inv2 }).size, 1)
+})
 
+test('GA-FIX-20261212-52: 签到状态机 loading 不泄漏', async () => {
   useCheckinStore.getState().reset()
   const origFetch = globalThis.fetch
   let resolveStatusFetch

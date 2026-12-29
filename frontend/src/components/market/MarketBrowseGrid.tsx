@@ -272,49 +272,29 @@ interface MarketBrowseGridProps {
 }
 
 /**
- * 将背包列表压缩为仅含坊市可交易标的持有量的确定性标量签名。
- * 灵石、感悟、绑定物品等非坊市标的高频变动时签名恒定不变，彻底切断 80+ 张坊市卡片的无效重绘。
+ * 只有背包数组或可交易目录变化时才聚合持有量。无关补丁直接复用上次结果，
+ * 非交易资产变动或同物品各强化等级之间转移也不应刷新整个网格。
  */
-export function buildTradableInventorySignature(
-  inventory: ReadonlyArray<{ itemId: string; amount: number }>,
-  tradableIdSet: ReadonlySet<string>,
-): string {
-  if (inventory.length === 0 || tradableIdSet.size === 0) return ''
-  const totals = new Map<string, number>()
-  for (let i = 0; i < inventory.length; i += 1) {
-    const entry = inventory[i]
-    if (!tradableIdSet.has(entry.itemId) || entry.amount === 0) continue
-    totals.set(entry.itemId, (totals.get(entry.itemId) ?? 0) + entry.amount)
-  }
-  if (totals.size === 0) return ''
-  const keys = Array.from(totals.keys()).sort()
-  const parts: string[] = []
-  for (let i = 0; i < keys.length; i += 1) {
-    const key = keys[i]
-    const total = totals.get(key) ?? 0
-    if (total !== 0) {
-      parts.push(`${key}:${total}`)
-    }
-  }
-  return parts.join('|')
-}
+export function createTradableInventorySelector(tradableIds: ReadonlySet<string>) {
+  type Inventory = ReadonlyArray<{ itemId: string; amount: number }>
+  let previous: Inventory | undefined
+  let totals = new Map<string, number>()
+  return ({ inventory }: { inventory: Inventory }): ReadonlyMap<string, number> => {
+    if (previous === inventory) return totals
 
-/** 将坊市可交易背包签名还原为 O(1) 持有量字典 */
-export function parseTradableInventorySignature(signature: string): Map<string, number> {
-  const amounts = new Map<string, number>()
-  if (!signature) return amounts
-  const parts = signature.split('|')
-  for (let i = 0; i < parts.length; i += 1) {
-    const part = parts[i]
-    const sep = part.lastIndexOf(':')
-    if (sep <= 0) continue
-    const itemId = part.slice(0, sep)
-    const amount = Number(part.slice(sep + 1))
-    if (Number.isFinite(amount) && amount !== 0) {
-      amounts.set(itemId, amount)
+    const next = new Map<string, number>()
+    for (const { itemId, amount } of inventory) {
+      if (amount !== 0 && tradableIds.has(itemId)) next.set(itemId, (next.get(itemId) ?? 0) + amount)
     }
+    let changed = false
+    for (const [itemId, amount] of next) {
+      if (!Number.isFinite(amount) || amount === 0) next.delete(itemId)
+      else if (totals.get(itemId) !== amount) changed = true
+    }
+    if (changed || next.size !== totals.size) totals = next
+    previous = inventory
+    return totals
   }
-  return amounts
 }
 
 /**
@@ -330,16 +310,11 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
 }: MarketBrowseGridProps): React.JSX.Element {
   const t = useT()
   const { browseRef, compactFilters } = useCompactMarketFilters()
-  const tradableIdSet = useMemo(
-    () => new Set(instruments.map(inst => inst.itemId)),
+  const selectTradableInventory = useMemo(
+    () => createTradableInventorySelector(new Set(instruments.map(inst => inst.itemId))),
     [instruments],
   )
-  const tradableInventorySignature = useGameStore(
-    useCallback(
-      state => buildTradableInventorySignature(state.inventory, tradableIdSet),
-      [tradableIdSet],
-    ),
-  )
+  const inventoryMap = useGameStore(selectTradableInventory)
   const marketStats = useGameStore(state => state.marketStats)
   const amountDisplayMode = useMarketStore(state => state.amountDisplayMode)
   const setAmountDisplayMode = useMarketStore(state => state.setAmountDisplayMode)
@@ -416,13 +391,6 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
       flushScrollTop()
     }
   }, [flushScrollTop])
-
-  // 3. 背包字典 O(1) 映射（由可交易标的标量签名还原），避免非交易资产变动触发 80+ 张卡片联级重绘。
-  //    同一 itemId 可能存在多条变体行（如不同强化等级），角标显示全部变体合计持有量。
-  const inventoryMap = useMemo(
-    () => parseTradableInventorySignature(tradableInventorySignature),
-    [tradableInventorySignature],
-  )
 
   // 3. 单遍扫描 marketStats 同时聚合在售总量、求购总量与基础参考价（避免三次 Object.values 全表遍历）
   const { marketOnSaleMap, marketBidMap, marketPriceMap } = useMemo(() => {
