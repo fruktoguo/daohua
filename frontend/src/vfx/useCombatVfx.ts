@@ -1,11 +1,12 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { collectScheduledCombatEvents } from '../game/combatFeedback'
-import { isDocumentCurrentlyVisible, useDocumentVisible } from '../game/combatVfxStore'
+import { isDocumentCurrentlyVisible } from '../game/combatVfxStore'
 import { useGameStore } from '../game/gameStore'
 import type {
   CombatAbilityDefinition,
   CombatRecentEvent,
   ExpeditionProgress,
+  LogEvent,
 } from '../game/types'
 import { gameLogService } from '../logging/gameLogService'
 import {
@@ -20,6 +21,7 @@ import {
   detectDuelZhanyuMorph,
   detectZhanyuTayunMorph,
   groupCombatEventBatches,
+  hasCombatVfxChanges,
   normalizeActorCanonicalKey,
   parseAutoUseActivatedItemId,
   resolveZeroDamageSupportExpansion,
@@ -116,8 +118,7 @@ export function useCombatVfx(
 ): RefObject<CombatVfxRuntime | null> {
   const hidden = options?.hidden ?? false
   const enabled = options?.enabled ?? true
-  const documentVisible = useDocumentVisible()
-  const active = !hidden && enabled && documentVisible
+  const active = !hidden && enabled
   const activeRef = useRef(active)
   activeRef.current = active
   const syncActiveStateRef = useRef<((nextActive: boolean) => void) | null>(null)
@@ -132,7 +133,7 @@ export function useCombatVfx(
     const runtime = new CombatVfxRuntime(shellEl, skyOverlayEl, groundOverlayEl)
     runtimeRef.current = runtime
 
-    let playbackActive = activeRef.current
+    let playbackActive = activeRef.current && isDocumentCurrentlyVisible()
     runtime.setPlaybackActive(playbackActive)
 
     let abilitiesSource: readonly CombatAbilityDefinition[] | null = null
@@ -408,8 +409,6 @@ export function useCombatVfx(
       const phase = expedition?.phase ?? null
       const waveNumber = expedition?.waveNumber ?? null
       const selfIndex = expedition?.selfIndex ?? expedition?.duel?.selfUnitIndex ?? null
-      const abilityById = getAbilityMap(state.abilities)
-
       // 1. 离战或切回初搜/斗法撮合等待：彻底清台并重置追踪器
       if (!isCombat || !expedition || !phase || phase === 'initial-search') {
         if (prevEntryId !== null || prevPhase === 'combat' || prevPhase === 'duel') {
@@ -422,6 +421,8 @@ export function useCombatVfx(
         prevWaveNumber = waveNumber
         return
       }
+
+      const abilityById = getAbilityMap(state.abilities)
 
       // 2. 切换战斗行动条目：清理上一场残留并重建基线
       if (prevEntryId !== null && entryId !== prevEntryId) {
@@ -737,39 +738,7 @@ export function useCombatVfx(
       prevWaveNumber = waveNumber
     }
 
-    function syncActiveState(nextActive: boolean): void {
-      if (nextActive === playbackActive) return
-      playbackActive = nextActive
-      if (!nextActive) {
-        cancelPendingDomSync()
-        runtime.setPlaybackActive(false)
-        resetEncounterState()
-        prevEntryId = null
-        prevPhase = null
-        prevWaveNumber = null
-        return
-      }
-      resetEncounterState()
-      prevEntryId = null
-      prevPhase = null
-      prevWaveNumber = null
-      runtime.setPlaybackActive(true)
-      processSnapshot(useGameStore.getState(), true)
-    }
-
-    syncActiveStateRef.current = syncActiveState
-
-    if (playbackActive) {
-      processSnapshot(useGameStore.getState(), true)
-    }
-
-    const unsubscribeStore = useGameStore.subscribe((state) => {
-      if (!playbackActive) return
-      processSnapshot(state, false)
-    })
-
-    const unsubscribeRawLogs = gameLogService.subscribeRawBatch((playerId, events) => {
-      if (!playbackActive) return
+    function handleRawLogs(playerId: string, events: readonly LogEvent[]): void {
       const state = useGameStore.getState()
       if (state.playerId !== playerId) return
       const current = state.queue.entries[0] ?? null
@@ -791,13 +760,43 @@ export function useCombatVfx(
           emitConsumableWithDedup(itemId, 'player', selfIndex, bestEnemyTargetId)
         }
       }
-    })
+    }
+
+    function subscribePlayback(): () => void {
+      // 恢复只重建当前战斗基线，不回放离开期间的历史伤害、复活或消耗品。
+      processSnapshot(useGameStore.getState(), true)
+      const unsubscribeStore = useGameStore.subscribe((state, previous) => {
+        if (hasCombatVfxChanges(state, previous)) processSnapshot(state, false)
+      })
+      const unsubscribeRawLogs = gameLogService.subscribeRawBatch(handleRawLogs)
+      return () => {
+        unsubscribeStore()
+        unsubscribeRawLogs()
+      }
+    }
+
+    let unsubscribePlayback = playbackActive ? subscribePlayback() : null
+    function syncActiveState(nextActive: boolean): void {
+      if (nextActive === playbackActive) return
+      playbackActive = nextActive
+      if (!nextActive) {
+        unsubscribePlayback?.()
+        unsubscribePlayback = null
+        cancelPendingDomSync()
+      }
+      resetEncounterState()
+      prevEntryId = null
+      prevPhase = null
+      prevWaveNumber = null
+      runtime.setPlaybackActive(nextActive)
+      if (nextActive) unsubscribePlayback = subscribePlayback()
+    }
+
+    syncActiveStateRef.current = syncActiveState
 
     const handleVisibilityChange = (): void => {
-      // 浏览器切后台瞬间同步清场，防止 rAF 暂停期间继续累积回调或定时器
-      if (!isDocumentCurrentlyVisible()) {
-        syncActiveState(false)
-      }
+      // 前后台均在同一个监听中同步，快速切回时也不会漏掉恢复。
+      syncActiveState(activeRef.current && isDocumentCurrentlyVisible())
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -808,8 +807,7 @@ export function useCombatVfx(
         document.removeEventListener('visibilitychange', handleVisibilityChange)
       }
       syncActiveStateRef.current = null
-      unsubscribeStore()
-      unsubscribeRawLogs()
+      unsubscribePlayback?.()
       cancelPendingDomSync()
       runtime.dispose()
       runtimeRef.current = null
@@ -817,7 +815,7 @@ export function useCombatVfx(
   }, [shellRef, overlayRef, groundOverlayRef])
 
   useEffect(() => {
-    syncActiveStateRef.current?.(active)
+    syncActiveStateRef.current?.(active && isDocumentCurrentlyVisible())
   }, [active])
 
   return runtimeRef

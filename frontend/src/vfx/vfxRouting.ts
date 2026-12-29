@@ -1,5 +1,18 @@
 import type { ScheduledCombatEvent } from '../game/combatFeedback'
+import type { useGameStore } from '../game/gameStore'
 import type { CombatRecentEvent, ExpeditionDuelEvent } from '../game/types'
+
+type CombatVfxInput = Pick<ReturnType<typeof useGameStore.getState>, 'queue' | 'combatResources' | 'combat' | 'buffs' | 'abilities'>
+
+/** 对齐 useCombatVfx 的快照读取范围，背包、提示和排队中的后续行动不重建战场。 */
+export function hasCombatVfxChanges(state: CombatVfxInput, previous: CombatVfxInput): boolean {
+  return state.queue.entries[0] !== previous.queue.entries[0] ||
+    state.queue.autoUseSlots.combat !== previous.queue.autoUseSlots.combat ||
+    state.combatResources !== previous.combatResources ||
+    state.combat?.abilitySlots !== previous.combat?.abilitySlots ||
+    state.buffs !== previous.buffs ||
+    state.abilities !== previous.abilities
+}
 
 /** 持续阵法 Buff 与共享 VFX / 物品的映射元数据 */
 export interface FormationBuffVfxMeta {

@@ -14,12 +14,29 @@ import {
   detectDuelZhanyuMorph,
   detectZhanyuTayunMorph,
   groupCombatEventBatches,
+  hasCombatVfxChanges,
   isActorIdMatchingDomKey,
   normalizeActorCanonicalKey,
   parseAutoUseActivatedItemId,
   resolveRegisteredVfxId,
   resolveZeroDamageSupportExpansion,
 } from './vfxRouting.ts'
+
+test('战场特效只跟随队首、战斗消耗栏、资源、技能槽、增益和功法目录', () => {
+  const head = { entryId: 'current' }
+  const queue = { entries: [head], autoUseSlots: { combat: [] } }
+  const base = { queue, combat: { abilitySlots: [] }, combatResources: {}, buffs: [], abilities: [] }
+  const changed = patch => hasCombatVfxChanges({ ...base, ...patch }, base)
+  assert.equal(changed({ inventory: [], notice: '提示', combat: { ...base.combat } }), false)
+  assert.equal(changed({ queue: { entries: [head, {}], autoUseSlots: { ...queue.autoUseSlots, alchemy: [] } } }), false)
+  assert.equal(changed({ queue: { ...queue, entries: [] } }), true)
+  assert.equal(changed({ queue: { ...queue, entries: [{ ...head }] } }), true)
+  assert.equal(changed({ queue: { ...queue, autoUseSlots: { combat: [] } } }), true)
+  assert.equal(changed({ combatResources: {} }), true)
+  assert.equal(changed({ combat: { abilitySlots: [] } }), true)
+  assert.equal(changed({ buffs: [] }), true)
+  assert.equal(changed({ abilities: [] }), true)
+})
 
 test('vfxRouting：实体 ID 归一化与 DOM actorKey 全形态精确匹配', () => {
   assert.equal(normalizeActorCanonicalKey('player', 1), 'player')
