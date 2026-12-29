@@ -41,6 +41,7 @@ public sealed class WebSocketRuntimeTests
         }
 
         public override WebSocketCloseStatus? CloseStatus => null;
+        internal List<byte[]> Sent { get; } = [];
         public override string? CloseStatusDescription => null;
         public override WebSocketState State => _state;
         public override string? SubProtocol => null;
@@ -75,6 +76,7 @@ public sealed class WebSocketRuntimeTests
             {
                 return Task.FromException(_exceptionOnSend);
             }
+            Sent.Add(buffer.ToArray());
             return Task.CompletedTask;
         }
     }
@@ -141,6 +143,119 @@ public sealed class WebSocketRuntimeTests
         var envelopes = new[] { firstPacket, requiredPacket, lastPacket }.Select(packet => WireEnvelopeCodec.Decode(packet)).ToArray();
         Assert.Equal(new[] { first, required, last }, envelopes.Select(e => e.RequestId));
         Assert.Equal(new long[] { 1, 2, 3 }, envelopes.Select(e => e.Sequence));
+    }
+
+    private static void CommitHandshake(WebSocketSession session)
+    {
+        var id = session.PlayerId.ToString("D");
+        session.CommitFullSnapshot(new(id, "道友", DateTimeOffset.UnixEpoch, 1,
+            new(id, 1, 1, DateTimeOffset.UnixEpoch, "fingerprint", "checksum", DateTimeOffset.UnixEpoch),
+            [], [], new("", 0, 0, false, 0, 0, 0, 0)));
+    }
+
+    private static IReadOnlyList<LogEventDto> ReadLogs(WebSocketSession session, long expectedSequence)
+    {
+        Assert.True(session.Outbound.TryRead(out var packet));
+        var envelope = WireEnvelopeCodec.Decode(packet);
+        Assert.Equal(WireMessageType.LogBatch, envelope.MessageType);
+        Assert.Equal(expectedSequence, envelope.Sequence);
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<LogBatchDto>(envelope, out var batch));
+        return batch!.Events;
+    }
+
+    [Fact]
+    public void HandshakeLogReplay_SkipsDeliveredRowsAndLateCallbacksButPreservesGapsAndOtherStreams()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 8);
+        var rows = Enumerable.Range(1, 400).Select(i => new LogEventDto(i, i, $"事件{i}", 1,
+            i % 2 == 0 ? LogChannels.System : LogChannels.Combat, "first")).ToArray();
+        Assert.True(session.TryPublishLogs(rows));
+        Assert.Equal(rows, ReadLogs(session, 1));
+        CommitHandshake(session);
+        session.ReplayLogs(_ => rows, initial: true);
+        Assert.False(session.Outbound.TryRead(out _));
+        Assert.True(session.TryPublishLogs([rows[1], rows[200]]));
+        Assert.False(session.Outbound.TryRead(out _));
+        var end = new LogEventDto(404, 404, "后到", 1, LogChannels.Combat, "first");
+        var gap = end with { Sequence = 402, Count = 2 };
+        var other = end with { Sequence = 1, StreamId = "second" };
+        Assert.True(session.TryPublishLogs([end, rows[8], other]));
+        Assert.Equal(new[] { end, other }, ReadLogs(session, 2));
+        Assert.True(session.TryPublishLogs([gap, rows[12]]));
+        Assert.Equal(gap, Assert.Single(ReadLogs(session, 3)));
+        var partial = end with { Count = 4 };
+        Assert.True(session.TryPublishLogs([partial]));
+        Assert.Equal(partial, Assert.Single(ReadLogs(session, 4)));
+        Assert.True(session.TryPublishLogs([partial, end, other, gap]));
+        Assert.False(session.Outbound.TryRead(out _));
+
+        var reconnected = new WebSocketSession(session.PlayerId, 1);
+        CommitHandshake(reconnected);
+        reconnected.ReplayLogs(_ => rows, initial: true);
+        Assert.Equal(rows, ReadLogs(reconnected, 1));
+        Assert.True(reconnected.TryPublishLogs(rows));
+        Assert.False(reconnected.Outbound.TryRead(out _));
+    }
+
+    [Fact]
+    public void LogReplay_WhenQueueIsFull_ResumesFromCurrentBufferWithoutAdvancingOnDrop()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 1);
+        var buffer = new PlayerLogBuffer(2);
+        var first = new LogEventDto(1, 1, "折叠", StreamId: buffer.StreamId);
+        var second = first with { Sequence = 2 };
+        var combat = first with { Sequence = 3, Template = "战报", Channel = LogChannels.Combat };
+        buffer.Append(first);
+        Assert.True(session.TryPublishLogs([first]));
+        buffer.Append(second);
+        Assert.False(session.TryPublishLogs([second]));
+        Assert.True(session.LogReplayPending);
+        Assert.Equal(first, Assert.Single(ReadLogs(session, 1)));
+        session.ReplayLogs(_ => throw new InvalidOperationException("握手前不能回放"));
+        CommitHandshake(session);
+        Assert.True(session.TrySend([0]));
+        session.ReplayLogs(_ => buffer.SnapshotRecent(), initial: true);
+        buffer.Append(combat);
+        Assert.False(session.TryPublishLogs([combat]));
+        Assert.True(session.Outbound.TryRead(out _));
+        session.ReplayLogs(_ => buffer.SnapshotRecent());
+        Assert.False(session.LogReplayPending);
+        Assert.Equal(new[] { second with { Count = 2 }, combat }, ReadLogs(session, 2));
+        Assert.True(session.TryPublishLogs([second, combat]));
+        Assert.False(session.Outbound.TryRead(out _));
+    }
+
+    [Fact]
+    public void LogReplay_LimitsRangesWithoutTreatingEvictedSequencesAsDelivered()
+    {
+        var window = new DeliveredLogRanges();
+        var rows = Enumerable.Range(1, 2 * PlayerLogBuffer.DefaultChannelCapacity + 1)
+            .Select(i => new LogEventDto(i * 2, i, "空洞", StreamId: "one")).ToArray();
+        window.Commit(rows);
+        Assert.Equal(rows[0], Assert.Single(window.Unseen(rows)));
+        Assert.Empty(window.Unseen([rows[^1]]));
+    }
+
+    [Fact]
+    public async Task SendLoop_DrainedQueueReplaysPendingLogsWithoutWaitingForAnotherEvent()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 1);
+        var socket = new FaultyWebSocket(WebSocketState.Open);
+        CommitHandshake(session);
+        var row = new LogEventDto(1, 1, "静止时最后一条", StreamId: "stream");
+        Assert.True(session.TrySend([0]));
+        Assert.False(session.TryPublishLogs([row]));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await WebSocketEndpoint.SendLoopAsync(socket, session, () =>
+        {
+            session.ReplayLogs(_ => [row]);
+            session.Complete();
+        }, timeout.Token, new TestLogger());
+        Assert.Equal(2, socket.Sent.Count);
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<LogBatchDto>(
+            WireEnvelopeCodec.Decode(socket.Sent[1]), out var batch));
+        Assert.Equal(row, Assert.Single(batch!.Events));
+        Assert.False(session.LogReplayPending);
     }
 
     [Fact]

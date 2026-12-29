@@ -19,7 +19,8 @@ public static class SimulationLogMapper
     /// 当事件数量超过 bufferCapacity (默认 200) 时，按频道各自仅格式化并保留最新的 bufferCapacity 条有效日志，
     /// 既消除超量事件的 GC 尖峰，又避免离线/多波次高频战斗与自动消耗品事件截断系统频道日志。
     /// </summary>
-    public static IReadOnlyList<LogEventDto> ToLogEvents(IReadOnlyList<SimulationEvent> events, GameDataCatalog gameData, PlayerLogBuffer buffer, int bufferCapacity = 200)
+    public static IReadOnlyList<LogEventDto> ToLogEvents(IReadOnlyList<SimulationEvent> events, GameDataCatalog gameData, PlayerLogBuffer buffer,
+        int bufferCapacity = PlayerLogBuffer.DefaultChannelCapacity)
     {
         if (events.Count == 0) return [];
         var result = new List<LogEventDto>();

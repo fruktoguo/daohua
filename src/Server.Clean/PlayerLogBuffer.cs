@@ -5,6 +5,9 @@ namespace Server.Clean;
 /// <summary>每玩家战报日志环形缓冲与单调递增 sequence；仅进程内存，不持久化。</summary>
 public sealed class PlayerLogBuffer(int capacity)
 {
+    /// <summary>宿主为每种频道保留的最近折叠项上限。</summary>
+    public const int DefaultChannelCapacity = 200;
+
     private readonly object _lock = new();
     private readonly LinkedList<LogEventDto> _events = [];
     private readonly Queue<LinkedListNode<LogEventDto>> _system = new();

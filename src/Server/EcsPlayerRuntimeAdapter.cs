@@ -149,7 +149,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     // 不设全局加载门：玩家级 gate 与 shard owner gate 已提供单写者隔离。
     private readonly IPlayerSimulationClock _simulationClock = simulationClock ?? PlayerSimulationClock.FromEnvironment();
     private readonly ILogger<EcsPlayerRuntimeAdapter> _logger = logger;
-    private const int LogBufferCapacity = 200;
+    private const int LogBufferCapacity = PlayerLogBuffer.DefaultChannelCapacity;
     /// <summary>
     /// 单次批量研读的本数硬上限（同时受当前持有量约束）：仅作数域护栏，
     /// 结算按总量一次完成，本数不再影响执行代价，此处不承担性能意义。

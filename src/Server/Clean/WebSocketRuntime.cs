@@ -30,6 +30,8 @@ public sealed class WebSocketSession(
     // 会话创建即处于「握手快照未入队」状态：OnSnapshotUpdated 订阅先于握手完成，装载期与握手
     // 编码窗口内的模拟推进不得抢发增量（否则 delta 先于首帧全量到达，客户端尚未归属即抛错）。
     private volatile bool _handshakeSnapshotPending = true;
+    private DeliveredLogRanges? _deliveredLogs;
+    private volatile bool _logReplayPending;
 
     private readonly Channel<byte[]> _outbound = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(capacity)
     {
@@ -217,6 +219,45 @@ public sealed class WebSocketSession(
             };
             return true;
         }
+    }
+
+    internal bool LogReplayPending => _logReplayPending;
+
+    internal bool TryPublishLogs(IReadOnlyList<LogEventDto> events)
+    {
+        lock (OutboundSync)
+        {
+            if (!_logReplayPending) return TryQueueLogsLocked(events);
+            // 旧批待补投，下一次排空统一读取最新缓冲。仍按原限额记录慢消费者。
+            CanQueueDroppable();
+            return false;
+        }
+    }
+
+    internal void ReplayLogs(Func<Guid, IReadOnlyList<LogEventDto>> recent, bool initial = false)
+    {
+        lock (OutboundSync)
+        {
+            if (!initial && (!_logReplayPending || Outbound.Count != 0)) return;
+            if (CloseHint is not null || HandshakeSnapshotPending) return;
+            // 读取内存缓冲与解除待补标记在同一出站锁内，期间追加的实时回调不会被错过。
+            TryQueueLogsLocked(recent(PlayerId));
+        }
+    }
+
+    private bool TryQueueLogsLocked(IReadOnlyList<LogEventDto> events)
+    {
+        var fresh = _deliveredLogs?.Unseen(events) ?? events;
+        if (fresh.Count > 0)
+        {
+            // 先登记后看队列，避免发送循环刚好排空而错过重投。
+            _logReplayPending = true;
+            if (!CanQueueDroppable() || !TryWriteDroppable(WireEnvelopeCodec.EncodeJson(
+                    WireMessageType.LogBatch, Guid.NewGuid(), NextOutboundSequence(), new LogBatchDto(fresh)))) return false;
+            (_deliveredLogs ??= new()).Commit(fresh);
+        }
+        _logReplayPending = false;
+        return true;
     }
 
     internal bool TryPublishSocialView(Social.SocialRuntime.SocialView view, Social.SocialPresenceDeltaMapper? presence = null)
@@ -743,9 +784,16 @@ public static class WebSocketEndpoint
                 ResyncDroppedDelta(); // 若发送循环在标记置位前已排空，生产者兜底唤起补投。
         }
         ValueTask OnLogBatchEmitted(IReadOnlyList<LogEventDto> events)
-            => token.IsCancellationRequested
-                ? ValueTask.CompletedTask
-                : QueueJsonAsync(session, WireMessageType.LogBatch, Guid.NewGuid(), new LogBatchDto(events), token);
+        {
+            if (!token.IsCancellationRequested && !session.TryPublishLogs(events) && session.Outbound.Count == 0)
+                session.ReplayLogs(runtime.GetRecentLogEvents);
+            return ValueTask.CompletedTask;
+        }
+        void ResyncDroppedUpdates()
+        {
+            if (session.DeltaResyncPending) ResyncDroppedDelta();
+            if (session.LogReplayPending) session.ReplayLogs(runtime.GetRecentLogEvents);
+        }
         async ValueTask OnSocialStateChanged()
         {
             if (token.IsCancellationRequested || session.HandshakeSnapshotPending) return;
@@ -779,7 +827,7 @@ public static class WebSocketEndpoint
         social.PresenceViewChanged += OnPresenceViewChanged;
         try
         {
-            var sendTask = SendLoopAsync(socket, session, ResyncDroppedDelta, token, logger);
+            var sendTask = SendLoopAsync(socket, session, ResyncDroppedUpdates, token, logger);
             var receiveTask = ReceiveLoopAsync(socket, session, runtime, gameData, admission, options, token, logger, chat, social, presence, sessions,
                 accountRisk, riskContext, context, accountId, isBot, grace, presenceStats, wsSessionToken, StartInitialViews);
             await Task.WhenAny(sendTask, receiveTask);
@@ -923,17 +971,16 @@ public static class WebSocketEndpoint
         }
     }
 
-    internal static async Task SendLoopAsync(WebSocket socket, WebSocketSession session, Action deltaResync, CancellationToken cancellationToken, ILogger logger)
+    internal static async Task SendLoopAsync(WebSocket socket, WebSocketSession session, Action resync, CancellationToken cancellationToken, ILogger logger)
     {
         try
         {
             await foreach (var packet in session.Outbound.ReadAllAsync(cancellationToken))
             {
                 await socket.SendAsync(packet.AsMemory(), WebSocketMessageType.Binary, true, cancellationToken);
-                // 被丢增量在通道排空（Count==0）时补投：仍拥塞时重投必然再丢且白费全段编码，
-                // 排空是最早可补投时机；若竞态再满，则保留标记等待下一次排空。
-                if (session.DeltaResyncPending && session.Outbound.Count == 0)
-                    deltaResync();
+                // 通道排空后按快照、战报、社交顺序补投。若竞态再满，保留标记等待下一次排空。
+                if ((session.DeltaResyncPending || session.LogReplayPending) && session.Outbound.Count == 0)
+                    resync();
                 session.FlushPendingSocialView();
             }
         }
@@ -1160,9 +1207,7 @@ public static class WebSocketEndpoint
                                 if (data.inspectAttributesProjected) target.MarkInspectedAttributesDelivered(data.handshakeInspect);
                                 target.CommitFullSnapshot(data.initialSnapshot);
                             }, cancellationToken);
-                        var recentLogs = runtime.GetRecentLogEvents(session.PlayerId);
-                        if (recentLogs.Count > 0)
-                            await QueueJsonAsync(session, WireMessageType.LogBatch, Guid.NewGuid(), new LogBatchDto(recentLogs), cancellationToken);
+                        session.ReplayLogs(runtime.GetRecentLogEvents, initial: true);
                         // 只有权威装载与首份快照决定何时开始收指令；其余视图由同一会话的后台任务补齐。
                         handshaken = true;
                         startInitialViews();
@@ -1708,15 +1753,7 @@ public static class WebSocketEndpoint
         T payload,
         CancellationToken cancellationToken)
     {
-        // Snapshot 增量、战报日志与传音/社交推送属于可丢弃的实时推送，慢客户端不能反向阻塞玩家模拟/持久化。
-        // 队列已满时丢弃该帧并累计慢消费者证据，客户端可通过下一次命令响应、频道历史回放或重连
-        // 重新获取完整快照、最近日志与社交状态。传音广播不经过此处；ChatMessage 在此仅用于发言者的可靠回显。
-        // 取号-编码-入队由会话方法在 OutboundSync 内整体完成：通道物理序恒等于序号递增序。
-        if (messageType is WireMessageType.SnapshotDelta or WireMessageType.LogBatch)
-        {
-            session.TrySendJsonDroppable(messageType, requestId, payload);
-            return ValueTask.CompletedTask;
-        }
+        // 此处只应答请求，带独立补投语义的快照、战报与社交走会话各自的推送入口。
         return session.SendJsonAsync(messageType, requestId, payload, cancellationToken);
     }
 
