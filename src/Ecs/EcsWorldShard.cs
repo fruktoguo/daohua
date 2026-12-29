@@ -1368,6 +1368,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         encounter.EncounterId = state.EncounterId;
         encounter.PlayerEntityId = playerEntityId;
         encounter.State = state;
+        encounterEntity.AddComponent<CombatLogComponent>();
         encounter.Seed = state.Seed;
         // 搜寻完成边界已写入 World 时钟，但队列提交系统尚未运行；必须以本帧
         // 的 ECS 时钟作为战斗绝对起点，不能读取仍停在上一边界的 LastAdvancedAt。

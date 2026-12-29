@@ -64,6 +64,12 @@ internal static partial class ActionExecutionRules
         if (IsComplete(e)) return;
         if (!e.WindowOpen)
         {
+            // 击杀反馈可随搜寻、复活或队列轮转保留到本请求结束；下次请求只摘掉引用。
+            // 组队投影由参与会话推进，个人时钟不能清掉刚投递的战报。
+            if (e.Cursor == e.From)
+                foreach (var action in e.Queue.Actions)
+                    if (action.Participation is null && action.Expedition is { RecentEvents: not null } previous)
+                        action.Expedition = previous with { RecentEvents = null };
             if (e.Cursor >= e.ComputeTarget)
             {
                 // offline.capped 只在跨越封顶边界的请求发一次：起点已越界的请求静默推进时钟。
@@ -213,11 +219,6 @@ internal static partial class ActionExecutionRules
                     e.BattleFrom = e.Battle.State.ElapsedSeconds;
                     e.BattleSustainedDrainedUntil = e.BattleFrom;
                     e.BattleTarget = e.BattleFrom + e.RemainingSeconds;
-                    e.BattleEvents.Clear();
-                    e.BattleDeaths.Clear();
-                    e.BattleRespawns.Clear();
-                    e.BattleAllyDeaths.Clear();
-                    e.BattleAllyRespawns.Clear();
                     e.CombatStepDue = false;
                 }
                 return;

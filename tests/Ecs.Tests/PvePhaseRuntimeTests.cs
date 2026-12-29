@@ -29,6 +29,7 @@ public sealed class PvePhaseRuntimeTests
     [InlineData(typeof(CombatPveInitialActionSystem), nameof(ICombatPveInitialActionPhase))]
     [InlineData(typeof(CombatPveNextActionSystem), nameof(ICombatPveNextActionPhase))]
     [InlineData(typeof(CombatPveConsumableSystem), nameof(ICombatPveConsumablePhase))]
+    [InlineData(typeof(CombatEventSystem), nameof(CombatEventSystem))]
     [InlineData(typeof(CombatPveSettlementSystem), nameof(ICombatPveSettlementPhase))]
     [InlineData(typeof(CombatBuffTickSystem), nameof(ICombatBuffTickPhase))]
     [InlineData(typeof(CombatOutcomeSystem), nameof(ICombatOutcomePhase))]
@@ -54,6 +55,48 @@ public sealed class PvePhaseRuntimeTests
             SectionCodec.EncodeAggregateFull(rolledBack, From).Select(section => section.Checksum));
         Assert.Equal(1, runtime.GetAssetBalances(id)[new AssetKey(new ItemId(PillId))]);
         Assert.Empty(runtime.DrainSimulationEvents(id));
+    }
+
+    [Fact]
+    public async Task NextFrameCannotClearPublishedCombatEvents()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "战报窗口", From, catalog.Fingerprint);
+        var id = runtime.CreatePlayer(player);
+        runtime.EnqueueAction(id, new ActionId("combat.hunt-qi-beast"), -1);
+        var battleId = runtime.CreateEncounter(id, "encounter.qi-beast", seed: 17);
+        var host = runtime.World.GetEntity(battleId)!;
+        await runtime.RunPlayerOnceAsync(id, From.AddSeconds(2));
+        var before = runtime.ExportSnapshot(id).State.Actions[0].Expedition!.RecentEvents!;
+        Assert.NotEmpty(before);
+        Assert.Same(before, host.GetComponent<CombatLogComponent>()!.Events);
+        var expected = before.ToArray();
+        await runtime.RunPlayerOnceAsync(id, From.AddSeconds(2.01));
+        Assert.Equal(expected, before);
+        Assert.Null(runtime.ExportSnapshot(id).State.Actions[0].Expedition!.RecentEvents);
+        Assert.Empty(host.GetComponent<CombatLogComponent>()!.Events);
+    }
+
+    [Fact]
+    public async Task SearchKeepsTheKillingHitOnlyInItsOwnRequest()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "击杀反馈", From, catalog.Fingerprint);
+        player.SkipTutorial();
+        player.Progression.RealmLevel = 60;
+        PlayerAttributeResolver.Apply(player, catalog);
+        var id = runtime.CreatePlayer(player);
+        runtime.EnqueueAction(id, new ActionId("combat.hunt-qi-beast"), -1);
+        runtime.CreateEncounter(id, "encounter.qi-beast", seed: 17);
+        await runtime.RunPlayerOnceAsync(id, From.AddSeconds(2));
+        var search = runtime.ExportSnapshot(id).State.Actions[0].Expedition!;
+        Assert.Equal(CombatExpeditionPhase.Search, search.Phase);
+        Assert.NotEmpty(search.RecentEvents!);
+        await runtime.RunPlayerOnceAsync(id, From.AddSeconds(2.01));
+        Assert.Null(runtime.ExportSnapshot(id).State.Actions[0].Expedition!.RecentEvents);
+        Assert.NotEmpty(search.RecentEvents!);
     }
 
     [Fact]

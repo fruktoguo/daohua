@@ -99,11 +99,6 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal double BattleSustainedDrainedUntil;
     internal double BattleTarget;
     internal bool CombatStepDue;
-    internal readonly List<CombatEvent> BattleEvents = [];
-    internal readonly List<double> BattleDeaths = [];
-    internal readonly List<double> BattleRespawns = [];
-    internal readonly List<(int MemberIndex, double AtSeconds)> BattleAllyDeaths = [];
-    internal readonly List<(int MemberIndex, double AtSeconds)> BattleAllyRespawns = [];
 
     internal int BulkStepCount { get; set; }
     /// <summary>调用方请求的原始目标时刻（未封顶）；实际推进以 ComputeTarget 为界。</summary>
@@ -170,11 +165,6 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.Battle = null;
         component.BattleFrom = component.BattleSustainedDrainedUntil = component.BattleTarget = 0;
         component.CombatStepDue = false;
-        component.BattleEvents.Clear();
-        component.BattleDeaths.Clear();
-        component.BattleRespawns.Clear();
-        component.BattleAllyDeaths.Clear();
-        component.BattleAllyRespawns.Clear();
         component.BulkStepCount = 0;
         component.InitialDirtyMarkSum = EcsActionSession.SumDirtyMarks(
             entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
@@ -326,7 +316,6 @@ public static class EcsActionSession
     public static void AdvanceCombatEncounter(EcsActionExecutionComponent e, CombatEncounterComponent encounter)
     {
         using var stageMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.stage.combat_encounter");
-        encounter.LastEvents.Clear();
         // 非本会话挂接的遭遇、无待结算行动或战斗段已到点（CombatStepDue）时直接跳过，
         // 防止同一窗口战斗段被重复推进造成随机流错位。
         if (!ReferenceEquals(e.Battle, encounter) || e.PreparedAction is null || e.CombatStepDue) return;
@@ -338,14 +327,10 @@ public static class EcsActionSession
             // 窗口起点先判一次，再以该状态为事实快照；自然边界由专用 Tag 唤醒用品。
             CombatPveConsumableSystem.Wake(e, state, CombatBoundaryAt(e, e.BattleFrom), null);
             var wake = new CombatBoundaryWakeWindow(state, e);
-            var result = CombatEventAdvanceSystem.AdvanceWindow(state, e.BattleTarget, wake, host: encounter);
-            encounter.LastEvents.AddRange(result.Events);
-            e.BattleEvents.AddRange(result.Events);
-            if (result.PlayerDeathTimestamps is { } deaths) e.BattleDeaths.AddRange(deaths);
-            if (result.PlayerRespawnTimestamps is { } respawns) e.BattleRespawns.AddRange(respawns);
-            if (result.AllyDeathMarks is { } allyDeaths) e.BattleAllyDeaths.AddRange(allyDeaths);
-            if (result.AllyRespawnMarks is { } allyRespawns) e.BattleAllyRespawns.AddRange(allyRespawns);
+            encounter.LastEvents = CombatEventAdvanceSystem.AdvanceWindow(state, e.BattleTarget, wake, host: encounter);
         }
+        else
+            encounter.LastEvents = new(state.EncounterId, e.BattleFrom, e.BattleTarget, state.Outcome, [], state.Sequence);
         e.CombatStepDue = state.Outcome != CombatOutcome.Running || state.ElapsedSeconds >= e.BattleTarget - 1e-12;
     }
 
@@ -356,9 +341,9 @@ public static class EcsActionSession
         if (!e.CombatStepDue || e.Battle is not { } encounter || e.PreparedAction is not { } action || e.Definition is not { } definition) return;
         using var loadout = CombatActionRules.EnterLoadout(e.Player, e.Catalog, action);
         var state = encounter.State;
-        var result = new CombatAdvanceResult(state.EncounterId, e.BattleFrom, e.BattleTarget,
-            state.Outcome, e.BattleEvents, state.Sequence, e.BattleDeaths, e.BattleRespawns,
-            e.BattleAllyDeaths, e.BattleAllyRespawns);
+        if (encounter.LastEvents is not null)
+            throw new InvalidOperationException($"战斗相位 {nameof(CombatEventSystem)} 未被消费。");
+        var result = encounter.Entity.GetComponent<CombatLogComponent>()!.Window!;
         e.RemainingSeconds = e.PveSettlement.Dispatch(e, new(action, definition, state, result), "战斗相位");
         e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
         // 预算终点在窗口战报落账后补判一次：当本资源窗口恰切在消耗品/术法槽符箓整毫秒出冷却边界且终点无自然边界时，
@@ -377,7 +362,7 @@ public static class EcsActionSession
         e.PublishSharedAssets();
         var combat = e.Entity.GetComponent<PlayerCombatComponent>()!;
         combat.LastOutcome = state.Outcome;
-        combat.LastEventCount = e.BattleEvents.Count;
+        combat.LastEventCount = result.Events.Count;
         if (state.Outcome != CombatOutcome.Running)
         {
             var clock = e.Entity.World.WorldMain.GetComponent<EcsClockComponent>()!;
@@ -474,6 +459,12 @@ public static class EcsActionSession
             battle.Player.SyncDerivedStacks();
         }
         var exported = CombatActionRules.CaptureCombatState(battle, expedition);
+        // 只有资源超出当前战斗面板、同步时被钳制的窗口才需要另存战外标量。
+        if (exported.PlayerHitpoints == expedition.PlayerHitpoints && exported.PlayerManapoints == expedition.PlayerManapoints)
+        {
+            e.Player.Actions[0].Expedition = exported;
+            return;
+        }
         var playerState = exported.PlayerState is { } ps
             ? ps with
             {

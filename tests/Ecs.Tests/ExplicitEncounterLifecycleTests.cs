@@ -20,6 +20,22 @@ public sealed class ExplicitEncounterLifecycleTests
     private static readonly DateTimeOffset At = new(2026, 11, 20, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task PrimaryTargetTracksASummonAddedAfterEncounterCreation()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var id = CreatePlayer(runtime, catalog);
+        var hostId = runtime.CreateEncounter(id, Encounter, seed: 15);
+        var host = runtime.World.GetEntity(hostId)!.GetComponent<CombatEncounterComponent>()!;
+        var enemy = host.State.Enemies[0];
+        await runtime.Fiber.PostAsync(_ => FabaoSummons.Summon(host.State, enemy, "ability.huanchaojia"));
+        await runtime.RunPlayerOnceAsync(id, At.AddMilliseconds(10));
+        var guard = Assert.Single(enemy.Summons!);
+        Assert.Same(guard, host.State.PrimaryEnemy);
+        Assert.Equal(guard.EntityId, host.PrimaryTargetEntityId);
+    }
+
+    [Fact]
     public void RejectedRestoreKeepsPublishedEncounterAndRejectsForeignIdentity()
     {
         var catalog = DuelTagFixture.Catalog;

@@ -52,28 +52,21 @@ public sealed class CombatTargetSystem : YuoSystem<CombatEncounterComponent>, IU
     {
         if (!CombatSystemGate.IsActive(encounter)) return;
         using var measurement = RuntimeInstrumentation.MeasureCurrent("ecs.system.run.CombatTargetSystem");
-        var target = encounter.State.PrimaryEnemy;
-        encounter.PrimaryTargetEntityId = 0;
-        if (target is null) return;
-        for (var i = 0; i < encounter.State.Enemies.Count && i < encounter.EnemyEntityIds.Count; i++)
-            if (ReferenceEquals(target, encounter.State.Enemies[i]))
-            {
-                encounter.PrimaryTargetEntityId = encounter.EnemyEntityIds[i];
-                return;
-            }
+        // 召唤物在初始阵容装配之后入场，只有当前单位的实体句柄随召唤、替换与退场变化。
+        encounter.PrimaryTargetEntityId = encounter.State.PrimaryEnemy?.EntityId ?? 0;
     }
 }
 
-/// <summary>按领域事件产生的原序追加战斗日志，不重算战斗随机数。</summary>
+/// <summary>将推进结果交给遭遇日志组件，供同帧结算直接读取。</summary>
 [SystemOrder(650)]
 public sealed class CombatEventSystem : YuoSystem<CombatEncounterComponent>, IUpdate
 {
-    /// <summary>Update 入口：把本帧战斗事件按产生原序追加到日志组件，不重算随机数。</summary>
+    /// <summary>按窗口移交所有权，无事件的窗口同样替换上一份结果。</summary>
     public override void Run(CombatEncounterComponent encounter)
     {
-        if (!CombatSystemGate.IsActive(encounter)) return;
+        if (encounter.LastEvents is not { } result || !CombatSystemGate.IsActive(encounter)) return;
         using var measurement = RuntimeInstrumentation.MeasureCurrent("ecs.system.run.CombatEventSystem");
-        // 单帧战斗事件已由 EcsActionPipeline.AdvanceCombatStep 消费转译为实时战报流；
-        // 不再向遭遇实体无界追加历史列表，消除长波次与多小时离线推进的堆内存增长。
+        encounter.Entity.GetComponent<CombatLogComponent>()!.Window = result;
+        encounter.LastEvents = null;
     }
 }

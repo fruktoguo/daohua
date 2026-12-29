@@ -404,8 +404,8 @@ public sealed class CombatEncounterComponent : YuoComponent
     public long PrimaryTargetEntityId { get; set; }
     /// <summary>装配时的属性输入修订号快照；战斗中配表锚点变化时管线比对刷新，保证面板与配表一致。</summary>
     public long AttributeRevision { get; set; }
-    /// <summary>最近一次边界推进产生的战斗事件；CombatEventSystem 按原序追加进日志后清空。</summary>
-    public List<CombatEvent> LastEvents { get; } = [];
+    /// <summary>本次推进待交给 CombatEventSystem 的完整结果，包含事件和阵亡、起身时点。</summary>
+    internal CombatAdvanceResult? LastEvents;
     /// <summary>AdvanceBoundary 推进期间的相位工作上下文：相位 System 经 RunSystem&lt;tag&gt; 派发后从此读取；请求边界间为 null。</summary>
     public DaoHua.Ecs.Combat.CombatPhaseContext? PhaseContext { get; set; }
 
@@ -414,13 +414,13 @@ public sealed class CombatEncounterComponent : YuoComponent
 }
 
 /// <summary>
-/// 战斗日志组件：遭遇实体上的战斗事件流水（按领域事件原序追加，不重算随机数）。
-/// 随遭遇实体创建与销毁；供战报/前端回放消费。
+/// 遭遇只保留最近一段完整结果。后续推进换入新窗口，不可清空已随快照发布的事件。
 /// </summary>
 public sealed class CombatLogComponent : YuoComponent
 {
-    /// <summary>本场战斗累计的攻击/受创事件明细。</summary>
-    public List<CombatEvent> Events { get; } = [];
+    internal CombatAdvanceResult? Window;
+    /// <summary>最近一次战斗窗口的事件，顺序与结算、战场反馈相同。</summary>
+    public IReadOnlyList<CombatEvent> Events => Window?.Events ?? [];
 }
 
 /// <summary>

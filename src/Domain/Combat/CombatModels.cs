@@ -1586,9 +1586,12 @@ public sealed class CombatEncounterState
         get
         {
             CombatantState? primary = null;
-            foreach (var enemy in Enemies)
+            for (var i = 0; i < Enemies.Count; i++)
+            {
+                var enemy = Enemies[i];
                 if (enemy.IsAlive && (primary is null || enemy.EffectiveThreat > primary.EffectiveThreat))
                     primary = enemy;
+            }
             return primary;
         }
     }
