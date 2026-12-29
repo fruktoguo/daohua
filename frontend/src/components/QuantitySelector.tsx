@@ -36,10 +36,15 @@ interface QuantitySelectorProps {
   compact?: boolean
   /** 外部样式类名 */
   className?: string
-  /** 是否在输入框即时输入且有效时立即提交变更（默认 true） */
+  /** 是否在输入时实时预览最终数量（默认 true），关闭时仅在失焦后提交。 */
   commitOnInput?: boolean
   /** 交易输入实时透传正整数（含超限值），无效时通知 0，失焦不替玩家改量。 */
   preserveInput?: boolean
+}
+
+/** 普通输入在失焦前后使用同一实际数量，避免点确认时才突然改变总价。 */
+function normalizeQuantity(amount: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.trunc(amount)))
 }
 
 /**
@@ -74,15 +79,14 @@ export function QuantitySelector({
     if (!focused.current && value >= min) setDraft(String(value))
   }, [min, value])
 
-  const commit = useCallback(() => {
+  const commit = useCallback((event: React.FocusEvent<HTMLInputElement>) => {
     focused.current = false
     if (preserveInput) return
-    const parsed = Number.parseInt(draft, 10)
-    const fallback = value >= min ? value : min
-    const normalized = Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback
+    const amount = event.currentTarget.valueAsNumber
+    const normalized = normalizeQuantity(Number.isFinite(amount) ? amount : value, min, max)
     setDraft(String(normalized))
     if (normalized !== value) onChange(normalized)
-  }, [draft, max, min, onChange, preserveInput, value])
+  }, [max, min, onChange, preserveInput, value])
 
   const choose = useCallback((nextValue: number) => {
     if (nextValue >= min) setDraft(String(nextValue))
@@ -112,14 +116,16 @@ export function QuantitySelector({
         min={min}
         onBlur={commit}
         onChange={event => {
-          setDraft(event.target.value)
+          const amount = event.currentTarget.valueAsNumber
+          setDraft(event.currentTarget.value)
           if (preserveInput) {
-            const amount = event.target.valueAsNumber
             onChange(Number.isSafeInteger(amount) && amount >= min ? amount : 0)
             return
           }
-          const parsed = Number.parseInt(event.target.value, 10)
-          if (commitOnInput && Number.isFinite(parsed) && parsed >= min && parsed <= max) onChange(parsed)
+          if (commitOnInput && Number.isFinite(amount)) {
+            const normalized = normalizeQuantity(amount, min, max)
+            if (normalized !== value) onChange(normalized)
+          }
         }}
         onFocus={() => {
           focused.current = true
