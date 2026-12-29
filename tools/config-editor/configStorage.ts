@@ -41,19 +41,20 @@ function tableName(rel: string): string {
   return slash < 0 ? rel : rel.slice(0, slash) + '.json';
 }
 
-async function readSnapshot(dir: string, include?: (filename: string) => boolean): Promise<Snapshot> {
+async function listConfigFiles(dir: string, include?: (filename: string) => boolean): Promise<string[]> {
   await checkDirectory(path.dirname(dir));
   await checkDirectory(dir);
   const files: string[] = [];
   const scan = async (subdir: string) => {
     const entries = await fs.readdir(path.join(dir, subdir), { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue;
+      if (entry.name.toLowerCase() === '.backup') continue;
       const rel = subdir ? `${subdir}/${entry.name}` : entry.name;
       if (entry.isSymbolicLink()) throw new ApiValidationError(403, `配表目录不接受链接：${rel}`);
       if (entry.isDirectory()) {
         if (subdir || !include || include(entry.name + '.json')) await scan(rel);
-      } else if (entry.isFile() && rel.endsWith('.json') && (!include || include(tableName(rel)))) {
+      } else if (entry.isFile() && !rel.startsWith('.') && !rel.includes('/.')
+        && rel.endsWith('.json') && (!include || include(tableName(rel)))) {
         if (!subdir && !rootFiles.has(rel) && (editable.has(rel) || references.has(rel))) {
           throw new ApiValidationError(500, `分类配表应使用目录存储：${rel}`);
         }
@@ -62,7 +63,12 @@ async function readSnapshot(dir: string, include?: (filename: string) => boolean
     }
   };
   await scan('');
-  const entries = await Promise.all(files.sort().map(async rel =>
+  return files.sort();
+}
+
+async function readSnapshot(dir: string, include?: (filename: string) => boolean): Promise<Snapshot> {
+  const files = await listConfigFiles(dir, include);
+  const entries = await Promise.all(files.map(async rel =>
     [rel, await fs.readFile(path.join(dir, rel), 'utf8')] as const));
   return new Map(entries);
 }
@@ -287,6 +293,10 @@ export function createConfigStorage(root: string) {
     file: (name: string) => run(() => loadSingleConfigFromDir(name, dir)),
     save: (files: unknown, revisions: unknown) => run(() => save(root, dir, files, revisions)),
     backup: () => run(async () => backup(root, await readSnapshot(dir))),
-    validate: run,
+    // DataTool 会递归枚举不可编辑目录；启动前也要检查这些路径，避免跟随目录链接。
+    validate: <T>(action: () => Promise<T>) => run(async () => {
+      await listConfigFiles(dir);
+      return action();
+    }),
   };
 }

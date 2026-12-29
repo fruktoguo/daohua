@@ -49,6 +49,35 @@
 
 .editor-tools { margin-inline-start: auto; }
 .editor-file-select, .editor-list-switch { display: none; }
+.editor-dialog {
+  width: min(56rem, 100vw - 1rem);
+  max-width: none;
+  max-height: calc(100dvh - 1rem);
+  overflow-wrap: anywhere;
+}
+.editor-dialog[open] { display: flex; flex-direction: column; }
+.editor-dialog::backdrop { background: rgb(0 0 0 / 72%); backdrop-filter: blur(6px); }
+.editor-dialog-heading {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+.editor-dialog-heading button { min-height: 2.125rem; white-space: nowrap; }
+.editor-dialog-close { grid-column: -2; grid-row: 1; width: 2.125rem; }
+.editor-dialog-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; }
+.editor-dialog-body { min-height: 0; padding: 1rem; }
+.editor-dialog-body > * { flex: none; min-width: 0; }
+.editor-dialog-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 620px) {
+  .editor-dialog-heading { grid-template-columns: minmax(0, 1fr) auto; padding: 0.5rem; }
+  .editor-dialog-actions { grid-column: 1 / -1; }
+  .editor-dialog-actions > button { padding-inline: 0.5rem; }
+  .editor-dialog-body { padding: 0.75rem; }
+}
 .editor-workspace > div, .editor-workspace :is(input, textarea, select) { min-width: 0; }
 .editor-split > :first-child { min-height: 0; }
 .editor-split button[data-edit-entry][aria-pressed] { width: 100%; text-align: left; }

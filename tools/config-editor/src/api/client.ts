@@ -16,7 +16,6 @@ export interface ApiResponse<T = any> {
   message?: string;
   output?: any;
   stderr?: string;
-  stdout?: string;
 }
 
 export type ConfigRevisions = Record<ConfigFileName, string>;

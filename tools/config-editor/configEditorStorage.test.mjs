@@ -101,6 +101,7 @@ test('备份目标不可用与目录链接均阻断写入，失败不影响后�
   await fs.symlink(other, path.join(dir, 'actions'), process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(storage.file('actions.json'), { status: 403 });
   await assert.rejects(storage.save({ 'items.json': [] }, revisions), { status: 403 });
+  await assert.rejects(storage.validate(async () => assert.fail('目录链接不能传给 DataTool')), { status: 403 });
   assert.deepEqual(await fs.readdir(other), []);
   assert.equal(await read('items/a.json'), before);
 });

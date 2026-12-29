@@ -210,7 +210,9 @@ function configStoragePlugin(): Plugin {
               }
               return sendJson({ ok: true, output: parsed, stderr });
             } catch (err: any) {
-              return sendJson({ ok: false, error: err.message, stderr: err.stderr, stdout: err.stdout }, 200);
+              if (err instanceof ApiValidationError) throw err;
+              const error = err.stderr?.trim() || err.stdout?.trim() || err.message;
+              return sendJson({ ok: false, error });
             }
           }
 

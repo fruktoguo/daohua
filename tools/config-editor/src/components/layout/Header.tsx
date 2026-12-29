@@ -173,8 +173,8 @@ export function Header({ showList, onToggleList }: { showList: boolean; onToggle
       </header>
 
       {/* 弹窗 */}
-      <GlobalValidator isOpen={isValidatorOpen} onClose={() => setIsValidatorOpen(false)} />
-      <RawJsonModal isOpen={isJsonModalOpen} onClose={() => setIsJsonModalOpen(false)} />
+      {isValidatorOpen && <GlobalValidator onClose={() => setIsValidatorOpen(false)} />}
+      {isJsonModalOpen && <RawJsonModal onClose={() => setIsJsonModalOpen(false)} />}
     </>
   );
 }
