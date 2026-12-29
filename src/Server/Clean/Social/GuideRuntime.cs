@@ -82,11 +82,11 @@ public sealed class GuideRuntime(
         var unreadQuestions = flags.IsBot
             ? 0
             : await repository.GetUnreadQuestionCountAsync(playerId, ct).ConfigureAwait(false);
-        var ranks = flags.IsBot
-            ? []
-            : await leaderboards.GetPersonalTopRanksAsync(playerId, LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
+        var topRank = flags.IsBot
+            ? null
+            : await leaderboards.GetBestPersonalRankAsync(playerId, LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
 
-        var isRanked = !flags.IsBot && ranks.Count > 0;
+        var isRanked = topRank is not null;
         var canCreate = isRanked && todayCount < PostgresGuideRepository.DailyPublishLimit;
         var canCreateGeneral = !flags.IsBot
             && generalToday < PostgresGuideRepository.GeneralDailyPublishLimit
@@ -98,7 +98,7 @@ public sealed class GuideRuntime(
             IsBot: flags.IsBot,
             DailyLimit: PostgresGuideRepository.DailyPublishLimit,
             TodayPublishedCount: todayCount,
-            RankedBoards: ranks,
+            TopRank: topRank,
             CanCreateGeneral: canCreateGeneral,
             GeneralDailyLimit: PostgresGuideRepository.GeneralDailyPublishLimit,
             GeneralTodayPublishedCount: generalToday,
@@ -169,32 +169,20 @@ public sealed class GuideRuntime(
                 LikedByMe: row.LikedByViewer,
                 ViewCount: row.ViewCount,
                 LikeCount: row.LikeCount,
-                TipperCount: row.TipperCount,
                 TotalRewardStones: row.TotalRewardStones,
-                HotScore: PostgresGuideRepository.ComputeHotScore(row.ViewCount, row.LikeCount, row.TipperCount, row.TotalRewardStones),
                 CreatedAt: row.CreatedAt,
-                UpdatedAt: row.UpdatedAt,
-                Board: row.Board,
                 Status: row.Status,
                 TradeSide: row.TradeSide,
                 CommentCount: row.CommentCount,
                 HasUnreadReplies: row.HasUnreadReplies,
                 AcceptedResponderName: row.AcceptedResponderName,
                 SystemMeritGranted: row.SystemMeritGranted,
-                TotalMeritTipped: row.TotalMeritTipped,
-                ResolutionNote: row.ResolutionNote,
-                ResolvedAt: row.ResolvedAt));
+                TotalMeritTipped: row.TotalMeritTipped));
         }
 
-        return new GuideListResponseDto(
-            normalizedSort,
-            mineOnly,
-            totalCount,
-            permissions,
-            items,
-            normalizedBoard,
-            normalizedStatus,
-            normalizedTradeSide);
+        return new GuideListResponseDto(totalCount, permissions, items,
+            normalizedStatus == "all" ? null : normalizedStatus,
+            normalizedTradeSide == "all" ? null : normalizedTradeSide);
     }
 
     /// <summary>获取单篇帖子详情（攻略已解锁时计一次阅读；提问帖主打开时自动清除该帖未读红点并实时推送最新红点摘要）。</summary>
@@ -703,15 +691,13 @@ public sealed class GuideRuntime(
         var list = new List<ForumCommentDto>(rows.Count);
         foreach (var row in rows)
         {
-            var (avatar, realm) = ResolveAuthorAppearance(row.AuthorId, row.AuthorAvatar, row.AuthorRealmLevel);
+            var (avatar, _) = ResolveAuthorAppearance(row.AuthorId, row.AuthorAvatar, row.AuthorRealmLevel);
             bestRanks.TryGetValue(row.AuthorId, out var topRank);
             list.Add(new ForumCommentDto(
                 CommentId: row.CommentId.ToString("D"),
-                PostId: row.PostId.ToString("D"),
                 AuthorId: row.AuthorId.ToString("D"),
                 AuthorName: row.AuthorName,
                 AuthorAvatar: avatar,
-                AuthorRealmLevel: realm,
                 AuthorZongmenPrefix: row.AuthorZongmenPrefix,
                 AuthorTopRank: topRank,
                 Body: row.Body,
@@ -746,29 +732,20 @@ public sealed class GuideRuntime(
             Body: locked ? null : row.Body,
             UnlockPrice: row.UnlockPrice,
             Locked: locked,
-            IsUnlocked: row.IsUnlockedByViewer,
             LikedByMe: row.LikedByViewer,
             MyTippedStones: row.ViewerTippedStones,
             ViewCount: row.ViewCount,
             LikeCount: row.LikeCount,
             TipperCount: row.TipperCount,
             TotalRewardStones: row.TotalRewardStones,
-            HotScore: PostgresGuideRepository.ComputeHotScore(row.ViewCount, row.LikeCount, row.TipperCount, row.TotalRewardStones),
             CreatedAt: row.CreatedAt,
-            UpdatedAt: row.UpdatedAt,
             Board: row.Board,
             Status: row.Status,
             TradeSide: row.TradeSide,
             CommentCount: row.CommentCount,
-            HasUnreadReplies: row.HasUnreadReplies,
-            AcceptedCommentId: row.AcceptedCommentId?.ToString("D"),
-            AcceptedResponderId: row.AcceptedResponderId?.ToString("D"),
-            AcceptedResponderName: row.AcceptedResponderName,
-            AcceptedAt: row.AcceptedAt,
             SystemMeritGranted: row.SystemMeritGranted,
             TotalMeritTipped: row.TotalMeritTipped,
-            ResolutionNote: row.ResolutionNote,
-            ResolvedAt: row.ResolvedAt,
+            ResolutionNote: string.IsNullOrEmpty(row.ResolutionNote) ? null : row.ResolutionNote,
             Comments: comments,
             ForumSummary: forumSummary);
     }

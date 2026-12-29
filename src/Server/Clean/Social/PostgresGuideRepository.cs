@@ -134,10 +134,6 @@ public sealed partial class PostgresGuideRepository(
         return cstDate.AddDays(-offsetFromMonday);
     }
 
-    /// <summary>按总纲 §31.4.1 计算攻略综合热度分。</summary>
-    public static double ComputeHotScore(int viewCount, int likeCount, int tipperCount, double totalRewardStones)
-        => viewCount + 5d * likeCount + 10d * tipperCount + 8d * Math.Log10(1d + Math.Max(0d, totalRewardStones));
-
     /// <summary>计算扣除 10% 系统手续费（向下取整）后的收款方实得灵石。</summary>
     public static (double Tax, double NetAmount) ComputeTaxAndNet(double grossAmount)
     {
@@ -754,7 +750,7 @@ public sealed partial class PostgresGuideRepository(
         }
     }
 
-    /// <summary>幂等切换玩家对攻略的点赞状态，并返回最新点赞数与热度分。</summary>
+    /// <summary>在帖子行锁下幂等切换点赞，重复提交直接返回锁定时的数量。</summary>
     public async ValueTask<SetGuideLikeResponse> SetLikeAsync(
         Guid postId,
         Guid playerId,
@@ -764,76 +760,37 @@ public sealed partial class PostgresGuideRepository(
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var lockCmd = new NpgsqlCommand("""
+            SELECT like_count FROM social.guide_posts WHERE post_id = $1 AND deleted_at IS NULL FOR UPDATE
+            """, conn, tx);
+        lockCmd.Parameters.AddWithValue(postId);
+        if (await lockCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not int likes)
+            throw new GuideOperationException(GuideOperationFailure.NotFound, "该攻略不存在或已删除。");
 
-        await using (var lockCmd = new NpgsqlCommand("""
-            SELECT 1 FROM social.guide_posts WHERE post_id = $1 AND deleted_at IS NULL FOR UPDATE
-            """, conn, tx))
-        {
-            lockCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
-            if (await lockCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
-                throw new GuideOperationException(GuideOperationFailure.NotFound, "该攻略不存在或已删除。");
-            }
-        }
-
-        if (liked)
-        {
-            await using var ins = new NpgsqlCommand("""
-                INSERT INTO social.guide_post_likes (post_id, player_id, created_at)
-                VALUES ($1, $2, $3)
-                ON CONFLICT (post_id, player_id) DO NOTHING
-                RETURNING 1
-                """, conn, tx);
-            ins.Parameters.Add(new NpgsqlParameter { Value = postId });
-            ins.Parameters.Add(new NpgsqlParameter { Value = playerId });
-            ins.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
-            if (await ins.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null)
-            {
-                await using var upd = new NpgsqlCommand("""
-                    UPDATE social.guide_posts SET like_count = like_count + 1 WHERE post_id = $1
-                    """, conn, tx);
-                upd.Parameters.Add(new NpgsqlParameter { Value = postId });
-                await upd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-        }
-        else
-        {
-            await using var del = new NpgsqlCommand("""
-                DELETE FROM social.guide_post_likes WHERE post_id = $1 AND player_id = $2 RETURNING 1
-                """, conn, tx);
-            del.Parameters.Add(new NpgsqlParameter { Value = postId });
-            del.Parameters.Add(new NpgsqlParameter { Value = playerId });
-            if (await del.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null)
-            {
-                await using var upd = new NpgsqlCommand("""
-                    UPDATE social.guide_posts SET like_count = GREATEST(0, like_count - 1) WHERE post_id = $1
-                    """, conn, tx);
-                upd.Parameters.Add(new NpgsqlParameter { Value = postId });
-                await upd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-        }
-
-        int views = 0, likes = 0, tippers = 0;
-        double rewards = 0d;
-        await using (var statCmd = new NpgsqlCommand("""
-            SELECT view_count, like_count, tipper_count, total_reward_stones
-            FROM social.guide_posts WHERE post_id = $1
-            """, conn, tx))
-        {
-            statCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
-            await using var reader = await statCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            if (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                views = reader.GetInt32(0);
-                likes = reader.GetInt32(1);
-                tippers = reader.GetInt32(2);
-                rewards = reader.GetDouble(3);
-            }
-        }
-
+        // 只有新增或删除了点赞记录才改动计数。热度由列表 SQL 统一排序，无需再次读取全帖统计。
+        var sql = liked
+            ? """
+              WITH changed AS (
+                  INSERT INTO social.guide_post_likes (post_id, player_id, created_at)
+                  VALUES ($1, $2, $3) ON CONFLICT (post_id, player_id) DO NOTHING RETURNING 1
+              )
+              UPDATE social.guide_posts SET like_count = like_count + 1
+              WHERE post_id = $1 AND EXISTS (SELECT FROM changed) RETURNING like_count
+              """
+            : """
+              WITH changed AS (
+                  DELETE FROM social.guide_post_likes WHERE post_id = $1 AND player_id = $2 RETURNING 1
+              )
+              UPDATE social.guide_posts SET like_count = GREATEST(0, like_count - 1)
+              WHERE post_id = $1 AND EXISTS (SELECT FROM changed) RETURNING like_count
+              """;
+        await using var change = new NpgsqlCommand(sql, conn, tx);
+        change.Parameters.AddWithValue(postId);
+        change.Parameters.AddWithValue(playerId);
+        if (liked) change.Parameters.AddWithValue(nowUtc);
+        if (await change.ExecuteScalarAsync(ct).ConfigureAwait(false) is int current) likes = current;
         await tx.CommitAsync(ct).ConfigureAwait(false);
-        return new SetGuideLikeResponse(postId.ToString("D"), liked, likes, ComputeHotScore(views, likes, tippers, rewards));
+        return new SetGuideLikeResponse(postId.ToString("D"), liked, likes);
     }
 
     /// <summary>付费永久解锁指定攻略（含 10% 系统手续费、防涨价滑点校验、幂等重放保护与阅读计数）。</summary>
@@ -1131,22 +1088,19 @@ public sealed partial class PostgresGuideRepository(
                     myTippedTotal = Convert.ToDouble(await readTip.ExecuteScalarAsync(token).ConfigureAwait(false) ?? 0d);
                 }
 
-                int views = 0, likes = 0, tippers = 0;
-                double totalRewards = 0d;
+                int tippers;
+                double totalRewards;
                 await using (var statCmd = new NpgsqlCommand("""
-                    SELECT view_count, like_count, tipper_count, total_reward_stones
+                    SELECT tipper_count, total_reward_stones
                     FROM social.guide_posts WHERE post_id = $1
                     """, conn, tx))
                 {
                     statCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
                     await using var reader = await statCmd.ExecuteReaderAsync(token).ConfigureAwait(false);
-                    if (await reader.ReadAsync(token).ConfigureAwait(false))
-                    {
-                        views = reader.GetInt32(0);
-                        likes = reader.GetInt32(1);
-                        tippers = reader.GetInt32(2);
-                        totalRewards = reader.GetDouble(3);
-                    }
+                    if (!await reader.ReadAsync(token).ConfigureAwait(false))
+                        throw new GuideOperationException(GuideOperationFailure.NotFound, "该攻略不存在或已删除。");
+                    tippers = reader.GetInt32(0);
+                    totalRewards = reader.GetDouble(1);
                 }
 
                 await CommitTransactionAsync(tx, txId, token).ConfigureAwait(false);
@@ -1156,8 +1110,7 @@ public sealed partial class PostgresGuideRepository(
                     netAmount,
                     myTippedTotal,
                     tippers,
-                    totalRewards,
-                    ComputeHotScore(views, likes, tippers, totalRewards));
+                    totalRewards);
                 return (resp, authorId, !commitResult.AlreadyCommitted);
             }, ct).ConfigureAwait(false);
         }

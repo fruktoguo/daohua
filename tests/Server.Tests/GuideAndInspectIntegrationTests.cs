@@ -192,6 +192,8 @@ public sealed class GuideAndInspectIntegrationTests
         // 1. 排名 51（未进前 50）且仅在宗门中的玩家无发帖资格
         var unrankedPerms = await guideRuntime.GetPermissionsAsync(sectOnlyPlayerId);
         Assert.False(unrankedPerms.IsRanked);
+        Assert.Null(unrankedPerms.TopRank);
+        Assert.Equal(1, (await guideRuntime.GetPermissionsAsync(rankedAuthorId)).TopRank?.Rank);
         Assert.False(unrankedPerms.CanCreate);
         var notRankedEx = await Assert.ThrowsAsync<GuideOperationException>(() =>
             guideRuntime.CreateAsync(sectOnlyPlayerId, new CreateGuidePostRequest("越权帖", "", "正文", 0)).AsTask());
@@ -218,9 +220,19 @@ public sealed class GuideAndInspectIntegrationTests
         var createdFree = await guideRuntime.CreateAsync(
             secondRankedId,
             new CreateGuidePostRequest("炼丹冲级省材攻略", "", "免费公开正文", UnlockPrice: 0d));
+        var freePostId = Guid.Parse(createdFree.PostId);
+        var duplicateLikes = await Task.WhenAll(Enumerable.Range(0, 4)
+            .Select(_ => guideRuntime.SetLikeAsync(viewerId, freePostId, true).AsTask()));
+        Assert.All(duplicateLikes, like => Assert.Equal(1, like.LikeCount));
+        Assert.Equal(0, (await guideRuntime.SetLikeAsync(viewerId, freePostId, false)).LikeCount);
+        Assert.Equal(0, (await guideRuntime.SetLikeAsync(viewerId, freePostId, false)).LikeCount);
         await guideRuntime.SetLikeAsync(viewerId, Guid.Parse(createdFree.PostId), true);
         await guideRuntime.SetLikeAsync(rankedAuthorId, Guid.Parse(createdFree.PostId), true);
         await guideRuntime.SetLikeAsync(sectOnlyPlayerId, Guid.Parse(createdFree.PostId), true);
+        var byHeat = await guideRuntime.ListAsync(viewerId, "hot", mineOnly: false);
+        Assert.Equal([createdFree.PostId, createdPaid.PostId], byHeat.Items.Select(i => i.PostId)
+            .Where(id => id == createdPaid.PostId || id == createdFree.PostId));
+        Assert.Equal(3, byHeat.Items.Single(i => i.PostId == createdFree.PostId).LikeCount);
 
         // 5. 未解锁读者查看付费帖：locked=true 且 body 严格为 null，不泄露正文
         var lockedView = await guideRuntime.GetDetailAsync(viewerId, Guid.Parse(createdPaid.PostId));
@@ -338,6 +350,12 @@ public sealed class GuideAndInspectIntegrationTests
 
         var list = await ReadAsync(author, "guides?mine=true");
         Assert.NotEmpty(list.Tag);
+        using var firstPage = JsonDocument.Parse(list.Body);
+        Assert.Equal(["items", "permissions", "totalCount"], firstPage.RootElement.EnumerateObject()
+            .Select(property => property.Name).Order(StringComparer.Ordinal));
+        var card = firstPage.RootElement.GetProperty("items")[0];
+        foreach (var field in new[] { "body", "board", "resolutionNote", "resolvedAt", "updatedAt", "hotScore", "tipperCount", "authorTopRank" })
+            Assert.False(card.TryGetProperty(field, out _), field);
         Assert.Empty((await ReadAsync(author, "guides?mine=true", list.Tag, HttpStatusCode.NotModified)).Body);
         Assert.Empty((await ReadAsync(author, "guides?mine=true&offset=1")).Tag);
         var path = $"guides/{post.PostId:D}";
@@ -359,6 +377,12 @@ public sealed class GuideAndInspectIntegrationTests
         Assert.Equal(1, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
         var after = await ReadAsync(author, $"guides/{questionId:D}", before.Tag);
         Assert.Contains("可以修炼。", after.Body);
+        using var questionView = JsonDocument.Parse(after.Body);
+        var reply = questionView.RootElement.GetProperty("comments")[0];
+        Assert.Equal(["authorAvatar", "authorId", "authorName", "body", "commentId", "createdAt"],
+            reply.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.False(questionView.RootElement.TryGetProperty("acceptedResponderId", out _));
+        Assert.False(questionView.RootElement.TryGetProperty("isUnlocked", out _));
         Assert.Equal(0, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
 
         // 角色在发帖后被转为机器人也不能操作旧帖。
@@ -657,6 +681,9 @@ public sealed class GuideAndInspectIntegrationTests
         Assert.False(accept1.PairCooldownHit);
         Assert.Equal(100d, accept1.TipPaidMerit);
         Assert.Equal(90d, accept1.TipReceivedMerit);
+        var accepted = Assert.Single(accept1.Detail.Comments!, comment => comment.IsAccepted);
+        Assert.Equal(bReply1.CommentId, accepted.CommentId);
+        Assert.Equal(100d, accepted.MeritTippedTotal);
         Assert.Equal(10d, await ReadAssetBalanceAsync(source, responderB, PostgresGuideRepository.BoundMeritAssetId));
         Assert.Equal(90d, await ReadAssetBalanceAsync(source, responderB, PostgresGuideRepository.TradableMeritAssetId));
         Assert.Equal(0d, await ReadAssetBalanceAsync(source, askerA, PostgresGuideRepository.TradableMeritAssetId));

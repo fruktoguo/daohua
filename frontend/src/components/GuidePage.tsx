@@ -169,11 +169,13 @@ function formatShortTime(iso: string): string {
 
 /** 单张论坛帖子列表卡片（memo 隔离，高频状态更新不丢列表滚动条） */
 const GuidePostCard = memo(function GuidePostCard({
+  board,
   item,
   isSelfAuthor,
   onOpenDetail,
   onInspectAuthor,
 }: {
+  board: ForumBoard
   item: GuidePostSummaryDto
   isSelfAuthor: boolean
   onOpenDetail: (postId: string) => void
@@ -187,7 +189,6 @@ const GuidePostCard = memo(function GuidePostCard({
   const equipment = useGameStore(state => (needsCatalog ? state.equipment : EMPTY_CATALOG_EQUIPMENT))
   const maps = useGameStore(state => (needsCatalog ? state.maps : EMPTY_CATALOG_MAPS))
   const realmInfo = useMemo(() => calculateRealmInfo(0, item.authorRealmLevel), [item.authorRealmLevel, t])
-  const board: ForumBoard = item.board ?? 'guide'
   const status = item.status ?? 'open'
   const isPaid = board === 'guide' && item.unlockPrice > 0
   const commentCount = item.commentCount ?? 0
@@ -201,7 +202,7 @@ const GuidePostCard = memo(function GuidePostCard({
         item.title,
         t,
         plainOptions,
-        (item as { category?: string | null }).category ?? board,
+        board,
       ),
     [board, item, plainOptions, t],
   )
@@ -340,16 +341,16 @@ const GuidePostCard = memo(function GuidePostCard({
           </span>
           {board === 'guide' && (
             <span title={t('social.guide.statViews')}>
-              {t('social.guide.viewsShort', { count: formatNumber(item.viewCount) })}
+              {t('social.guide.viewsShort', { count: formatNumber(item.viewCount ?? 0) })}
             </span>
           )}
           <span className={item.likedByMe ? 'is-liked' : ''} title={t('social.guide.statLikes')}>
-            ♥ {formatNumber(item.likeCount)}
+            ♥ {formatNumber(item.likeCount ?? 0)}
           </span>
           {board === 'guide' && (
             <span className="guide-stat-reward" title={t('social.guide.statRewards')}>
               <ItemIcon itemId="currency.spirit-stone" />
-              <span>{formatNumber(item.totalRewardStones)}</span>
+              <span>{formatNumber(item.totalRewardStones ?? 0)}</span>
             </span>
           )}
           <span className="guide-card-time">{formatShortTime(item.createdAt)}</span>
@@ -667,9 +668,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
               ...p,
               viewCount: dto.viewCount,
               likeCount: dto.likeCount,
-              tipperCount: dto.tipperCount,
               totalRewardStones: dto.totalRewardStones,
-              isUnlocked: dto.isUnlocked,
+              isUnlocked: !dto.locked,
               likedByMe: dto.likedByMe,
               commentCount: dto.commentCount ?? p.commentCount,
               status: dto.status ?? p.status,
@@ -786,10 +786,10 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       const res = await setGuidePostLike(targetPostId, !detail.likedByMe)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setDetail(prev => (prev?.postId === targetPostId
-        ? { ...prev, likedByMe: res.liked, likeCount: res.likeCount, hotScore: res.hotScore }
+        ? { ...prev, likedByMe: res.liked, likeCount: res.likeCount }
         : prev))
       setItems(prev => prev.map(p => (p.postId === res.postId
-        ? { ...p, likedByMe: res.liked, likeCount: res.likeCount, hotScore: res.hotScore }
+        ? { ...p, likedByMe: res.liked, likeCount: res.likeCount }
         : p)))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
@@ -815,7 +815,6 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
             ...p,
             isUnlocked: true,
             viewCount: unlocked.viewCount,
-            tipperCount: unlocked.tipperCount,
             totalRewardStones: unlocked.totalRewardStones,
           }
         : p)))
@@ -860,16 +859,10 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
             myTippedStones: res.myTippedStones,
             tipperCount: res.tipperCount,
             totalRewardStones: res.totalRewardStones,
-            hotScore: res.hotScore,
           }
         : prev))
       setItems(prev => prev.map(p => (p.postId === res.postId
-        ? {
-            ...p,
-            tipperCount: res.tipperCount,
-            totalRewardStones: res.totalRewardStones,
-            hotScore: res.hotScore,
-          }
+        ? { ...p, totalRewardStones: res.totalRewardStones }
         : p)))
       useGameStore.getState().setNotice(t('social.guide.noticeTipped', { amount: res.paidStones }))
     } catch (err) {
@@ -1094,7 +1087,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     [detail, t],
   )
 
-  const myTopBadge = permissions?.rankedBoards?.[0] ?? null
+  const myTopBadge = permissions?.topRank ?? null
   const isDetailMine = detail !== null && selfPlayerId !== null && detail.authorId === selfPlayerId
   const detailBoard: ForumBoard = detail?.board ?? 'guide'
   const detailStatus = detail?.status ?? 'open'
@@ -1393,6 +1386,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
               <div className="guide-list">
                 {items.map(item => (
                   <GuidePostCard
+                    board={board}
                     isSelfAuthor={selfPlayerId !== null && item.authorId === selfPlayerId}
                     item={item}
                     key={item.postId}
@@ -1767,10 +1761,10 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                                     ✓ {t('social.forum.badgeAcceptedAnswer')}
                                   </span>
                                 )}
-                                {comment.meritTippedTotal > 0 && (
+                                {(comment.meritTippedTotal ?? 0) > 0 && (
                                   <span className="forum-merit-chip is-tradable">
                                     <ItemIcon itemId="item.gongde" />
-                                    <span>{t('social.forum.meritTippedBadge', { amount: formatNumber(comment.meritTippedTotal) })}</span>
+                                    <span>{t('social.forum.meritTippedBadge', { amount: formatNumber(comment.meritTippedTotal ?? 0) })}</span>
                                   </span>
                                 )}
                                 <span className="guide-card-time">{formatShortTime(comment.createdAt)}</span>

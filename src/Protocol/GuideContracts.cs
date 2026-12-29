@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Protocol;
 
 /// <summary>道友论坛板块常量。</summary>
@@ -88,7 +90,7 @@ public sealed record GuideRankBadgeDto(
 /// <param name="IsBot">当前账号是否为机器人账号。</param>
 /// <param name="DailyLimit">攻略自然日新发帖上限（固定 1）。</param>
 /// <param name="TodayPublishedCount">今日（UTC+8）已发布新攻略次数（删帖不退额度）。</param>
-/// <param name="RankedBoards">当前位列 Top 50 的全部个人榜名次徽标（按名次升序）。</param>
+/// <param name="TopRank">发帖栏展示的最佳个人榜名次徽标。</param>
 /// <param name="CanCreateGeneral">当前是否允许在提问/Bug/交易板块发布新帖（非机器人且日/周共享额度均未满）。</param>
 /// <param name="GeneralDailyLimit">非攻略板块共享自然日发帖上限（固定 10）。</param>
 /// <param name="GeneralTodayPublishedCount">今日（UTC+8）非攻略板块累计已发帖次数。</param>
@@ -101,7 +103,7 @@ public sealed record GuidePermissionsDto(
     bool IsBot,
     int DailyLimit,
     int TodayPublishedCount,
-    IReadOnlyList<GuideRankBadgeDto> RankedBoards,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GuideRankBadgeDto? TopRank,
     bool CanCreateGeneral = false,
     int GeneralDailyLimit = 10,
     int GeneralTodayPublishedCount = 0,
@@ -109,19 +111,17 @@ public sealed record GuidePermissionsDto(
     int GeneralWeekPublishedCount = 0,
     int UnreadQuestionCount = 0);
 
-/// <summary>论坛帖子评论条目 DTO。</summary>
+/// <summary>评论所属帖子由详情或发评论的请求确定。未采纳且未打赏的普通回复省略对应标记和金额。</summary>
 public sealed record ForumCommentDto(
     string CommentId,
-    string PostId,
     string AuthorId,
     string AuthorName,
     string AuthorAvatar,
-    int AuthorRealmLevel,
-    string? AuthorZongmenPrefix,
-    GuideRankBadgeDto? AuthorTopRank,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AuthorZongmenPrefix,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GuideRankBadgeDto? AuthorTopRank,
     string Body,
-    bool IsAccepted,
-    double MeritTippedTotal,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsAccepted,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double MeritTippedTotal,
     DateTimeOffset CreatedAt);
 
 /// <summary>道友论坛帖子列表条目摘要 DTO（攻略付费未解锁态不含完整正文）。</summary>
@@ -131,41 +131,32 @@ public sealed record GuidePostSummaryDto(
     string AuthorName,
     string AuthorAvatar,
     int AuthorRealmLevel,
-    string? AuthorZongmenPrefix,
-    GuideRankBadgeDto? AuthorTopRank,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AuthorZongmenPrefix,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GuideRankBadgeDto? AuthorTopRank,
     string Title,
     string Excerpt,
     double UnlockPrice,
     bool IsUnlocked,
-    bool LikedByMe,
-    int ViewCount,
-    int LikeCount,
-    int TipperCount,
-    double TotalRewardStones,
-    double HotScore,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LikedByMe,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ViewCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LikeCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double TotalRewardStones,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
-    string Board = ForumBoards.Guide,
     string Status = ForumPostStatuses.Open,
-    string? TradeSide = null,
-    int CommentCount = 0,
-    bool HasUnreadReplies = false,
-    string? AcceptedResponderName = null,
-    double SystemMeritGranted = 0,
-    double TotalMeritTipped = 0,
-    string ResolutionNote = "",
-    DateTimeOffset? ResolvedAt = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TradeSide = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int CommentCount = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasUnreadReplies = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AcceptedResponderName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double SystemMeritGranted = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double TotalMeritTipped = 0);
 
 /// <summary>道友论坛列表查询响应 DTO。</summary>
 public sealed record GuideListResponseDto(
-    string Sort,
-    bool MineOnly,
     int TotalCount,
     GuidePermissionsDto Permissions,
     IReadOnlyList<GuidePostSummaryDto> Items,
-    string Board = ForumBoards.Guide,
-    string StatusFilter = "all",
-    string TradeSideFilter = "all");
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatusFilter = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TradeSideFilter = null);
 
 /// <summary>道友论坛完整详情 DTO；攻略 Locked 为 true 时 Body 严格为 null 且 Comments 为空。</summary>
 public sealed record GuidePostDetailDto(
@@ -174,38 +165,29 @@ public sealed record GuidePostDetailDto(
     string AuthorName,
     string AuthorAvatar,
     int AuthorRealmLevel,
-    string? AuthorZongmenPrefix,
-    GuideRankBadgeDto? AuthorTopRank,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AuthorZongmenPrefix,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GuideRankBadgeDto? AuthorTopRank,
     string Title,
     string Summary,
     string? Body,
     double UnlockPrice,
     bool Locked,
-    bool IsUnlocked,
     bool LikedByMe,
     double MyTippedStones,
     int ViewCount,
     int LikeCount,
     int TipperCount,
     double TotalRewardStones,
-    double HotScore,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
     string Board = ForumBoards.Guide,
     string Status = ForumPostStatuses.Open,
-    string? TradeSide = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TradeSide = null,
     int CommentCount = 0,
-    bool HasUnreadReplies = false,
-    string? AcceptedCommentId = null,
-    string? AcceptedResponderId = null,
-    string? AcceptedResponderName = null,
-    DateTimeOffset? AcceptedAt = null,
-    double SystemMeritGranted = 0,
-    double TotalMeritTipped = 0,
-    string ResolutionNote = "",
-    DateTimeOffset? ResolvedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double SystemMeritGranted = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double TotalMeritTipped = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResolutionNote = null,
     IReadOnlyList<ForumCommentDto>? Comments = null,
-    ForumSummaryDto? ForumSummary = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ForumSummaryDto? ForumSummary = null);
 
 /// <summary>发布新帖请求载荷（支持四板块；默认 Board="guide" 兼容既有攻略请求）。</summary>
 public sealed record CreateGuidePostRequest(
@@ -231,8 +213,7 @@ public sealed record SetGuideLikeRequest(bool Liked);
 public sealed record SetGuideLikeResponse(
     string PostId,
     bool Liked,
-    int LikeCount,
-    double HotScore);
+    int LikeCount);
 
 /// <summary>付费解锁攻略请求载荷。</summary>
 /// <param name="RequestId">客户端请求标识。</param>
@@ -255,8 +236,7 @@ public sealed record TipGuidePostResponse(
     double AuthorReceivedStones,
     double MyTippedStones,
     int TipperCount,
-    double TotalRewardStones,
-    double HotScore);
+    double TotalRewardStones);
 
 /// <summary>发表论坛评论请求载荷（单条 1..300 字）。</summary>
 public sealed record CreateForumCommentRequest(string Body);

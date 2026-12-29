@@ -1564,7 +1564,7 @@ export interface GuidePermissionsDto {
   isBot: boolean
   dailyLimit: number
   todayPublishedCount: number
-  rankedBoards: GuideRankBadgeDto[]
+  topRank?: GuideRankBadgeDto
   canCreateGeneral?: boolean
   generalDailyLimit?: number
   generalTodayPublishedCount?: number
@@ -1576,16 +1576,14 @@ export interface GuidePermissionsDto {
 /** 论坛评论条目 DTO。 */
 export interface ForumCommentDto {
   commentId: string
-  postId: string
   authorId: string
   authorName: string
   authorAvatar: string
-  authorRealmLevel: number
   authorZongmenPrefix?: string | null
   authorTopRank?: GuideRankBadgeDto | null
   body: string
-  isAccepted: boolean
-  meritTippedTotal: number
+  isAccepted?: boolean
+  meritTippedTotal?: number
   createdAt: string
 }
 
@@ -1602,15 +1600,11 @@ export interface GuidePostSummaryDto {
   excerpt: string
   unlockPrice: number
   isUnlocked: boolean
-  likedByMe: boolean
-  viewCount: number
-  likeCount: number
-  tipperCount: number
-  totalRewardStones: number
-  hotScore: number
+  likedByMe?: boolean
+  viewCount?: number
+  likeCount?: number
+  totalRewardStones?: number
   createdAt: string
-  updatedAt: string
-  board?: ForumBoard
   status?: ForumPostStatus
   tradeSide?: ForumTradeSide | null
   commentCount?: number
@@ -1618,18 +1612,13 @@ export interface GuidePostSummaryDto {
   acceptedResponderName?: string | null
   systemMeritGranted?: number
   totalMeritTipped?: number
-  resolutionNote?: string
-  resolvedAt?: string | null
 }
 
 /** 道友论坛列表响应 DTO（GET /api/v1/guides）。 */
 export interface GuideListResponseDto {
-  sort: 'hot' | 'reward' | 'latest'
-  mineOnly: boolean
   totalCount: number
   permissions: GuidePermissionsDto
   items: GuidePostSummaryDto[]
-  board?: ForumBoard
   statusFilter?: string
   tradeSideFilter?: string
 }
@@ -1648,29 +1637,20 @@ export interface GuidePostDetailDto {
   body: string | null
   unlockPrice: number
   locked: boolean
-  isUnlocked: boolean
   likedByMe: boolean
   myTippedStones: number
   viewCount: number
   likeCount: number
   tipperCount: number
   totalRewardStones: number
-  hotScore: number
   createdAt: string
-  updatedAt: string
   board?: ForumBoard
   status?: ForumPostStatus
   tradeSide?: ForumTradeSide | null
   commentCount?: number
-  hasUnreadReplies?: boolean
-  acceptedCommentId?: string | null
-  acceptedResponderId?: string | null
-  acceptedResponderName?: string | null
-  acceptedAt?: string | null
   systemMeritGranted?: number
   totalMeritTipped?: number
   resolutionNote?: string
-  resolvedAt?: string | null
   comments?: ForumCommentDto[] | null
   forumSummary?: ForumSummaryDto | null
 }
@@ -1688,7 +1668,6 @@ export interface SetGuideLikeResponseDto {
   postId: string
   liked: boolean
   likeCount: number
-  hotScore: number
 }
 
 export interface TipGuidePostResponseDto {
@@ -1698,7 +1677,6 @@ export interface TipGuidePostResponseDto {
   myTippedStones: number
   tipperCount: number
   totalRewardStones: number
-  hotScore: number
 }
 
 export interface AcceptQuestionCommentResponseDto {
