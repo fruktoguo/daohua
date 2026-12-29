@@ -7,11 +7,6 @@
 //      供手动/旁路验证批次执行（生产派发不走该口）。
 using System.Reflection;
 using DaoHua.ComputeNode;
-using YuoCore.Ecs;
-
-// ComputeNode 不接管默认静态世界指针，但必须关闭 YuoCore 系统的异常吞并开关，
-// 防止 ECS System 抛出 DomainException 或不变量违例时仅打印 stderr 并回传半截 Success=true。
-YuoWorld.CloseSystemTry = true;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -60,6 +55,7 @@ var maxConcurrentBatches = Math.Clamp(
     1,
     64);
 builder.Services.AddSingleton(GameDataCatalog.LoadEmbedded());
+// 补算分片随池的创建和释放持有异常直抛租约，宿主启动失败时不会改变进程级 ECS 开关。
 builder.Services.AddSingleton(sp => new DeterministicBatchEngine(sp.GetRequiredService<GameDataCatalog>(), maxConcurrentBatches));
 builder.Services.AddSingleton<ComputeMetrics>();
 // 并发闸：超限时立即以 429 拒绝而非排队——节点可被主服务水平替换，快速失败更利于重试调度。

@@ -23,14 +23,24 @@ namespace Server.Tests;
 /// 边界说明：MatchingEnabled 的差异属于设计内跨玩家行为（离线无对手可撮合），
 /// 本测试两路径统一按离线口径 <see cref="DuelAdvanceOptions"/>(MatchingEnabled: false) 比对。
 /// </summary>
-public sealed class ComputeGoldenVectorTests
+public sealed class ComputeGoldenVectorTests : IDisposable
 {
     private static readonly DateTimeOffset Baseline = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     /// <summary>写回时间戳：两端用同一固定值，使 SectionWrite 记录可整体逐字段比较。</summary>
     private static readonly DateTimeOffset Stamp = Baseline.AddHours(1);
     private static readonly GameDataCatalog Catalog = GameDataCatalog.LoadEmbedded();
-    private static readonly DeterministicBatchEngine NodeEngine = new(Catalog);
+    private readonly DeterministicBatchEngine _nodeEngine = new(Catalog);
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
+
+    public void Dispose() => _nodeEngine.Dispose();
+
+    [Fact]
+    public void ComputeHostDoesNotOwnTheProcessWideYuoCoreSwitch()
+    {
+        var dependencies = typeof(DeterministicBatchEngine).Assembly.GetReferencedAssemblies();
+        Assert.Contains(dependencies, assembly => assembly.Name == "DaoHua.Ecs");
+        Assert.DoesNotContain(dependencies, assembly => assembly.Name?.StartsWith("YuoCore.", StringComparison.Ordinal) == true);
+    }
 
     /// <summary>
     /// 带消耗品行动的真实推进：节点输出与在线管线逐 section 逐字节一致，
@@ -159,7 +169,7 @@ public sealed class ComputeGoldenVectorTests
     /// 批量内逐任务与单独执行一致（引擎按任务无状态）。
     /// </summary>
     [Fact]
-    public void SameJobIsDeterministicAcrossRunsAndBatchPositions()
+    public async Task SameJobIsDeterministicAcrossRunsAndBatchPositions()
     {
         var playerId = PlayerId.New();
         var bundle = NewBundle(playerId, AccountId.New(), "复算者", Catalog.Fingerprint, player =>
@@ -177,6 +187,28 @@ public sealed class ComputeGoldenVectorTests
         Assert.Equal(first.TargetStateVersion, second.TargetStateVersion);
         Assert.Equal(first.Sections, second.Sections);
         Assert.Equal(first.AssetDeltas, second.AssetDeltas);
+
+        using (var concurrent = new DeterministicBatchEngine(Catalog, concurrency: 2))
+        {
+            Assert.True(YuoCore.Ecs.YuoWorld.CloseSystemTry);
+            var job = ToNodeJob(request);
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => concurrent.AdvanceAsync(job, cancelled.Token).AsTask());
+            var tasks = Enumerable.Range(0, 8).Select(_ => Task.Run(async () => await concurrent.AdvanceAsync(job)));
+            var results = await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(30));
+            foreach (var result in results)
+            {
+                var replay = FromNodeResult(result);
+                Assert.True(replay.Success);
+                Assert.Equal(first.TargetStateVersion, replay.TargetStateVersion);
+                Assert.Equal(first.Sections, replay.Sections);
+                Assert.Equal(first.AssetDeltas, replay.AssetDeltas);
+            }
+        }
+        // 上一个池释放所有分片后，独立节点的租约仍然有效。
+        Assert.True(YuoCore.Ecs.YuoWorld.CloseSystemTry);
+        Assert.Equal(first.Sections, RunNodeJobOverWire(request).Sections);
 
         // 无限循环（RemainingRepeats=-1）行动推进后必须仍在队列中——断言 action_queue 段持续输出其驻留证据。
         var queueSection = Assert.Single(first.Sections!, s => s.Kind == PlayerSectionKinds.ActionQueue);
@@ -375,9 +407,11 @@ public sealed class ComputeGoldenVectorTests
     /// 经真实 JSON 线协议驱动节点引擎：主服记录 → ServerJson 序列化 → 节点记录反序列化 →
     /// engine.AdvanceAsync → 节点结果序列化 → 主服记录反序列化。任一侧字段名漂移即在此处现形。
     /// </summary>
-    private static ComputeAdvanceJobResult RunNodeJobOverWire(ComputeAdvanceJobRequest request)
+    private ComputeAdvanceJobResult RunNodeJobOverWire(ComputeAdvanceJobRequest request)
+        => FromNodeResult(_nodeEngine.AdvanceAsync(ToNodeJob(request)).GetAwaiter().GetResult());
+
+    private static ComputeAdvanceJobResult FromNodeResult(AdvanceJobResult nodeResult)
     {
-        var nodeResult = NodeEngine.AdvanceAsync(ToNodeJob(request)).GetAwaiter().GetResult();
         var wire = JsonSerializer.SerializeToUtf8Bytes(nodeResult, WireJson);
         return JsonSerializer.Deserialize<ComputeAdvanceJobResult>(wire, ServerJson.Options)
             ?? throw new InvalidDataException("节点结果线载荷无法反序列化。");
