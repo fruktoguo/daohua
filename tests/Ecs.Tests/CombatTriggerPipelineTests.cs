@@ -1,3 +1,4 @@
+using DaoHua.Ecs;
 using DaoHua.Ecs.Systems;
 using Domain.Combat;
 using Xunit;
@@ -6,6 +7,39 @@ namespace Ecs.Tests;
 
 public sealed class CombatTriggerPipelineTests
 {
+    [Fact]
+    public void HitKeepsTheSameEventUntilAReactionChangesManaOrShield()
+    {
+        var template = new CombatantTemplate(CombatantStats.Create(100, 20, 5, 2) with { MaxManapoints = 100 });
+        var state = CombatEncounterState.Create("hit-resources", 42, template, [template]);
+        var attacker = state.Player;
+        var target = state.Enemies[0];
+        var hit = new CombatHitContext
+        {
+            Encounter = state, Attacker = attacker, Target = target, AttackStats = attacker.Stats,
+            Side = 0, Count = 1, AtSeconds = 1, Hit = true, Damage = 10
+        };
+        var first = new CombatEvent(1, attacker.Id, target.Id, 10, true, attacker.Stats.DamageKind, target.Hitpoints)
+        {
+            AttackerManapointsAfter = attacker.Manapoints, TargetManapointsAfter = target.Manapoints,
+            AttackerShieldAfter = attacker.Shield, TargetShieldAfter = target.Shield
+        };
+        var derived = first with { AbilityId = "ability.reflect" };
+        hit.Emit(derived);
+        var pending = new PendingCombatTrigger(CombatTriggerKind.OnHit, attacker.EntityId, attacker, hit, [first], 0);
+        CombatHitEventSettlement.Append(pending);
+        Assert.Same(first, pending.Events[0]);
+        Assert.Same(derived, pending.Events[1]);
+        Assert.Null(hit.DerivedEvents);
+        attacker.Manapoints -= 5;
+        target.Shield += 10;
+        CombatHitEventSettlement.Append(pending);
+        Assert.Equal(first with { AttackerManapointsAfter = attacker.Manapoints, TargetShieldAfter = target.Shield }, pending.Events[0]);
+        Assert.NotSame(first, pending.Events[0]);
+        Assert.Same(derived, pending.Events[1]);
+        Assert.Equal(2, pending.Events.Count);
+    }
+
     /// <summary>只注入已落账的受击条目，走正式信箱与回执；把归档后的衍生事件交给阵盘断言。</summary>
     internal static void DispatchTarget(CombatHitContext hit)
     {

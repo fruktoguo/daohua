@@ -85,13 +85,19 @@ internal static class CombatHitEventSettlement
     internal static void Append(PendingCombatTrigger trigger)
     {
         var context = trigger.Context;
-        trigger.Events[trigger.MainEventIndex] = trigger.Events[trigger.MainEventIndex] with
+        var main = trigger.Events[trigger.MainEventIndex];
+        // 攻守双方分别归档；资源没变时保留原记录，衍生事件仍按该侧派发顺序并入。
+        if (main.AttackerManapointsAfter != context.Attacker.Manapoints || main.TargetManapointsAfter != context.Target.Manapoints
+            || main.AttackerShieldAfter != context.Attacker.Shield || main.TargetShieldAfter != context.Target.Shield)
         {
-            AttackerManapointsAfter = context.Attacker.Manapoints,
-            TargetManapointsAfter = context.Target.Manapoints,
-            AttackerShieldAfter = context.Attacker.Shield,
-            TargetShieldAfter = context.Target.Shield
-        };
+            trigger.Events[trigger.MainEventIndex] = main with
+            {
+                AttackerManapointsAfter = context.Attacker.Manapoints,
+                TargetManapointsAfter = context.Target.Manapoints,
+                AttackerShieldAfter = context.Attacker.Shield,
+                TargetShieldAfter = context.Target.Shield
+            };
+        }
         if (context.DerivedEvents is { } derived)
         {
             trigger.Events.AddRange(derived);

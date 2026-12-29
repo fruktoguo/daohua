@@ -1184,7 +1184,7 @@ public abstract class CombatActSystem : CombatUnitPhaseSystem
             else attacker.Threat += context.Damage;
         }
         events ??= new List<CombatEvent>();
-        // 主事件先行占位，Aftermath（吸血/吸蓝/反伤）结算完成后回填双方灵力真值；
+        // 主事件先记录此刻资源；吸蓝、反伤等反应实际改变资源时再回填。
         // 衍生事件追加在主事件之后，保持战斗日志时序不变。
         var mainEventIndex = events.Count;
         events.Add(new CombatEvent(at, attacker.Id, target.Id, context.Damage, context.Hit, incomingKind, target.Hitpoints)
@@ -1192,6 +1192,7 @@ public abstract class CombatActSystem : CombatUnitPhaseSystem
             Arena = context.Arena,
             Critical = context.Critical, Break = context.Broken, Parried = context.Parried,
             AbilityId = abilityId, AbilityNameOverride = abilityNameOverride,
+            AttackerManapointsAfter = attacker.Manapoints, TargetManapointsAfter = target.Manapoints,
             AttackerShieldAfter = attacker.Shield, TargetShieldAfter = target.Shield
         });
         if (rage > 0)
