@@ -4,7 +4,7 @@ import { useUiStore } from '../uiStore'
 import { useGameStore } from '../game/gameStore'
 import { fabaoKey } from '../game/fabaoAssets'
 import { getOccupiedEquipmentCounts, parseEnhancementVariant, resolveCatalogItemMetadata } from '../game/ids'
-import { bidSteps, canBid, countdown, minimumBid, validAmount, watchAuction } from '../game/auction'
+import { auctionPageFor, bidSteps, canBid, countdown, minimumBid, validAmount, watchAuction, type AuctionPage } from '../game/auction'
 import type { AuctionLot, CombatEquipmentDefinition, ItemDefinition } from '../game/types'
 import { bidAuctionLot, createAuctionLot, fetchAuctionLots, resolveApiErrorMessage } from '../network/apiClient'
 import { createRequestId } from '../network/protocol'
@@ -165,12 +165,13 @@ export function AuctionModal() {
   const balance = inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0
   const [tab, setTab] = useState<Tab>('guild')
   const generation = getSessionGeneration()
-  const [page, setPage] = useState<{ source: 'guild' | 'players'; generation: number; lots: AuctionLot[] } | null>(null)
-  const lots = page?.source === tab && page.generation === generation ? page.lots : null
+  const [page, setPage] = useState<AuctionPage | null>(null)
+  const current = auctionPageFor(page, tab, generation)
+  const lots = current?.lots
+  const loadFailed = current?.loadFailed
   const [selection, setSelection] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
-  const [loadFailed, setLoadFailed] = useState(false)
   const [notice, setNotice] = useState('')
   const [now, setNow] = useState(serverNow)
   const request = useRef<AbortController | null>(null)
@@ -193,11 +194,15 @@ export function AuctionModal() {
     try {
       const result = await fetchAuctionLots(tab, controller.signal)
       if (!controller.signal.aborted && generation === getSessionGeneration()) {
-        setPage(prev => prev?.lots === result ? prev : { source: tab, generation, lots: result })
-        setLoadFailed(false)
+        setPage(prev => {
+          const last = auctionPageFor(prev, tab, generation)
+          return last?.lots === result && !last.loadFailed ? last : { source: tab, generation, lots: result }
+        })
       }
     } catch {
-      if (!controller.signal.aborted && generation === getSessionGeneration()) setLoadFailed(true)
+      if (!controller.signal.aborted && generation === getSessionGeneration()) {
+        setPage(prev => ({ source: tab, generation, lots: auctionPageFor(prev, tab, generation)?.lots ?? null, loadFailed: true }))
+      }
     } finally {
       if (request.current === controller) request.current = null
     }

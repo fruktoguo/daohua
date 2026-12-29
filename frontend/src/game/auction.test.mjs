@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 const { outputFiles: [output] } = await build({
   entryPoints: ['frontend/src/game/auction.ts'], bundle: true, platform: 'node', format: 'esm', write: false,
 })
-const { bidSteps, minimumBid, canBid, countdown, validAmount, watchAuction } = await import(`data:text/javascript;base64,${Buffer.from(output.text).toString('base64')}`)
+const { auctionPageFor, bidSteps, minimumBid, canBid, countdown, validAmount, watchAuction } = await import(`data:text/javascript;base64,${Buffer.from(output.text).toString('base64')}`)
 const end = Date.parse('2026-12-25T21:00:00+08:00')
 const lot = { status: 'active', startingPrice: 16000, endsAt: new Date(end).toISOString() }
 
@@ -37,6 +37,14 @@ test('档位跨区、非整档首价和刷新后的手动追价', () => {
   assert.equal(canBid(opening, 18499, end - 1), true)
   assert.equal(canBid(opening, 18501, end - 1), false)
   assert.equal(minimumBid({ ...opening, currentPrice: opening.startingPrice }), 19000)
+})
+
+test('刷新失败保留当前拍品，切换来源、上架或更换角色时不带出旧列表和旧提示', () => {
+  const failed = { source: 'guild', generation: 7, lots: [lot], loadFailed: true }
+  assert.equal(auctionPageFor(failed, 'guild', 7), failed)
+  assert.equal(auctionPageFor(failed, 'players', 7), null)
+  assert.equal(auctionPageFor(failed, 'list', 7), null)
+  assert.equal(auctionPageFor(failed, 'guild', 8), null)
 })
 
 test('拍卖不可见时暂停轮询与时钟，恢复立即同步且不会重复启动', t => {

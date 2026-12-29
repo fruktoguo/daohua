@@ -2,6 +2,18 @@ import type { AuctionLot } from './types'
 
 import { getMarketPriceIncrement, normalizeMarketPrice } from './marketPricing'
 
+export interface AuctionPage {
+  source: 'guild' | 'players'
+  generation: number
+  lots: AuctionLot[] | null
+  loadFailed?: boolean
+}
+
+/** 失败提示与拍品属于同一页。仅同一会话、同一来源的刷新失败时可以保留上次拍品。 */
+export function auctionPageFor(page: AuctionPage | null, tab: AuctionPage['source'] | 'list', generation: number) {
+  return page?.source === tab && page.generation === generation ? page : null
+}
+
 /** 非整档起拍价也必须加足一档，再向上对齐。 */
 function nextBid(price: number): number {
   return normalizeMarketPrice(price + getMarketPriceIncrement(price), 0, true)
