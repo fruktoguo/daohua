@@ -87,56 +87,7 @@ public sealed class PostgresMailRepository(
         if (flags is null || flags.Value.IsBot) return new MailSummaryDto(0, 0, false);
 
         await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.Value.AccountCreatedAt, ct).ConfigureAwait(false);
-    }
-
-    // 操作回执在原事务提交、读取器关闭后复用当前连接，避免池满时每个请求都占一条再等一条。
-    private static async ValueTask<MailSummaryDto> ReadSummaryAsync(
-        NpgsqlConnection connection,
-        Guid playerId,
-        ImmutableArray<BroadcastMailRecord> activeBroadcasts,
-        DateTimeOffset now,
-        DateTimeOffset accountCreatedAt,
-        CancellationToken ct)
-    {
-        var (readIds, claimedIds, deletedIds) = await ReadStateSetsAsync(connection, null, playerId, ct).ConfigureAwait(false);
-
-        int unreadCount = 0;
-        int claimableCount = 0;
-
-        foreach (var broadcast in activeBroadcasts)
-        {
-            if (!broadcast.IsEligibleFor(accountCreatedAt, now)) continue;
-            if (deletedIds.Contains(broadcast.BroadcastId)) continue;
-            if (!readIds.Contains(broadcast.BroadcastId)) unreadCount++;
-            if (broadcast.HasAttachments && !claimedIds.Contains(broadcast.BroadcastId)) claimableCount++;
-        }
-
-        await using var personalCommand = new NpgsqlCommand("""
-            SELECT
-                count(*) FILTER (WHERE NOT is_read)::integer,
-                count(*) FILTER (WHERE has_attachments AND NOT is_claimed)::integer
-            FROM social.player_mails
-            WHERE player_id = $1 AND (expires_at IS NULL OR expires_at > $2)
-            """, connection);
-        personalCommand.Parameters.Add(new NpgsqlParameter { Value = playerId });
-        personalCommand.Parameters.Add(new NpgsqlParameter { Value = now });
-        await using var reader = await personalCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            unreadCount += reader.GetInt32(0);
-            claimableCount += reader.GetInt32(1);
-        }
-        await reader.DisposeAsync().ConfigureAwait(false);
-
-        var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(connection, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
-        if (MonthlyCardRules.ProjectPendingMail(cardState, now) is { } pendingCardMail)
-        {
-            if (!pendingCardMail.IsRead) unreadCount++;
-            claimableCount++;
-        }
-
-        return new MailSummaryDto(unreadCount, claimableCount, false);
+        return await ReadMailboxAsync(connection, playerId, activeBroadcasts, now, flags.Value.AccountCreatedAt, ct).ConfigureAwait(false);
     }
 
     /// <summary>读取邮件列表（不查/不下发个人正文列 body，节省带宽与分配）。</summary>
@@ -151,47 +102,83 @@ public sealed class PostgresMailRepository(
             return new MailListResponseDto([], new MailSummaryDto(0, 0, false));
 
         await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-        var (readIds, claimedIds, deletedIds) = await ReadStateSetsAsync(connection, null, playerId, ct).ConfigureAwait(false);
-
         var items = new List<MailListItemDto>(activeBroadcasts.Length + 16);
-        var unreadCount = 0;
-        var claimableCount = 0;
-
-        foreach (var broadcast in activeBroadcasts)
+        var summary = await ReadMailboxAsync(connection, playerId, activeBroadcasts, now, flags.Value.AccountCreatedAt, ct, items).ConfigureAwait(false);
+        items.Sort(static (a, b) =>
         {
-            if (!broadcast.IsEligibleFor(flags.Value.AccountCreatedAt, now)) continue;
-            if (deletedIds.Contains(broadcast.BroadcastId)) continue;
-            var isRead = readIds.Contains(broadcast.BroadcastId);
-            var isClaimed = !broadcast.HasAttachments || claimedIds.Contains(broadcast.BroadcastId);
-            if (!isRead) unreadCount++;
-            if (broadcast.HasAttachments && !isClaimed) claimableCount++;
-            items.Add(new MailListItemDto(
-                broadcast.MailKey,
-                "broadcast",
-                broadcast.Title,
-                broadcast.SenderName,
-                broadcast.CreatedAt,
-                broadcast.ExpiresAt,
-                broadcast.HasAttachments,
-                isRead,
-                isClaimed,
-                broadcast.OnlyExistingPlayers,
-                broadcast.Attachments));
+            var timeCmp = b.CreatedAt.CompareTo(a.CreatedAt);
+            return timeCmp != 0 ? timeCmp : string.CompareOrdinal(a.MailKey, b.MailKey);
+        });
+        return new MailListResponseDto(items, summary);
+    }
+
+    private const string StateSetsSql = "SELECT read_ids, claimed_ids, deleted_ids FROM social.player_mail_states WHERE player_id = $1";
+
+    // 操作回执复用提交后的当前连接。三个结果集只往返一次，摘要路径不取私信标题和附件。
+    private static async ValueTask<MailSummaryDto> ReadMailboxAsync(
+        NpgsqlConnection connection,
+        Guid playerId,
+        ImmutableArray<BroadcastMailRecord> activeBroadcasts,
+        DateTimeOffset now,
+        DateTimeOffset accountCreatedAt,
+        CancellationToken ct,
+        List<MailListItemDto>? items = null)
+    {
+        await using var batch = new NpgsqlBatch(connection);
+        NpgsqlBatchCommand AddQuery(string sql)
+        {
+            var query = new NpgsqlBatchCommand(sql);
+            query.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = playerId });
+            batch.BatchCommands.Add(query);
+            return query;
         }
 
-        // 列表查询显式省略 body 列
-        await using (var command = new NpgsqlCommand("""
+        if (!activeBroadcasts.IsEmpty) AddQuery(StateSetsSql);
+        var personal = AddQuery(items is null ? """
+            SELECT count(*) FILTER (WHERE NOT is_read)::integer,
+                   count(*) FILTER (WHERE has_attachments AND NOT is_claimed)::integer
+            FROM social.player_mails
+            WHERE player_id = $1 AND (expires_at IS NULL OR expires_at > $2)
+            """ : """
             SELECT mail_id, title, sender_name, attachments::text, has_attachments, is_read, is_claimed, created_at, expires_at
             FROM social.player_mails
             WHERE player_id = $1 AND (expires_at IS NULL OR expires_at > $2)
             ORDER BY created_at DESC, mail_id DESC
             LIMIT $3
-            """, connection))
+            """);
+        personal.Parameters.Add(new NpgsqlParameter<DateTimeOffset> { TypedValue = now });
+        if (items is not null) personal.Parameters.Add(new NpgsqlParameter<int> { TypedValue = MailRules.MaxPlayerMails });
+        AddQuery(PostgresMonthlyCardRepository.LoadSnapshotSql);
+
+        await using var reader = await batch.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var unreadCount = 0;
+        var claimableCount = 0;
+        if (!activeBroadcasts.IsEmpty)
         {
-            command.Parameters.Add(new NpgsqlParameter { Value = playerId });
-            command.Parameters.Add(new NpgsqlParameter { Value = now });
-            command.Parameters.Add(new NpgsqlParameter { Value = MailRules.MaxPlayerMails });
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            var state = await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadStateSets(reader) : default;
+            foreach (var broadcast in activeBroadcasts)
+            {
+                if (!broadcast.IsEligibleFor(accountCreatedAt, now) || state.DeletedIds?.Contains(broadcast.BroadcastId) == true) continue;
+                var isRead = state.ReadIds?.Contains(broadcast.BroadcastId) == true;
+                var isClaimed = !broadcast.HasAttachments || state.ClaimedIds?.Contains(broadcast.BroadcastId) == true;
+                if (!isRead) unreadCount++;
+                if (!isClaimed) claimableCount++;
+                items?.Add(new MailListItemDto(
+                    broadcast.MailKey, "broadcast", broadcast.Title, broadcast.SenderName,
+                    broadcast.CreatedAt, broadcast.ExpiresAt, broadcast.HasAttachments,
+                    isRead, isClaimed, broadcast.OnlyExistingPlayers, broadcast.Attachments));
+            }
+            await reader.NextResultAsync(ct).ConfigureAwait(false);
+        }
+
+        if (items is null)
+        {
+            await reader.ReadAsync(ct).ConfigureAwait(false);
+            unreadCount += reader.GetInt32(0);
+            claimableCount += reader.GetInt32(1);
+        }
+        else
+        {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 var mailId = reader.GetGuid(0);
@@ -220,12 +207,15 @@ public sealed class PostgresMailRepository(
             }
         }
 
-        var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(connection, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
+        await reader.NextResultAsync(ct).ConfigureAwait(false);
+        var cardState = await reader.ReadAsync(ct).ConfigureAwait(false)
+            ? PostgresMonthlyCardRepository.ReadSnapshot(reader)
+            : null;
         if (MonthlyCardRules.ProjectPendingMail(cardState, now) is { } pendingCardMail)
         {
             if (!pendingCardMail.IsRead) unreadCount++;
             claimableCount++;
-            items.Add(new MailListItemDto(
+            items?.Add(new MailListItemDto(
                 MailKeyCodec.FormatMonthlyCard(pendingCardMail.ClaimSeq),
                 "personal",
                 MonthlyCardMailTemplate.FormatTitle(pendingCardMail),
@@ -239,12 +229,7 @@ public sealed class PostgresMailRepository(
                 MonthlyCardMailTemplate.BuildAttachments(pendingCardMail)));
         }
 
-        items.Sort(static (a, b) =>
-        {
-            var timeCmp = b.CreatedAt.CompareTo(a.CreatedAt);
-            return timeCmp != 0 ? timeCmp : string.CompareOrdinal(a.MailKey, b.MailKey);
-        });
-        return new MailListResponseDto(items, new MailSummaryDto(unreadCount, claimableCount, false));
+        return new MailSummaryDto(unreadCount, claimableCount, false);
     }
 
     /// <summary>按需读取单封邮件正文并在未读时自动标为已读。</summary>
@@ -299,7 +284,7 @@ public sealed class PostgresMailRepository(
                 IsClaimed: false,
                 OnlyExistingPlayers: false,
                 MonthlyCardMailTemplate.BuildAttachments(pending));
-            var mcSummary = await ReadSummaryAsync(mcConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var mcSummary = await ReadMailboxAsync(mcConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDetailResponseDto(mcDetail, mcSummary);
         }
 
@@ -337,7 +322,7 @@ public sealed class PostgresMailRepository(
                 !broadcast.HasAttachments || claimedIds.Contains(broadcast.BroadcastId),
                 broadcast.OnlyExistingPlayers,
                 broadcast.Attachments);
-            var summary = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var summary = await ReadMailboxAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDetailResponseDto(detail, summary);
         }
 
@@ -375,7 +360,7 @@ public sealed class PostgresMailRepository(
             await reader.DisposeAsync().ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
 
-            var summary = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var summary = await ReadMailboxAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDetailResponseDto(detail, summary);
         }
     }
@@ -416,7 +401,7 @@ public sealed class PostgresMailRepository(
             var pending = MonthlyCardRules.ProjectPendingMail(cardState, now);
             if (pending is null || pending.ClaimSeq != monthlyCardClaimSeq)
             {
-                var emptySummary = await ReadSummaryAsync(preConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+                var emptySummary = await ReadMailboxAsync(preConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
                 return new MailClaimResponseDto([], [], emptySummary);
             }
             previewAttachments = MonthlyCardMailTemplate.BuildAttachments(pending);
@@ -454,7 +439,7 @@ public sealed class PostgresMailRepository(
             if (!hasAttachments || isClaimed || previewAttachments.Count == 0)
             {
                 await reader.DisposeAsync().ConfigureAwait(false);
-                var emptySummary = await ReadSummaryAsync(preConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+                var emptySummary = await ReadMailboxAsync(preConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
                 return new MailClaimResponseDto([], [], emptySummary);
             }
         }
@@ -587,7 +572,7 @@ public sealed class PostgresMailRepository(
             var pending = MonthlyCardRules.ProjectPendingMail(cardState, now);
             if (pending is not null && pending.ClaimSeq == monthlyCardClaimSeq)
                 throw new MailOperationException(MailOperationFailure.HasUnclaimedAttachments, "邮件尚有未领取的附件，请先领取后再删除。");
-            var mcSummary = await ReadSummaryAsync(mcConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var mcSummary = await ReadMailboxAsync(mcConn, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDeleteResponseDto([MailKeyCodec.FormatMonthlyCard(monthlyCardClaimSeq)], 0, mcSummary);
         }
 
@@ -628,7 +613,7 @@ public sealed class PostgresMailRepository(
             }
 
             await tx.CommitAsync(ct).ConfigureAwait(false);
-            var summary = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            var summary = await ReadMailboxAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
             return new MailDeleteResponseDto([MailKeyCodec.FormatPersonal(personalMailId)], 0, summary);
         }
 
@@ -649,7 +634,7 @@ public sealed class PostgresMailRepository(
         await SaveCompactedStateAsync(connection, tx, playerId, readIds, claimedIds, deletedIds, activeIds, now, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        var summaryAfter = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+        var summaryAfter = await ReadMailboxAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
         return new MailDeleteResponseDto([broadcast.MailKey], 0, summaryAfter);
     }
 
@@ -735,7 +720,7 @@ public sealed class PostgresMailRepository(
         }
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
-        var summary = await ReadSummaryAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+        var summary = await ReadMailboxAsync(connection, playerId, activeBroadcasts, now, flags.AccountCreatedAt, ct).ConfigureAwait(false);
         return new MailDeleteResponseDto(deletedKeys, skippedUnclaimed, summary);
     }
 
@@ -1830,14 +1815,17 @@ public sealed class PostgresMailRepository(
         CancellationToken ct,
         bool forUpdate = false)
     {
-        var sql = forUpdate
-            ? "SELECT read_ids, claimed_ids, deleted_ids FROM social.player_mail_states WHERE player_id = $1 FOR UPDATE"
-            : "SELECT read_ids, claimed_ids, deleted_ids FROM social.player_mail_states WHERE player_id = $1";
+        var sql = forUpdate ? StateSetsSql + " FOR UPDATE" : StateSetsSql;
         await using var cmd = new NpgsqlCommand(sql, connection, transaction);
         cmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
             return ([], [], []);
+        return ReadStateSets(reader);
+    }
+
+    private static (HashSet<long> ReadIds, HashSet<long> ClaimedIds, HashSet<long> DeletedIds) ReadStateSets(NpgsqlDataReader reader)
+    {
         return (
             reader.GetFieldValue<long[]>(0).ToHashSet(),
             reader.GetFieldValue<long[]>(1).ToHashSet(),

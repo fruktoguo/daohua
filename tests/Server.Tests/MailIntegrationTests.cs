@@ -406,6 +406,7 @@ public sealed class MailIntegrationTests
         var newcomerList = await fixture.Runtime.ListMailsAsync(newcomer);
         var newcomerMail = Assert.Single(newcomerList.Mails);
         Assert.Equal(openAll.MailKey, newcomerMail.MailKey);
+        Assert.Equal(newcomerList.Summary, await fixture.Runtime.GetSummaryAsync(newcomer));
 
         // 老玩家在列表中看到 2 封，点击 details 后懒建 1 行 state 并标记已读；未交互玩家依然是 0 行。
         var oldDetail = await fixture.Runtime.GetDetailAndMarkReadAsync(oldHuman, existingOnly.MailKey);
@@ -413,6 +414,8 @@ public sealed class MailIntegrationTests
         Assert.True(oldDetail.Mail.IsRead);
         Assert.Equal(1, oldDetail.Summary.UnreadCount);
         Assert.Equal(1, oldDetail.Summary.ClaimableCount);
+        Assert.Equal(oldDetail.Summary, (await fixture.Runtime.ListMailsAsync(oldHuman)).Summary);
+        Assert.Equal(oldDetail.Summary, await fixture.Runtime.GetSummaryAsync(oldHuman, false, DateTimeOffset.UtcNow.AddHours(-2)));
         Assert.Equal(1L, await fixture.CountAsync("SELECT count(*) FROM social.player_mail_states WHERE player_id = $1", oldHuman));
         Assert.Equal(0L, await fixture.CountAsync("SELECT count(*) FROM social.player_mail_states WHERE player_id = $1", idleHuman));
 
@@ -608,6 +611,10 @@ public sealed class MailIntegrationTests
         // 最老已读无附件的第 2 封被优先裁剪；未领附件的第 1 封虽然更早但保留。
         Assert.Equal(0L, await fixture.CountAsync("SELECT count(*) FROM social.player_mails WHERE mail_id = $1", prunableReadId));
         Assert.Equal(1L, await fixture.CountAsync("SELECT count(*) FROM social.player_mails WHERE mail_id = $1", protectedAttachmentId));
+        var mailbox = await fixture.Runtime.ListMailsAsync(playerId);
+        Assert.Equal(100, mailbox.Mails.Count);
+        Assert.Equal(new MailSummaryDto(2, 1, false), mailbox.Summary);
+        Assert.Equal(mailbox.Summary, await fixture.Runtime.GetSummaryAsync(playerId));
     }
 
     /// <summary>

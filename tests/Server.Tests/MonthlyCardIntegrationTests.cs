@@ -63,6 +63,7 @@ public sealed class MonthlyCardIntegrationTests
         var listDay3 = await mailRepo.ListMailsAsync(playerId, [], day3);
         var cardMail3 = Assert.Single(listDay3.Mails, m => m.MailKey == "mc:0");
         Assert.False(cardMail3.IsRead);
+        Assert.Equal(listDay3.Summary, await mailRepo.GetSummaryAsync(playerId, [], day3));
         Assert.Equal(400d, Assert.Single(cardMail3.Attachments).Quantity);
         Assert.Equal(0L, Convert.ToInt64(await ScalarAsync(source, "SELECT count(*) FROM social.player_mails WHERE player_id=$1", playerId)));
 

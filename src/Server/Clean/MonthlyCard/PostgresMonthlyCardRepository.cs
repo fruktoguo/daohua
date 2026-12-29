@@ -116,6 +116,15 @@ public sealed class PostgresMonthlyCardRepository(NpgsqlDataSource dataSource)
         return (activeUnix, freeAvatar);
     }
 
+    internal const string LoadSnapshotSql = """
+        SELECT expires_at, first_activated_at, free_avatar_unlock_available,
+               daily_mail_grant_end_day_index, daily_mail_last_accrued_day_index,
+               daily_mail_unclaimed_days, daily_mail_first_unclaimed_day_index,
+               daily_mail_last_accrued_at, daily_mail_is_read, daily_mail_claim_seq
+        FROM game.player_monthly_cards
+        WHERE player_id = $1
+        """;
+
     /// <summary>在已有数据库连接与事务内读取月卡行（可选加 FOR UPDATE 行锁）。</summary>
     internal static async ValueTask<MonthlyCardStateSnapshot?> LoadInConnectionAsync(
         NpgsqlConnection connection,
@@ -124,19 +133,15 @@ public sealed class PostgresMonthlyCardRepository(NpgsqlDataSource dataSource)
         bool forUpdate,
         CancellationToken ct)
     {
-        var sql = """
-            SELECT expires_at, first_activated_at, free_avatar_unlock_available,
-                   daily_mail_grant_end_day_index, daily_mail_last_accrued_day_index,
-                   daily_mail_unclaimed_days, daily_mail_first_unclaimed_day_index,
-                   daily_mail_last_accrued_at, daily_mail_is_read, daily_mail_claim_seq
-            FROM game.player_monthly_cards
-            WHERE player_id = $1
-            """ + (forUpdate && transaction is not null ? " FOR UPDATE" : string.Empty);
+        var sql = forUpdate && transaction is not null ? LoadSnapshotSql + " FOR UPDATE" : LoadSnapshotSql;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.Add(new NpgsqlParameter { Value = playerId });
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-            return null;
+        return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadSnapshot(reader) : null;
+    }
+
+    internal static MonthlyCardStateSnapshot ReadSnapshot(NpgsqlDataReader reader)
+    {
         return new MonthlyCardStateSnapshot(
             ExpiresAt: reader.GetFieldValue<DateTimeOffset>(0),
             FirstActivatedAt: reader.GetFieldValue<DateTimeOffset>(1),
