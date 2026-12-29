@@ -101,6 +101,7 @@ public sealed class SocialRuntime
     internal sealed class PresenceRefresh(SocialRuntime runtime, HashSet<Guid> neighborhoods, HashSet<Guid> onlinePlayers)
     {
         private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<NearbyPlayerDto>>>> _nearby = new(StringComparer.Ordinal);
+        internal SocialPresenceDeltaMapper Deltas { get; } = new();
         /// <summary>判断指定玩家所在节点的同城附近道友列表是否需要随本批次刷新。</summary>
         internal bool UpdatesNearby(Guid playerId) => neighborhoods.Contains(playerId);
         /// <summary>判断指定玩家的好友/队伍在线态投影是否需要随本批次刷新。</summary>

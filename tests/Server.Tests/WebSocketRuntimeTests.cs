@@ -158,11 +158,13 @@ public sealed class WebSocketRuntimeTests
         Assert.True(session.Outbound.TryRead(out var full));
         var first = WireEnvelopeCodec.Decode(full);
         Assert.Equal(WireMessageType.SocialState, first.MessageType);
+        var shared = nearby.ToArray();
         Assert.True(session.TryPublishSocialView(initial with
         {
-            State = initial.State with { NearbyPlayers = [.. nearby] }
-        }, presenceOnly: true));
+            State = initial.State with { NearbyPlayers = shared }
+        }, new SocialPresenceDeltaMapper()));
         Assert.False(session.Outbound.TryRead(out _));
+        Assert.Same(shared, session.LastSocialView!.State.NearbyPlayers);
 
         await session.SendJsonAsync(WireMessageType.Pong, Guid.NewGuid(), new { }, CancellationToken.None);
         Assert.True(session.Outbound.TryRead(out _));
@@ -176,7 +178,7 @@ public sealed class WebSocketRuntimeTests
                 Party = party with { Members = [member with { Avatar = "other" }] }
             }
         };
-        Assert.True(session.TryPublishSocialView(changed, presenceOnly: true));
+        Assert.True(session.TryPublishSocialView(changed, new SocialPresenceDeltaMapper()));
         Assert.True(session.Outbound.TryRead(out var packet));
         Assert.True(packet.Length < full.Length / 50);
         var envelope = WireEnvelopeCodec.Decode(packet);
@@ -191,7 +193,7 @@ public sealed class WebSocketRuntimeTests
         Assert.Equal("other", Assert.Single(Assert.Single(delta.PartyMembers!).Items).Avatar);
 
         Assert.True(session.TryPublishSocialView(changed with { State = changed.State with { NearbyPlayers = nearby } },
-            presenceOnly: true));
+            new SocialPresenceDeltaMapper()));
         Assert.True(session.Outbound.TryRead(out var departed));
         Assert.True(WireEnvelopeCodec.TryDeserializeJson<SocialPresenceDeltaDto>(WireEnvelopeCodec.Decode(departed), out var removed));
         Assert.Equal(envelope.Sequence, removed!.BaseSequence);
@@ -206,12 +208,76 @@ public sealed class WebSocketRuntimeTests
         ends[0] = ends[0] with { Avatar = "left" };
         ends[^1] = ends[^1] with { Avatar = "right" };
         Assert.True(session.TryPublishSocialView(changed with { State = changed.State with { NearbyPlayers = ends } },
-            presenceOnly: true));
+            new SocialPresenceDeltaMapper()));
         Assert.True(session.Outbound.TryRead(out var both));
         Assert.True(both.Length < full.Length / 50);
         Assert.True(WireEnvelopeCodec.TryDeserializeJson<SocialPresenceDeltaDto>(WireEnvelopeCodec.Decode(both), out var two));
         Assert.Equal([0, 499], two!.NearbyPlayers!.Select(range => range.Start));
         Assert.Equal(ends, Apply(nearby, two.NearbyPlayers!));
+    }
+
+    [Fact]
+    public void PresenceBatch_ReusesOnlyIdenticalNearbyPairsAndKeepsEachEnvelopeIndependent()
+    {
+        var batch = new SocialPresenceDeltaMapper();
+        var oldRows = new[] { new NearbyPlayerDto("a", "甲"), new NearbyPlayerDto("b", "乙") };
+        var newRows = new[] { oldRows[0], new NearbyPlayerDto("c", "丙") };
+        var oldView = new SocialStateDto(null, [], [], [], null, null, oldRows);
+        var current = oldView with { NearbyPlayers = newRows };
+        var first = batch.Build(1, oldView, current)!.Value;
+        Assert.Null(first.SharedNearby);
+        var shared = batch.Build(2, oldView, current)!.Value;
+        Assert.NotNull(shared.SharedNearby);
+        Assert.False(shared.SharedNearby.IsValueCreated);
+        Assert.Same(first.Delta.NearbyPlayers, shared.Delta.NearbyPlayers);
+
+        Parallel.For(0, 500, i =>
+        {
+            var id = Guid.NewGuid().ToString("D");
+            var self = new PartyMemberDto(id, $"队员{i}", true, 100, true);
+            var party = new PartyDto("party", id, "同行", "combat", "node", 0, false, false, [self], 2);
+            var personal = oldView with { Friends = [new FriendDto(id, $"好友{i}", false)], Party = party };
+            var updated = current with
+            {
+                Friends = [personal.Friends[0] with { Online = true }],
+                Party = party with { Members = [self with { Avatar = $"avatar{i}" }] }
+            };
+            var projection = batch.Build(10 + i, personal, updated)!.Value;
+            Assert.Same(shared.SharedNearby, projection.SharedNearby);
+            var request = Guid.NewGuid();
+            var frame = projection.Encode(request, 1000 + i);
+            var independent = new SocialPresenceDeltaMapper().Build(10 + i, personal, updated)!.Value;
+            Assert.Equal(WireEnvelopeCodec.EncodeJson(WireMessageType.SocialPresenceDelta, request,
+                1000 + i, independent.Delta), frame);
+        });
+        Assert.True(shared.SharedNearby.IsValueCreated);
+    }
+
+    [Fact]
+    public void PresenceBatch_IndependentBaselinesAndMovingNodesCannotReuseAnUnrelatedPatch()
+    {
+        var batch = new SocialPresenceDeltaMapper();
+        var row = new NearbyPlayerDto("a", "甲");
+        var oldView = new SocialStateDto(null, [], [], [], null, null, [row]);
+        var current = oldView with { NearbyPlayers = [row, new NearbyPlayerDto("b", "乙")] };
+        var first = batch.Build(1, oldView, current)!.Value;
+        var waiting = batch.Build(2, oldView, current)!.Value;
+        var moved = batch.Build(3, oldView, current with { NearbyPlayers = [] })!.Value;
+        Assert.Null(moved.SharedNearby);
+        Assert.Empty(Apply(oldView.NearbyPlayers, moved.Delta.NearbyPlayers!));
+        Parallel.For(0, 500, i =>
+        {
+            var prior = oldView with { NearbyPlayers = [new NearbyPlayerDto($"private{i}", "独立基线"), row] };
+            var projection = batch.Build(i + 10, prior, current)!.Value;
+            Assert.Null(projection.SharedNearby);
+            Assert.NotSame(first.Delta.NearbyPlayers, projection.Delta.NearbyPlayers);
+            Assert.Equal(current.NearbyPlayers, Apply(prior.NearbyPlayers, projection.Delta.NearbyPlayers!));
+        });
+        // 模拟入队前被并发收件人换掉槽内基线，原投影仍须使用原来的区间。
+        Assert.False(waiting.SharedNearby!.IsValueCreated);
+        var request = Guid.NewGuid();
+        Assert.Equal(WireEnvelopeCodec.EncodeJson(WireMessageType.SocialPresenceDelta, request, 12,
+            first.Delta with { BaseSequence = 2 }), waiting.Encode(request, 12));
     }
 
     [Fact]
@@ -226,8 +292,8 @@ public sealed class WebSocketRuntimeTests
             {
                 NearbyPlayers = all.OrderBy(_ => random.Next()).Take(random.Next(all.Length + 1)).ToArray()
             };
-            var changes = SocialPresenceDeltaMapper.Build(step + 1, previous, next);
-            Assert.Equal(next.NearbyPlayers, Apply(previous.NearbyPlayers, changes?.NearbyPlayers ?? []));
+            var changes = new SocialPresenceDeltaMapper().Build(step + 1, previous, next);
+            Assert.Equal(next.NearbyPlayers, Apply(previous.NearbyPlayers, changes?.Delta.NearbyPlayers ?? []));
             previous = next;
         }
     }
@@ -252,7 +318,7 @@ public sealed class WebSocketRuntimeTests
             new Dictionary<Guid, DateTimeOffset?>(), new Dictionary<Guid, DateTimeOffset?>());
         await session.SendSocialViewAsync(Guid.NewGuid(), original, CancellationToken.None);
         var pending = original with { State = original.State with { NearbyPlayers = [new("peer", "同城")] } };
-        Assert.False(session.TryPublishSocialView(pending, presenceOnly: true));
+        Assert.False(session.TryPublishSocialView(pending, new SocialPresenceDeltaMapper()));
         Assert.Same(pending, session.SocialProjectionSource);
         var latest = pending with { State = pending.State with { Friends = [new("friend", "道友", false)] } };
         Assert.False(session.TryPublishSocialView(latest));

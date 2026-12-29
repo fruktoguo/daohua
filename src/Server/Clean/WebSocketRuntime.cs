@@ -219,24 +219,29 @@ public sealed class WebSocketSession(
         }
     }
 
-    internal bool TryPublishSocialView(Social.SocialRuntime.SocialView view, bool presenceOnly = false)
+    internal bool TryPublishSocialView(Social.SocialRuntime.SocialView view, Social.SocialPresenceDeltaMapper? presence = null)
     {
         lock (OutboundSync)
         {
-            SocialPresenceDeltaDto? delta = null;
-            if (presenceOnly && _pendingSocialView is null && LastSocialView is { } previous)
+            Social.SocialPresenceDeltaMapper.Projection? delta = null;
+            if (presence is not null && _pendingSocialView is null && LastSocialView is { } previous)
             {
-                delta = Social.SocialPresenceDeltaMapper.Build(_lastSocialSequence, previous.State, view.State);
-                if (delta is null) return true;
+                delta = presence.Build(_lastSocialSequence, previous.State, view.State);
+                if (delta is null)
+                {
+                    // 投影等值时采用本批公共列表供下批共享比较，不发送帧，也不改变社交序号。
+                    LastSocialView = view;
+                    return true;
+                }
             }
             // 先留最新投影再检查队列，避免消费端恰好排空却错过补投。拥塞时仅保留一份，
             // 下一次刷新从这份投影继续合并，恢复时发完整视图，未交付的状态绝不作为差分基线。
             _pendingSocialView = view;
             if (!CanQueueDroppable()) return false;
             var sequence = NextOutboundSequence();
-            var frame = delta is null
-                ? WireEnvelopeCodec.EncodeJson(WireMessageType.SocialState, Guid.NewGuid(), sequence, view.State)
-                : WireEnvelopeCodec.EncodeJson(WireMessageType.SocialPresenceDelta, Guid.NewGuid(), sequence, delta);
+            var frame = delta is { } projection
+                ? projection.Encode(Guid.NewGuid(), sequence)
+                : WireEnvelopeCodec.EncodeJson(WireMessageType.SocialState, Guid.NewGuid(), sequence, view.State);
             if (!TryWriteDroppable(frame)) return false;
             CommitSocialView(view, sequence);
             return true;
@@ -759,7 +764,7 @@ public static class WebSocketEndpoint
             {
                 if (session.SocialProjectionSource is { } baseline
                     && await social.ProjectPresenceAsync(session.PlayerId, baseline, change, token) is { } projection)
-                    session.TryPublishSocialView(projection, presenceOnly: true);
+                    session.TryPublishSocialView(projection, change.Deltas);
             }
             finally { session.SocialViewGate.Release(); }
         }
