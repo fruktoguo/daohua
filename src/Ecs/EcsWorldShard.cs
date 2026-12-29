@@ -21,7 +21,6 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     private readonly ShardOwnerGate _ownerGate = new();
     private readonly ConcurrentDictionary<Guid, long> _players = new();
     private readonly ConcurrentDictionary<string, long> _nodes = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<long, long> _encounters = new();
     private readonly Dictionary<Guid, List<SimulationEvent>> _simulationEvents = [];
     private readonly Dictionary<Guid, SimulationResult> _simulationResults = [];
     private readonly List<YuoEntity> _activeEntities = new(4);
@@ -80,7 +79,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                 var id = CreateEncounterFromStateCore(entity, battle, startedAt);
                 return World.GetEntity(id)!.GetComponent<CombatEncounterComponent>()!;
             };
-            _clock.ReleaseCombatBattle = entity => DestroyPlayerEncounters(entity.ID);
+            _clock.ReleaseCombatBattle = DestroyPlayerEncounter;
             _clock.Current = StartAt;
             _clock.Target = StartAt;
             _clock.RequestTarget = StartAt;
@@ -508,9 +507,9 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             _simulationResults.Remove(playerId);
             using var removalMeasurement = RuntimeInstrumentation.Measure("lifecycle.entity_destroy.player");
             RuntimeInstrumentation.Count("lifecycle.entity_destroyed.player");
-            DestroyPlayerEncounters(entityId);
             if (World.GetEntity(entityId) is { } playerEntity)
             {
+                DestroyPlayerEncounter(playerEntity);
                 if (playerEntity.GetComponent<PlayerWorldComponent>() is { } leavingWorld
                     && leavingWorld.CurrentNodeEntityId != 0
                     && World.GetEntity(leavingWorld.CurrentNodeEntityId)?.GetComponent<NodePopulationComponent>() is { } population)
@@ -573,7 +572,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         {
             var entity = GetPlayer(playerId);
             if (state.PlayerId.Value != playerId) throw new DomainException(DomainErrorCode.InvalidArgument, "恢复玩家标识不一致。");
-            DestroyPlayerEncounters(entity.ID);
+            DestroyPlayerEncounter(entity);
             ApplyAggregateState(entity, state, balances);
             _simulationResults.Remove(playerId);
             _simulationEvents.Remove(playerId);
@@ -635,7 +634,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         identity.StateVersion = aggregate.StateVersion;
         identity.GameDataFingerprint = aggregate.GameDataFingerprint;
         queue.LastAdvancedAt = aggregate.LastSimulatedAt;
-        if (destroyEncounters) DestroyPlayerEncounters(entity.ID);
+        if (destroyEncounters) DestroyPlayerEncounter(entity);
         SyncNodeMembership(entity);
         foreach (var section in aggregate.DirtySections) identity.MarkDirty(section);
         return new HashSet<PlayerSectionKind>(aggregate.DirtySectionMarks.Keys);
@@ -691,37 +690,26 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                 entity.GetComponent<PlayerLoadoutComponent>()!.Loadout);
         });
 
-    private void DestroyPlayerEncounters(long playerEntityId)
+    private void DestroyPlayerEncounter(YuoEntity player)
     {
+        // 玩家与元神各自只发布一场遭遇。按组件持有的句柄释放，不遍历同分片其他战场。
+        if (player.GetComponent<PlayerCombatComponent>() is not { EncounterEntityId: not 0 } combat) return;
         using var lifecycleMeasurement = RuntimeInstrumentation.Measure("lifecycle.entity_destroy.encounter");
-        foreach (var encounterId in _encounters
-                     .Where(pair => pair.Value == playerEntityId)
-                     .Select(pair => pair.Key)
-                     .ToArray())
-        {
-            _encounters.TryRemove(encounterId, out _);
-            DestroyEncounterEntities(encounterId);
-        }
-        if (World.GetEntity(playerEntityId) is { } player)
-        {
-            if (player.GetComponent<PlayerCombatComponent>() is { } combat)
-            {
-                combat.Encounter = null;
-                combat.EncounterEntityId = 0;
-            }
-            // 战内能力面只随遭遇存活；新遭遇重新装配，不能继续暴露已结束单位的状态视图。
-            CombatTriggerSurface.Detach(player);
-            player.RemoveComponent<CombatPostActionInboxComponent>();
-            player.RemoveComponent<CombatMomentInboxComponent>();
-            player.RemoveComponent<Systems.CombatSkillInboxComponent>();
-            player.RemoveComponent<CombatInitialTraitsInboxComponent>();
-            player.RemoveComponent<CombatAliveTraitInboxComponent>();
-            player.RemoveComponent<CombatBuffInboxComponent>();
-            player.RemoveComponent<CombatItemInboxComponent>();
-            player.RemoveComponent<SkillStateComponent>();
-            player.RemoveComponent<BuffComponent>();
-            player.RemoveComponent<CombatantComponent>();
-        }
+        DestroyEncounterEntities(combat.EncounterEntityId);
+        combat.Encounter = null;
+        combat.EncounterEntityId = 0;
+        // 战内能力面只随遭遇存活；新遭遇重新装配，不能继续暴露已结束单位的状态视图。
+        CombatTriggerSurface.Detach(player);
+        player.RemoveComponent<CombatPostActionInboxComponent>();
+        player.RemoveComponent<CombatMomentInboxComponent>();
+        player.RemoveComponent<Systems.CombatSkillInboxComponent>();
+        player.RemoveComponent<CombatInitialTraitsInboxComponent>();
+        player.RemoveComponent<CombatAliveTraitInboxComponent>();
+        player.RemoveComponent<CombatBuffInboxComponent>();
+        player.RemoveComponent<CombatItemInboxComponent>();
+        player.RemoveComponent<SkillStateComponent>();
+        player.RemoveComponent<BuffComponent>();
+        player.RemoveComponent<CombatantComponent>();
     }
 
     /// <summary>只清理指定遭遇及其所属战斗实体，不碰真实玩家的战斗引用和触发面。</summary>
@@ -729,17 +717,18 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     {
         if (World.GetEntity(encounterId) is not { } encounterEntity) return;
         var encounterComponent = encounterEntity.GetComponent<CombatEncounterComponent>();
+        if (encounterComponent is not null) CombatTriggerSurface.Unbind(encounterComponent.State);
         var enemyIds = encounterComponent?.EnemyEntityIds ?? [];
-        foreach (var enemyId in enemyIds)
-            if (World.GetEntity(enemyId) is { } enemyEntity)
+        for (var i = 0; i < enemyIds.Count; i++)
+            if (World.GetEntity(enemyIds[i]) is { } enemyEntity)
             {
                 YuoWorld.DestroyEntityForce(enemyEntity);
                 RuntimeInstrumentation.Count("lifecycle.entity_destroyed.monster");
             }
         // 组队盟友实体随遭遇一并销毁（纯战斗容器，非真实玩家实体）。
         var allyIds = encounterComponent?.AllyEntityIds ?? [];
-        foreach (var allyId in allyIds)
-            if (World.GetEntity(allyId) is { } allyEntity)
+        for (var i = 0; i < allyIds.Count; i++)
+            if (World.GetEntity(allyIds[i]) is { } allyEntity)
             {
                 YuoWorld.DestroyEntityForce(allyEntity);
                 RuntimeInstrumentation.Count("lifecycle.entity_destroyed.ally");
@@ -940,7 +929,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                         try
                         {
                             var entity = GetPlayer(id);
-                            DestroyPlayerEncounters(entity.ID);
+                            DestroyPlayerEncounter(entity);
                             ApplyAggregateState(entity, backup.State, backup.Assets);
                             SyncNodeMembership(entity);
                             var identity = entity.GetComponent<PlayerIdentityComponent>()!;
@@ -988,7 +977,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                         foreach (var (id, unit) in _yuanshen)
                         {
                             GetPlayer(id).GetComponent<PlayerLoadoutComponent>()!.Loadout.YuanshenGrowthPeer = null;
-                            DestroyPlayerEncounters(unit.ID);
+                            DestroyPlayerEncounter(unit);
                             YuoWorld.DestroyEntityForce(unit);
                         }
                         _yuanshen.Clear();
@@ -1386,8 +1375,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             throw;
         }
 
-        if (player.GetComponent<PlayerCombatComponent>() is { EncounterEntityId: not 0 })
-            DestroyPlayerEncounters(player.ID);
+        DestroyPlayerEncounter(player);
         return PublishEncounter(player, encounter);
     }
 
@@ -1395,10 +1383,20 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     private long CreateEncounterFromStateCore(YuoEntity player, CombatEncounterState state, DateTimeOffset startedAt)
     {
         using var lifecycleMeasurement = RuntimeInstrumentation.Measure("lifecycle.entity_create.encounter");
-        // 挂载新遭遇前防御性销毁遗留遭遇实体，防止队列置换等边界残留幽灵怪物实体。
-        if (player.GetComponent<PlayerCombatComponent>() is { EncounterEntityId: not 0 })
-            DestroyPlayerEncounters(player.ID);
-        return PublishEncounter(player, BuildEncounterEntities(new YuoEntity(World), player.ID, state, startedAt));
+        DestroyPlayerEncounter(player);
+        var candidate = new YuoEntity(World);
+        CombatEncounterComponent encounter;
+        try
+        {
+            encounter = BuildEncounterEntities(candidate, player.ID, state, startedAt);
+        }
+        catch
+        {
+            // 尚未发布的候选实体不在玩家组件上，外层回滚看不到它。
+            DestroyEncounterEntities(candidate.ID);
+            throw;
+        }
+        return PublishEncounter(player, encounter);
     }
 
     private CombatEncounterComponent BuildEncounterEntities(YuoEntity encounterEntity, long playerEntityId,
@@ -1471,16 +1469,23 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     {
         var state = encounter.State;
         var encounterId = encounter.Entity.ID;
-        AttachPlayerCombatant(player, state.Player);
-        var playerCombat = player.GetOrAddComponent<PlayerCombatComponent>();
+        var playerCombat = player.GetComponent<PlayerCombatComponent>()!;
         playerCombat.Encounter = state;
         playerCombat.EncounterSeed = state.Seed;
         playerCombat.EncounterEntityId = encounterId;
-        encounter.AttributeRevision = PlayerAttributeResolver.InputRevision(player.GetComponent<PlayerProgressionComponent>()!.Progression,
-            player.GetComponent<PlayerWorldComponent>()!.World, player.GetComponent<PlayerBuffComponent>()!.Buffs,
-            player.GetComponent<PlayerLoadoutComponent>()!.Loadout);
-        _encounters[encounterId] = player.ID;
-        return encounterId;
+        try
+        {
+            AttachPlayerCombatant(player, state.Player);
+            encounter.AttributeRevision = PlayerAttributeResolver.InputRevision(player.GetComponent<PlayerProgressionComponent>()!.Progression,
+                player.GetComponent<PlayerWorldComponent>()!.World, player.GetComponent<PlayerBuffComponent>()!.Buffs,
+                player.GetComponent<PlayerLoadoutComponent>()!.Loadout);
+            return encounterId;
+        }
+        catch
+        {
+            DestroyPlayerEncounter(player);
+            throw;
+        }
     }
 
     private static void ApplyAggregateState(YuoEntity entity, PlayerAggregateState state, AssetWallet wallet)

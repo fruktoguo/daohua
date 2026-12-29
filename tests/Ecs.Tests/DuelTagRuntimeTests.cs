@@ -16,6 +16,27 @@ namespace Ecs.Tests;
 [Collection("ECS telemetry")]
 public sealed class DuelTagRuntimeTests
 {
+    [Fact]
+    public async Task DisposingDuelClearsHandlesForSummonsAddedAfterBinding()
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var fighter = new CombatantTemplate(CombatantStats.Create(100, 10, 1, 1));
+        var encounter = CombatEncounterState.CreateSymmetric("summon-release", 5, [fighter], [fighter]);
+        var fiber = runtime.Fiber;
+        var originalCount = fiber.World.Entities.Count;
+        await fiber.PostAsync(owner =>
+        {
+            using var duel = new DuelTagBattle(owner, encounter);
+            FabaoSummons.Summon(encounter, encounter.SideB[0], "ability.zhaoyingya");
+        });
+        await fiber.DrainMailboxAsync();
+
+        Assert.Equal(2, encounter.SideB.Count);
+        Assert.Null(encounter.TriggerSink);
+        Assert.False(encounter.HasAnyAttachedEntity);
+        Assert.Equal(originalCount, fiber.World.Entities.Count);
+    }
+
     // 攻击者等级基准减伤，PVP 最终伤害与回血均乘 0.25 后的逐事件结算基线，含吸血后重斩决策和消耗品时序。
     [InlineData("wave-odd", "BD58C0D82AC1964BBA3084C8263009505A9C6A75BA464AB7DC7B9C90388FB8CB")]
     [InlineData("wave-even", "148B0D16365F0BC00FC66E1B9779E676671938FA0F7884BFFB0D518B4EABAD72")]

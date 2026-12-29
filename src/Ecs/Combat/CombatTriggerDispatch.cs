@@ -129,6 +129,17 @@ public static class CombatTriggerSurface
         inbox.Bindings.Detach(entity);
         entity.RemoveComponent<CombatTriggerInboxComponent>();
     }
+
+    /// <summary>撤销战态对 World 的引用。按结束时的阵容解绑，包含开战后才加入的召唤物。</summary>
+    internal static void Unbind(CombatEncounterState encounter)
+    {
+        encounter.TriggerSink = null;
+        encounter.PendingTriggers.Clear();
+        var allies = encounter.PlayerAllies;
+        var enemies = encounter.Enemies;
+        for (var i = 0; i < allies.Count; i++) allies[i].EntityId = -1;
+        for (var i = 0; i < enemies.Count; i++) enemies[i].EntityId = -1;
+    }
 }
 
 /// <summary>

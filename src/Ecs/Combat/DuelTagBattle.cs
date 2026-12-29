@@ -103,11 +103,9 @@ internal sealed class DuelTagBattle : IDisposable
     /// <summary>解绑触发器接收器、重置单位实体句柄并强制销毁全部临时斗法实体。</summary>
     public void Dispose()
     {
-        _encounter.TriggerSink = null;
-        _encounter.PendingTriggers.Clear();
+        CombatTriggerSurface.Unbind(_encounter);
         foreach (var actor in _actors)
         {
-            if (actor.GetComponent<CombatantComponent>()?.State is { } unit) unit.EntityId = -1;
             if (actor.GetComponent<CombatTriggerInboxComponent>() is { } inbox) inbox.Trigger = null;
             YuoWorld.DestroyEntityForce(actor);
         }

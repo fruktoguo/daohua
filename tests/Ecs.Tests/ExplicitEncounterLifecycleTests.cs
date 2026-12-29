@@ -55,6 +55,8 @@ public sealed class ExplicitEncounterLifecycleTests
         var encounter = fiber.World.GetEntity(hostId)!.GetComponent<CombatEncounterComponent>()!.State;
         await fiber.PostAsync(_ =>
         {
+            FabaoSummons.Summon(encounter, encounter.Player, "ability.huanchaojia");
+            FabaoSummons.Summon(encounter, encounter.Enemies[0], "ability.zhaoyingya");
             player.GetOrAddStructComponent<XuyiDamageComponent>();
             player.GetOrAddStructComponent<JianjueDamageComponent>();
             encounter.Player.SetBuff(new(CombatEquipmentRules.CantianJueyiBuffId, CombatTraitRules.BattleLifetimeSeconds,
@@ -64,6 +66,9 @@ public sealed class ExplicitEncounterLifecycleTests
         });
         await fiber.DrainMailboxAsync();
         Assert.Null(Assert.IsType<CombatPostActionInboxComponent>(player.GetComponent<CombatPostActionInboxComponent>()).Completion);
+        var summons = new[] { Assert.Single(encounter.Player.Summons!), Assert.Single(encounter.Enemies[0].Summons!) };
+        var summonIds = summons.Select(unit => unit.EntityId).ToArray();
+        Assert.All(summonIds, id => Assert.NotNull(fiber.World.GetEntity(id)));
 
         Assert.True(runtime.RemoveAction(id, Assert.Single(runtime.ExportSnapshot(id).State.Actions).Id));
         Assert.Same(player, fiber.World.GetEntity(player.ID));
@@ -71,6 +76,9 @@ public sealed class ExplicitEncounterLifecycleTests
         Assert.False(player.HasStructComponent<XuyiDamageComponent>());
         Assert.False(player.HasStructComponent<JianjueDamageComponent>());
         Assert.Null(fiber.World.GetEntity(hostId));
+        Assert.Null(encounter.TriggerSink);
+        Assert.False(encounter.HasAnyAttachedEntity);
+        Assert.All(summonIds, id => Assert.Null(fiber.World.GetEntity(id)));
     }
 
     [Fact]
@@ -179,6 +187,8 @@ public sealed class ExplicitEncounterLifecycleTests
         });
         Assert.Null(world.GetEntity(oldId));
         Assert.All(oldEnemies, oldEnemy => Assert.Null(world.GetEntity(oldEnemy)));
+        Assert.Null(oldState.TriggerSink);
+        Assert.False(oldState.HasAnyAttachedEntity);
         Assert.Equal(freshId, combat.EncounterEntityId);
         Assert.Same(fresh.State, combat.Encounter);
         Assert.Same(fresh.State.Player, player.GetComponent<CombatantComponent>()!.State);
