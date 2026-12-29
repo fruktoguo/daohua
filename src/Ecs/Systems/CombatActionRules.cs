@@ -1683,12 +1683,7 @@ internal static class CombatActionRules
 
         if (battle.Player.Hitpoints <= 0 && spec is null)
         {
-            if (entryOwner is not null)
-            {
-                entryOwner.RemoveComponent<CombatInitialTraitsInboxComponent>();
-                entryOwner.RemoveComponent<CombatAliveTraitInboxComponent>();
-                entryOwner.RemoveComponent<CombatBuffInboxComponent>();
-            }
+            if (entryOwner is not null) CombatInitialTraitDispatch.DetachEntryInboxes(entryOwner);
             action.Status = ActionQueueStatus.Blocked;
             action.Expedition = completedSearch;
             AddCombatEventAt(ref events, entryAt, "combat.downed", $"气血衰竭，无法迎战：{waveNames}。", definition.Id);

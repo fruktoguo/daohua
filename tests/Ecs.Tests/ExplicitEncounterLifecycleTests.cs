@@ -155,6 +155,44 @@ public sealed class ExplicitEncounterLifecycleTests
         var error = Assert.Throws<InvalidOperationException>(() => runtime.CreateEncounter(player, Encounter, seed: 12));
         Assert.Equal(expected, error.Message);
         Assert.Empty(world.GetAllComponents<CombatEncounterComponent>());
+        Assert.Empty(world.GetAllComponents<CombatInitialTraitsInboxComponent>());
+        Assert.Empty(world.GetAllComponents<CombatBuffInboxComponent>());
+    }
+
+    [Fact]
+    public async Task FailedRosterInitializationDetachesPlayerInboxesBeforeRetry()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var id = CreatePlayer(runtime, catalog);
+        var world = runtime.GetWorld(id);
+        var consumer = Assert.Single(world.GetAllSystem.OfType<CombatInitialTraitsSystem>());
+        consumer.Enabled = false;
+        var target = At.AddSeconds(40);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.RunPlayerOnceAsync(id, target).AsTask());
+        Assert.Equal("原始特质初始化 Tag 未被消费。", error.Message);
+        Assert.Empty(world.GetAllComponents<CombatInitialTraitsInboxComponent>());
+        Assert.Empty(world.GetAllComponents<CombatBuffInboxComponent>());
+        Assert.Equal(At, runtime.ExportSnapshot(id).State.LastSimulatedAt);
+        consumer.Enabled = true;
+        await runtime.RunPlayerOnceAsync(id, target);
+        Assert.Equal(target, runtime.ExportSnapshot(id).State.LastSimulatedAt);
+    }
+
+    [Fact]
+    public void DisposingShardUnbindsPublishedEncounter()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var id = CreatePlayer(runtime, catalog);
+        var hostId = runtime.CreateEncounter(id, Encounter, seed: 11);
+        var state = runtime.GetWorld(id).GetEntity(hostId)!.GetComponent<CombatEncounterComponent>()!.State;
+        Assert.NotNull(state.TriggerSink);
+        Assert.True(state.HasAnyAttachedEntity);
+        runtime.Dispose();
+        Assert.Null(state.TriggerSink);
+        Assert.False(state.HasAnyAttachedEntity);
+        Assert.Equal(0, runtime.PlayerCount);
     }
 
     [Theory]

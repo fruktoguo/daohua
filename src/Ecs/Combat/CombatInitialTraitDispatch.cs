@@ -121,6 +121,14 @@ internal sealed class CombatGrantUnseenSystem : YuoSystem<CombatInitialTraitsInb
 /// </summary>
 internal static class CombatInitialTraitDispatch
 {
+    /// <summary>入场未发布、玩家无法应战或遭遇结束时，摘掉只服务于战斗的准备信箱。</summary>
+    internal static void DetachEntryInboxes(YuoEntity owner)
+    {
+        owner.RemoveComponent<CombatInitialTraitsInboxComponent>();
+        owner.RemoveComponent<CombatAliveTraitInboxComponent>();
+        owner.RemoveComponent<CombatBuffInboxComponent>();
+    }
+
     /// <summary>在拥有者实体上同步派发 <see cref="ICombatInitializeRosterTraits"/>；直接作用于传入战态，不提前发布活跃遭遇。</summary>
     internal static void Initialize(YuoEntity owner, CombatEncounterState encounter)
     {

@@ -650,7 +650,13 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     private void DestroyPlayerEncounter(YuoEntity player)
     {
         // 玩家与元神各自只发布一场遭遇。按组件持有的句柄释放，不遍历同分片其他战场。
-        if (player.GetComponent<PlayerCombatComponent>() is not { EncounterEntityId: not 0 } combat) return;
+        if (player.GetComponent<PlayerCombatComponent>() is not { EncounterEntityId: not 0 } combat)
+        {
+            // 阵容初始化在发布之前执行，Tag 失败时尚未取得遭遇句柄。
+            if (player.GetComponent<CombatInitialTraitsInboxComponent>() is not null)
+                CombatInitialTraitDispatch.DetachEntryInboxes(player);
+            return;
+        }
         using var lifecycleMeasurement = RuntimeInstrumentation.Measure("lifecycle.entity_destroy.encounter");
         DestroyEncounterEntities(combat.EncounterEntityId);
         combat.Encounter = null;
@@ -660,9 +666,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         player.RemoveComponent<CombatPostActionInboxComponent>();
         player.RemoveComponent<CombatMomentInboxComponent>();
         player.RemoveComponent<Systems.CombatSkillInboxComponent>();
-        player.RemoveComponent<CombatInitialTraitsInboxComponent>();
-        player.RemoveComponent<CombatAliveTraitInboxComponent>();
-        player.RemoveComponent<CombatBuffInboxComponent>();
+        CombatInitialTraitDispatch.DetachEntryInboxes(player);
         player.RemoveComponent<CombatItemInboxComponent>();
         player.RemoveComponent<SkillStateComponent>();
         player.RemoveComponent<BuffComponent>();
@@ -1248,20 +1252,8 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         var enemyTemplates = enemyDefinitions.Select(m =>
             new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(NodeBuildingRules.WeakenMonsterStats(m.Stats, weaken), challenge),
                 m.Skills, m.Id, m.Rank)).ToArray();
-        var state = CombatInitialTraitDispatch.CreateSingle(player, encounterId, seed, new CombatantTemplate(playerStats, playerSkills), enemyTemplates, definition.PlayerRespawnSeconds);
-        var battleStartUnix = player.GetComponent<PlayerActionQueueComponent>()?.LastAdvancedAt.ToUnixTimeSeconds() ?? StartAt.ToUnixTimeSeconds();
-        foreach (var active in player.GetComponent<PlayerBuffComponent>()?.Active ?? [])
-        {
-            // durable 阵盘的 ActiveBuff 过期时刻为 +∞：战内以 double.MaxValue 表达永驻，
-            // 既满足 CombatBuffState 有限性不变量，也永不触达过期剔除边界。
-            var expiresAt = double.IsFinite(active.ExpiresAtUnixSeconds)
-                ? Math.Max(0, active.ExpiresAtUnixSeconds - battleStartUnix)
-                : double.MaxValue;
-            // 必须在首次出手决策前注入战外 ActiveBuff，确保首拍吟唱/技能条件与攻速增益即时生效。
-            CombatBuffTags.Append(state, state.Player, new CombatBuffState(active.BuffId, expiresAt, active.Stacks, active.Name,
-                ResetOnWave: true, Effects: active.Effects, StatRatios: active.StatRatios), player);
-        }
-        var id = StartExplicitEncounter(player, state, _clock.Current);
+        var (id, state) = StartExplicitEncounter(player, encounterId, seed, new CombatantTemplate(playerStats, playerSkills),
+            enemyTemplates, definition.PlayerRespawnSeconds);
         var queue = player.GetComponent<PlayerActionQueueComponent>();
         if (queue is { Actions.Count: > 0 })
         {
@@ -1314,16 +1306,29 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     }
 
     /// <summary>开场用临时玩家战斗单位保留真实触发面；两相位成功前不替换正在发布的遭遇。</summary>
-    private long StartExplicitEncounter(YuoEntity player, CombatEncounterState state, DateTimeOffset startedAt)
+    private (long Id, CombatEncounterState State) StartExplicitEncounter(YuoEntity player, string encounterId,
+        long seed, CombatantTemplate unit, CombatantTemplate[] enemies, double respawnSeconds)
     {
         var candidate = new YuoEntity(World);
         CombatEncounterComponent encounter;
         try
         {
-            encounter = BuildEncounterEntities(candidate, player.ID, state, startedAt);
             var stagedUnit = new YuoEntity(World);
             try
             {
+                // 特质和战外增益也在临时单位上派发，失败不得给真实玩家留下本次入场的信箱。
+                var state = CombatInitialTraitDispatch.CreateSingle(stagedUnit, encounterId, seed, unit, enemies, respawnSeconds);
+                var battleStartUnix = player.GetComponent<PlayerActionQueueComponent>()!.LastAdvancedAt.ToUnixTimeSeconds();
+                foreach (var active in player.GetComponent<PlayerBuffComponent>()!.Active)
+                {
+                    // 持久阵盘的 +∞ 在战内以 double.MaxValue 表达永驻，且满足 Buff 有限性约束。
+                    var expiresAt = double.IsFinite(active.ExpiresAtUnixSeconds)
+                        ? Math.Max(0, active.ExpiresAtUnixSeconds - battleStartUnix)
+                        : double.MaxValue;
+                    CombatBuffTags.Append(state, state.Player, new CombatBuffState(active.BuffId, expiresAt, active.Stacks, active.Name,
+                        ResetOnWave: true, Effects: active.Effects, StatRatios: active.StatRatios), stagedUnit);
+                }
+                encounter = BuildEncounterEntities(candidate, player.ID, state, _clock.Current);
                 AttachPlayerCombatant(stagedUnit, state.Player);
                 Systems.CombatEventAdvanceSystem.StartPve(encounter);
             }
@@ -1336,7 +1341,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         }
 
         DestroyPlayerEncounter(player);
-        return PublishEncounter(player, encounter);
+        return (PublishEncounter(player, encounter), encounter.State);
     }
 
     /// <summary>只挂接战斗实体与命中信箱；新遭遇由调用方开打，快照恢复不得重放。</summary>
@@ -1596,12 +1601,26 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         ThrowIfReentrant();
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _ownerGate.Wait();
-        try { _fiberManager.Dispose(); }
+        try
+        {
+            // 关闭 World 也会结束仍在进行的战斗，外部保留的战态不能继续持有分片和单位句柄。
+            if (!_fiber.IsDisposed)
+                foreach (CombatEncounterComponent encounter in World.GetAllComponents<CombatEncounterComponent>())
+                    CombatTriggerSurface.Unbind(encounter.State);
+            _players.Clear();
+            _nodes.Clear();
+            _simulationEvents.Clear();
+            _simulationResults.Clear();
+        }
         finally
         {
-            _ownerGate.Release();
-            EcsCoreTraceBridge.Uninstall();
-            ExitCloseSystemTry();
+            try { _fiberManager.Dispose(); }
+            finally
+            {
+                _ownerGate.Release();
+                EcsCoreTraceBridge.Uninstall();
+                ExitCloseSystemTry();
+            }
         }
     }
     /// <summary>异步释放入口；与 <see cref="Dispose"/> 等价。</summary>
