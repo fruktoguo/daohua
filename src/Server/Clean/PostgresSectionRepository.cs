@@ -825,21 +825,20 @@ public sealed class PostgresSectionRepository(
         CancellationToken cancellationToken)
     {
         if (maxRows <= 0) return new FlushBatchResult(0, 0, 0, TimeSpan.Zero);
-        var stopwatch = Stopwatch.StartNew();
+        var startedAt = Stopwatch.GetTimestamp();
         var now = DateTimeOffset.UtcNow;
         var leaseUntil = now.Add(lease);
         var leaseToken = Guid.NewGuid();
-        var claimed = new List<FlushQueueItem>(maxRows);
+        // 8192 是批次上限。空队列不为每秒轮询分配整批引用数组，首个玩家按一套分段起步。
+        List<FlushQueueItem>? claimed = null;
 
         var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         try
         {
-        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
-        {
-            // 以 UPDATE ... FROM CTE 原子领取，避免 SELECT 后事务回滚导致租约没有落盘。
+            // UPDATE ... FROM CTE 已在单语句事务内完成锁行和认领。后续逐组落盘仍单独开事务。
             // 追加式收件箱按 queue_id 锁定单行：写入方只做 INSERT，与本认领/update/delete
             // 不共享元组，Serializable 资产事务不再因本 worker 的并发更新而回退。
-            await using var command = new NpgsqlCommand("""
+            await using (var command = new NpgsqlCommand("""
                 WITH candidates AS (
                     SELECT queue_id
                     FROM platform.section_flush_queue
@@ -857,17 +856,17 @@ public sealed class PostgresSectionRepository(
                 RETURNING q.queue_id, q.player_id, q.section_kind, q.state_version, q.schema_version,
                           q.codec, q.payload, q.raw_bytes, q.checksum, q.attempts, q.next_attempt_at,
                           q.updated_at, q.game_data_fingerprint, q.last_simulated_at
-                """, connection, transaction);
-            command.Parameters.Add(new NpgsqlParameter { Value = now });
-            command.Parameters.Add(new NpgsqlParameter { Value = maxRows });
-            command.Parameters.Add(new NpgsqlParameter { Value = leaseUntil });
-            command.Parameters.Add(new NpgsqlParameter { Value = leaseToken });
-            command.Parameters.Add(new NpgsqlParameter { Value = ignoreSchedule });
-            await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+                """, connection))
             {
+                command.Parameters.Add(new NpgsqlParameter { Value = now });
+                command.Parameters.Add(new NpgsqlParameter { Value = maxRows });
+                command.Parameters.Add(new NpgsqlParameter { Value = leaseUntil });
+                command.Parameters.Add(new NpgsqlParameter { Value = leaseToken });
+                command.Parameters.Add(new NpgsqlParameter { Value = ignoreSchedule });
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
                 {
-                    claimed.Add(new FlushQueueItem(
+                    (claimed ??= new(PlayerSectionKinds.All.Count)).Add(new FlushQueueItem(
                         reader.GetInt64(0), reader.GetGuid(1), reader.GetString(2), reader.GetInt64(3), reader.GetInt32(4),
                         reader.GetString(5), reader.GetFieldValue<byte[]>(6), reader.GetInt32(7), reader.GetString(8),
                         reader.GetFieldValue<DateTimeOffset>(11), reader.GetInt32(9), reader.GetFieldValue<DateTimeOffset>(10),
@@ -875,95 +874,88 @@ public sealed class PostgresSectionRepository(
                         reader.IsDBNull(13) ? null : reader.GetFieldValue<DateTimeOffset>(13)));
                 }
             }
-            await transaction.CommitAsync(cancellationToken);
-        }
+            if (claimed is null)
+                return new FlushBatchResult(0, 0, 0, Stopwatch.GetElapsedTime(startedAt));
 
-        if (claimed.Count == 0)
-        {
-            stopwatch.Stop();
-            return new FlushBatchResult(0, 0, 0, stopwatch.Elapsed);
-        }
-
-        var applied = 0;
-        var failed = 0;
-        // 追加式收件箱允许同 (player,kind) 多行共存：认领后仅最高版本行保留为应用项，
-        // 落选行并入其胜者所在分组——apply 成功时随组删除，失败时随组归还队列重试。
-        var winners = new List<FlushQueueItem>(claimed.Count);
-        var supersededByWinner = new Dictionary<FlushQueueItem, List<long>>();
-        foreach (var pair in claimed.GroupBy(item => (item.PlayerId, item.SectionKind)))
-        {
-            var winner = pair
-                .OrderByDescending(item => item.StateVersion)
-                .ThenByDescending(item => item.QueueId)
-                .First();
-            winners.Add(winner);
-            var superseded = pair.Where(item => !ReferenceEquals(item, winner))
-                .Select(item => item.QueueId).ToList();
-            if (superseded.Count > 0) supersededByWinner[winner] = superseded;
-        }
-
-        // 同一玩家、同一状态版本在一个事务内完成；不同玩家之间独立提交，避免一名玩家的坏载荷阻塞整批。
-        // 同一玩家可能因不同 section 的刷盘时机出现多个版本；严格按版本升序应用，
-        // 避免旧 action_queue 覆盖已经提交的新队列。
-        foreach (var group in winners
-                     .GroupBy(item => (item.PlayerId, item.StateVersion))
-                     .OrderBy(group => group.Key.PlayerId)
-                     .ThenBy(group => group.Key.StateVersion))
-        {
-            var items = group.ToArray();
-            var queueIds = items.Select(item => item.QueueId)
-                .Concat(items.Where(supersededByWinner.ContainsKey)
-                             .SelectMany(item => supersededByWinner[item]))
-                .ToArray();
-            NpgsqlTransaction? transaction = null;
-            try
+            var applied = 0;
+            var failed = 0;
+            // 追加式收件箱允许同 (player,kind) 多行共存：认领后仅最高版本行保留为应用项，
+            // 落选行并入其胜者所在分组——apply 成功时随组删除，失败时随组归还队列重试。
+            var winners = new List<FlushQueueItem>(claimed.Count);
+            var supersededByWinner = new Dictionary<FlushQueueItem, List<long>>();
+            foreach (var pair in claimed.GroupBy(item => (item.PlayerId, item.SectionKind)))
             {
-                if (connection.FullState != System.Data.ConnectionState.Open)
-                {
-                    await connection.DisposeAsync();
-                    connection = await dataSource.OpenConnectionAsync(cancellationToken);
-                }
-                transaction = await connection.BeginTransactionAsync(cancellationToken);
-                await ApplyBatchAsync(connection, transaction, items, queueIds, now, cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                applied += queueIds.Length;
+                var winner = pair
+                    .OrderByDescending(item => item.StateVersion)
+                    .ThenByDescending(item => item.QueueId)
+                    .First();
+                winners.Add(winner);
+                var superseded = pair.Where(item => !ReferenceEquals(item, winner))
+                    .Select(item => item.QueueId).ToList();
+                if (superseded.Count > 0) supersededByWinner[winner] = superseded;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+
+            // 同一玩家、同一状态版本在一个事务内完成；不同玩家之间独立提交，避免一名玩家的坏载荷阻塞整批。
+            // 同一玩家可能因不同 section 的刷盘时机出现多个版本；严格按版本升序应用，
+            // 避免旧 action_queue 覆盖已经提交的新队列。
+            foreach (var group in winners
+                         .GroupBy(item => (item.PlayerId, item.StateVersion))
+                         .OrderBy(group => group.Key.PlayerId)
+                         .ThenBy(group => group.Key.StateVersion))
             {
-                if (transaction is not null)
-                {
-                    try { await transaction.RollbackAsync(CancellationToken.None); }
-                    catch (Exception rollbackEx) { logger.LogDebug(rollbackEx, "分段刷盘异常回滚原事务失败，准备切新连接释放租约"); }
-                }
-                failed += queueIds.Length;
-                if (_flushErrorLog.TryAcquire())
-                    logger.LogError(ex, "写入玩家 section 批次失败 player={PlayerId} version={Version} sections={Sections}",
-                        group.Key.PlayerId, group.Key.StateVersion, string.Join(',', items.Select(item => item.SectionKind)));
+                var items = group.ToArray();
+                var queueIds = items.Select(item => item.QueueId)
+                    .Concat(items.Where(supersededByWinner.ContainsKey)
+                                 .SelectMany(item => supersededByWinner[item]))
+                    .ToArray();
+                NpgsqlTransaction? transaction = null;
                 try
                 {
-                    await using var releaseConnection = await dataSource.OpenConnectionAsync(CancellationToken.None);
-                    await using var releaseTransaction = await releaseConnection.BeginTransactionAsync(CancellationToken.None);
-                    var deadCount = await ReleaseClaimsAsync(releaseConnection, releaseTransaction, queueIds, leaseToken, ex.Message, CancellationToken.None);
-                    await releaseTransaction.CommitAsync(CancellationToken.None);
-                    if (deadCount > 0)
-                        logger.LogError("玩家 section 队列达到最大重试次数转入死信 player={PlayerId} version={Version} deadCount={DeadCount}",
-                            group.Key.PlayerId, group.Key.StateVersion, deadCount);
+                    if (connection.FullState != System.Data.ConnectionState.Open)
+                    {
+                        await connection.DisposeAsync();
+                        connection = await dataSource.OpenConnectionAsync(cancellationToken);
+                    }
+                    transaction = await connection.BeginTransactionAsync(cancellationToken);
+                    await ApplyBatchAsync(connection, transaction, items, queueIds, now, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    applied += queueIds.Length;
                 }
-                catch (Exception releaseEx)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogWarning(releaseEx, "释放失败分段批次租约失败（等待租约自然到期） player={PlayerId} version={Version}",
-                        group.Key.PlayerId, group.Key.StateVersion);
+                    if (transaction is not null)
+                    {
+                        try { await transaction.RollbackAsync(CancellationToken.None); }
+                        catch (Exception rollbackEx) { logger.LogDebug(rollbackEx, "分段刷盘异常回滚原事务失败，准备切新连接释放租约"); }
+                    }
+                    failed += queueIds.Length;
+                    if (_flushErrorLog.TryAcquire())
+                        logger.LogError(ex, "写入玩家 section 批次失败 player={PlayerId} version={Version} sections={Sections}",
+                            group.Key.PlayerId, group.Key.StateVersion, string.Join(',', items.Select(item => item.SectionKind)));
+                    try
+                    {
+                        await using var releaseConnection = await dataSource.OpenConnectionAsync(CancellationToken.None);
+                        await using var releaseTransaction = await releaseConnection.BeginTransactionAsync(CancellationToken.None);
+                        var deadCount = await ReleaseClaimsAsync(releaseConnection, releaseTransaction, queueIds, leaseToken, ex.Message, CancellationToken.None);
+                        await releaseTransaction.CommitAsync(CancellationToken.None);
+                        if (deadCount > 0)
+                            logger.LogError("玩家 section 队列达到最大重试次数转入死信 player={PlayerId} version={Version} deadCount={DeadCount}",
+                                group.Key.PlayerId, group.Key.StateVersion, deadCount);
+                    }
+                    catch (Exception releaseEx)
+                    {
+                        logger.LogWarning(releaseEx, "释放失败分段批次租约失败（等待租约自然到期） player={PlayerId} version={Version}",
+                            group.Key.PlayerId, group.Key.StateVersion);
+                    }
+                }
+                finally
+                {
+                    if (transaction is not null)
+                        await transaction.DisposeAsync();
                 }
             }
-            finally
-            {
-                if (transaction is not null)
-                    await transaction.DisposeAsync();
-            }
-        }
 
-        stopwatch.Stop();
-        return new FlushBatchResult(claimed.Count, applied, failed, stopwatch.Elapsed);
+            return new FlushBatchResult(claimed.Count, applied, failed, Stopwatch.GetElapsedTime(startedAt));
         }
         finally
         {

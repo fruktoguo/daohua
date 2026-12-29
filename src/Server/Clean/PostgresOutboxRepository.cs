@@ -69,9 +69,9 @@ public sealed class PostgresOutboxRepository(NpgsqlDataSource dataSource) : IOut
         var now = DateTimeOffset.UtcNow;
         var token = Guid.NewGuid();
         var until = now.Add(lease);
-        var result = new List<OutboxMessage>(maxRows);
+        List<OutboxMessage>? result = null;
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        // 选取、锁行、认领与返回在同一条语句中完成。单语句事务结束即持久化租约。
         await using var command = new NpgsqlCommand("""
             WITH candidates AS (
                 SELECT outbox_id FROM platform.integration_outbox
@@ -86,7 +86,7 @@ public sealed class PostgresOutboxRepository(NpgsqlDataSource dataSource) : IOut
             WHERE o.outbox_id = c.outbox_id
             RETURNING o.outbox_id, o.aggregate_type, o.aggregate_id, o.event_type,
                       o.payload, o.occurred_at, o.attempts, o.visible_at
-            """, connection, transaction);
+            """, connection);
         command.Parameters.Add(new NpgsqlParameter { Value = now });
         command.Parameters.Add(new NpgsqlParameter { Value = maxRows });
         command.Parameters.Add(new NpgsqlParameter { Value = until });
@@ -95,13 +95,12 @@ public sealed class PostgresOutboxRepository(NpgsqlDataSource dataSource) : IOut
         {
             while (await reader.ReadAsync(cancellationToken))
             {
-                result.Add(new OutboxMessage(
+                (result ??= []).Add(new OutboxMessage(
                     reader.GetGuid(0), reader.GetString(1), reader.GetGuid(2), reader.GetString(3), reader.GetFieldValue<byte[]>(4),
                     reader.GetFieldValue<DateTimeOffset>(5), reader.GetInt32(6), reader.GetFieldValue<DateTimeOffset>(7), token));
             }
         }
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        return result is null ? [] : result;
     }
 
     /// <summary>标记已送达并清租约；lease_token 谓词保证只认本批认领的写者。</summary>

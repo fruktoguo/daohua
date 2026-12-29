@@ -24,6 +24,81 @@ namespace Server.Tests;
 public sealed class PersistenceResilienceV59Tests
 {
     [Fact]
+    public async Task OutboxClaims_SkipLockedRowsAndFenceConcurrentReaders()
+    {
+        var cs = PostgresTestSchema.RequireConnectionString("并发认领与锁内跳过");
+        await using var source = NpgsqlDataSource.Create(cs);
+        await PostgresTestSchema.EnsureAsync(source);
+        var outbox = new PostgresOutboxRepository(source);
+        var actor = Guid.NewGuid();
+        // 固定早期时间将本例置于其他测试留下的待投递行之前，锁住首行交给下一轮。
+        await SqlAsync(source, """
+            INSERT INTO platform.integration_outbox(outbox_id,aggregate_type,aggregate_id,event_type,payload,occurred_at,visible_at)
+            SELECT gen_random_uuid(),'account',$1,'test.claim','{}',timestamptz '2001-01-01' + i * interval '1 second',now()
+            FROM generate_series(1,33) i
+            """, actor);
+        await using var connection = await source.OpenConnectionAsync();
+        await using var hold = await connection.BeginTransactionAsync();
+        var first = await ScalarAsync(connection, hold, """
+            SELECT outbox_id FROM platform.integration_outbox WHERE aggregate_id=$1 ORDER BY occurred_at LIMIT 1 FOR UPDATE
+            """, actor);
+        var lease = TimeSpan.FromMinutes(1);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var batches = await Task.WhenAll(Enumerable.Range(0, 4)
+            .Select(_ => outbox.ClaimAsync(8, lease, timeout.Token).AsTask()));
+        var rows = batches.SelectMany(batch => batch).ToArray();
+        Assert.Equal(32, rows.Select(row => row.OutboxId).Distinct().Count());
+        Assert.Equal(4, rows.Select(row => row.LeaseToken).Distinct().Count());
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(actor, row.AggregateId);
+            Assert.NotEqual(first, row.OutboxId);
+            Assert.Equal(1, row.Attempts);
+        });
+        await hold.CommitAsync();
+        var next = Assert.Single(await outbox.ClaimAsync(1, lease));
+        Assert.Equal(first, next.OutboxId);
+        await outbox.MarkDeliveredAsync(next.OutboxId, rows[0].LeaseToken);
+        Assert.Equal(33L, await ScalarAsync(source,
+            "SELECT count(*) FROM platform.integration_outbox WHERE aggregate_id=$1 AND lease_token IS NOT NULL AND delivered_at IS NULL", actor));
+        await outbox.MarkDeliveredAsync(next.OutboxId, next.LeaseToken);
+        Assert.Equal(1L, await ScalarAsync(source,
+            "SELECT count(*) FROM platform.integration_outbox WHERE aggregate_id=$1 AND delivered_at IS NOT NULL", actor));
+        await SqlAsync(source, "DELETE FROM platform.integration_outbox WHERE aggregate_id=$1", actor);
+    }
+
+    [Fact]
+    public async Task SectionClaims_SkipLockedAndKeepTheNextPlayerIndependentlyFlushable()
+    {
+        var cs = PostgresTestSchema.RequireConnectionString("分段队列跳过锁定角色");
+        await using var source = NpgsqlDataSource.Create(cs);
+        await PostgresTestSchema.EnsureAsync(source);
+        var repository = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var held = await SeedPlayerAsync(source);
+        var ready = await SeedPlayerAsync(source);
+        var at = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var catalog = GameDataCatalog.LoadEmbedded();
+        foreach (var id in new[] { held, ready })
+        {
+            var player = PlayerAggregate.Create(new PlayerId(id), new AccountId(id), id.ToString("N"), at, catalog.Fingerprint);
+            await repository.EnqueueSectionsAsync(SectionCodec.EncodeAggregateFull(player.ExportState(), at));
+        }
+        await using var connection = await source.OpenConnectionAsync();
+        await using var hold = await connection.BeginTransactionAsync();
+        Assert.Equal(8L, await ScalarAsync(connection, hold, """
+            SELECT count(*) FROM (SELECT queue_id FROM platform.section_flush_queue WHERE player_id=$1 FOR UPDATE) locked
+            """, held));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await repository.FlushPendingAsync(8192, TimeSpan.FromMinutes(1), timeout.Token);
+        Assert.Equal(8L, await ScalarAsync(source, "SELECT count(*) FROM game.player_state_sections WHERE player_id=$1", ready));
+        Assert.Equal(8L, await ScalarAsync(source, "SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1 AND lease_token IS NULL", held));
+        await hold.CommitAsync();
+        await repository.FlushPendingAsync(8192, TimeSpan.FromMinutes(1), timeout.Token);
+        Assert.Equal(8L, await ScalarAsync(source, "SELECT count(*) FROM game.player_state_sections WHERE player_id=$1", held));
+        Assert.Equal(0L, await ScalarAsync(source, "SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1", held));
+    }
+
+    [Fact]
     public async Task SectionFlushQueue_DeadAuthorityBlocksLoadAndComputeUntilSameSectionsSuperseded()
     {
         var cs = PostgresTestSchema.RequireConnectionString("flush 死信回归测试");
