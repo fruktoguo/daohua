@@ -5948,7 +5948,9 @@ input[type="checkbox"] {
   inset: 0;
   z-index: 70;
   display: grid;
-  padding: 20px;
+  /* 帮助、邮件等大窗自带视口边距，网格不能再按其固有宽高撑大遮罩。 */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 8px;
   overflow: auto;
   place-items: center;
   background: rgba(3, 3, 2, 0.78);
@@ -10489,10 +10491,6 @@ img.badge-item-icon[src^="https://"] {
   }
   .action-card-name {
     font-size: 13px;
-  }
-
-  .modal-backdrop {
-    padding: 8px;
   }
 
   .modal-shell {

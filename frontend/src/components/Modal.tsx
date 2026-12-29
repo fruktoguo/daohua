@@ -9,8 +9,19 @@ const FOCUSABLE_SELECTOR = [
   'select:not(:disabled)',
   'textarea:not(:disabled)',
   'a[href]',
+  'details > summary:first-of-type',
+  '[contenteditable="true"]',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
+
+/** 响应式弹窗会同时保留横、竖屏控件，隐藏或禁用的节点不能充当循环边界。 */
+function isTabStop(element: HTMLElement): boolean {
+  return (element.tabIndex >= 0 || (element.isContentEditable && !element.hasAttribute('tabindex'))) &&
+    !element.matches(':disabled') &&
+    !element.closest('[inert]') &&
+    element.getClientRects().length > 0 &&
+    getComputedStyle(element).visibility === 'visible'
+}
 
 /** 模态窗预设尺寸规格 */
 export type ModalSize = 'small' | 'medium' | 'large'
@@ -190,7 +201,9 @@ export function Modal({
     onCloseRef.current = onClose
   }, [onClose])
 
-  useModalStackLayer(open, () => dismissible, () => onCloseRef.current(), layerToken)
+  const [ownToken] = useState(() => Symbol('modal'))
+  const token = layerToken ?? ownToken
+  useModalStackLayer(open, () => dismissible, () => onCloseRef.current(), token)
 
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(() =>
     typeof document === 'undefined'
@@ -223,23 +236,27 @@ export function Modal({
     if (!open) return undefined
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const focusFrame = window.requestAnimationFrame(() => {
-      if (initialFocusRef?.current) initialFocusRef.current.focus()
-      else if (closeRef.current) closeRef.current.focus()
-      else dialogRef.current?.focus()
+      const dialog = dialogRef.current
+      if (!dialog || !isTopModalLayer(token)) return
+      initialFocusRef?.current?.focus()
+      if (!dialog.contains(document.activeElement)) (closeRef.current ?? dialog).focus()
     })
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab' || !dialogRef.current) return
-      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.key !== 'Tab' || event.defaultPrevented || !isTopModalLayer(token)) return
+      const dialog = dialogRef.current
+      const active = document.activeElement
+      if (!dialog || active?.closest('.daohua-floating-layer')) return
+      // 列表可能包含上百个选择按钮。只从两端向内查找，避免每次 Tab 读取全部节点的布局。
+      const nodes = dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+      let first = 0
+      let last = nodes.length - 1
+      while (first <= last && !isTabStop(nodes[first])) first++
+      while (last > first && !isTabStop(nodes[last])) last--
+      if (first > last || active === dialog || !dialog.contains(active) || active === nodes[event.shiftKey ? first : last]) {
         event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
+        const target = first > last ? dialog : nodes[event.shiftKey ? last : first]
+        target.focus()
       }
     }
 
@@ -247,9 +264,9 @@ export function Modal({
     return () => {
       window.cancelAnimationFrame(focusFrame)
       document.removeEventListener('keydown', handleKeyDown)
-      previouslyFocused?.focus()
+      previouslyFocused?.focus({ preventScroll: true })
     }
-  }, [initialFocusRef, open])
+  }, [initialFocusRef, open, token])
 
   if (!open) return null
 

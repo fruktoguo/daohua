@@ -629,7 +629,9 @@
     width: calc(100vw - 16px);
     padding: 12px 13px 14px;
   }
+}
 
+@media (max-width: 559px), (max-width: 768px) and (orientation: portrait) {
   .checkin-body-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 9px;
@@ -645,10 +647,32 @@
     gap: 8px;
   }
 
+  .checkin-stage-col,
+  .checkin-stats-col {
+    gap: 6px;
+  }
+
   .checkin-hero-card,
   .checkin-action-card,
   .checkin-receipt-card {
-    padding: 8px 10px;
+    gap: 6px;
+    padding: 6px 9px;
+  }
+
+  /* 右栏较长时领奖按钮仍紧跟说明，避免被等高网格推到首屏以下。 */
+  .checkin-action-card {
+    flex-grow: 0;
+  }
+
+  .checkin-hero-top {
+    gap: 6px;
+  }
+
+  .checkin-metric-cell,
+  .checkin-period-card,
+  .checkin-month-card,
+  .checkin-simple-hint {
+    padding: 5px 8px;
   }
 }
 
