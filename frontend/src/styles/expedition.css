@@ -58,8 +58,13 @@
 .expedition-content--duel {
   flex: 1 0 auto;
   flex-direction: column;
-  margin-right: -12px;
-  margin-left: -12px;
+  margin-inline: -12px;
+}
+
+@media (max-width: 520px) {
+  .expedition-page:not(.is-combat-detail-expanded) > .expedition-content--duel {
+    margin-inline: -10px;
+  }
 }
 
 .world-map-loading,
@@ -1806,8 +1811,13 @@
   width: 100%;
   flex: 1 0 auto;
   min-width: 0;
-  grid-template-rows: minmax(200px, 1fr) auto;
+  grid-template-rows: minmax(240px, 1fr) auto;
   gap: 10px;
+}
+
+/* 生活目标与终止按钮需要独立高度，矮窗口沿用详情页的主滚动。 */
+.expedition-duel:has(.arena-life-card) {
+  grid-template-rows: minmax(350px, 1fr) auto;
 }
 
 .combat-arena-shell {
@@ -1963,6 +1973,10 @@
 .arena-formation--allies .arena-slot--slot-1 {
   grid-column: 3;
   grid-row: 2;
+}
+
+.combat-arena-field:has(.arena-life-card, .arena-idle-card) .arena-slot--slot-1:has(~ .arena-slot--slot-4.arena-slot--empty) {
+  grid-column: 2;
 }
 
 /* 1号位：前排中（先锋，离敌方最近） */
@@ -3734,24 +3748,26 @@
 }
 
 .combat-arena-controls {
-  position: absolute;
+  position: relative;
   z-index: 6;
-  right: 12px;
-  bottom: 12px;
   display: flex;
   flex: 0 0 auto;
   height: auto;
   min-height: 0;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: safe center;
   gap: 7px;
   overflow-x: auto;
-  padding: 0;
+  padding: 2px 8px 8px;
   border: 0;
 }
 
 .combat-arena-controls button {
-  min-width: max-content;
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .combat-arena-controls span {
@@ -4926,7 +4942,6 @@
     padding: 6px 0 10px;
   }
   .expedition-duel {
-    grid-template-rows: minmax(180px, 1fr) auto;
     gap: 8px;
   }
   .combat-arena-field {
@@ -4942,7 +4957,6 @@
     padding: 4px 0 8px;
   }
   .expedition-duel {
-    grid-template-rows: minmax(160px, 1fr) auto;
     gap: 6px;
   }
   .combat-arena-field {
@@ -5186,39 +5200,6 @@
 }
 
 @media (max-width: 960px) {
-
-  /* 竖屏：终止/快捷行动按钮不再悬浮遮挡卡片，落到战场下方独立一行 */
-  .combat-arena-controls {
-    position: static;
-    justify-content: center;
-    padding: 2px 8px 8px;
-  }
-
-  .combat-arena-controls button {
-    max-width: 100%;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* 竖屏：生活/赶路/空闲卡片限高并场内滚动，避免溢出遮住控件行 */
-  .arena-life-card,
-  .arena-idle-card {
-    width: 100%;
-    max-width: 224px;
-    min-height: 0;
-    max-height: 100%;
-    overflow-y: auto;
-  }
-
-  /* 卡内进度区吸附底部常显；战场下方终止条仅保留战斗相位，生活/赶路卡内终止按钮不再隐藏 */
-  .arena-life-footer {
-    position: sticky;
-    bottom: 0;
-    padding-top: 4px;
-    background: rgba(10, 9, 6, 0.97);
-  }
 
   /* 竖屏：消耗品与功法分上下独立背景卡片，彻底避免边框重叠与文字遮挡；格子统一为 48px */
   .combat-slot-tray {
@@ -5473,18 +5454,41 @@
   }
 }
 
+/* 极窄屏每侧三格已占满整行，名称放到上方保留每格的完整点击区。 */
+@media (max-width: 360px) {
+  .combat-slot-tray .combat-slot-row--consumables .combat-slot-section {
+    flex-direction: column;
+    padding: 0 3px;
+  }
+
+  .combat-slot-row--consumables .combat-slot-section .slot-group-label {
+    position: static;
+    transform: none;
+    width: auto;
+    writing-mode: horizontal-tb;
+  }
+}
+
 /* ================= 详情页：生活行动总目标与空闲卡片 ================= */
+.arena-life-card,
+.arena-idle-card {
+  width: min(100%, 224px);
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 .arena-life-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: clamp(160px, 19vw, 224px);
-  padding: 10px;
+  padding: 8px;
   background: linear-gradient(135deg, rgba(16, 14, 10, 0.95), rgba(9, 8, 6, 0.98));
   border: 1px solid rgba(201, 180, 109, 0.35);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6), inset 0 0 16px rgba(201, 180, 109, 0.05);
   border-radius: 4px;
-  gap: 8px;
+  gap: 4px;
 }
 
 .arena-life-header {
@@ -5640,6 +5644,10 @@
 .arena-life-footer {
   display: flex;
   flex-direction: column;
+  position: sticky;
+  bottom: 0;
+  padding-top: 4px;
+  background: var(--panel);
   gap: 8px;
   margin-top: auto;
 }
@@ -5709,24 +5717,79 @@
   font-size: 11px;
 }
 
+/* 空闲和生活行动没有对手，宽中栏把目标图标、计划和进度并排，留出操作区。 */
+@container map-shell (min-width: 500px) {
+  .expedition-duel:has(.arena-life-card) {
+    grid-template-rows: minmax(260px, 1fr) auto;
+  }
+
+  .combat-arena-field:has(.arena-life-card) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    padding: 4px 10px;
+  }
+
+  .arena-life-card {
+    width: min(100%, 372px);
+    padding: 5px 8px;
+  }
+
+  .arena-life-header { padding-bottom: 3px; }
+  .arena-life-body {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .arena-life-inputs { grid-column: 1 / -1; }
+  .arena-life-meta { padding: 3px 6px; gap: 1px; }
+  .arena-life-subinfo { padding-top: 2px; margin-top: 0; }
+  .arena-life-footer { flex-direction: row; align-items: center; padding-top: 2px; }
+  .arena-life-progress-bar { flex: 1; }
+  .arena-life-stop-btn { flex: 0 0 auto; width: auto; }
+}
+
+/* 矮横屏只在非战斗状态将快捷行动并入顶栏，战斗中的停止与统计位置保持不变。 */
+@media (min-width: 520px) and (max-height: 460px) {
+  .expedition-duel:has(.arena-life-card, .arena-idle-card) {
+    grid-template-rows: minmax(188px, 1fr) auto;
+  }
+
+  .combat-arena-shell:has(.combat-arena-controls) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .combat-arena-field:has(.arena-life-card, .arena-idle-card) {
+    grid-column: 1 / -1;
+    padding-block: 3px;
+  }
+
+  .combat-arena-controls {
+    grid-area: 1 / 2;
+    justify-content: safe end;
+    padding: 3px 8px;
+    border-bottom: 1px solid var(--gold-faint);
+  }
+}
+
 /* 空闲无行动卡片 */
 .arena-idle-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   text-align: center;
-  width: clamp(160px, 19vw, 224px);
-  min-height: 140px;
-  padding: 16px 12px;
+  padding: 8px;
   background: rgba(14, 12, 8, 0.65);
   border: 1px dashed rgba(201, 180, 109, 0.25);
   border-radius: 4px;
-  gap: 8px;
+  gap: 4px;
 }
 
 .arena-idle-sigil {
-  font-size: 32px;
+  font-size: 26px;
+  line-height: 1;
   color: var(--gold-dim);
   font-family: "Kaiti SC", STKaiti, KaiTi, serif;
   opacity: 0.7;

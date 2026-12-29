@@ -36,10 +36,11 @@ export function computeArenaFormationScale(
   explicitRows?: number
 ): number {
   if (width <= 0 || height <= 0) return 1
-  if (windowWidth <= 760 || width <= 200) return 1
+  // 仅视口断点会切换到移动端纵列。桌面中栏即使单侧不足 200px 也仍是三列阵型。
+  if (windowWidth <= 760) return 1
 
   // 九宫阵型 gap 遵循 CSS clamp(4px, 1vw, 12px)
-  const gap = Math.max(4, Math.min(12, width * 0.015))
+  const gap = Math.max(4, Math.min(12, windowWidth * 0.01))
   const slotWidth = (width - 2 * gap) / 3
 
   const rows = explicitRows ?? resolveOccupiedRows(unitCount)

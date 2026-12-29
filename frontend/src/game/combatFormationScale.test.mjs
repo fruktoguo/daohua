@@ -13,6 +13,15 @@ test('combatFormationScale: 宽/高无效时返回 1 兜底', () => {
   assert.equal(computeArenaFormationScale(-100, 300, 1024), 1)
 })
 
+test('combatFormationScale: 桌面双侧栏将单边压窄到 200px 内，仍按三列和实际视口间距缩放', () => {
+  for (const width of [174, 190, 200]) {
+    const gap = 961 * 0.01
+    const scale = computeArenaFormationScale(width, 150, 961, 1)
+    assert.ok(96 * scale <= (width - 2 * gap) / 3)
+    assert.ok(184 * scale < 150)
+  }
+})
+
 test('combatFormationScale: 大屏幕/高分辨率自适应比例在 [0.9, 1.05] 正常满格展示', () => {
   // 1920x1080 100% 缩放下，阵型容器通常有 450x550 充足空间
   const scale = computeArenaFormationScale(450, 550, 1920)
@@ -39,7 +48,7 @@ test('combatFormationScale: 数学防踩头定理——全分辨率网格下角�
   for (let w = 220; w <= 600; w += 40) {
     for (let h = 180; h <= 600; h += 30) {
       const scale = computeArenaFormationScale(w, h, 1024)
-      const gap = Math.max(4, Math.min(12, w * 0.015))
+      const gap = 1024 * 0.01
       const slotHeight = (h - 2 * gap) / 3
       const actorVisualHeight = 184 * scale
 
@@ -74,7 +83,7 @@ test('combatFormationScale: 5角色与18角色阵型——上下排槽位垂直�
 
   for (const { w, h, desc } of formationSizes) {
     const scale = computeArenaFormationScale(w, h, 1024)
-    const gap = Math.max(4, Math.min(12, w * 0.015))
+    const gap = 1024 * 0.01
     const slotH = (h - 2 * gap) / 3
     const actorH = 184 * scale
 
