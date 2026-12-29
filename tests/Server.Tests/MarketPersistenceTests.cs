@@ -184,6 +184,14 @@ public sealed class MarketPersistenceTests
         Assert.Equal("+3", summaries[2].Variant);
         Assert.Null(summaries[2].BestAskPrice);
         Assert.Equal(50, summaries[2].BestBidPrice);
+        var allOrders = runtime.GetAllActiveOrders();
+        Assert.Equal(allOrders.Count, runtime.GetMetrics().ActiveOrderCount);
+        var sellerOrders = allOrders.Where(order => order.OwnerId == seller).OrderBy(order => order.OrderId.Value).ToArray();
+        Assert.Equal(2, sellerOrders.Length);
+        Assert.Equal(sellerOrders, runtime.GetOrders(seller));
+        Assert.Equal(sellerOrders[0], Assert.Single(runtime.GetOrders(seller, 1)));
+        Assert.Empty(runtime.GetOrders(PlayerId.New()));
+        Assert.Empty(runtime.GetVariantSummaries(new ItemId("equipment.missing")));
         await runtime.StopAsync(default);
     }
 

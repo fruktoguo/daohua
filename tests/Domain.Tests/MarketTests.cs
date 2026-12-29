@@ -345,6 +345,8 @@ public sealed class MarketTests
             ExclusiveCounterpartyId: targetSeller));
 
         Assert.Null(book.BestAskPrice);
+        Assert.Null(book.BestLevelPrices.Ask);
+        Assert.Null(book.BestLevelPrices.Bid);
         var emptyPublicSnapshot = book.Snapshot(depth: 5, now: now.AddSeconds(2));
         Assert.Empty(emptyPublicSnapshot.Asks);
         Assert.Empty(emptyPublicSnapshot.Bids);
@@ -358,5 +360,44 @@ public sealed class MarketTests
         Assert.Equal(18, ask.Price);
         Assert.Equal(3, ask.Quantity);
         Assert.Empty(snapshot.Bids);
+        book.Place(new PlaceOrderRequest(
+            OrderId.New(), PlayerId.New(), instrument, MarketSide.Buy, 12, 2, now.AddSeconds(5), new IdempotencyKey("pub-bid")));
+        Assert.Equal(18, book.BestLevelPrices.Ask);
+        Assert.Equal(12, book.BestLevelPrices.Bid);
+        Assert.Equal(4, book.ActiveOrderCount);
+    }
+
+    [Fact]
+    public void RestoredIndexes_KeepLevelPrecisionOwnerOrderAndCountsAcrossUndoAndExpiry()
+    {
+        var instrument = new MarketInstrument(new ItemId("item.ningxue-grass"));
+        var book = new OrderBook(instrument);
+        var owner = PlayerId.New();
+        var now = DateTimeOffset.UtcNow;
+        var first = new MarketOrder(OrderId.New(), owner, instrument, MarketSide.Sell, 10.123456, 1, 1, 1,
+            now, now.AddMinutes(1), MarketOrderStatus.Active);
+        var second = first with { OrderId = OrderId.New(), Sequence = 2, Price = 10.123452 };
+        var bid = first with { OrderId = OrderId.New(), OwnerId = PlayerId.New(), Side = MarketSide.Buy, Price = 8.876543, Sequence = 3 };
+        book.Restore([bid, second, first], 3);
+        var depth = book.Snapshot(1);
+        Assert.Equal(Assert.Single(depth.Asks).Price, book.BestLevelPrices.Ask);
+        Assert.Equal(Assert.Single(depth.Bids).Price, book.BestLevelPrices.Bid);
+        Assert.Equal(second, Assert.Single(book.OrdersByOwner(owner, 1)));
+        Assert.Equal(3, book.ActiveOrderCount);
+        Assert.Empty(book.GetExpiredOrders(now));
+
+        var journal = new OrderBookJournal();
+        book.Cancel(second.OrderId, owner, journal);
+        Assert.Equal(2, book.ActiveOrderCount);
+        Assert.Equal(first, Assert.Single(book.OrdersByOwner(owner)));
+        book.Undo(journal);
+        var restored = new List<MarketOrder>();
+        book.AppendActiveOrders(restored);
+        Assert.Equal(new[] { second, first, bid }, restored);
+        Assert.Equal(restored.Count, book.ActiveOrderCount);
+        Assert.Equal(new[] { first, second, bid }, book.Expire(now.AddMinutes(1)));
+        Assert.Equal(0, book.ActiveOrderCount);
+        Assert.Empty(book.ExportActiveOrders());
+        Assert.Empty(book.GetExpiredOrders(now.AddMinutes(2)));
     }
 }

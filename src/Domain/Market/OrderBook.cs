@@ -42,42 +42,52 @@ public sealed class OrderBook
     public MarketInstrument Instrument { get; }
     /// <summary>订单簿单调演进版本号</summary>
     public long Version => _version;
+    /// <summary>两个价格索引只收录活动单，统计时包含定向单。</summary>
+    public int ActiveOrderCount => _askIndex.Count + _bidIndex.Count;
+
     /// <summary>当前最低公开活动卖价（卖一档价）；跳过定向对手专属单，无公开卖单返回 null。</summary>
-    public double? BestAskPrice
+    public double? BestAskPrice => BestPublicPrice(_askIndex);
+
+    /// <summary>只读每侧首个公开档价，沿用深度快照的价格精度，无需聚合同价数量。</summary>
+    public (double? Ask, double? Bid) BestLevelPrices => (
+        BestAskPrice is { } ask ? (double)LevelPrice(ask) : null,
+        BestPublicPrice(_bidIndex) is { } bid ? (double)LevelPrice(bid) : null);
+
+    private double? BestPublicPrice(SortedDictionary<(double Price, long Sequence), OrderId> index)
     {
-        get
+        if (index.Count == 0) return null;
+        foreach (var entry in index)
         {
-            foreach (var entry in _askIndex)
-            {
-                if (_orders.TryGetValue(entry.Value, out var order)
-                    && IsActive(order)
-                    && order.ExclusiveCounterpartyId is null)
-                {
-                    return entry.Key.Price;
-                }
-            }
-            return null;
+            if (_orders.TryGetValue(entry.Value, out var order) && IsActive(order) && order.ExclusiveCounterpartyId is null)
+                return entry.Key.Price;
         }
+        return null;
     }
+
+    private static decimal LevelPrice(double price) => (decimal)Math.Round(price, 4, MidpointRounding.AwayFromZero);
+
     /// <summary>当前全部处于活跃挂牌排队状态的订单列表</summary>
     public IReadOnlyCollection<MarketOrder> ActiveOrders
     {
         get
         {
-            var active = new List<MarketOrder>(_askIndex.Count + _bidIndex.Count);
-            foreach (var orderId in _askIndex.Values)
-            {
-                if (_orders.TryGetValue(orderId, out var order) && IsActive(order))
-                    active.Add(order);
-            }
-            foreach (var orderId in _bidIndex.Values)
-            {
-                if (_orders.TryGetValue(orderId, out var order) && IsActive(order))
-                    active.Add(order);
-            }
+            var active = new List<MarketOrder>(ActiveOrderCount);
+            AppendActiveOrders(active);
             return active;
         }
     }
+
+    /// <summary>跨簿巡检直接汇入调用方的结果列表，省去逐簿中间快照。</summary>
+    public void AppendActiveOrders(List<MarketOrder> destination)
+    {
+        if (_askIndex.Count > 0)
+            foreach (var orderId in _askIndex.Values)
+                destination.Add(_orders[orderId]);
+        if (_bidIndex.Count > 0)
+            foreach (var orderId in _bidIndex.Values)
+                destination.Add(_orders[orderId]);
+    }
+
     /// <summary>按订单 ID 尝试查找订单实体</summary>
     public bool TryGet(OrderId orderId, out MarketOrder order) => _orders.TryGetValue(orderId, out order!);
 
@@ -277,14 +287,28 @@ public sealed class OrderBook
     /// 未到期簿的首个索引项即提前终止枚举，不再全簿扫描。
     /// </summary>
     /// <param name="now">到期判定时刻。</param>
-    public IReadOnlyList<MarketOrder> GetExpiredOrders(DateTimeOffset now) => CollectDueOrders(now.ToUniversalTime());
+    public IReadOnlyList<MarketOrder> GetExpiredOrders(DateTimeOffset now)
+    {
+        if (_expiryIndex.Count == 0) return [];
+        var timestampUtc = now.ToUniversalTime();
+        List<MarketOrder>? due = null;
+        foreach (var entry in _expiryIndex)
+        {
+            if (entry.Key.ExpiresAt > timestampUtc) break;
+            if (_orders.TryGetValue(entry.Value, out var order) && IsActive(order))
+                (due ??= []).Add(order);
+        }
+        if (due is null) return [];
+        if (due.Count > 1) due.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
+        return due;
+    }
 
     /// <summary>
     /// 定期下架超过截止时间的过期挂单。
     /// </summary>
     public IReadOnlyList<MarketOrder> Expire(DateTimeOffset now)
     {
-        var expired = CollectDueOrders(now.ToUniversalTime());
+        var expired = GetExpiredOrders(now);
         if (expired.Count == 0) return [];
         for (var i = 0; i < expired.Count; i++)
         {
@@ -319,7 +343,7 @@ public sealed class OrderBook
         foreach (var entry in index)
         {
             if (!_orders.TryGetValue(entry.Value, out var order) || !IsActive(order) || order.ExclusiveCounterpartyId is not null) continue;
-            var priceKey = (decimal)Math.Round(order.Price, 4, MidpointRounding.AwayFromZero);
+            var priceKey = LevelPrice(order.Price);
             if (!hasCurrent)
             {
                 hasCurrent = true;
@@ -361,6 +385,9 @@ public sealed class OrderBook
         if (ownerId.IsEmpty) throw new DomainException(DomainErrorCode.InvalidArgument, "玩家标识不能为空。");
         if (limit is < 1 or > 1000) throw new DomainException(DomainErrorCode.InvalidArgument, "订单查询上限无效。");
         if (!_ownerIndex.TryGetValue(ownerId, out var owned) || owned.Count == 0) return [];
+        // 单笔是常态，恢复的同主多笔仍按序列倒序截断。
+        if (owned.Count == 1)
+            foreach (var orderId in owned) return [_orders[orderId]];
         var list = new List<MarketOrder>(owned.Count);
         foreach (var orderId in owned)
         {
@@ -379,17 +406,8 @@ public sealed class OrderBook
     /// </summary>
     public IReadOnlyList<MarketOrder> ExportActiveOrders()
     {
-        var active = new List<MarketOrder>(_askIndex.Count + _bidIndex.Count);
-        foreach (var orderId in _askIndex.Values)
-        {
-            if (_orders.TryGetValue(orderId, out var order) && IsActive(order))
-                active.Add(order);
-        }
-        foreach (var orderId in _bidIndex.Values)
-        {
-            if (_orders.TryGetValue(orderId, out var order) && IsActive(order))
-                active.Add(order);
-        }
+        var active = new List<MarketOrder>(ActiveOrderCount);
+        AppendActiveOrders(active);
         active.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
         return active;
     }
@@ -428,23 +446,6 @@ public sealed class OrderBook
             }
         }
         return removed;
-    }
-
-    /// <summary>
-    /// 到期索引前缀枚举：只走到期队首，命中后按 Sequence 排序返回。
-    /// 索引项与订单状态可能因撤销日志重建而滞后，命中前仍以 IsActive 复核。
-    /// </summary>
-    private List<MarketOrder> CollectDueOrders(DateTimeOffset timestampUtc)
-    {
-        var due = new List<MarketOrder>();
-        foreach (var entry in _expiryIndex)
-        {
-            if (entry.Key.ExpiresAt > timestampUtc) break;
-            if (_orders.TryGetValue(entry.Value, out var order) && IsActive(order))
-                due.Add(order);
-        }
-        if (due.Count > 1) due.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
-        return due;
     }
 
     /// <summary>

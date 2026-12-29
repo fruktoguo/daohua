@@ -30,7 +30,8 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
     private readonly ILogger<MarketRuntime> _logger;
     private readonly IParticipationAssetBoundary? _participationAssets;
     private readonly GameDataCatalog? _gameData;
-    private readonly ConcurrentDictionary<MarketInstrument, OrderBook> _books = new();
+    // 订单簿与字典的所有读写共用 _booksGate，避免每次遍历 Values 都复制全部订单簿。
+    private readonly Dictionary<MarketInstrument, OrderBook> _books = [];
     private readonly ConcurrentDictionary<MarketInstrument, double> _referencePrices = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _booksGate = new();
@@ -185,6 +186,13 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
     /// <param name="instrument">市场品种。</param>
     public bool Owns(MarketInstrument instrument) => MarketPartitioner.GetPartition(instrument, PartitionCount) == PartitionId;
 
+    private OrderBook GetOrCreateBookLocked(MarketInstrument instrument)
+    {
+        if (!_books.TryGetValue(instrument, out var book))
+            _books.Add(instrument, book = new OrderBook(instrument));
+        return book;
+    }
+
     /// <summary>
     /// 返回品种盘口快照；分片未就绪或品种不属于本进程分片时抛异常。
     /// </summary>
@@ -229,12 +237,8 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
         if (!_ready) return [];
         lock (_booksGate)
         {
-            var result = new List<MarketOrder>();
-            foreach (var book in _books.Values)
-            {
-                foreach (var order in book.ActiveOrders)
-                    result.Add(order);
-            }
+            var result = new List<MarketOrder>(CountActiveOrdersLocked());
+            foreach (var book in _books.Values) book.AppendActiveOrders(result);
             return result;
         }
     }
@@ -250,43 +254,57 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
     public IReadOnlyList<MarketOrder> GetOrders(PlayerId ownerId, int limit = 100)
     {
         if (!_ready) throw new InvalidOperationException("市场分片尚未就绪。");
+        List<MarketOrder>? orders = null;
         lock (_booksGate)
         {
-            return _books.Values
-                .SelectMany(book => book.OrdersByOwner(ownerId, limit))
-                .OrderByDescending(order => order.CreatedAt)
-                .ThenBy(order => order.OrderId.Value)
-                .Take(limit)
-                .ToArray();
+            foreach (var book in _books.Values)
+            {
+                var owned = book.OrdersByOwner(ownerId, limit);
+                if (owned.Count == 0) continue;
+                orders ??= [];
+                if (owned.Count == 1) orders.Add(owned[0]);
+                else orders.AddRange(owned);
+            }
         }
+        // 订单是不可变记录，在锁外排序不会读到后续的部分成交或撤单。
+        if (orders is null) return [];
+        orders.Sort(static (a, b) =>
+        {
+            var byTime = b.CreatedAt.CompareTo(a.CreatedAt);
+            return byTime != 0 ? byTime : a.OrderId.Value.CompareTo(b.OrderId.Value);
+        });
+        if (orders.Count > limit) orders.RemoveRange(limit, orders.Count - limit);
+        return orders;
     }
 
     /// <summary>
-    /// 汇总指定标的一阶盘口：扫描内存簿中同 ItemId 的全部变体簿，各取 Snapshot(1)
-    /// 得出卖一/买一价；两侧均无挂单的空簿不列入。分片未就绪时抛异常。
+    /// 汇总指定标的一阶盘口，取同 ItemId 各变体的公开卖一/买一价。
+    /// 两侧均无公开挂单的空簿不列入。分片未就绪时抛异常。
     /// </summary>
     /// <param name="itemId">标的道具 ID。</param>
     public IReadOnlyList<MarketVariantSummary> GetVariantSummaries(ItemId itemId)
     {
         if (!_ready) throw new InvalidOperationException("市场分片尚未就绪。");
+        List<MarketVariantSummary>? summaries = null;
         lock (_booksGate)
         {
-            var summaries = new List<MarketVariantSummary>();
             foreach (var book in _books.Values)
             {
                 if (book.Instrument.ItemId != itemId) continue;
-                var snapshot = book.Snapshot(1);
-                var bestAsk = snapshot.Asks.Count > 0 ? snapshot.Asks[0].Price : (double?)null;
-                var bestBid = snapshot.Bids.Count > 0 ? snapshot.Bids[0].Price : (double?)null;
+                var (bestAsk, bestBid) = book.BestLevelPrices;
                 if (bestAsk is null && bestBid is null) continue;
-                summaries.Add(new MarketVariantSummary(book.Instrument.Variant, bestAsk, bestBid));
+                (summaries ??= []).Add(new MarketVariantSummary(book.Instrument.Variant, bestAsk, bestBid));
             }
-            // 展示序固定：基础簿居前，强化簿按等级升序，非强化变体兜底排尾并按字典序定序。
-            return summaries
-                .OrderBy(summary => EnhancementRules.ParseLevel(summary.Variant) ?? int.MaxValue)
-                .ThenBy(summary => summary.Variant, StringComparer.Ordinal)
-                .ToArray();
         }
+        if (summaries is null) return [];
+        // 展示序固定：基础簿居前，强化簿按等级升序，非强化变体兜底排尾并按字典序定序。
+        summaries.Sort(static (a, b) =>
+        {
+            var left = EnhancementRules.ParseLevel(a.Variant) ?? int.MaxValue;
+            var right = EnhancementRules.ParseLevel(b.Variant) ?? int.MaxValue;
+            return left != right ? left.CompareTo(right) : string.CompareOrdinal(a.Variant, b.Variant);
+        });
+        return summaries;
     }
 
     /// <summary>
@@ -417,7 +435,7 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
             MarketOrder? existingOrder = null;
             lock (_booksGate)
             {
-                book = _books.GetOrAdd(request.Instrument, static key => new OrderBook(key));
+                book = GetOrCreateBookLocked(request.Instrument);
                 if (book.TryGet(request.OrderId, out var found)) existingOrder = found;
             }
             if (existingOrder is not null)
@@ -611,7 +629,7 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
                 {
                     // 仅当确有活动单需要重建盘口投影时才建簿，撤单路径同样不制造幽灵盘口。
                     if (book is null)
-                        lock (_booksGate) book = _books.GetOrAdd(instrument, static key => new OrderBook(key));
+                        lock (_booksGate) book = GetOrCreateBookLocked(instrument);
                     await RestoreBookFromStoreAsync(book, instrument, partitionToken);
                     lock (_booksGate) hasInMemory = book.TryGet(orderId, out _);
                 }
@@ -1108,8 +1126,15 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
     {
         get
         {
-            lock (_booksGate) return _books.Values.Sum(book => book.ActiveOrders.Count);
+            lock (_booksGate) return CountActiveOrdersLocked();
         }
+    }
+
+    private int CountActiveOrdersLocked()
+    {
+        var count = 0;
+        foreach (var book in _books.Values) count = checked(count + book.ActiveOrderCount);
+        return count;
     }
 
     private static MarketOrder ToDomainOrder(StoredMarketOrder stored, MarketInstrument instrument) => new(
