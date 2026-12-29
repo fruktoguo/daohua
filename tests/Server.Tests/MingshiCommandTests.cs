@@ -545,10 +545,18 @@ public sealed class MingshiCommandTests
         var pitrRestoreSrc = await File.ReadAllTextAsync(Path.Combine(root, "deploy/pitr-restore.sh"));
         Assert.Contains("$SCRIPT_DIR/archive-wal/wal-archive.sh", pitrRestoreSrc);
         var resetProdSrc = await File.ReadAllTextAsync(Path.Combine(root, "scripts/reset-player-game-data.sh"));
-        Assert.True(
-            resetProdSrc.IndexOf("DELETE FROM economy.reservations", StringComparison.Ordinal)
-            < resetProdSrc.IndexOf("DELETE FROM economy.player_asset_instances", StringComparison.Ordinal));
+        var resetSql = await File.ReadAllTextAsync(Path.Combine(root, "tools/player-reset/queries.sh"));
+        var removeReservation = resetSql.IndexOf("DELETE FROM economy.reservations", StringComparison.Ordinal);
+        Assert.True(removeReservation >= 0 && removeReservation <
+            resetSql.IndexOf("DELETE FROM economy.player_asset_instances", StringComparison.Ordinal));
         Assert.Contains("psql -U daohua -d daohua -v ON_ERROR_STOP=1 -f -", resetProdSrc);
+        Assert.DoesNotContain("--skip-backup", resetProdSrc);
+        Assert.Contains("read -r answer <&9", resetProdSrc);
+        var verified = resetProdSrc.IndexOf("custom dump 校验通过: $dump", StringComparison.Ordinal);
+        Assert.True(verified >= 0 && verified < resetProdSrc.IndexOf("print_player_reset_sql", StringComparison.Ordinal));
+        Assert.DoesNotContain("CREATE TABLE IF NOT EXISTS identity.player_preserved_avatars", resetSql);
+        Assert.DoesNotContain("DELETE FROM market.trades", resetSql);
+        Assert.Contains("INSERT INTO game.player_state_sections", resetSql);
     }
 
     private static ValueTask<PlayerCommandResult> ExecuteMingshiAsync(
