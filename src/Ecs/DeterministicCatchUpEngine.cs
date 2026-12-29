@@ -13,28 +13,13 @@ namespace DaoHua.Ecs;
 /// </summary>
 public sealed class DeterministicCatchUpEngine(GameDataCatalog gameData) : IDisposable
 {
-    // 不接管在线宿主默认世界指针，而是持有一份进程级 CloseSystemTry 租约，确保并行释放的
-    // 其他运行时不会过早把它复位回 false 导致 System 异常被 YuoCore 内核吞并。
-    private readonly EcsWorldShard _runtime = CreateRuntime(gameData);
-    private int _disposed;
-
-    private static EcsWorldShard CreateRuntime(GameDataCatalog catalog)
-    {
-        EcsWorldShard.EnterCloseSystemTry();
-        try
-        {
-            return new EcsWorldShard(catalog, fiberName: "daohua-catch-up", setWorldAsDefault: false, ownCloseSystemTry: false);
-        }
-        catch
-        {
-            EcsWorldShard.ExitCloseSystemTry();
-            throw;
-        }
-    }
-    private readonly SemaphoreSlim _gate = new(1, 1);
-
     /// <summary>当前执行器使用的配表。</summary>
     public GameDataCatalog GameData { get; } = gameData ?? throw new ArgumentNullException(nameof(gameData));
+
+    // 补算世界不接管在线默认世界，异常直抛租约随分片一同创建和释放。
+    private readonly EcsWorldShard _runtime = new(gameData, fiberName: "daohua-catch-up", setWorldAsDefault: false);
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private int _disposed;
 
     /// <summary>
     /// 在独立 ECS 世界内推进一个玩家。输入 bundle 与余额必须来自同一冻结快照；stamp 只影响持久化记录时间戳，
@@ -62,8 +47,6 @@ public sealed class DeterministicCatchUpEngine(GameDataCatalog gameData) : IDisp
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            // 防御其他独立 World/测试在同进程改回 false：每次补算执行前确保异常直接向外抛出。
-            YuoWorld.CloseSystemTry = true;
             var state = SectionCodec.DecodeAggregate(bundle);
             var sourceVersion = state.StateVersion;
             _runtime.CreatePlayer(state, balances);
@@ -107,7 +90,6 @@ public sealed class DeterministicCatchUpEngine(GameDataCatalog gameData) : IDisp
         finally
         {
             _gate.Release();
-            EcsWorldShard.ExitCloseSystemTry();
         }
     }
 }

@@ -26,7 +26,6 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     private readonly List<YuoEntity> _activeEntities = new(4);
     private readonly EcsClockComponent _clock;
     private readonly YuoFiber _fiber;
-    private readonly bool _ownsCloseSystemTry;
     private readonly DuelAdvanceOptions? _duelAdvance;
     private int _disposed;
 
@@ -58,17 +57,15 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     /// <summary>
     /// 初始化单个 ECS 世界分片：创建独占 Fiber、装配世界时钟与战斗生命周期钩子，并预建配表全部地图节点实体。
     /// </summary>
-    public EcsWorldShard(GameDataCatalog? gameData = null, DateTimeOffset? startAt = null, string? fiberName = null, bool setWorldAsDefault = true, bool ownCloseSystemTry = true,
+    public EcsWorldShard(GameDataCatalog? gameData = null, DateTimeOffset? startAt = null, string? fiberName = null, bool setWorldAsDefault = true,
         DuelAdvanceOptions? duelAdvance = null)
     {
         _duelAdvance = duelAdvance;
-        // 业务运行时不允许 YuoCore 把 System 异常隔离成成功请求；宿主通过异常
-        // 感知本次命令失败并执行数据库回滚。
-        _ownsCloseSystemTry = ownCloseSystemTry;
+        // 每个在线、补算和独立分片均持有异常直抛租约，避免其他运行时覆盖进程级开关而跳过回滚。
         EcsCoreTraceBridge.Install();
+        EnterCloseSystemTry();
         try
         {
-            if (ownCloseSystemTry) EnterCloseSystemTry();
             GameData = gameData ?? GameDataCatalog.BuiltIn;
             StartAt = startAt ?? DateTimeOffset.UnixEpoch;
             _fiber = _fiberManager.CreateFiber(fiberName ?? "daohua-ecs", setWorldAsDefault: setWorldAsDefault);
@@ -93,7 +90,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             {
                 _ownerGate.Dispose();
                 EcsCoreTraceBridge.Uninstall();
-                if (_ownsCloseSystemTry) ExitCloseSystemTry();
+                ExitCloseSystemTry();
             }
             throw;
         }
@@ -1641,7 +1638,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         {
             _ownerGate.Release();
             EcsCoreTraceBridge.Uninstall();
-            if (_ownsCloseSystemTry) ExitCloseSystemTry();
+            ExitCloseSystemTry();
         }
     }
     /// <summary>异步释放入口；与 <see cref="Dispose"/> 等价。</summary>

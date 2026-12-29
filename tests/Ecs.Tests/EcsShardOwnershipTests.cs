@@ -2,6 +2,7 @@ using DaoHua.Ecs;
 using Domain.Common;
 using Domain.Player;
 using Xunit;
+using YuoCore.Ecs;
 using YuoCore.Runtime;
 
 namespace Ecs.Tests;
@@ -10,6 +11,31 @@ namespace Ecs.Tests;
 public sealed class EcsShardOwnershipTests
 {
     private static readonly DateTimeOffset SeedTime = new(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void OnlineRuntimeCannotDisableExceptionPropagationForAConcurrentColdWorld()
+    {
+        const string key = "DAOHUA_ECS_CLOSE_SYS_TRY";
+        var previous = Environment.GetEnvironmentVariable(key);
+        var initial = YuoWorld.CloseSystemTry;
+        try
+        {
+            YuoWorld.CloseSystemTry = false;
+            using (var cold = new DeterministicCatchUpEngine(DuelTagFixture.Catalog))
+            {
+                Environment.SetEnvironmentVariable(key, "0");
+                using (var live = new EcsGameRuntime(DuelTagFixture.Catalog, SeedTime, shardCount: 2))
+                    Assert.True(YuoWorld.CloseSystemTry);
+                Assert.True(YuoWorld.CloseSystemTry);
+            }
+            Assert.False(YuoWorld.CloseSystemTry);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, previous);
+            YuoWorld.CloseSystemTry = initial;
+        }
+    }
 
     [Fact]
     public async Task SnapshotWaitsForTheFrameAndCancelledWriterDoesNotConsumeItsTurn()
