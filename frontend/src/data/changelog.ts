@@ -693,7 +693,12 @@ type StorageReader = Pick<Storage, 'getItem'>
 type StorageWriter = Pick<Storage, 'getItem' | 'setItem'>
 
 function defaultStorage(): Storage | null {
-  return typeof window !== 'undefined' ? window.localStorage : null
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null
+  } catch {
+    // 禁止站点存储时，访问 localStorage 属性本身也可能抛出 SecurityError。
+    return null
+  }
 }
 
 /** 解析当前最新带有更新公告弹窗标识的日志条目；若历史或近期版本未设 noticeId，则返回 null。 */

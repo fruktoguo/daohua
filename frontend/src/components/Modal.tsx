@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../i18n'
 
@@ -60,6 +60,7 @@ interface ModalStackEntry {
 }
 
 const openModalStack: ModalStackEntry[] = []
+const modalLayerListeners = new Set<() => void>()
 const dismissibleDialogs = new WeakMap<HTMLElement, () => void>()
 
 /** 引导回退时按弹窗实例请求关闭，不模拟用户点击或绕过不可关闭约束。 */
@@ -102,6 +103,16 @@ export function popEscPopover(token: symbol | null | undefined): void {
 /** 返回当前是否存在已打开的全局模态层（用于全屏面板决定 Escape 键归属） */
 export function hasOpenModalLayer(): boolean {
   return openModalStack.length > 0
+}
+
+function subscribeModalLayer(listener: () => void): () => void {
+  modalLayerListeners.add(listener)
+  return () => { modalLayerListeners.delete(listener) }
+}
+
+/** 自动提示只关心栈空和非空的切换，嵌套弹窗的开合不触发重绘。 */
+export function useModalLayerOpen(): boolean {
+  return useSyncExternalStore(subscribeModalLayer, hasOpenModalLayer, hasOpenModalLayer)
 }
 
 /** 判断键盘事件是否处于输入法组合态（含 Chromium/WebKit 的 keyCode 229 兼容判定），防止 IME 选词误触全局快捷键。 */
@@ -152,6 +163,7 @@ export function useModalStackLayer(
       canClose: () => canCloseRef.current(),
       close: () => closeRef.current(),
     })
+    if (openModalStack.length === 1) modalLayerListeners.forEach(notify => notify())
     return () => {
       const index = openModalStack.findIndex(entry => entry.token === token)
       if (index !== -1) openModalStack.splice(index, 1)
@@ -162,6 +174,7 @@ export function useModalStackLayer(
           document.removeEventListener('keydown', handleModalStackKeyDown)
           stackKeydownBound = false
         }
+        modalLayerListeners.forEach(notify => notify())
       }
     }
   }, [active, externalToken])

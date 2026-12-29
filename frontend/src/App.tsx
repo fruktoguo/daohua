@@ -55,8 +55,7 @@ import { TopbarActionsMenu } from './components/TopbarActionsMenu'
 import { TopbarCommunityLinks } from './components/TopbarCommunityLinks'
 import { TopbarMailButton } from './components/TopbarMailButton'
 import { TutorialOverlay } from './tutorial/TutorialOverlay'
-import { TUTORIAL_DONE } from './tutorial/steps'
-import { dismissChangelogNotice, readDismissedNoticeIds, resolveLatestNoticeEntry, shouldShowChangelogNotice } from './data/changelog'
+import { SessionPrompts } from './components/SessionPrompts'
 import { describeAbility, formatAbilityCornerCost, formatChineseSplitNumber, formatInteger, formatNumber, formatProgressText, formatRemainingSeconds } from './game/format'
 import { UnitNumber } from './components/UnitNumber'
 import { StatGlyph } from './components/StatGlyph'
@@ -76,7 +75,6 @@ import {
   getChinaDayIndex,
   getNextChinaResetUnixSeconds,
   hasCheckinRedDot,
-  readDismissedCheckinDay,
   SECONDS_PER_DAY,
   useCheckinStore,
 } from './game/checkinStore'
@@ -132,7 +130,6 @@ const CodexPage = lazy(() => import('./components/CodexPage').then(module => ({ 
 const LeaderboardPage = lazy(() => import('./components/LeaderboardPage').then(module => ({ default: module.LeaderboardPage })))
 const NumbersPage = lazy(() => import('./components/NumbersPage'))
 const ChangelogPage = lazy(() => import('./components/ChangelogPage').then(module => ({ default: module.ChangelogPage })))
-const ChangelogNoticeModal = lazy(() => import('./components/ChangelogNoticeModal').then(module => ({ default: module.ChangelogNoticeModal })))
 const HelpModal = lazy(() => import('./components/HelpModal').then(module => ({ default: module.HelpModal })))
 const MailModal = lazy(() => import('./components/MailModal').then(module => ({ default: module.MailModal })))
 const CheckinModal = lazy(() => import('./components/CheckinModal').then(module => ({ default: module.CheckinModal })))
@@ -4239,21 +4236,11 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
   const logout = useAccountStore(state => state.logout)
   const simulatorOpen = useUiStore(state => state.simulatorOpen)
   const setSimulatorOpen = useUiStore(state => state.setSimulatorOpen)
-  const awakenResults = useUiStore(state => state.awakenResults)
-  const tutorialStep = useGameStore(state => state.tutorialStep)
-  const tutorialOverlayActive = useUiStore(state => state.tutorialOverlayActive)
-  const helpPromptOpen = useUiStore(state => state.helpPromptOpen)
   const helpModalOpen = useUiStore(state => state.helpModalOpen)
   const setHelpModalOpen = useUiStore(state => state.setHelpModalOpen)
   const auctionModalOpen = useUiStore(state => state.auctionModalOpen)
   const checkinModalOpen = useUiStore(state => state.checkinModalOpen)
   const setCheckinModalOpen = useUiStore(state => state.setCheckinModalOpen)
-  const checkinSummary = useCheckinStore(state => state.summary)
-  const checkinStatus = useCheckinStore(state => state.status)
-  const checkinDismissedDay = useCheckinStore(state => state.dismissedDayIndex)
-  const latestNoticeEntry = useMemo(() => resolveLatestNoticeEntry(), [])
-  const dismissedSessionNoticeIdsRef = useRef<Set<string>>(new Set())
-  const [changelogNoticeOpen, setChangelogNoticeOpen] = useState(false)
   const serverClockAnchorRef = useRef<{ serverSec: number; clientMs: number } | null>(null)
   const lastChinaDayIndexRef = useRef<number | null>(null)
 
@@ -4388,44 +4375,6 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
     }
   }, [currentAccount, tabBlocked, idleModeOpen, setIdleModeOpen])
 
-  useEffect(() => {
-    if (!catalogReady || !hasReceivedSnapshot || connection !== 'online' || tabBlocked || !currentAccount || idleModeOpen) {
-      return
-    }
-    if (tutorialStep < TUTORIAL_DONE || tutorialOverlayActive || helpPromptOpen || helpModalOpen || awakenResults || changelogNoticeOpen) {
-      return
-    }
-    if (!hasCheckinRedDot(checkinSummary, checkinStatus)) {
-      return
-    }
-    const activeDayIndex = checkinStatus?.dayIndex ?? checkinSummary?.dayIndex
-    if (activeDayIndex === undefined || activeDayIndex <= 0) return
-    const playerKey = zongmenPlayerId || currentAccount.playerId || null
-    const persistedDismissed = readDismissedCheckinDay(playerKey)
-    if (checkinDismissedDay === activeDayIndex || persistedDismissed === activeDayIndex) {
-      return
-    }
-    setCheckinModalOpen(true)
-  }, [
-    catalogReady,
-    hasReceivedSnapshot,
-    connection,
-    tabBlocked,
-    currentAccount,
-    idleModeOpen,
-    zongmenPlayerId,
-    tutorialStep,
-    tutorialOverlayActive,
-    helpPromptOpen,
-    helpModalOpen,
-    awakenResults,
-    changelogNoticeOpen,
-    checkinSummary,
-    checkinStatus,
-    checkinDismissedDay,
-    setCheckinModalOpen,
-  ])
-
   const handleCloseCheckinModal = useCallback(() => {
     const state = useCheckinStore.getState()
     if (hasCheckinRedDot(state.summary, state.status)) {
@@ -4438,41 +4387,6 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
     state.clearLastClaimResult()
     setCheckinModalOpen(false)
   }, [setCheckinModalOpen])
-
-  useEffect(() => {
-    const noticeId = latestNoticeEntry?.noticeId
-    if (!noticeId) return
-    if (!catalogReady || !hasReceivedSnapshot || connection === 'offline' || tabBlocked || !currentAccount || idleModeOpen) {
-      setChangelogNoticeOpen(false)
-      return
-    }
-    if (tutorialStep < TUTORIAL_DONE || tutorialOverlayActive || helpPromptOpen || helpModalOpen || awakenResults) {
-      setChangelogNoticeOpen(false)
-      return
-    }
-    if (dismissedSessionNoticeIdsRef.current.has(noticeId)) return
-    if (shouldShowChangelogNotice(latestNoticeEntry, readDismissedNoticeIds())) {
-      setChangelogNoticeOpen(true)
-    }
-  }, [latestNoticeEntry, catalogReady, hasReceivedSnapshot, connection, tabBlocked, currentAccount, idleModeOpen, tutorialStep, tutorialOverlayActive, helpPromptOpen, helpModalOpen, awakenResults])
-
-  const handleDismissChangelogNotice = useCallback(() => {
-    if (latestNoticeEntry?.noticeId) {
-      dismissedSessionNoticeIdsRef.current.add(latestNoticeEntry.noticeId)
-      dismissChangelogNotice(latestNoticeEntry.noticeId)
-    }
-    setChangelogNoticeOpen(false)
-  }, [latestNoticeEntry])
-
-  const handleViewAllChangelog = useCallback(() => {
-    if (latestNoticeEntry?.noticeId) {
-      dismissedSessionNoticeIdsRef.current.add(latestNoticeEntry.noticeId)
-      dismissChangelogNotice(latestNoticeEntry.noticeId)
-    }
-    setChangelogNoticeOpen(false)
-    useUiStore.getState().setOtherNavExpanded(true)
-    useUiStore.getState().setActiveTab('changelog')
-  }, [latestNoticeEntry])
 
   useEffect(() => {
     chatStickerService.setActivePlayer(currentAccount?.playerId ?? null)
@@ -4557,16 +4471,6 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
         <ItemCodexModal />
         <AwakenResultModal />
         <RealmMilestoneModal key={`realm:${zongmenPlayerId}`} hidden={showIdleOverlay} />
-        {changelogNoticeOpen && (
-          <Suspense fallback={null}>
-            <ChangelogNoticeModal
-              entry={latestNoticeEntry}
-              onDismiss={handleDismissChangelogNotice}
-              onViewAll={handleViewAllChangelog}
-              open={changelogNoticeOpen}
-            />
-          </Suspense>
-        )}
         <HelpPromptModal />
         <SessionNoticeModal />
         {helpModalOpen && (
@@ -4606,6 +4510,11 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
   return (
     <>
       {content}
+      <SessionPrompts
+        ready={catalogReady && hasReceivedSnapshot && connection !== 'offline' && !tabBlocked && !!currentAccount && !idleModeOpen}
+        online={connection === 'online'}
+        playerId={zongmenPlayerId || currentAccount?.playerId || ''}
+      />
       {showIdleOverlay && (
         <Suspense fallback={<div className="term-idle-root" />}>
           <TerminalIdleOverlay />

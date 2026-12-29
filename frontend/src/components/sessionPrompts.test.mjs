@@ -1,0 +1,55 @@
+import '../../test-loader.mjs'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+
+test('公告和签到依次出现，其他弹窗、离线、挂机及当日关闭记录可阻止自动签到', async t => {
+  const react = createRequire(import.meta.url)('react')
+  let notice
+  t.mock.method(react, 'useState', initial => [notice ?? initial, next => { notice = next }])
+  t.mock.method(react, 'useSyncExternalStore', (_, read) => read())
+  t.mock.method(react, 'useCallback', callback => callback)
+  t.mock.method(react, 'useDebugValue', () => {})
+  t.mock.method(react, 'useEffect', effect => effect())
+  const { SessionPrompts } = await import('./SessionPrompts.tsx')
+  const { useUiStore } = await import('../uiStore.ts')
+  const { useGameStore } = await import('../game/gameStore.ts')
+  const { useCheckinStore } = await import('../game/checkinStore.ts')
+  const { TUTORIAL_DONE } = await import('../tutorial/steps.ts')
+  const { resolveLatestNoticeEntry } = await import('../data/changelog.ts')
+  assert.ok(resolveLatestNoticeEntry()?.noticeId)
+  // 模拟浏览器禁止站点存储，公告已读和当日关闭均应在同一会话内生效。
+  globalThis.window = { get localStorage() { throw new Error('禁止访问') } }
+  t.after(() => { delete globalThis.window })
+  useCheckinStore.setState({ summary: { canClaimToday: true, dayIndex: 20995 } })
+  const render = (props = {}) => SessionPrompts.type({ ready: true, online: true, playerId: 'a', ...props })
+  const checkinOpen = () => useUiStore.getState().checkinModalOpen
+  useGameStore.setState({ tutorialStep: TUTORIAL_DONE - 1 })
+  render()
+  useGameStore.setState({ tutorialStep: TUTORIAL_DONE })
+  useUiStore.setState({ helpPromptOpen: true })
+  render()
+  assert.equal(notice, undefined)
+  assert.equal(checkinOpen(), false)
+  useUiStore.setState({ helpPromptOpen: false })
+  render()
+  const dialog = render()
+  assert.equal(dialog.props.children.props.open, true)
+  assert.equal(checkinOpen(), false)
+  dialog.props.children.props.onDismiss()
+  render({ ready: false })
+  render({ online: false })
+  useUiStore.setState({ mailOpen: true })
+  render()
+  assert.equal(checkinOpen(), false)
+  useUiStore.setState({ mailOpen: false })
+  assert.equal(render(), null)
+  assert.equal(checkinOpen(), true)
+  useCheckinStore.getState().markDismissedForDay('a', 20995)
+  useUiStore.setState({ checkinModalOpen: false })
+  render()
+  assert.equal(checkinOpen(), false)
+  useCheckinStore.setState({ summary: { canClaimToday: true, dayIndex: 20996 } })
+  render()
+  assert.equal(checkinOpen(), true)
+})
