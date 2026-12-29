@@ -20,6 +20,7 @@ const {
     resolveDir: __dirname,
     contents: `
       export { resolveEffectiveForumFilters, resolveBugStatusTag, resolveForumRead, nextForumOffset } from './GuidePage'
+      export { clearGuideLocalDraft, createGuideDraftWriter } from './GuideEditorModal'
       export { createTradableInventorySelector } from './market/MarketBrowseGrid'
       export { GuideRichContent } from './GuideRichContent'
       export { ActionLoadoutGroup, resolveActionLoadoutGroup } from './ActionLoadoutSelect'
@@ -131,6 +132,52 @@ const {
   LOCALES,
   useI18nStore,
 } = bundledMod.exports
+
+test('攻略草稿只排一个写入任务，关闭和切号时写回原角色，发布或清空后不复活', () => {
+  const { clearGuideLocalDraft, createGuideDraftWriter } = bundledMod.exports
+  const originalWindow = globalThis.window
+  const storage = new Map()
+  const timers = new Map()
+  let id = 0
+  globalThis.window = {
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
+    },
+    setTimeout: fn => { timers.set(++id, fn); return id },
+    clearTimeout: key => timers.delete(key),
+  }
+  try {
+    const draft = createGuideDraftWriter('A')
+    draft.update({ ...draft.initial })
+    assert.equal(timers.size, 0)
+    for (let i = 1; i <= 100; ++i) draft.update({ ...draft.initial, body: String(i) })
+    assert.equal(timers.size, 1)
+    assert.equal(storage.size, 0)
+    draft.flush()
+    assert.equal(timers.size, 0)
+    assert.equal(createGuideDraftWriter('A').initial.body, '100')
+    assert.equal(createGuideDraftWriter('B').initial.body, '')
+    draft.update({ ...draft.initial, body: '可继续编辑' })
+    timers.values().next().value()
+    assert.equal(createGuideDraftWriter('A').initial.body, '可继续编辑')
+    draft.update({ ...draft.initial, body: '待发布' })
+    draft.flush()
+    clearGuideLocalDraft('A')
+    draft.flush()
+    assert.equal(storage.size, 0)
+    draft.update({ ...draft.initial, body: '撤销' })
+    draft.clear()
+    draft.update({ ...draft.initial })
+    draft.flush()
+    assert.equal(storage.size, 0)
+    assert.equal(timers.size, 0)
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+  }
+})
 
 test('论坛只读取当前可见视图，定位胶囊时不预拉列表，重复条目与空页不会卡在同一偏移', () => {
   assert.equal(resolveForumRead(false, false, null, 'post'), null)

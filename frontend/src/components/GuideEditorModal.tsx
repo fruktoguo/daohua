@@ -70,11 +70,11 @@ export function getForumApiErrorCodeMap(board?: ForumBoard | null): Readonly<Rec
   return (board ?? 'guide') === 'guide' ? GUIDE_API_ERROR_CODE_MAP : FORUM_POST_API_ERROR_CODE_MAP
 }
 
-function draftStorageKey(playerId: string | null): string {
-  return `daohua:guide-draft:${playerId || 'anon'}`
+function draftStorageKey(playerId: string): string {
+  return `daohua:guide-draft:${playerId}`
 }
 
-function loadDraft(playerId: string | null): GuideLocalDraft | null {
+function loadDraft(playerId: string): GuideLocalDraft | null {
   try {
     const raw = window.localStorage.getItem(draftStorageKey(playerId))
     if (!raw) return null
@@ -91,7 +91,7 @@ function loadDraft(playerId: string | null): GuideLocalDraft | null {
   }
 }
 
-function saveDraft(playerId: string | null, draft: GuideLocalDraft): void {
+function saveDraft(playerId: string, draft: GuideLocalDraft): void {
   try {
     window.localStorage.setItem(draftStorageKey(playerId), JSON.stringify(draft))
   } catch {
@@ -99,12 +99,42 @@ function saveDraft(playerId: string | null, draft: GuideLocalDraft): void {
   }
 }
 
-export function clearGuideLocalDraft(playerId: string | null): void {
+export function clearGuideLocalDraft(playerId: string): void {
   try {
     window.localStorage.removeItem(draftStorageKey(playerId))
   } catch {
     // 忽略
   }
+}
+
+const EMPTY_DRAFT: GuideLocalDraft = { title: '', summary: '', body: '', paidMode: false, priceInput: '50' }
+const SINGLE_PANE_QUERY = '(max-width: 820px), (orientation: portrait)'
+
+/** 每次打开新建窗口拥有独立的待写草稿，关闭、切号与页面挂起时仍写回原角色。 */
+export function createGuideDraftWriter(playerId: string) {
+  const initial = loadDraft(playerId) ?? EMPTY_DRAFT
+  let latest = initial
+  let timer: number | undefined
+  function flush() {
+    if (timer === undefined) return
+    window.clearTimeout(timer)
+    timer = undefined
+    saveDraft(playerId, latest)
+  }
+  function update(next: GuideLocalDraft) {
+    if (next.title === latest.title && next.summary === latest.summary && next.body === latest.body
+      && next.paidMode === latest.paidMode && next.priceInput === latest.priceInput) return
+    latest = next
+    window.clearTimeout(timer)
+    timer = window.setTimeout(flush, 350)
+  }
+  function clear() {
+    window.clearTimeout(timer)
+    timer = undefined
+    latest = EMPTY_DRAFT
+    clearGuideLocalDraft(playerId)
+  }
+  return { initial, update, flush, clear }
 }
 
 /**
@@ -121,21 +151,31 @@ const EMPTY_GUIDE_ITEMS: readonly ItemDefinition[] = []
 const EMPTY_GUIDE_EQUIPMENT: readonly CombatEquipmentDefinition[] = []
 const EMPTY_GUIDE_EQUIPPED: readonly EquippedItem[] = []
 
-export const GuideEditorModal = memo(function GuideEditorModal({
-  open,
+export const GuideEditorModal = memo(function GuideEditorModal(props: GuideEditorModalProps): React.JSX.Element | null {
+  const playerId = useGameStore(state => props.open ? state.playerId : '')
+  if (!props.open || !playerId) return null
+  return <GuideEditorSession key={`${playerId}:${props.editingPost?.postId ?? ''}`} playerId={playerId} {...props} />
+})
+
+function GuideEditorSession({
+  playerId,
   editingPost,
   submitting,
   onClose,
   onSubmit,
-}: GuideEditorModalProps): React.JSX.Element | null {
+}: GuideEditorModalProps & { playerId: string }): React.JSX.Element {
   const t = useT()
-  const [title, setTitle] = useState('')
-  const [summary, setSummary] = useState('')
-  const [body, setBody] = useState('')
-  const [paidMode, setPaidMode] = useState(false)
-  const [priceInput, setPriceInput] = useState('50')
+  const [draft] = useState(() => editingPost ? null : createGuideDraftWriter(playerId))
+  const [title, setTitle] = useState(editingPost?.title ?? draft?.initial.title ?? '')
+  const [summary, setSummary] = useState(editingPost?.summary ?? draft?.initial.summary ?? '')
+  const [body, setBody] = useState(editingPost?.body ?? draft?.initial.body ?? '')
+  const [paidMode, setPaidMode] = useState(editingPost ? editingPost.unlockPrice > 0 : draft?.initial.paidMode ?? false)
+  const [priceInput, setPriceInput] = useState(editingPost && paidMode
+    ? String(Math.floor(editingPost.unlockPrice)) : draft?.initial.priceInput ?? '50')
   const [viewMode, setViewMode] = useState<'split' | 'write' | 'preview'>('split')
   const [mobilePane, setMobilePane] = useState<'write' | 'preview'>('write')
+  const [singlePane, setSinglePane] = useState(() => window.matchMedia(SINGLE_PANE_QUERY).matches)
+  const previewVisible = singlePane ? mobilePane === 'preview' : viewMode !== 'write'
 
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [kaomojiOpen, setKaomojiOpen] = useState(false)
@@ -148,63 +188,44 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   const [itemFilter, setItemFilter] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
 
-  const playerId = useGameStore(state => (open ? state.playerId : ''))
-  const inventory = useGameStore(state => (open && itemOpen ? state.inventory : EMPTY_GUIDE_INVENTORY))
-  const itemsCatalog = useGameStore(state => (open && itemOpen ? state.items : EMPTY_GUIDE_ITEMS))
-  const equipmentCatalog = useGameStore(state => (open && itemOpen ? state.equipment : EMPTY_GUIDE_EQUIPMENT))
-  const equippedItems = useGameStore(state => (open && itemOpen ? (state.combat?.equipment ?? EMPTY_GUIDE_EQUIPPED) : EMPTY_GUIDE_EQUIPPED))
+  const inventory = useGameStore(state => (itemOpen ? state.inventory : EMPTY_GUIDE_INVENTORY))
+  const itemsCatalog = useGameStore(state => (itemOpen ? state.items : EMPTY_GUIDE_ITEMS))
+  const equipmentCatalog = useGameStore(state => (itemOpen ? state.equipment : EMPTY_GUIDE_EQUIPMENT))
+  const equippedItems = useGameStore(state => (itemOpen ? (state.combat?.equipment ?? EMPTY_GUIDE_EQUIPPED) : EMPTY_GUIDE_EQUIPPED))
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const historyRef = useRef<{ stack: string[]; index: number }>({ stack: [''], index: 0 })
+  const historyRef = useRef<{ stack: string[]; index: number }>({ stack: [body], index: 0 })
   const bodyRef = useRef(body)
   bodyRef.current = body
   const editorSessionRef = useRef(0)
 
-  // 打开或关闭弹窗时重置工具栏弹层与临时输入态，并初始化编辑态或恢复本地草稿
   useEffect(() => {
-    editorSessionRef.current += 1
-    setUploadingImage(false)
-    setEmojiOpen(false)
-    setKaomojiOpen(false)
-    setImageOpen(false)
-    setItemOpen(false)
-    setItemFilter('')
-    setImageUrlInput('')
-    setImageAltInput('')
-    if (!open) return
-    setFormError(null)
-    setMobilePane('write')
-    if (editingPost) {
-      const initBody = editingPost.body ?? ''
-      setTitle(editingPost.title)
-      setSummary(editingPost.summary ?? '')
-      bodyRef.current = initBody
-      setBody(initBody)
-      const isPaid = editingPost.unlockPrice > 0
-      setPaidMode(isPaid)
-      setPriceInput(isPaid ? String(Math.floor(editingPost.unlockPrice)) : '50')
-      historyRef.current = { stack: [initBody], index: 0 }
-    } else {
-      const saved = loadDraft(playerId)
-      const initBody = saved?.body ?? ''
-      setTitle(saved?.title ?? '')
-      setSummary(saved?.summary ?? '')
-      bodyRef.current = initBody
-      setBody(initBody)
-      setPaidMode(saved?.paidMode ?? false)
-      setPriceInput(saved?.priceInput ?? '50')
-      historyRef.current = { stack: [initBody], index: 0 }
+    const media = window.matchMedia(SINGLE_PANE_QUERY)
+    const sync = () => setSinglePane(media.matches)
+    media.addEventListener('change', sync)
+    return () => {
+      editorSessionRef.current += 1
+      media.removeEventListener('change', sync)
     }
-  }, [open, editingPost?.postId, editingPost, playerId])
+  }, [])
 
-  // 新建攻略时自动防抖保存草稿
   useEffect(() => {
-    if (!open || editingPost) return undefined
-    const timer = window.setTimeout(() => {
-      saveDraft(playerId, { title, summary, body, paidMode, priceInput })
-    }, 350)
-    return () => window.clearTimeout(timer)
-  }, [open, editingPost, playerId, title, summary, body, paidMode, priceInput])
+    if (!submitting) draft?.update({ title, summary, body, paidMode, priceInput })
+  }, [draft, submitting, title, summary, body, paidMode, priceInput])
+
+  useEffect(() => {
+    if (!draft) return
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') draft.flush()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pagehide', draft.flush)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', draft.flush)
+      draft.flush()
+    }
+  }, [draft])
 
   const pushBodyHistory = useCallback((nextBody: string) => {
     bodyRef.current = nextBody
@@ -316,7 +337,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
 
   // 汇总玩家已穿戴装备与背包物品供快捷插入胶囊
   const candidateItems = useMemo(() => {
-    if (!open || !itemOpen) return []
+    if (!itemOpen) return []
     const seen = new Set<string>()
     const list: Array<{ key: string; itemId: string; enhancementLevel: number; label: string }> = []
 
@@ -346,13 +367,11 @@ export const GuideEditorModal = memo(function GuideEditorModal({
 
     const q = itemFilter.trim().toLowerCase()
     return q ? list.filter(entry => entry.label.toLowerCase().includes(q) || entry.itemId.toLowerCase().includes(q)) : list.slice(0, 60)
-  }, [equippedItems, equipmentCatalog, inventory, itemFilter, itemOpen, itemsCatalog, open, t])
+  }, [equippedItems, equipmentCatalog, inventory, itemFilter, itemOpen, itemsCatalog, t])
 
   const titleCount = useMemo(() => countUnicodeRunes(title.trim()), [title])
   const summaryCount = useMemo(() => countUnicodeRunes(summary.trim()), [summary])
   const bodyCount = useMemo(() => countUnicodeRunes(body.trim()), [body])
-
-  if (!open) return null
 
   const handleInsertImageUrl = (): void => {
     const safe = sanitizeSafeHttpImageUrl(imageUrlInput)
@@ -374,7 +393,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
     pushBodyHistory('')
     setPaidMode(false)
     setPriceInput('50')
-    if (!editingPost) clearGuideLocalDraft(playerId)
+    draft?.clear()
   }
 
   const submitEditorPayload = async (shareAfterSave: boolean): Promise<void> => {
@@ -407,6 +426,8 @@ export const GuideEditorModal = memo(function GuideEditorModal({
     }
 
     try {
+      // 失败时保留最后一次输入。成功回执清除草稿后，卸载不能再写回旧内容。
+      draft?.flush()
       await onSubmit(
         {
           title: title.trim(),
@@ -436,10 +457,10 @@ export const GuideEditorModal = memo(function GuideEditorModal({
       className="guide-editor-modal"
       labelledBy="guide-editor-title"
       onClose={submitting ? () => {} : onClose}
-      open={open}
+      open
       size="large"
     >
-      <form className="guide-editor-shell" onSubmit={handleFormSubmit}>
+      <form className="guide-editor-shell" inert={submitting} onSubmit={handleFormSubmit}>
         <header className="guide-editor-header">
           <div className="guide-editor-heading">
             <Icon name="codex" size={18} />
@@ -809,27 +830,29 @@ export const GuideEditorModal = memo(function GuideEditorModal({
             />
           </div>
 
-          <div className="guide-editor-pane guide-editor-pane--preview">
-            <div className="guide-editor-preview-header">
-              <span>{t('social.guide.livePreview')}</span>
-              {paidMode && (
-                <span className="guide-preview-paid-tag">
-                  <Icon name="lock" size={11} />
-                  <ItemIcon itemId="currency.spirit-stone" />
-                  <span>{priceInput || '0'}</span>
-                </span>
-              )}
+          {previewVisible && (
+            <div className="guide-editor-pane guide-editor-pane--preview">
+              <div className="guide-editor-preview-header">
+                <span>{t('social.guide.livePreview')}</span>
+                {paidMode && (
+                  <span className="guide-preview-paid-tag">
+                    <Icon name="lock" size={11} />
+                    <ItemIcon itemId="currency.spirit-stone" />
+                    <span>{priceInput || '0'}</span>
+                  </span>
+                )}
+              </div>
+              <div className="guide-editor-preview-scroll">
+                <h2 className="guide-detail-title">{title.trim() || t('social.guide.untitledPreview')}</h2>
+                {summary.trim() && <p className="guide-detail-summary">{summary.trim()}</p>}
+                {body.trim() ? (
+                  <GuideRichContent body={body} disableNavigation />
+                ) : (
+                  <p className="guide-preview-empty">{t('social.guide.previewEmptyHint')}</p>
+                )}
+              </div>
             </div>
-            <div className="guide-editor-preview-scroll">
-              <h2 className="guide-detail-title">{title.trim() || t('social.guide.untitledPreview')}</h2>
-              {summary.trim() && <p className="guide-detail-summary">{summary.trim()}</p>}
-              {body.trim() ? (
-                <GuideRichContent body={body} disableNavigation />
-              ) : (
-                <p className="guide-preview-empty">{t('social.guide.previewEmptyHint')}</p>
-              )}
-            </div>
-          </div>
+          )}
         </div>
 
         {formError && <p className="guide-editor-error" role="alert">{formError}</p>}
@@ -886,4 +909,4 @@ export const GuideEditorModal = memo(function GuideEditorModal({
       </form>
     </Modal>
   )
-})
+}

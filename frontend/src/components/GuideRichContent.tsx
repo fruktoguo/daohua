@@ -387,12 +387,14 @@ export const GuideRichContent = memo(function GuideRichContent({
         }
       })}
 
-      <ChatImageLightbox
-        alt={lightbox?.alt}
-        onClose={() => setLightbox(null)}
-        open={lightbox !== null}
-        src={lightbox?.src ?? ''}
-      />
+      {lightbox && (
+        <ChatImageLightbox
+          alt={lightbox.alt}
+          onClose={() => setLightbox(null)}
+          open
+          src={lightbox.src}
+        />
+      )}
     </div>
   )
 })
