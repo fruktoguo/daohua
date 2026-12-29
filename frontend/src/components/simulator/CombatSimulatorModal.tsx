@@ -1,3 +1,4 @@
+import { formatNodeBonusLines } from './nodeBonusLines'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isImeComposingKeyEvent, Modal } from '../Modal'
 import { DropdownSelect } from '../DropdownSelect'
@@ -1917,19 +1918,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                           <div className="sim-node-cards-grid sim-node-cards-grid--dense">
                             {filteredNodes.map(node => {
                               const checked = selectedNodeSet.has(node.id)
-                              const hpRegen = node.entry.effects.combatHitpointRegen ?? 0
-                              const mpRegen = node.entry.effects.combatManapointRegen ?? 0
-                              const dr = node.entry.effects.combatDamageReductionRatio ?? 0
-                              const weaken = node.entry.effects.monsterWeakenRatio ?? 0
-                              const crowded = node.entry.usages.filter(u => u.efficiency < 1)
-                              const effectTexts: string[] = []
-                              if (hpRegen !== 0) effectTexts.push(t('combat.simulator.nodeHpRegen', { value: hpRegen }))
-                              if (mpRegen !== 0) effectTexts.push(t('combat.simulator.nodeMpRegen', { value: mpRegen }))
-                              if (dr !== 0) effectTexts.push(`${t('combat.simulator.reduction')}${Math.round(dr * 100)}%`)
-                              if (weaken !== 0) effectTexts.push(`${t('combat.simulator.weaken')}${Math.round(weaken * 100)}%`)
-                              for (const u of crowded) {
-                                effectTexts.push(t('combat.simulator.crowdedEff', { pct: Math.round(u.efficiency * 100) }))
-                              }
+                              const effectTexts = formatNodeBonusLines(node.entry, t)
                               return (
                                 <FloatingPopover
                                   key={node.id}
@@ -2075,18 +2064,8 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                           <div className="sim-node-cards-grid sim-node-cards-grid--dense sim-dungeon-cards-grid">
                             {dungeonEntries.map(dungeon => {
                               const checked = selectedDungeonSet.has(dungeon.id)
-                              const hpRegen = dungeon.entry?.effects.combatHitpointRegen ?? 0
-                              const mpRegen = dungeon.entry?.effects.combatManapointRegen ?? 0
-                              const dr = dungeon.entry?.effects.combatDamageReductionRatio ?? 0
                               const weaken = dungeon.entry?.effects.monsterWeakenRatio ?? 0
-                              const crowded = dungeon.entry?.usages.filter(u => u.efficiency < 1) ?? []
-                              const effectTexts: string[] = []
-                              if (hpRegen !== 0) effectTexts.push(t('combat.simulator.nodeHpRegen', { value: hpRegen }))
-                              if (mpRegen !== 0) effectTexts.push(t('combat.simulator.nodeMpRegen', { value: mpRegen }))
-                              if (dr !== 0) effectTexts.push(`${t('combat.simulator.reduction')}${Math.round(dr * 100)}%`)
-                              for (const u of crowded) {
-                                effectTexts.push(t('combat.simulator.crowdedEff', { pct: Math.round(u.efficiency * 100) }))
-                              }
+                              const effectTexts = formatNodeBonusLines(dungeon.entry, t, true)
                               const hoverLines = effectTexts.length > 0 ? [...effectTexts] : [t('combat.simulator.noBuildingBonus')]
                               if (weaken !== 0) hoverLines.push(t('combat.simulator.dungeonIgnoreWeakenNote'))
                               return (

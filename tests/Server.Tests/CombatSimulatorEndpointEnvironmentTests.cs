@@ -62,6 +62,7 @@ public sealed class CombatSimulatorEndpointEnvironmentTests
         builder.Services.AddSingleton<IAssetBalanceRepository>(new PostgresAssetRepository(source));
         builder.Services.AddSingleton<ISocialRepository>(new PostgresSocialRepository(source));
         builder.Services.AddSingleton(new PostgresZongmenRepository(source, catalog));
+        builder.Services.AddSingleton(new PostgresDongfuRepository(source, catalog));
         builder.Services.AddSingleton(new NodeBuildingRegistry(
             new PostgresNodeBuildingRepository(source), catalog,
             NullLogger<NodeBuildingRegistry>.Instance));
@@ -83,7 +84,8 @@ public sealed class CombatSimulatorEndpointEnvironmentTests
         await using var source = await ConnectAsync();
         var nodeId = catalog.WorldGraph.Nodes
             .First(node => node.EncounterIds.Count > 0).Id;
-        var buildingId = catalog.Buildings.Keys.OrderBy(id => id, StringComparer.Ordinal).First();
+        const string buildingId = "building.rejuvenation-array";
+        var dongfuNodeId = DongfuRules.ResidenceNodeId(Self);
         var zongmenId = Guid.NewGuid();
         var otherZongmenId = Guid.NewGuid();
         var residenceNodeId = ZongmenRules.ResidenceNodeId(zongmenId);
@@ -107,9 +109,15 @@ public sealed class CombatSimulatorEndpointEnvironmentTests
             VALUES ($1, $2, 0, now()), ($3, $4, 0, now())
             """, Self, zongmenId, Other, otherZongmenId);
         await ExecuteSqlAsync(source, """
+            INSERT INTO game.dongfu(player_id, name, anchor_node_id, created_at)
+            VALUES ($1, '洞府', $2, now())
+            """, Self, nodeId);
+        await ExecuteSqlAsync(source, """
             INSERT INTO game.node_buildings(node_id, building_id, level, target_level, started_at_unix_seconds, updated_at)
-            VALUES ($1, $2, 3, 0, 0, now())
-            """, nodeId, buildingId);
+            VALUES ($1, $2, 3, 0, 0, now()), ($1, 'building.mana-regen-array', 1, 0, 0, now()),
+                   ($3, $2, 5, 0, 0, now()), ($3, 'building.mana-regen-array', 36, 0, 0, now()),
+                   ($4, $2, 37, 0, 0, now()), ($4, 'building.mana-regen-array', 5, 0, 0, now())
+            """, nodeId, buildingId, residenceNodeId, dongfuNodeId);
 
         var (app, client) = await StartAsync(catalog, source);
         await using (app)
@@ -135,7 +143,18 @@ public sealed class CombatSimulatorEndpointEnvironmentTests
             Assert.Contains(nodes, node => node.GetProperty("nodeId").GetString() == residenceNodeId);
             Assert.DoesNotContain(nodes, node => node.GetProperty("nodeId").GetString() == otherResidenceNodeId);
             var residence = nodes.Single(node => node.GetProperty("nodeId").GetString() == residenceNodeId);
-            Assert.Equal(0, residence.GetProperty("buildings").GetArrayLength());
+            Assert.Equal(2, residence.GetProperty("buildings").GetArrayLength());
+            Assert.DoesNotContain(nodes, node => node.GetProperty("nodeId").GetString() == dongfuNodeId);
+
+            // 回春阵取洞府、回元阵取宗门，两个站位都要叠加公共建筑。
+            foreach (var entry in new[] { target, residence })
+            {
+                var effects = entry.GetProperty("effects");
+                Assert.Equal(3.2 + 4.2, effects.GetProperty("combatHitpointRegen").GetDouble(), 8);
+                Assert.Equal(2.4 + 4.1, effects.GetProperty("combatManapointRegen").GetDouble(), 8);
+            }
+            Assert.All(nodes.Where(node => node.GetProperty("buildings").GetArrayLength() == 0),
+                node => Assert.Equal(0d, node.GetProperty("effects").GetProperty("combatHitpointRegen").GetDouble()));
 
             // 无敏感账号/行动队列字段。
             var text = environment.GetRawText();

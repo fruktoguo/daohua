@@ -63,6 +63,8 @@ public sealed class CombatSimulatorEndpointAuthTests
         builder.Services.AddSingleton<IPlayerStateRepository>(sections);
         builder.Services.AddSingleton<IAssetBalanceRepository>(assets);
         builder.Services.AddSingleton<ISocialRepository>(social);
+        builder.Services.AddSingleton(new PostgresDongfuRepository(
+            NpgsqlDataSource.Create("Host=127.0.0.1;Database=unused"), catalog));
         builder.Services.AddSingleton(new PostgresZongmenRepository(
             NpgsqlDataSource.Create("Host=127.0.0.1;Database=unused"), catalog));
         builder.Services.AddSingleton(new NodeBuildingRegistry(

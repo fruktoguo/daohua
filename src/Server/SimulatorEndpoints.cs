@@ -58,30 +58,39 @@ public static class SimulatorEndpoints
         players.MapGet("/{playerId:guid}/simulator-environment", async (Guid playerId,
             ClaimsPrincipal user, HttpContext context,
             NodeBuildingRegistry nodeBuildings, Domain.GameData.GameDataCatalog gameData,
-            PostgresZongmenRepository zongmen, CancellationToken ct) =>
+            PostgresZongmenRepository zongmen, PostgresDongfuRepository dongfu, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             if (!IsPlayer(user, playerId)) return Results.Forbid();
             var now = DateTimeOffset.UtcNow;
             var nowUnixSeconds = now.ToUnixTimeMilliseconds() / 1000d;
             var own = await zongmen.FindForPlayerAsync(playerId, ct);
+            var ownDongfu = await dongfu.FindForPlayerAsync(playerId, ct);
             var index = await nodeBuildings.AllBuildingsAsync(now, ct);
             // 环境节点集合 = 静态公共节点 ∪ 本人宗门动态驻地；其他玩家驻地一律过滤。
             var nodeIds = gameData.WorldGraph.Nodes
-                .Where(entry => !ZongmenRules.TryResidenceId(entry.Id, out _) || entry.Id == own?.NodeId)
+                .Where(entry => !DongfuRules.IsResidenceNodeId(entry.Id))
                 .Select(entry => entry.Id)
                 .OrderBy(id => id, StringComparer.Ordinal)
                 .ToList();
-            if (own is { NodeId: { } ownNodeId } && !nodeIds.Contains(ownNodeId, StringComparer.Ordinal))
+            if (own is { Disbanded: false, NodeId: var ownNodeId })
                 nodeIds.Add(ownNodeId);
             var nodes = new List<SimulatorEnvironmentNodeDto>();
             foreach (var nodeId in nodeIds)
             {
                 var snapshot = index.TryGetValue(nodeId, out var found) ? found : new NodeBuildingSnapshot(0, []);
                 var counts = await nodeBuildings.UsageForAsync(nodeId, now, ct);
-                var effects = snapshot.Buildings.Count == 0
-                    ? BuildingEffectSet.Empty
-                    : NodeBuildingRules.AggregateEffects(snapshot.Buildings, gameData.Buildings, nowUnixSeconds, counts, nodeId);
+                // 建筑和拥挤明细保留物理节点归属，战斗效果按目标锚点合成，即使公共节点没有建筑。
+                var anchor = own is not null && nodeId == own.NodeId ? own.AnchorNodeId : nodeId;
+                var zongmenId = own is { Disbanded: false } && own.AnchorNodeId == anchor ? own.NodeId : null;
+                var dongfuId = ownDongfu?.AnchorNodeId == anchor ? ownDongfu.NodeId : null;
+                var effects = NodeBuildingRules.AggregateCombinedEffects(
+                    index.GetValueOrDefault(anchor)?.Buildings ?? [],
+                    anchor == nodeId ? counts : await nodeBuildings.UsageForAsync(anchor, now, ct), anchor,
+                    zongmenId is null ? null : index.GetValueOrDefault(zongmenId)?.Buildings,
+                    zongmenId is null ? null : await nodeBuildings.UsageForAsync(zongmenId, now, ct), zongmenId,
+                    dongfuId is null ? null : index.GetValueOrDefault(dongfuId)?.Buildings, dongfuId,
+                    gameData.Buildings, nowUnixSeconds);
                 nodes.Add(new SimulatorEnvironmentNodeDto(
                     nodeId,
                     snapshot.Buildings.Select(SimulatorProfileCapture.ToDto).ToArray(),

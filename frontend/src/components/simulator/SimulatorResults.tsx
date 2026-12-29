@@ -1,3 +1,4 @@
+import { formatNodeBonusLines } from './nodeBonusLines'
 import { getJindanPathName, getTribulationCloudName } from '../../game/jindanCalculations'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../../i18n'
@@ -526,17 +527,7 @@ export const SimulatorResults = memo(function SimulatorResults({
   }, [t])
 
   const nodeBonusLines = useCallback((nodeId: string, forDungeon = false): string[] => {
-    const env = nodeEnvMap?.get(nodeId)
-    if (!env) return []
-    const parts: string[] = []
-    if (env.effects.combatHitpointRegen) parts.push(t('combat.simulator.nodeHpRegen', { value: env.effects.combatHitpointRegen }))
-    if (env.effects.combatManapointRegen) parts.push(t('combat.simulator.nodeMpRegen', { value: env.effects.combatManapointRegen }))
-    if (env.effects.combatDamageReductionRatio) parts.push(`${t('combat.simulator.reduction')}${Math.round(env.effects.combatDamageReductionRatio * 100)}%`)
-    if (!forDungeon && env.effects.monsterWeakenRatio) parts.push(`${t('combat.simulator.weaken')}${Math.round(env.effects.monsterWeakenRatio * 100)}%`)
-    for (const u of env.usages) {
-      if (u.efficiency < 1) parts.push(t('combat.simulator.crowdedEff', { pct: Math.round(u.efficiency * 100) }))
-    }
-    return parts
+    return formatNodeBonusLines(nodeEnvMap?.get(nodeId), t, forDungeon)
   }, [nodeEnvMap, t])
 
   const renderTargetHoverCard = useCallback((result: SimulatorRunResultDto) => {

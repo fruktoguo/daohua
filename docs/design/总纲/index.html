@@ -3340,7 +3340,7 @@ $$Experience \mathrel{+}= \text{credited};\quad Foundation \mathrel{+}= amp - \t
 ### 7.13.3 服务边界
 
 1. `GET /api/v1/players/{id}/simulator-profile[?targetPlayerId]`：本人可导入；目标为队友时经 `SocialRuntime` 队伍成员校验，非同队 403；未装载且无持久化档案返回 404；白名单 DTO 绝不暴露账号/行动队列/斗法历史（由 `Server.SimulatorProfileCapture.Capture` 映射）。
-2. `GET /api/v1/players/{id}/simulator-environment`：全部可访问普通节点 + 本人宗门驻地逐节点冻结建筑/拥挤/有效效果集（`NodeBuildingRules.AggregateEffects` 同口径）；无建筑节点是已知空而非失败。
+2. `GET /api/v1/players/{id}/simulator-environment`：全部可访问普通节点与本人宗门驻地逐节点冻结本地建筑及拥挤信息。有效效果按目标锚点复用实战 `NodeBuildingRules.AggregateCombinedEffects`，公共建筑加上同锚点本人宗门与个人洞府逐种取高的折算效果。公共建筑为空时仍计入驻地加成，洞府不单列为战斗节点。
 3. 前端精简配表由 `scripts/gen-simulator-catalog.mjs` 从 `config/game-data/` 确定性派生 `frontend/src/game/simulator/data/simulatorCatalog.json`（含与服务端一致的 SHA-256 指纹，`npm dev`/`npm run build`/`verify.sh` 前置同步）。
 
 <!-- FILE:08-大世界地图与质量预算遇怪系统.md -->
