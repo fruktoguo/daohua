@@ -60,6 +60,26 @@ test('悬浮窗定位算法 - 极端超高时最多缩小到 50%（硬性下限�
 
   assert.equal(result.scale, 0.5, '即使超高极端严重，缩放比例也必须被钳位在硬下限 50%')
   assert.equal(result.top, 10, '超高钳位后顶部应锁定在安全边距')
+  assert.equal(result.scrollHeightLimit, 1294, '达到下限仍超高时，应按缩放前的布局高度开放滚动')
+})
+
+test('横屏预览按整组高度限高，旋转回竖屏后恢复自然高度', () => {
+  const anchor = { left: 100, top: 160, right: 148, bottom: 208, width: 48, height: 48 }
+  const group = { width: 300, height: 620 }
+  const landscape = computeSafeFloatingPosition(anchor, group, 'top', {
+    viewport: { width: 667, height: 375 },
+    minScale: 0.8,
+  })
+  assert.equal(landscape.scale, 0.8)
+  assert.equal(landscape.scrollHeightLimit, 443)
+  assert.ok(landscape.top + landscape.scrollHeightLimit * landscape.scale <= 365)
+
+  const portrait = computeSafeFloatingPosition(anchor, group, 'top', {
+    viewport: { width: 375, height: 667 },
+    minScale: 0.8,
+  })
+  assert.equal(portrait.scale, 1)
+  assert.equal(portrait.scrollHeightLimit, undefined)
 })
 
 test('悬浮窗定位算法 - 极窄宽度视口横向超出时等比缩小', () => {

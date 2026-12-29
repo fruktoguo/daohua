@@ -338,11 +338,13 @@ function syncWrappedBonusLabels(floatingEl: HTMLElement, force = false): void {
     const sig = `${containerW}:${label.textContent ?? ''}`
     if (force || label.dataset.wrapSig !== sig) {
       label.dataset.wrapSig = sig
-      label.classList.remove('is-wrapped-inline')
       targets.push(label)
     }
   }
   if (targets.length === 0) return
+
+  // 先读完各行容器宽度再统一切换样式，避免每行强制同步一次布局。
+  for (const label of targets) label.classList.remove('is-wrapped-inline')
 
   // 批量测量每行在未折行态下的自然宽度是否超出可用宽度
   const overflowing: HTMLElement[] = []
@@ -441,7 +443,7 @@ export interface FloatingPopoverProps {
   triggerAs?: 'span' | 'div' | 'button'
   /** 是否启用 display: contents，使包裹层对父级 flex/grid 布局完全透明 */
   displayContents?: boolean
-  /** 浮层是否支持内部交互（为 false 时 pointer-events: none，完全穿透，0 影响其他任何 UI 操作） */
+  /** 是否支持内部操作。纯提示默认点击穿透，超长提示可滑动、轻触收起。 */
   interactive?: boolean
   /** 是否阻止触发器点击事件冒泡，默认 false（绝不吞掉业务点击事件） */
   stopClickPropagation?: boolean
@@ -499,7 +501,7 @@ export interface FloatingPopoverHandle {
  * 1. 独立 Portal 挂载：通过全局专用 #daohua-floating-root 挂载到 body，避免受父级 overflow: hidden 裁剪与 z-index 层叠上下文限制；
  * 2. 视口边缘避让 (Safe Viewport Clamping)：自动进行上下/左右翻转检测并严格夹持在安全可视区域内；
  * 3. 触屏/鼠标双模适配：桌面端默认带防抖延时 hover 打开；移动端/触控设备自动切为轻量点击展示；
- * 4. 非侵入式点击穿透：支持 interactive=false (pointer-events: none) 零阻碍背景点击，以及点击外部静默被动关闭；
+ * 4. 普通悬停提示穿透背景点击，超长提示按整组滚动，点外部关闭；
  * 5. 多气泡组合排布：支持主卡片 + 附属气泡群 (asideCards) 以及数量副气泡 (createQuantityAsideCard) 联动展示。
  */
 const DISMISS_HOVER_POPOVERS_EVENT = 'daohua:dismiss-hover-popovers'
@@ -577,6 +579,8 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       actualPlacement: placement,
       scale: 1,
     })
+    const preview = !interactive && trigger === 'hover'
+    const scrollablePreview = preview && pos.scrollHeightLimit !== undefined
 
     const setOpen = useCallback(
       (nextOpen: boolean) => {
@@ -622,6 +626,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     const handleOpen = useCallback(() => {
       if (disabled) return
       if (trigger === 'hover' && Date.now() - lastInteractivePopoverOpenedAt < 250) return
+      if (openTimerRef.current) window.clearTimeout(openTimerRef.current)
       if (closeTimerRef.current) {
         window.clearTimeout(closeTimerRef.current)
         closeTimerRef.current = null
@@ -637,6 +642,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     }, [disabled, openDelay, setOpen, trigger])
 
     const handleClose = useCallback(() => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current)
       if (openTimerRef.current) {
         window.clearTimeout(openTimerRef.current)
         openTimerRef.current = null
@@ -705,18 +711,25 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       // getBoundingClientRect，首次定位按缩小态算出的坐标要等下一次重测量
       // （滚动/ResizeObserver/resize 触发）才跳回正确位置——即"打开一秒后突然移动"。
       const floatingEl = floatingRef.current
-      const floatingSize = { width: floatingEl.offsetWidth, height: floatingEl.offsetHeight }
+      // 纯提示中的主副卡合用一条滚动轴。已限高时也要用内容的实际高度重算，
+      // 否则测量会在“已裁切的高度”和“自然高度”之间来回跳动。
+      const floatingSize = {
+        width: floatingEl.offsetWidth,
+        height: preview ? floatingEl.scrollHeight : floatingEl.offsetHeight,
+      }
       const result = computeSafeFloatingPosition(anchorRect, floatingSize, placement, {
         gap,
         padding,
         fitAnchorSide,
+        minScale: preview && !fitAnchorSide ? 0.8 : undefined,
       })
       setPos((prev) => {
         if (
           prev.left === result.left &&
           prev.top === result.top &&
           prev.actualPlacement === result.actualPlacement &&
-          prev.scale === result.scale
+          prev.scale === result.scale &&
+          prev.scrollHeightLimit === result.scrollHeightLimit
         ) {
           return prev
         }
@@ -726,7 +739,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
         lastPlacementRef.current = result.actualPlacement
         onPlacementChangeRef.current?.(result.actualPlacement)
       }
-    }, [fitAnchorSide, gap, getEffectiveAnchorElement, isOpen, padding, placement, setOpen])
+    }, [fitAnchorSide, gap, getEffectiveAnchorElement, isOpen, padding, placement, preview, setOpen])
 
     useLayoutEffect(() => {
       if (isOpen) {
@@ -771,6 +784,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
             return
           }
         } else if (isTouchPointerDevice() && trigger === 'hover') {
+          if (event.target instanceof Node && floatingRef.current?.contains(event.target)) return
           // 触屏滑动页面时平滑收起提示，防止遮挡正在滚动的视线
           setOpen(false)
           return
@@ -801,6 +815,10 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
           }
         })
         resizeObserver.observe(floatingRef.current)
+        // 超长卡组的外层尺寸固定，内部图标加载、内容增减只会改变列高。
+        if (preview) {
+          for (const column of floatingRef.current.children) resizeObserver.observe(column)
+        }
         const targetAnchor = getEffectiveAnchorElement()
         if (targetAnchor) {
           resizeObserver.observe(targetAnchor)
@@ -817,7 +835,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
         }
         resizeObserver?.disconnect()
       }
-    }, [anchorEl, isOpen, setOpen, trigger, interactive, updatePosition])
+    }, [anchorEl, isOpen, setOpen, trigger, interactive, preview, updatePosition])
 
     // 仅在非 hover 浮层真正进入展开态时收起已有悬停气泡，避免父组件高频重渲染反复误关内部子说明卡
     useEffect(() => {
@@ -1026,7 +1044,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     }
 
     const handleFloatingMouseEnter = () => {
-      if (interactive && trigger === 'hover' && !isTouchPointerDevice()) {
+      if ((interactive || scrollablePreview) && trigger === 'hover' && !isTouchPointerDevice()) {
         if (closeTimerRef.current) {
           window.clearTimeout(closeTimerRef.current)
           closeTimerRef.current = null
@@ -1035,16 +1053,16 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     }
 
     const handleFloatingMouseLeave = () => {
-      if (interactive && trigger === 'hover' && !isTouchPointerDevice()) {
+      if ((interactive || scrollablePreview) && trigger === 'hover' && !isTouchPointerDevice()) {
         handleClose()
       }
     }
 
     const handleFloatingContentClick = (e: React.MouseEvent) => {
-      if (closeOnContentClick) {
+      if (closeOnContentClick || scrollablePreview) {
         setOpen(false)
       }
-      if (interactive) {
+      if (interactive || scrollablePreview) {
         e.stopPropagation()
       }
     }
@@ -1104,7 +1122,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       </span>
     )
 
-    const portalRoot = typeof document !== 'undefined' ? getOrCreateFloatingPortalRoot() : null
+    const portalRoot = isOpen && typeof document !== 'undefined' ? getOrCreateFloatingPortalRoot() : null
 
     useEffect(() => {
       if (!isOpen || typeof document === 'undefined') return undefined
@@ -1189,8 +1207,10 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
         <FloatingContext.Provider value={{ close: () => setOpen(false) }}>
           <div
             className={`daohua-floating-layer ${hasAside ? 'daohua-floating-layer--composite' : ''} ${
-              interactive ? 'daohua-floating-layer--interactive' : 'daohua-floating-layer--passthrough'
+              interactive || scrollablePreview ? 'daohua-floating-layer--interactive' : 'daohua-floating-layer--passthrough'
             }${pos.scale < 1 ? ' daohua-floating-layer--scaled' : ''}`}
+            data-preview={preview || undefined}
+            data-scrollable={scrollablePreview || undefined}
             data-placement={pos.actualPlacement}
             id={id}
             onClick={handleFloatingContentClick}
@@ -1201,6 +1221,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
               position: 'fixed',
               left: `${pos.left}px`,
               top: `${pos.top}px`,
+              maxHeight: scrollablePreview ? pos.scrollHeightLimit : undefined,
               zIndex: 10000,
               transformOrigin: 'top left',
               '--floating-scale': pos.scale,
@@ -1262,7 +1283,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
 /**
  * 标准轻量 Tooltip 组件（用于简单文本提示）
- * 默认 interactive=false，pointer-events: none，鼠标划过与点击绝对穿透，不影响任何其他 UI 交互
+ * 默认点击穿透；仅在说明长到无法完整展示时接收滚动和收起手势。
  */
 export function FloatingTooltip({
   title,

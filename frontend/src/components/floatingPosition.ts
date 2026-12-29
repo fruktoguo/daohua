@@ -29,6 +29,8 @@ export interface PositionResult {
   top: number
   actualPlacement: FloatingPlacement
   scale: number
+  /** 达到最小可读比例后仍过高，整组按此布局高度滚动。 */
+  scrollHeightLimit?: number
 }
 
 /**
@@ -76,8 +78,8 @@ export function computeSafeFloatingPosition(
   const scaleW = floatingW > availableWidth ? availableWidth / floatingW : 1
   const neededScale = Math.min(scaleH, scaleW)
   const clampedScale = Math.max(minScale, Math.min(1, neededScale))
-  // 消除微小浮点误差，若 >= 0.995 则规整为 1，其余保留 3 位小数
-  const viewportScale = clampedScale >= 0.995 ? 1 : Math.round(clampedScale * 1000) / 1000
+  // 向下取整，避免舍入后重新越过视口边界。
+  const viewportScale = Math.max(minScale, Math.floor(clampedScale * 1000) / 1000)
   const viewportScaledH = floatingH * viewportScale
   const viewportScaledW = floatingW * viewportScale
 
@@ -134,7 +136,10 @@ export function computeSafeFloatingPosition(
     scale = Math.max(minScale, Math.min(scale, Math.floor((sideHeight - padding) / floatingH * 1000) / 1000))
   }
   const scaledW = floatingW * scale
-  const scaledH = floatingH * scale
+  const scrollHeightLimit = floatingH * scale > availableHeight + 0.5
+    ? Math.floor(availableHeight / scale)
+    : undefined
+  const scaledH = (scrollHeightLimit ?? floatingH) * scale
 
   let rawLeft = 0
   let rawTop = 0
@@ -165,8 +170,8 @@ export function computeSafeFloatingPosition(
   }
 
   // 5. 严格夹持在可视区域内 (Clamp to Viewport Safe Bounds，使用缩放物理边界)
-  const maxSafeLeft = Math.max(padding, viewportWidth - scaledW - padding)
-  const maxSafeTop = Math.max(padding, viewportHeight - scaledH - padding)
+  const maxSafeLeft = Math.max(padding, Math.floor(viewportWidth - scaledW - padding))
+  const maxSafeTop = Math.max(padding, Math.floor(viewportHeight - scaledH - padding))
 
   const safeLeft = Math.min(Math.max(padding, rawLeft), maxSafeLeft)
   const safeTop = Math.min(Math.max(padding, rawTop), maxSafeTop)
@@ -178,5 +183,6 @@ export function computeSafeFloatingPosition(
     top: Math.round(safeTop),
     actualPlacement,
     scale,
+    scrollHeightLimit,
   }
 }
