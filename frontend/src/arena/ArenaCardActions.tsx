@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../components/Modal'
 import { useT } from '../i18n'
 import { requestJson } from '../network/apiClient'
-import { arenaError, ArenaPreset, useArenaQuery } from './arenaShared'
-import { BattleViewer } from './BattleViewer'
+import { arenaError, ArenaPreset, BattleViewer, useArenaQuery } from './arenaShared'
 import type { ArenaReplay } from './types'
 
 /** 不根据名片可见的装备推断权限：付费查看与队友可见都不等于主动公开。 */

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useState, type ComponentProps } from 'react'
 import { DropdownSelect } from '../components/DropdownSelect'
 import { LoadoutPresetPanel } from '../components/LoadoutPresetPanel'
 import { Modal } from '../components/Modal'
@@ -6,6 +6,21 @@ import { useGameStore } from '../game/gameStore'
 import { useT, type TFunction } from '../i18n'
 import { ApiResponseError, requestJson } from '../network/apiClient'
 import './arena.css'
+
+// 名片常驻游戏主界面，只有主动观战才需要回放时间线、战斗组件和像素引擎。
+const Viewer = lazy(() => import('./BattleViewer').then(module => ({ default: module.BattleViewer })))
+
+export function BattleViewer(props: ComponentProps<typeof Viewer>): React.JSX.Element {
+  const t = useT()
+  const loadingId = useId()
+  return <Suspense fallback={
+    <Modal open size="small" labelledBy={loadingId} onClose={props.onClose}>
+      <p id={loadingId} role="status">{t('social.arena.loading')}</p>
+    </Modal>
+  }>
+    <Viewer {...props} />
+  </Suspense>
+}
 
 export function arenaError(error: unknown, t: TFunction) {
   return error instanceof ApiResponseError ? error.message : t('social.arena.failure')
