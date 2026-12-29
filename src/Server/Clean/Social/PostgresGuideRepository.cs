@@ -538,6 +538,12 @@ public sealed partial class PostgresGuideRepository(
         CancellationToken ct = default)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await ReadPostDetailAsync(conn, postId, viewerId, recordView, nowUtc, ct).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<GuidePostRow?> ReadPostDetailAsync(
+        NpgsqlConnection conn, Guid postId, Guid viewerId, bool recordView, DateTimeOffset nowUtc, CancellationToken ct)
+    {
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         var row = await LoadSinglePostCoreAsync(conn, tx, postId, viewerId, ct).ConfigureAwait(false);
@@ -864,8 +870,9 @@ public sealed partial class PostgresGuideRepository(
                 throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "仅攻略板块帖子支持付费解锁。");
             if (authorId == viewerId || currentPrice <= 0d || alreadyUnlocked)
             {
+                // 关掉预查游标后复用同一连接，避免一批重试同时持有预查连接并等待池中第二条连接。
                 await reader.CloseAsync().ConfigureAwait(false);
-                var freeOrUnlocked = await GetPostDetailAsync(postId, viewerId, recordView: true, nowUtc, ct).ConfigureAwait(false)
+                var freeOrUnlocked = await ReadPostDetailAsync(preConn, postId, viewerId, recordView: true, nowUtc, ct).ConfigureAwait(false)
                     ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "该攻略不存在或已删除。");
                 return (freeOrUnlocked, authorId, false);
             }

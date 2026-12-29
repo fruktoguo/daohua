@@ -230,6 +230,29 @@ public sealed class GuideAndInspectIntegrationTests
         Assert.False(unlockedView.Locked);
         Assert.Contains("https://example.com/build.webp", unlockedView.Body);
 
+        // 已支付重试、查看免费帖和作者本人查看均无需再扣款，单连接池中也必须能返回详情。
+        var settings = new NpgsqlConnectionStringBuilder(PostgresTestSchema.RequireConnectionString("攻略单连接重复解锁"))
+        {
+            MaxPoolSize = 1, MinPoolSize = 0, Timeout = 3
+        };
+        await using (var single = NpgsqlDataSource.Create(settings.ConnectionString))
+        {
+            var singleRepo = new PostgresGuideRepository(single);
+            var paidId = Guid.Parse(createdPaid.PostId);
+            var replay = await singleRepo.UnlockPostAsync(paidId, viewerId, 100d, clock.UtcNow);
+            Assert.False(replay.NewlyPaid);
+            Assert.Equal(unlockedView.Body, replay.Row.Body);
+            Assert.Equal(unlockedView.ViewCount, replay.Row.ViewCount);
+            var free = await singleRepo.UnlockPostAsync(Guid.Parse(createdFree.PostId), viewerId, 0d, clock.UtcNow);
+            Assert.False(free.NewlyPaid);
+            Assert.Equal(createdFree.Body, free.Row.Body);
+            var owner = await singleRepo.UnlockPostAsync(paidId, rankedAuthorId, 0d, clock.UtcNow);
+            Assert.False(owner.NewlyPaid);
+            Assert.Equal(createdPaid.Body, owner.Row.Body);
+        }
+        Assert.Equal(900d, await ReadSpiritStonesAsync(source, viewerId));
+        Assert.Equal(590d, await ReadSpiritStonesAsync(source, rankedAuthorId));
+
         var tipRes = await guideRuntime.TipAsync(
             viewerId,
             Guid.Parse(createdPaid.PostId),
