@@ -83,6 +83,8 @@ const PARSE_FAILURE_WINDOW_MS = 30_000
 /** 同类解析错误提示的节流间隔，避免坏帧连发刷屏。 */
 const PARSE_FAILURE_NOTICE_THROTTLE_MS = 4_000
 
+type UnitInspectTarget = { side: 'enemy' | 'ally'; index: number }
+
 /** WebSocket 端点：默认同源 /ws（https 自动切 wss），仅外部后端场景用 VITE_WS_URL 覆盖 */
 function getEndpoint(): string {
   const configured = import.meta.env.VITE_WS_URL as string | undefined
@@ -127,7 +129,9 @@ export class GameClient {
   /** 配表指纹不匹配后挂起自动重连，等待 App 重新拉取配表（connect() 时清除）。 */
   private catalogRefreshPending = false
   /** 最近一次登记的单位详情观察目标；重连握手完成后按原样重放，恢复按需属性投影。 */
-  private lastInspectTarget: { side: 'enemy' | 'ally'; index: number } | null = null
+  private lastInspectTarget: UnitInspectTarget | null = null
+  /** 仅记录本连接成功写入的目标，握手中或发送失败的意图不能挡住后续重试。 */
+  private sentInspectTarget: UnitInspectTarget | null = null
   /** 待处理请求计时器；连接关闭后保留元数据，避免把可能已执行的命令静默判定为失败。 */
   private readonly pendingRequests = new Map<string, { timer: number; onResult?: (ok: boolean, code?: string) => void; command?: string }>()
   private readonly pendingChatSends = new Map<string, { finish: (ok: boolean) => void; timer: number }>()
@@ -557,16 +561,17 @@ export class GameClient {
    * 登记/清除单位详情观察目标（UnitInspect 火忘帧，无回执）。
    * 服务端仅对命中下标的敌怪/斗法镜像/盟友单位随快照投影属性面板；target=null 清除。
    */
-  sendUnitInspect(target: { side: 'enemy' | 'ally'; index: number } | null): boolean {
-    // 相同目标去重：属性为登记后一次性交付，重复登记只会让服务端无谓重投。
-    const last = this.lastInspectTarget
+  sendUnitInspect(target: UnitInspectTarget | null): boolean {
+    this.lastInspectTarget = target
+    const socket = this.socket
+    if (!this.helloAckReceived || socket?.readyState !== WebSocket.OPEN) return false
+    const last = this.sentInspectTarget
     if (target === last || (target !== null && last !== null && target.side === last.side && target.index === last.index))
       return true
-    // 先记账再发送：离线时记录目标，HelloAck 重放恢复观察态。
-    this.lastInspectTarget = target
-    const socket = this.ensureOpenSocket()
-    if (!socket) return false
-    return this.trySend(socket, WireMessageType.UnitInspect, createRequestId(), { side: target?.side ?? null, index: target?.index ?? null })
+    if (!this.trySend(socket, WireMessageType.UnitInspect, createRequestId(), { side: target?.side ?? null, index: target?.index ?? null }))
+      return false
+    this.sentInspectTarget = target
+    return true
   }
 
   /**
@@ -750,6 +755,7 @@ export class GameClient {
     this.stopHeartbeat()
     this.stopMarketStatsSync()
     this.helloAckReceived = false
+    this.sentInspectTarget = null
     this.lastSocialSequence = 0
     this.hasConnectionBaseline = false
     this.baselineSince = null
@@ -1025,10 +1031,7 @@ export class GameClient {
           // HelloAck 已携带在线统计，不在每次重连后立即再发一轮 Ping。
           this.armHeartbeat(sourceSocket, sourceGeneration, sourcePlayerId)
           this.startMarketStatsSync(sourceSocket, sourceGeneration, sourcePlayerId)
-          // 先清账再登记绕开相同目标去重，保证新会话重新武装一次性交付。
-          const inspectReplay = this.lastInspectTarget
-          this.lastInspectTarget = null
-          if (inspectReplay) this.sendUnitInspect(inspectReplay)
+          if (this.lastInspectTarget) this.sendUnitInspect(this.lastInspectTarget)
           break
         }
         case WireMessageType.Snapshot: {

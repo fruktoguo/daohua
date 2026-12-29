@@ -518,6 +518,40 @@ test('行情切后台停表，重连复用 ETag，取消的旧请求不得覆盖
   assert.equal(requests[4].etag, null)
 })
 
+test('内视等待握手后仅发最新目标，失败可重试，同号重连恢复且切换账号清除', async t => {
+  const env = setup(t)
+  const socket = env.login()
+  socket.accept()
+  const enemy = { side: 'enemy', index: 1 }
+  const ally = { side: 'ally', index: 2 }
+  const inspections = source => source.sent
+    .filter(packet => packet.messageType === Wire.UnitInspect)
+    .map(packet => JSON.parse(new TextDecoder().decode(packet.payload)))
+  assert.equal(gameClient.sendUnitInspect(enemy), false)
+  assert.equal(gameClient.sendUnitInspect(ally), false)
+  assert.deepEqual(inspections(socket), [])
+  await socket.hello()
+  assert.equal(gameClient.sendUnitInspect({ ...ally }), true)
+  assert.deepEqual(inspections(socket), [ally])
+  const send = socket.send
+  socket.send = () => { throw new Error('发送失败') }
+  assert.equal(gameClient.sendUnitInspect(enemy), false)
+  socket.send = send
+  assert.equal(gameClient.sendUnitInspect(enemy), true)
+  assert.deepEqual(inspections(socket), [ally, enemy])
+  socket.close()
+  const next = env.fire(500)
+  await next.hello()
+  assert.deepEqual(inspections(next), [enemy])
+  gameClient.sendUnitInspect(null)
+  gameClient.sendUnitInspect(null)
+  assert.deepEqual(inspections(next), [enemy, { side: null, index: null }])
+  gameClient.sendUnitInspect(ally)
+  const other = env.login('b')
+  await other.hello()
+  assert.deepEqual(inspections(other), [])
+})
+
 test('Hello 前不探活；手动测速与心跳共用一个在途 Ping，匹配 Pong 后才解除超时', async t => {
   const env = setup(t)
   const socket = env.login()

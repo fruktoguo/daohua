@@ -54,7 +54,7 @@ public sealed class WebSocketSession(
     private IReadOnlyDictionary<string, string>? _lastPushedSectionChecksums;
     private volatile UnitInspectDto? _inspectedUnit;
     /// <summary>观察目标的属性面板尚未随成功入队的帧交付：武装于登记，交付后解除，避免观察期间逐拍重复下发。</summary>
-    private volatile bool _inspectDeliveryPending;
+    private UnitInspectDto? _pendingInspectedUnit;
     /// 快照增量帧被拥塞丢弃且尚未补投：基线停在旧内容上，静止态分段（如落地后的 world）可能再无推送事件触发重投。
     private volatile bool _deltaResyncPending;
     private int _consecutiveDrops;
@@ -116,21 +116,22 @@ public sealed class WebSocketSession(
     /// <summary>客户端经 UnitInspect 火忘帧登记的单位详情观察目标；会话级浏览态，断开即销毁。</summary>
     public UnitInspectDto? InspectedUnit => _inspectedUnit;
     /// <summary>待交付的观察目标：仅登记后属性面板尚未交付期间返回目标；交付后快照不再携带属性面板（前端按身份缓存复用）。</summary>
-    public UnitInspectDto? PendingInspectedUnit => _inspectDeliveryPending ? _inspectedUnit : null;
+    public UnitInspectDto? PendingInspectedUnit => Volatile.Read(ref _pendingInspectedUnit);
     /// <summary>
     /// 更新观察目标（null 清除）并重新武装一次性属性交付；写于接收循环、读于推送 OutboundSync，引用字段 volatile 原子可见。
     /// </summary>
     public void SetInspectedUnit(UnitInspectDto? target)
     {
         _inspectedUnit = target;
-        _inspectDeliveryPending = target is not null;
+        Volatile.Write(ref _pendingInspectedUnit, target);
     }
     /// <summary>
     /// 属性面板已随入队成功的帧交付则解除武装；若登记目标在编码后已变更则保留武装，避免吞掉新目标的交付。
     /// </summary>
     public void MarkInspectedAttributesDelivered(UnitInspectDto? delivered)
     {
-        if (delivered is not null && Equals(delivered, _inspectedUnit)) _inspectDeliveryPending = false;
+        // 同一侧同一下标也可能是关闭后重新登记，只有原请求本身可以完成这次交付。
+        if (delivered is not null) Interlocked.CompareExchange(ref _pendingInspectedUnit, null, delivered);
     }
     /// <summary>
     /// 下行推送的构建-发送-基线提交串行化锁：增量推送可由模拟循环与斗法撮合等多线程并发触发，
@@ -919,7 +920,7 @@ public static class WebSocketEndpoint
         {
             var sendTask = SendLoopAsync(socket, session, ResyncDroppedUpdates, token, logger);
             var receiveTask = ReceiveLoopAsync(socket, session, runtime, gameData, admission, options, token, logger, chat, social, presence, sessions,
-                accountRisk, riskContext, context, accountId, isBot, grace, presenceStats, wsSessionToken, StartInitialViews);
+                accountRisk, riskContext, context, accountId, isBot, grace, presenceStats, wsSessionToken, StartInitialViews, ResyncDroppedDelta);
             await Task.WhenAny(sendTask, receiveTask);
             // 服务端主动终止路径（被顶替/准入拒绝）：先冲刷通知帧再发关闭帧。
             // 顺序硬约束：取消令牌会中止阻塞中的 ReceiveAsync 并把 socket 置为 Aborted，
@@ -1001,6 +1002,14 @@ public static class WebSocketEndpoint
 
     private static byte[] EncodeJson<T>(WireMessageType messageType, Guid requestId, long sequence, T payload) =>
         WireEnvelopeCodec.EncodeJson(messageType, requestId, Math.Max(0, sequence), payload);
+
+    /// <summary>普通推送或回执可能已经交付了该次内视，此时不能再编码一帧撤去属性的同版本队列。</summary>
+    internal static bool TryPushInspection(WebSocketSession session, PlayerRuntimeSnapshot snapshot,
+        Domain.GameData.GameDataCatalog gameData, UnitInspectDto request)
+    {
+        lock (session.OutboundSync)
+            return !ReferenceEquals(request, session.PendingInspectedUnit) || TryPushDelta(session, snapshot, gameData, null);
+    }
 
     /// <summary>
     /// 增量推送共用路径：「读基线 → 按触及分段窄化编码 → 取号入队 → 提交基线」在会话锁内整体串行——
@@ -1102,7 +1111,8 @@ public static class WebSocketEndpoint
         DisconnectGraceRegistry grace,
         Social.IPlayerPresenceStatsService presenceStats,
         string? wsSessionToken,
-        Action startInitialViews)
+        Action startInitialViews,
+        Action resyncDroppedDelta)
     {
         using var messageReader = new PlayerWebSocketMessageReader(options.MaxWebSocketMessageBytes);
         long lastInboundSequence = 0;
@@ -1578,8 +1588,9 @@ public static class WebSocketEndpoint
                         if (inspect.Side is not null && !session.HandshakeSnapshotPending)
                         {
                             var inspectSnapshot = runtime.TryGetLoaded(session.PlayerId);
-                            if (inspectSnapshot is not null)
-                                TryPushDelta(session, inspectSnapshot, gameData, null);
+                            if (inspectSnapshot is not null && !TryPushInspection(session, inspectSnapshot, gameData, inspect)
+                                && session.Outbound.Count == 0)
+                                resyncDroppedDelta(); // 消费者可能在登记丢帧标记前刚好排空。
                         }
                         break;
                     default:

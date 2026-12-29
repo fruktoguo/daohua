@@ -1,3 +1,4 @@
+using Domain.Combat;
 using Domain.Common;
 using Domain.GameData;
 using Domain.Player;
@@ -16,6 +17,61 @@ public sealed class SnapshotDeltaTests
         var state = PlayerAggregate.Create(new PlayerId(id), new AccountId(id), "测试", DateTimeOffset.UnixEpoch,
             catalog.Fingerprint).ExportState();
         return new PlayerRuntimeSnapshot(id, id.ToString("D"), state.DisplayName, 1, state.LastSimulatedAt, state, 0, []);
+    }
+
+    [Fact]
+    public void InspectDelivery_OnlyClearsItsOwnRegistrationAndNeverImmediatelyStripsProjectedAttributes()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var basis = Snapshot(catalog);
+        var expedition = new CombatExpeditionState("encounter.qi-beast", CombatExpeditionPhase.Combat,
+            0, 0, 123456L, 100, 100, 10, 1, 10, 100, CombatOutcome.Running, 1,
+            [new ExpeditionEnemyState("enemy.wood-spirit", new CombatantSnapshot(100, 10, 2, 0, 10, 1))]);
+        var action = new QueuedActionState(Guid.NewGuid(), new ActionIntent(new ActionId("combat.hunt-qi-beast"), -1),
+            DateTimeOffset.UnixEpoch, ActionQueueStatus.Running, 0, -1, 0, expedition);
+        var snapshot = basis with { State = basis.State with { Actions = [action] }, QueuedActionCount = 1,
+            TouchedSections = new HashSet<PlayerSectionKind>(), WireAttributesChanged = false };
+        var session = new WebSocketSession(snapshot.PlayerId, 1);
+        session.CommitFullSnapshot(ProtocolSnapshotMapper.ToSnapshot(snapshot, catalog.Fingerprint, catalog));
+        var old = new UnitInspectDto("enemy", 0);
+        var current = new UnitInspectDto("enemy", 0);
+        session.SetInspectedUnit(old);
+        session.SetInspectedUnit(null);
+        session.SetInspectedUnit(current);
+        session.MarkInspectedAttributesDelivered(old);
+        Assert.Same(current, session.PendingInspectedUnit);
+        Assert.True(WebSocketEndpoint.TryPushInspection(session, snapshot, catalog, old));
+        Assert.False(session.Outbound.TryRead(out _));
+
+        // 模拟线程在接收循环立即推送前先交付属性。队满和队空时重入都不能登记重投或反发空面板。
+        Assert.True(WebSocketEndpoint.TryPushDelta(session, snapshot, catalog, snapshot.TouchedSections));
+        Assert.Null(session.PendingInspectedUnit);
+        Assert.Same(current, session.InspectedUnit);
+        Assert.True(WebSocketEndpoint.TryPushInspection(session, snapshot, catalog, current));
+        Assert.False(session.DeltaResyncPending);
+        Assert.True(session.Outbound.TryRead(out var packet));
+        var envelope = WireEnvelopeCodec.Decode(packet);
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<PlayerSnapshotDeltaDto>(envelope, out var delta));
+        var queue = Assert.Single(delta!.ChangedSections);
+        Assert.Equal("action_queue", queue.Section);
+        var data = Assert.IsType<JsonElement>(queue.Data);
+        Assert.True(data[0].GetProperty("expedition").GetProperty("enemies")[0].TryGetProperty("attributes", out _));
+        Assert.True(WebSocketEndpoint.TryPushInspection(session, snapshot, catalog, current));
+        Assert.False(session.Outbound.TryRead(out _));
+        session.SetInspectedUnit(null);
+        Assert.Null(session.InspectedUnit);
+
+        var retry = new WebSocketSession(snapshot.PlayerId, 1);
+        retry.CommitFullSnapshot(ProtocolSnapshotMapper.ToSnapshot(snapshot, catalog.Fingerprint, catalog));
+        retry.SetInspectedUnit(current);
+        Assert.True(retry.TrySend([0]));
+        Assert.False(WebSocketEndpoint.TryPushInspection(retry, snapshot, catalog, current));
+        Assert.Same(current, retry.PendingInspectedUnit);
+        Assert.True(retry.DeltaResyncPending);
+        Assert.True(retry.Outbound.TryRead(out _));
+        Assert.True(WebSocketEndpoint.TryPushInspection(retry, snapshot, catalog, current));
+        Assert.Null(retry.PendingInspectedUnit);
+        Assert.True(retry.Outbound.TryRead(out _));
     }
 
     [Fact]
