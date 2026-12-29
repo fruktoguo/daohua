@@ -17,7 +17,13 @@ import { OpsComputeView, OpsLogsView, OpsSchedulerView } from './views/RuntimeVi
 import { OpsAccountAbuseView } from './views/AccountAbuseView'
 import { OpsPlayerCardAccessView } from './views/PlayerCardAccessView'
 import { OpsRedeemView } from './views/RedeemView'
+import '../styles/theme.css'
 import './ops.css'
+
+/** 后台错误页只退出本标签页的运维会话。 */
+export function clearLocalData(): void {
+  setOpsToken('')
+}
 
 /** 面板视图标识。 */
 type OpsViewId =

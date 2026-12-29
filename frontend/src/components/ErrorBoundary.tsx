@@ -1,10 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { getT } from '../i18n'
-import { resetAllLocalData } from '../network/account'
 import { Icon } from './Icon'
 
 interface ErrorBoundaryProps {
   children: ReactNode
+  onClearCache: () => Promise<void>
 }
 
 interface ErrorBoundaryState {
@@ -61,9 +61,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     })
   }
 
-  handleClearCacheAndReload = (): void => {
-    resetAllLocalData()
-    window.location.reload()
+  handleClearCacheAndReload = async (): Promise<void> => {
+    try {
+      await this.props.onClearCache()
+    } catch (error) {
+      console.error('[ErrorBoundary] 当前页面缓存清理未完成。', error)
+    } finally {
+      // 初始分包加载失败时仍允许用户主动刷新。
+      window.location.reload()
+    }
   }
 
   handleCopyError = (): void => {

@@ -17,8 +17,6 @@
  *      降级为展示引导修士按 Ctrl+F5 强制刷新的友好提示，杜绝死循环白屏或闪烁风暴。
  * ==============================================================================
  */
-import { useGameStore } from '../game/gameStore'
-import { getT } from '../i18n'
 import { getApiUrl } from './apiUrl'
 
 /** 客户端构建注入的完整版本标识（含 +sha8 构建指纹，用于精准比对更新），缺省为 'dev' */
@@ -103,7 +101,6 @@ export function triggerVersionReload(newVersion: string, reason: string): void {
   // 1. 检查防死循环熔断保护
   if (isReloadCircuitBroken(newVersion)) {
     console.warn(`[VersionManager] 目标版本 ${newVersion} 短期内重载超限，已自动熔断防止死循环，原因: ${reason}`)
-    useGameStore.getState().setNotice(getT()('common.net.versionCircuitBroken'))
     window.dispatchEvent(
       new CustomEvent('daohua:version-circuit-broken', {
         detail: { targetVersion: newVersion, reason },
@@ -121,7 +118,6 @@ export function triggerVersionReload(newVersion: string, reason: string): void {
   writeGuard(newVersion, nextCount)
 
   console.log(`[VersionManager] 检测到仙途版本更新 (${reason}): ${baselineServerVersion ?? CLIENT_VERSION} -> ${newVersion}，正在自动刷新...`)
-  useGameStore.getState().setNotice(getT()('common.net.versionUpdating'))
   window.dispatchEvent(
     new CustomEvent('daohua:version-update', {
       detail: { currentVersion: baselineServerVersion ?? CLIENT_VERSION, newVersion, reason },
