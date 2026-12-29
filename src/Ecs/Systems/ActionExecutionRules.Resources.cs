@@ -590,10 +590,22 @@ internal static partial class ActionExecutionRules
         return true;
     }
 
+    /// <summary>按离线锚点当时的月卡状态确定整次请求上限，边界取请求起点与断线时刻中更早者加上限。</summary>
+    internal static (DateTimeOffset Boundary, TimeSpan Limit) ResolveIncomeCap(IPlayerResourceContext player, DateTimeOffset from)
+    {
+        var limit = PlayerLifecycleRules.ResolveOfflineIdleLimit(player.OfflineSinceAt, from, player.Settings.MonthlyCardExpiresAt);
+        var anchor = player.OfflineSinceAt is { } offline && offline < from ? offline : from;
+        var boundary = DateTimeOffset.MaxValue - anchor < limit ? DateTimeOffset.MaxValue : anchor.ToUniversalTime().Add(limit);
+        return (boundary, limit);
+    }
+
+    internal static SimulationEvent OfflineCapEvent(DateTimeOffset target, TimeSpan limit)
+        => new(target, "offline.capped", $"离线补算达到 {limit.TotalHours:0} 小时上限，超出部分未累积收益。");
+
     /// <summary>超过离线收益上限后只清理过期状态与推进时钟，不推进任何行动；
     /// emitEvent 仅在本请求实际跨越封顶边界时为 true（起点已越界的请求只推进时钟不发事件）。</summary>
     public static bool ApplyOfflineCap(IPlayerResourceContext player, DateTimeOffset target, ActionMutationBatch request,
-        bool emitEvent = true)
+        TimeSpan limit, bool emitEvent = true)
     {
         if (player.LastSimulatedAt >= target) return false;
         var targetUnix = target.ToUnixTimeMilliseconds() / 1000d;
@@ -607,7 +619,7 @@ internal static partial class ActionExecutionRules
         }
         player.LastSimulatedAt = target;
         if (emitEvent)
-            request.AddEvent(new SimulationEvent(target, "offline.capped", "离线补算达到 48 小时上限，超出部分未累积收益。", null));
+            request.AddEvent(OfflineCapEvent(target, limit));
         return true;
     }
 

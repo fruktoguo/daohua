@@ -73,5 +73,6 @@ public static partial class SimulationEngine
     /// emitEvent 仅在本请求实际跨越封顶边界时为 true。</summary>
     public static bool ApplyOfflineCap(IPlayerResourceContext player, DateTimeOffset target, ActionMutationBatch request,
         bool emitEvent = true)
-        => DaoHua.Ecs.Systems.ActionExecutionRules.ApplyOfflineCap(player, target, request, emitEvent);
+        => Systems.ActionExecutionRules.ApplyOfflineCap(player, target, request,
+            Systems.ActionExecutionRules.ResolveIncomeCap(player, player.LastSimulatedAt).Limit, emitEvent);
 }

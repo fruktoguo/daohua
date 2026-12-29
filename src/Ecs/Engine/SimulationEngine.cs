@@ -384,11 +384,7 @@ public static partial class SimulationEngine
         using var live = new LiveCombatBattle(world);
         // 离线收益封顶（§14.2 / 总纲 §33）：无月卡 48h，月卡有效期内离线 72h；
         // 边界 = min(请求起点 + limit 保险丝, 离线锚点 + limit)；无锚点时只受保险丝约束。
-        var offlineLimit = PlayerLifecycleRules.ResolveOfflineIdleLimit(player.OfflineSinceAt, from, player.MonthlyCardExpiresAt);
-        var fuse = from.Add(offlineLimit);
-        var capAt = player.OfflineSinceAt is { } anchor
-            && anchor.Add(offlineLimit) < fuse
-                ? anchor.Add(offlineLimit) : fuse;
+        var (capAt, offlineLimit) = Systems.ActionExecutionRules.ResolveIncomeCap(player, from);
         var computeTarget = target > capAt ? capAt : target;
         try
         {
@@ -476,26 +472,9 @@ public static partial class SimulationEngine
         }
         if (player.LastSimulatedAt < target)
         {
-            // 跳过 48 小时上限外的尾段时间：清理过期增益并把时钟推进到真实目标，不结算收益。
-            var targetUnix = target.ToUnixTimeMilliseconds() / 1000d;
-            changed |= ((IPlayerResourceContext)player).ExpireBuffs(targetUnix);
-            if (Systems.ActionExecutionRules.PruneExpiredTalismanCooldowns(player.Combat.TalismanCooldowns, targetUnix))
-            {
-                player.MarkDirty(PlayerSectionKind.Combat);
-                changed = true;
-            }
-            if (!player.Combat.Skills.IsEmpty)
-            {
-                // 超上限丢弃技能时钟会改变 combat 分段内容：必须标脏，保证增量推送与刷盘不漏。
-                // 语义判定：反序列化还原的空技能态与 Empty 单例引用不等，!= Empty 会误标脏。
-                player.Combat.Skills = PlayerCombatSkillState.Empty;
-                player.MarkDirty(PlayerSectionKind.Combat);
-            }
-            player.LastSimulatedAt = target;
-            changed = true;
-            // offline.capped 只在跨越封顶边界的请求发一次：起点已越界的请求静默推进时钟。
-            if (from <= capAt)
-                events.Add(new SimulationEvent(target, "offline.capped", "离线补算达到 48 小时上限，超出部分未累积收益。", null));
+            // 共用正式行动管线的过期清理、脏标记与单次封顶提示。
+            changed |= Systems.ActionExecutionRules.ApplyOfflineCap(player, target,
+                new ActionMutationBatch { EventTail = events }, offlineLimit, from <= capAt);
         }
         var finalDeltas = deltas.Where(pair => pair.Value != 0)
             .Select(pair => new AssetDelta(player.PlayerId, pair.Key, pair.Value, "simulation"))

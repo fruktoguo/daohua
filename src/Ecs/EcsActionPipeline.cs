@@ -48,8 +48,9 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     // —— 推进游标与窗口 ——
     internal DateTimeOffset From;
     internal DateTimeOffset Cursor;
-    /// <summary>本请求的收益封顶边界：min(请求起点 + 48h 保险丝, 离线锚点 + 48h)；锚点缺失时只有保险丝。</summary>
+    /// <summary>本请求的收益封顶时刻与对应的 48 或 72 小时上限。</summary>
     internal DateTimeOffset IncomeCapBoundary;
+    internal TimeSpan OfflineLimit;
     internal DateTimeOffset WindowStart;
     internal DateTimeOffset WindowEnd;
     internal DateTimeOffset FrameTarget;
@@ -143,11 +144,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         // 边界 = min(请求起点 + limit 保险丝, 离线锚点 + limit)。
         // 保险丝既限收益也防单请求事件量与转换预算失控（MaxTransitionsPerAdvance）；
         // 无锚点时只受保险丝约束，锚点存在时封顶以真实断线时刻起算。
-        var offlineLimit = PlayerLifecycleRules.ResolveOfflineIdleLimit(player.OfflineSinceAt, from, player.MonthlyCardExpiresAt);
-        var fuse = from.Add(offlineLimit);
-        component.IncomeCapBoundary = player.OfflineSinceAt is { } anchor
-            && anchor.Add(offlineLimit) < fuse
-                ? anchor.Add(offlineLimit) : fuse;
+        (component.IncomeCapBoundary, component.OfflineLimit) = ActionExecutionRules.ResolveIncomeCap(player, from);
         // 连接状态不是撮合能力：只有同批收口的实时推进才允许离线玩家等待对手，历史补算不能停在 DuelPending。
         var canMatch = player.Presence == PresenceState.Online
             || (allowOfflineDuelMatching && player.Presence == PresenceState.Offline && target < component.IncomeCapBoundary);

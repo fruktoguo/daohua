@@ -133,7 +133,7 @@ import {
 
 const MAX_CONSUMABLE_CASCADE_PASSES = 256
 const MAX_TRANSITIONS_PER_ADVANCE = 100_000
-const OFFLINE_IDLE_LIMIT_SECONDS = 72 * 3600
+const OFFLINE_IDLE_LIMIT_HOURS = 72
 
 export interface ActionParticipationTimedStats {
   atUnixSeconds: number
@@ -761,7 +761,7 @@ export class ActionParticipationSessionEngine {
     }
     const maxCapTicks = options?.ignoreOfflineLimit
       ? targetTicks
-      : fromTicks + BigInt(OFFLINE_IDLE_LIMIT_SECONDS) * 10_000_000n
+      : fromTicks + BigInt(OFFLINE_IDLE_LIMIT_HOURS * 3600) * 10_000_000n
     const cappedTargetTicks = targetTicks > maxCapTicks ? maxCapTicks : targetTicks
     let cursorTicks = fromTicks
     let actualEndTicks = targetTicks
@@ -850,7 +850,7 @@ export class ActionParticipationSessionEngine {
         collector.events.add({
           atTicks: targetTicks,
           code: 'offline.capped',
-          message: '离线补算达到 48 小时上限，超出部分未累积收益。',
+          message: `离线补算达到 ${OFFLINE_IDLE_LIMIT_HOURS} 小时上限，超出部分未累积收益。`,
           actionId: null,
           itemDeltas: null,
         })

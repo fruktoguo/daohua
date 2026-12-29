@@ -35,7 +35,8 @@ public sealed class MonthlyCardOfflineIdleTests
             "月卡修士",
             StartTime,
             catalog.Fingerprint);
-        withCard.SetMonthlyCardExpiresAt(StartTime.AddDays(30));
+        // 断线后第 1 小时到期，整次补算仍按断线时有效的月卡计算。
+        withCard.SetMonthlyCardExpiresAt(StartTime.AddHours(1));
         withCard.SetPresence(PresenceState.Online, StartTime);
         withCard.SetPresence(PresenceState.Offline, StartTime);
         withCard.Enqueue(new(new("test.cultivate"), -1), StartTime, actions);
@@ -56,5 +57,27 @@ public sealed class MonthlyCardOfflineIdleTests
         Assert.Equal(4320d, snap2.State.Progression.CompletedActions);
         Assert.Equal(target, snap1.State.LastSimulatedAt);
         Assert.Equal(target, snap2.State.LastSimulatedAt);
+        var regular = Assert.Single(runtime.DrainSimulationEvents(id1), e => e.Code == "offline.capped");
+        var monthly = Assert.Single(runtime.DrainSimulationEvents(id2), e => e.Code == "offline.capped");
+        Assert.Contains("48 小时", regular.Message);
+        Assert.Contains("72 小时", monthly.Message);
+        var reference = SimulationEngine.AdvanceTo(withCard, target, catalog);
+        Assert.Equal(monthly, Assert.Single(reference.Events, e => e.Code == "offline.capped"));
+        await runtime.RunPlayerOnceAsync(id2, target.AddHours(1));
+        Assert.DoesNotContain(runtime.DrainSimulationEvents(id2), e => e.Code == "offline.capped");
+    }
+
+    [Fact]
+    public async Task NearMaximumTimestampCanAdvanceWithoutOverflowingTheOfflineFuse()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        var from = DateTimeOffset.MaxValue.AddHours(-1);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "时间上界", from, catalog.Fingerprint);
+        var target = from.AddSeconds(1);
+        using var runtime = new EcsGameRuntime(catalog, from);
+        var id = runtime.CreatePlayer(player);
+        await runtime.RunPlayerOnceAsync(id, target);
+        Assert.Equal(target, runtime.ExportSnapshot(id).State.LastSimulatedAt);
+        Assert.Equal(target, SimulationEngine.AdvanceTo(player, target, catalog).To);
     }
 }

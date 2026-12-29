@@ -629,7 +629,7 @@ public sealed partial class ActionParticipationSessionEngine
         // 未撮合直接沿用本次推进的普通战斗，不重掷遭遇，也不在后续战斗帧重复发起。
         _duelSeekReady = false;
         var stagedVersions = _spec.PvpEnabled ? _members.Select(m => m.Duel.StagedItems.Version).ToArray() : null;
-        var cappedTarget = target > from.Add(PlayerLifecycleRules.MaxOfflineIdleLimit)
+        var cappedTarget = target - from > PlayerLifecycleRules.MaxOfflineIdleLimit
             ? from.Add(PlayerLifecycleRules.MaxOfflineIdleLimit) : target;
         var cursor = from;
         if (Action.Expedition?.Duel is not null)
@@ -725,8 +725,10 @@ public sealed partial class ActionParticipationSessionEngine
             // 事件驱动不消费该字段；保持检查点合法占位（校验要求有限且晚于已推进时刻）。
             _nextConsumableEvaluation = Math.Max(_nextConsumableEvaluation, ToUnix(target) + 5);
         if (target > cappedTarget)
-            foreach (var collector in _collectors)
-                collector.Events.Add(new(target, "offline.capped", "离线补算达到 48 小时上限，超出部分未累积收益。"));
+        {
+            var capEvent = ActionExecutionRules.OfflineCapEvent(target, PlayerLifecycleRules.MaxOfflineIdleLimit);
+            foreach (var collector in _collectors) collector.Events.Add(capEvent);
+        }
         FlushBattle();
         SynchronizeViews();
         if (ending)

@@ -15,7 +15,7 @@ internal static partial class ActionExecutionRules
 {
     /// <summary>单资源窗口内的最大状态转换次数。</summary>
     internal const int MaxTransitionsPerAdvance = 100_000;
-    /// <summary>单次跨多窗口请求（最高覆盖 48h 离线补算）的推进步数保险丝。</summary>
+    /// <summary>单次跨多窗口请求（最高覆盖 72h 离线补算）的推进步数保险丝。</summary>
     internal const int MaxRequestStepsPerAdvance = 1_000_000;
 
     /// <summary>
@@ -73,7 +73,7 @@ internal static partial class ActionExecutionRules
             if (e.Cursor >= e.ComputeTarget)
             {
                 // offline.capped 只在跨越封顶边界的请求发一次：起点已越界的请求静默推进时钟。
-                var capped = ApplyOfflineCap(e.Player, e.Target, e.Request, e.From <= e.IncomeCapBoundary);
+                var capped = ApplyOfflineCap(e.Player, e.Target, e.Request, e.OfflineLimit, e.From <= e.IncomeCapBoundary);
                 e.Versions.MarkRequestChanged(capped);
                 e.Changed |= capped;
                 e.Cursor = e.Target;
