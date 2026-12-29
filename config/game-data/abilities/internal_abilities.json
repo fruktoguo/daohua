@@ -191,7 +191,7 @@
     },
     "passiveEfficiencyPerLevel": 0.05,
     "passive": {
-      "cultivationExpBonusPoints": 20
+      "combatExpBonusPoints": 20
     }
   },
   {

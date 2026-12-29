@@ -83,7 +83,7 @@ public sealed class PlayerAttributeMultiplierTests
     }
 
     [Fact]
-    public void CultivationExpBonus_ScalesWithInternalAbilityLevel()
+    public void CombatExpBonus_ScalesWithInternalAbilityLevel()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var player = CreatePlayer(catalog);
@@ -95,18 +95,18 @@ public sealed class PlayerAttributeMultiplierTests
 
         var resolvedLv1 = PlayerAttributeResolver.Resolve(player, catalog);
         // Lv1 基础点数为 20
-        Assert.Equal(20.0, resolvedLv1.CultivationExpBonusPoints, precision: 6);
-        Assert.Equal(0.0, resolvedLv1.CombatExpBonusPoints, precision: 6);
+        Assert.Equal(0.0, resolvedLv1.CultivationExpBonusPoints, precision: 6);
+        Assert.Equal(20.0, resolvedLv1.CombatExpBonusPoints, precision: 6);
 
         // 2. 升为 2 级（+5% 成长：20 * 1.05 = 21）
         player.Loadout.AbilitySlots[0] = new PlayerAbilitySlot(internalId, 2);
         var resolvedLv2 = PlayerAttributeResolver.Resolve(player, catalog);
-        Assert.Equal(21.0, resolvedLv2.CultivationExpBonusPoints, precision: 6);
+        Assert.Equal(21.0, resolvedLv2.CombatExpBonusPoints, precision: 6);
 
         // 3. 升为 5 级（成长 1 + 0.05 * 4 = 1.20：20 * 1.2 = 24）
         player.Loadout.AbilitySlots[0] = new PlayerAbilitySlot(internalId, 5);
         var resolvedLv5 = PlayerAttributeResolver.Resolve(player, catalog);
-        Assert.Equal(24.0, resolvedLv5.CultivationExpBonusPoints, precision: 6);
+        Assert.Equal(24.0, resolvedLv5.CombatExpBonusPoints, precision: 6);
 
         // 4. 换装 1 级《焚血功》：产生 -10 战斗修为获取
         const string fenxueId = "ability.fenxue-gong";

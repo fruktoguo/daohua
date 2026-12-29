@@ -645,6 +645,15 @@ test('describeAbility：筑基期六门主动神通与六本玄品内功被动�
   assert.ok(chengfengDesc.bonuses?.some(b => b.label === '冷却缩减' && b.value === '+8%'))
 })
 
+test('炼精化气诀只显示战斗修为获取，并按参悟等级成长', () => {
+  const abilities = JSON.parse(fs.readFileSync('config/game-data/abilities/internal_abilities.json', 'utf8'))
+  const ability = abilities.find(entry => entry.id === 'ability.lianjing-huaqi-jue')
+  for (const [level, expected] of [[1, '+20%'], [2, '+21%'], [5, '+24%']]) {
+    const { bonuses } = describeAbility({ ...ability, abilityId: ability.id }, level)
+    assert.deepEqual(bonuses.map(({ label, value }) => [label, value]), [['战斗修为获取', expected]])
+  }
+})
+
 test('formatValuation: 小于 1 万保留至多 2 位小数，满万自动转中文单位', () => {
   assert.equal(formatValuation(0), '0')
   assert.equal(formatValuation(-5), '0')
