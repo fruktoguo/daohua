@@ -16,6 +16,20 @@
   cursor: grabbing;
 }
 
+/* 手机默认浮标停在工具开关旁，拖动后仍尊重用户保存的位置。 */
+.mascot-shell.is-docked-orb {
+  top: calc(9px + env(safe-area-inset-top));
+  right: calc(52px + env(safe-area-inset-right));
+}
+
+.app:has(> .mascot-shell.is-docked-orb) .topbar-actions {
+  margin-left: 52px;
+}
+
+.app:has(.topbar-actions-toggle.is-expanded, .expedition-page.is-combat-detail-expanded:not([hidden])) > .mascot-shell.is-docked-orb {
+  visibility: hidden;
+}
+
 /* 展开态舞台：通透无底板，底部仅缀微淡青玉灵晕阴影 */
 .mascot-stage {
   position: relative;
@@ -600,6 +614,7 @@
 /* 收起态：青玉莲灯悬浮小浮标 */
 .mascot-dock-orb {
   position: relative;
+  overflow: visible;
   width: 44px;
   height: 44px;
   padding: 0;

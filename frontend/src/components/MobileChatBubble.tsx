@@ -36,7 +36,7 @@ export const MobileChatBubble = memo(function MobileChatBubble({ hidden = false 
 
   return <>
     <button type="button" className="mobile-chat-bubble" aria-label={`${t('combat.chat.openMobileChat')}${unread ? ` (${unread})` : ''}`}
-      aria-haspopup="dialog" aria-expanded={open} hidden={hidden}
+      aria-haspopup="dialog" aria-expanded={open} hidden={hidden || open}
       onClick={() => setOpen(true)}>
       <Icon name="log" size={24} />
       {unread > 0 && <span className="mobile-chat-badge">{unread > 99 ? '99+' : unread}</span>}

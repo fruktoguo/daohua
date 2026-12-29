@@ -11,7 +11,7 @@ export const MASCOT_MIN_SCALE = 0.65
 export const MASCOT_MAX_SCALE = 1.45
 export const MASCOT_DEFAULT_SCALE = 1.0
 
-/** 看板娘停靠位置（相对视口左上角坐标；null 表示自动停靠右下角） */
+/** 看板娘停靠位置（相对视口左上角坐标；null 表示使用当前布局的默认停靠点） */
 export interface MascotPosition {
   readonly x: number
   readonly y: number
@@ -31,7 +31,7 @@ export interface MascotStore {
   enabled: boolean
   /** 当前是否收起为青玉莲灯小浮标 */
   collapsed: boolean
-  /** 自定义拖动位置（null 时自动停靠在视口右下角） */
+  /** 自定义拖动位置（null 时自动避开移动端的传音入口） */
   position: MascotPosition | null
   /** 显示缩放倍率（0.65 ~ 1.45） */
   scale: number

@@ -263,6 +263,7 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
   const stageHeight = Math.round(baseHeight * scale)
   const boxWidth = collapsed ? ORB_SIZE : stageWidth
   const boxHeight = collapsed ? ORB_SIZE : stageHeight
+  const dockedOrb = isMobile && collapsed && !storedPosition && !dragPos
 
   const resolvedPos = dragPos ?? clampPositionToViewport(
     storedPosition ?? computeDefaultDockPosition(boxWidth, boxHeight, isMobile),
@@ -864,18 +865,23 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
   // 统一处理展开态与收起态浮标的拖动与无声部位物理互动（点击身体只产生轻柔物理反馈，不弹闲聊也不张嘴）
   const startPointerInteraction = useCallback(
     (event: React.PointerEvent<HTMLElement>, mode: 'stage' | 'orb') => {
-      if (event.button !== 0) return
+      if (!event.isPrimary || event.button !== 0) return
       if (mode === 'stage' && (event.target as HTMLElement).closest('.mascot-toolbar, .mascot-bubble-stack')) return
 
+      // 由实际停靠框起拖，保留安全区偏移。指针捕获限定在当前组件，卸载后不会残留全局监听。
+      const target = event.currentTarget
+      const pointerId = event.pointerId
+      target.setPointerCapture(pointerId)
       const startClientX = event.clientX
       const startClientY = event.clientY
-      const startOrigin = resolvedPos
+      const startOrigin = target.getBoundingClientRect()
       const curW = boxWidth
       const curH = boxHeight
       let moved = false
-      let latestPos = startOrigin
+      let latestPos: MascotPosition = { x: startOrigin.x, y: startOrigin.y }
 
       const onMove = (e: PointerEvent) => {
+        if (e.pointerId !== pointerId) return
         const dx = e.clientX - startClientX
         const dy = e.clientY - startClientY
         if (!moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
@@ -890,16 +896,18 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
       }
 
       const onUp = (e: PointerEvent) => {
-        window.removeEventListener('pointermove', onMove)
-        window.removeEventListener('pointerup', onUp)
-        window.removeEventListener('pointercancel', onUp)
+        if (e.pointerId !== pointerId) return
+        target.removeEventListener('pointermove', onMove)
+        target.removeEventListener('pointerup', onUp)
+        target.removeEventListener('lostpointercapture', onUp)
 
         if (moved) {
           setDragging(false)
           setDragPos(null)
-          setPosition(latestPos)
+          if (e.type === 'pointerup') setPosition(latestPos)
           return
         }
+        if (e.type !== 'pointerup') return
 
         if (mode === 'orb') {
           setCollapsed(false)
@@ -913,11 +921,11 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
         animator.triggerHit(zone)
       }
 
-      window.addEventListener('pointermove', onMove)
-      window.addEventListener('pointerup', onUp)
-      window.addEventListener('pointercancel', onUp)
+      target.addEventListener('pointermove', onMove)
+      target.addEventListener('pointerup', onUp)
+      target.addEventListener('lostpointercapture', onUp)
     },
-    [resolvedPos, boxWidth, boxHeight, setPosition, setCollapsed],
+    [boxWidth, boxHeight, setPosition, setCollapsed],
   )
 
   const handleWheelZoom = useCallback(
@@ -973,8 +981,8 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
   return (
     <div
       ref={shellRef}
-      className={`mascot-shell${dragging ? ' is-dragging' : ''}`}
-      style={{ left: `${resolvedPos.x}px`, top: `${resolvedPos.y}px` }}
+      className={`mascot-shell${dragging ? ' is-dragging' : ''}${dockedOrb ? ' is-docked-orb' : ''}`}
+      style={dockedOrb ? undefined : { left: `${resolvedPos.x}px`, top: `${resolvedPos.y}px` }}
       aria-label={t('app.mascot.name')}
     >
       {collapsed ? (
@@ -984,6 +992,7 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
             className={`mascot-dock-orb${orbUnreadCount > 0 ? ' has-unread' : ''}`}
             aria-label={t('app.mascot.expandTooltip')}
             onPointerDown={e => startPointerInteraction(e, 'orb')}
+            onClick={event => { if (event.detail === 0) setCollapsed(false) }}
           >
             <LotusLanternGlyph />
             {orbUnreadCount > 0 && (

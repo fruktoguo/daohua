@@ -9761,7 +9761,22 @@ img.badge-item-icon[src^="https://"] {
   }
 
   .app-body {
-    grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 380px;
+    grid-template-columns: 17vw minmax(0, 1fr) min(34vw, 380px);
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .sidebar {
+    padding: 8px;
+  }
+
+  .nav-item {
+    gap: 6px;
+    padding: 5px 6px;
+  }
+
+  .nav-sub-menu {
+    padding-left: 12px;
   }
 
   .topbar {
@@ -9789,8 +9804,8 @@ img.badge-item-icon[src^="https://"] {
     min-height: 0;
     max-height: none;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 9px;
-    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 15px;
+    gap: 5px;
+    padding: calc(4px + env(safe-area-inset-top, 0px)) 10px 7px;
   }
 
   .player-block {
@@ -9932,7 +9947,8 @@ img.badge-item-icon[src^="https://"] {
 
   .app-body {
     grid-template-columns: minmax(0, 1fr);
-    padding: 9px 9px calc(var(--mobile-nav-offset, 58px) + 10px + env(safe-area-inset-bottom));
+    /* 实测底栏高度已包含安全区，不能再留第二份底边。 */
+    padding: 6px max(6px, env(safe-area-inset-right)) calc(var(--mobile-nav-offset, 77px) + 6px) max(6px, env(safe-area-inset-left));
   }
 
   .sidebar,
@@ -9980,7 +9996,8 @@ img.badge-item-icon[src^="https://"] {
     left: 0;
     z-index: 40;
     display: flex;
-    padding-bottom: env(safe-area-inset-bottom);
+    /* 右端单独给传音留位，避免遮住背包、配装末格和页面底部操作。 */
+    padding: 0 calc(56px + env(safe-area-inset-right)) env(safe-area-inset-bottom) env(safe-area-inset-left);
     border-top: 1px solid var(--gold-dim);
     background: rgba(7, 6, 4, 0.98);
   }
@@ -10019,7 +10036,7 @@ img.badge-item-icon[src^="https://"] {
   .bottom-nav-entry { flex-direction: column; align-items: stretch; padding-top: 0; }
   .bottom-nav-row { align-items: stretch; }
   .bottom-nav-entry { height: 76px; flex: 1 1 0; }
-  .bottom-nav-row .bottom-nav-main { width: 100%; min-height: 48px; padding: 2px 0 4px; white-space: nowrap; overflow: hidden; }
+  .bottom-nav-row .bottom-nav-main { width: 100%; min-height: 48px; padding: 2px 0 4px; white-space: nowrap; overflow: visible; }
   .bottom-caption { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bottom-nav-expand {
     position: relative;
@@ -10073,22 +10090,23 @@ img.badge-item-icon[src^="https://"] {
 
   .mobile-chat-bubble {
     position: fixed;
-    right: max(12px, env(safe-area-inset-right));
-    bottom: calc(var(--mobile-nav-offset, 58px) + 14px + env(safe-area-inset-bottom));
+    overflow: visible;
+    right: calc(7px + env(safe-area-inset-right));
+    bottom: calc((var(--mobile-nav-offset, 77px) + env(safe-area-inset-bottom) - 44px) / 2);
     z-index: 42;
     display: grid;
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     place-items: center;
     border: 1px solid var(--gold);
     border-radius: 50%;
     color: var(--gold-bright);
-    background: rgba(15, 12, 7, .96);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .45);
+    background: var(--bg-raised);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .18);
   }
   .mobile-chat-bubble[hidden] { display: none; }
-  .mobile-chat-badge { position: absolute; top: -5px; right: -6px; margin: 0; }
-  .mobile-chat-bubble { touch-action: none; }
+  .mobile-chat-badge { position: absolute; top: -3px; right: -4px; margin: 0; }
+  .mobile-chat-bubble { touch-action: manipulation; }
   .mobile-chat-drawer {
     display: flex;
     position: fixed;
@@ -10132,7 +10150,8 @@ img.badge-item-icon[src^="https://"] {
   .bottom-glyph-badge {
     position: absolute;
     top: -5px;
-    right: -7px;
+    right: -5px;
+    pointer-events: none;
     min-width: 15px;
     height: 15px;
     padding: 0 3px;
@@ -10236,6 +10255,104 @@ img.badge-item-icon[src^="https://"] {
     right: auto;
     bottom: auto;
     max-width: calc(100% - 24px);
+  }
+}
+
+/* 矮横屏给操作区留出高度：角色、队列与工具同行，子菜单箭头移到主按钮旁。 */
+@media (min-width: 520px) and (max-width: 960px) and (orientation: landscape) {
+  .topbar {
+    grid-template-columns: clamp(174px, 30vw, 238px) minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: calc(4px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 5px max(8px, env(safe-area-inset-left));
+  }
+
+  .queue-center {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 4px;
+  }
+
+  .bottom-nav-entry {
+    height: 52px;
+    flex-direction: row-reverse;
+  }
+
+  .bottom-nav-expand {
+    width: 28px;
+    height: 100%;
+    padding: 0;
+  }
+
+  .bottom-nav-expand-spacer { display: none; }
+}
+
+@media (min-width: 961px) and (max-height: 640px) {
+  .topbar {
+    height: 72px;
+    min-height: 72px;
+    padding-block: 5px;
+  }
+
+  .center-column {
+    --log-dock-height: clamp(108px, 22dvh, 140px);
+    gap: 8px;
+  }
+}
+
+@media (max-height: 520px) {
+  .main-content > .panel {
+    min-height: max(100%, 224px);
+  }
+
+  .main-content > .panel > .panel-header {
+    margin-bottom: 6px;
+    padding-block: 3px 6px;
+    gap: 6px;
+  }
+
+  .crafting-sub-tabs {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* 低矮窗口下单项行动组并排，多项组仍占满一行，保留原有分组和操作顺序。 */
+@media (max-height: 640px) {
+  .skill-page .action-sections {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+    align-items: start;
+    gap: 8px;
+  }
+
+  .action-group-section:has(.action-group-list > :nth-child(2)) {
+    grid-column: 1 / -1;
+  }
+
+  .action-sections .action-group-list:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .skill-page .auto-use-tray {
+    padding-block: 6px;
+  }
+}
+
+@media (max-height: 350px) and (orientation: landscape) {
+  .main-content > .skill-page {
+    padding: 6px 8px;
+    min-height: max(100%, 184px);
+  }
+
+  .skill-page .auto-use-tray { padding-block: 2px; }
+  .skill-page .action-sections { margin-bottom: 1px; }
+  .skill-page .action-group-section { gap: 2px; }
+  .main-content > .skill-page > .panel-header { margin-bottom: 4px; }
+}
+
+@media (max-width: 355px) {
+  .auto-use-tray .auto-use-slots:has(> :nth-child(6)) {
+    max-width: calc(3 * var(--mobile-consumable-slot-size) + 8px);
   }
 }
 
