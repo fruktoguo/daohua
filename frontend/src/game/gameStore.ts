@@ -1132,8 +1132,13 @@ const noopSubscribe = (): (() => void) => () => {}
 /**
  * 可见态冻结版 `useGameStore`：当面板处于 `hidden` 时停止订阅 store 变动，
  * 保留最近一次可见态快照并在切回可见时同步最新状态，防止隐藏大页签每拍空转重渲。
+ * 传入 hiddenValue 时隐藏即释放原值，供战斗等需要清空时钟和动态快照的组件使用。
  */
-export function useGameStoreWhenVisible<T>(hidden: boolean, selector: (state: GameStore) => T): T {
+export function useGameStoreWhenVisible<T>(
+  hidden: boolean,
+  selector: (state: GameStore) => T,
+  hiddenValue?: T,
+): T {
   // 仅把 selector 换成常量仍会在每次推送时唤醒所有旧页签的监听器。
   const live = useSyncExternalStore<T | typeof FROZEN_STORE_SENTINEL>(
     hidden ? noopSubscribe : useGameStore.subscribe,
@@ -1142,6 +1147,7 @@ export function useGameStoreWhenVisible<T>(hidden: boolean, selector: (state: Ga
   )
   const snapshot = useRef<T | typeof FROZEN_STORE_SENTINEL>(FROZEN_STORE_SENTINEL)
   if (live !== FROZEN_STORE_SENTINEL) snapshot.current = live
+  else if (hiddenValue !== undefined) snapshot.current = hiddenValue
   else if (snapshot.current === FROZEN_STORE_SENTINEL) snapshot.current = selector(useGameStore.getState())
   return snapshot.current
 }

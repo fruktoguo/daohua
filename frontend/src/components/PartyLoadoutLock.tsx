@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { selectSoloCombatId, selectSoloLoadoutLocked, useGameStore } from '../game/gameStore'
+import { selectSoloCombatId, selectSoloLoadoutLocked, useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 
 /** 会话推送和行动队列可能分帧到达，组队期间以会话锁为准。 */
-export function useCombatLoadoutLocked(): boolean {
-  const partyLocked = useSocialStore(state => state.party?.activeSession ? selectPartyLoadoutLocked(state) : null)
-  const soloLocked = useGameStore(selectSoloLoadoutLocked)
+export function useCombatLoadoutLocked(hidden = false): boolean {
+  const partyLocked = useSocialStore(state => !hidden && state.party?.activeSession ? selectPartyLoadoutLocked(state) : null)
+  const soloLocked = useGameStoreWhenVisible(hidden || partyLocked !== null, selectSoloLoadoutLocked, false)
   return partyLocked ?? soloLocked
 }
 

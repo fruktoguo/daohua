@@ -3306,7 +3306,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
     hidden,
     state => state.combatResources?.talismanCooldownMilliseconds,
   ) ?? EMPTY_ABILITY_COOLDOWNS
-  const locked = useCombatLoadoutLocked()
+  const locked = useCombatLoadoutLocked(hidden)
   useEffect(() => {
     if (!locked && !hidden) return
     setPickerTarget(null)

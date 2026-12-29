@@ -43,4 +43,13 @@ test('隐藏面板解除游戏订阅，保留含 undefined 的快照，重新显
   assert.equal(notify.mock.callCount(), 1)
   assert.equal(render(false), initial + 3)
   assert.equal(select.mock.callCount(), 4)
+
+  // 战斗页隐藏必须清空动态快照，不能因空值、零值或布尔值被当成「留用旧值」。
+  for (const frozen of [null, 0, false]) {
+    assert.equal(useGameStoreWhenVisible(true, select, frozen), frozen)
+  }
+  assert.equal(select.mock.callCount(), 4)
+  useGameStore.setState({ noticeSeq: initial + 4 })
+  assert.equal(notify.mock.callCount(), 1)
+  assert.equal(render(false), initial + 4)
 })

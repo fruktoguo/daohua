@@ -873,8 +873,8 @@ function ArenaBuffTooltipCard({
   tone: 'qi' | 'jade' | 'purple' | 'danger' | 'gold'
 }): React.JSX.Element {
   const t = useT()
-  const serverTime = useGameStore(state => buff.frozenRemainingSeconds === undefined ? state.serverTimeUnixSeconds : 0)
   const permanent = buff.expiresAtUnixSeconds >= 1e15
+  const serverTime = useGameStoreWhenVisible(permanent || buff.frozenRemainingSeconds !== undefined, state => state.serverTimeUnixSeconds, 0)
   const remaining = permanent ? 0 : (buff.frozenRemainingSeconds ?? Math.max(0, buff.expiresAtUnixSeconds - serverTime))
   const bonusItems = extractBuffBonusItems(buff)
   return (
@@ -1078,10 +1078,10 @@ function ArenaPhaseFill({
   const animationRef = useRef<Animation | null>(null)
   const arenaHidden = useContext(ArenaHiddenContext)
   const hidden = hiddenProp ?? arenaHidden
-  const lastQueueSyncPerformanceTime = useGameStore(
-    hidden ? () => 0 : state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime,
+  const lastQueueSyncPerformanceTime = useGameStoreWhenVisible(
+    hidden, state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime, 0,
   )
-  const paused = useGameStore(hidden ? () => false : state => state.queue.paused)
+  const paused = useGameStoreWhenVisible(hidden, state => state.queue.paused, false)
   const anchorRef = useRef<{
     signature: string
     elapsed: number
@@ -1148,10 +1148,10 @@ function ArenaPhaseState({
   const arenaHidden = useContext(ArenaHiddenContext)
   const hidden = hiddenProp ?? arenaHidden
   const timeRef = useRef<HTMLSpanElement>(null)
-  const lastQueueSyncPerformanceTime = useGameStore(
-    hidden ? () => 0 : state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime,
+  const lastQueueSyncPerformanceTime = useGameStoreWhenVisible(
+    hidden, state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime, 0,
   )
-  const paused = useGameStore(hidden ? () => false : state => state.queue.paused)
+  const paused = useGameStoreWhenVisible(hidden, state => state.queue.paused, false)
   const isInitialSearch = expedition.phase === 'initial-search'
 
   const title = expedition.phase === 'respawn' ? t('combat.arena.phaseDeath') : isInitialSearch
@@ -2155,8 +2155,8 @@ function ArenaTravelCard({
 }): React.JSX.Element {
   const t = useT()
   const expedition = queueEntry?.expedition
-  const world = useGameStore(hidden ? () => FROZEN_WORLD : state => state.world)
-  const maps = useGameStore(state => state.maps)
+  const world = useGameStoreWhenVisible(hidden, state => state.world, FROZEN_WORLD)
+  const maps = useGameStoreWhenVisible(hidden, state => state.maps)
   const actionName = resolveQueueEntryDisplayName(queueEntry, t('combat.travel.fallbackActionName'), world, maps)
   // 目的地名称优先按 wire 字段 travelDestinationNodeId 从地图定义解析，不再解析中文前缀
   const destinationNodeName = queueEntry?.travelDestinationNodeId
@@ -2708,29 +2708,29 @@ export const CombatArena = memo(function CombatArena({
   /** 所在页签是否处于隐藏态：隐藏时冻结高频战斗订阅，保持挂载但不随战斗增量重渲 */
   hidden?: boolean
 }): React.JSX.Element {
-  const playerId = useGameStore(state => state.playerId)
-  const playerName = useGameStore(state => state.name)
-  const playerVisual = useGameStore(state => state.visual)
-  const combatResources = useGameStore(hidden ? () => FROZEN_COMBAT_RESOURCES : state => state.combatResources)
-  const combatAttributes = useGameStore(hidden ? () => FROZEN_COMBAT_ATTRIBUTES : state => state.combatAttributes)
-  const abilities = useGameStore(state => state.abilities)
+  const playerId = useGameStoreWhenVisible(hidden, state => state.playerId)
+  const playerName = useGameStoreWhenVisible(hidden, state => state.name)
+  const playerVisual = useGameStoreWhenVisible(hidden, state => state.visual)
+  const combatResources = useGameStoreWhenVisible(hidden, state => state.combatResources, FROZEN_COMBAT_RESOURCES)
+  const combatAttributes = useGameStoreWhenVisible(hidden, state => state.combatAttributes, FROZEN_COMBAT_ATTRIBUTES)
+  const abilities = useGameStoreWhenVisible(hidden, state => state.abilities)
   const avatarId = useAvatarStore(state => state.avatarId)
   const selfActorId = resolvePlayerActorId(avatarId)
-  const buffs = useGameStore(hidden ? () => FROZEN_BUFFS : state => state.buffs)
-  const actions = useGameStore(hidden ? () => FROZEN_ACTIONS : state => state.actions)
-  const world = useGameStore(hidden ? () => FROZEN_WORLD : state => state.world)
-  const maps = useGameStore(state => state.maps)
-  const encounters = useGameStore(state => state.encounters)
-  const dungeons = useGameStore(state => state.dungeons)
-  const queue = useGameStore(hidden ? () => FROZEN_QUEUE_ENTRIES : state => state.queue.entries)
-  const queuePaused = useGameStore(hidden ? () => false : state => state.queue.paused)
+  const buffs = useGameStoreWhenVisible(hidden, state => state.buffs, FROZEN_BUFFS)
+  const actions = useGameStoreWhenVisible(hidden, state => state.actions, FROZEN_ACTIONS)
+  const world = useGameStoreWhenVisible(hidden, state => state.world, FROZEN_WORLD)
+  const maps = useGameStoreWhenVisible(hidden, state => state.maps)
+  const encounters = useGameStoreWhenVisible(hidden, state => state.encounters)
+  const dungeons = useGameStoreWhenVisible(hidden, state => state.dungeons)
+  const queue = useGameStoreWhenVisible(hidden, state => state.queue.entries, FROZEN_QUEUE_ENTRIES)
+  const queuePaused = useGameStoreWhenVisible(hidden, state => state.queue.paused, false)
   // 队列进度的采样基准：必须与非战斗进度条（useSmoothProgressRef）完全一致，
   // 否则角色行动条与右侧行动卡片会因「非队列补丁」（入灵气、掉落等）产生 0~1 秒的显示差。
-  const lastQueueSyncPerformanceTime = useGameStore(hidden ? () => 0 : state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
+  const lastQueueSyncPerformanceTime = useGameStoreWhenVisible(hidden, state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime, 0)
   // 战斗时钟（battleElapsedSeconds）对应的服务端模拟采样锚点：所有战斗行动条、倒地复活读条与
   // 战内 Buff 的绝对截止时间必须基于该锚点换算，绝不能叠加随本地流逝前进的 estimateServerNowUnixMilliseconds()，
   // 否则等待复活等长静默窗口内任意重算/切页/查看单位都会把截止点向后推导致读条反复重置。
-  const queueServerTimeMs = useGameStore(hidden ? () => 0 : state => state.queueServerTimeUnixMilliseconds)
+  const queueServerTimeMs = useGameStoreWhenVisible(hidden, state => state.queueServerTimeUnixMilliseconds, 0)
   // 详情弹窗静态快照：点击单位时获取一次，不随战斗持续推进或单位死亡改变。
   const [inspectedSnapshot, setInspectedSnapshot] = useState<InspectedCharacterSnapshot | null>(null)
   // 点击拉取战内实时属性时的在途请求控制与序号防竞态（切换目标或关闭弹窗即中止旧请求）
@@ -2788,7 +2788,7 @@ export const CombatArena = memo(function CombatArena({
     [activeDungeonId, dungeons],
   )
   const dungeonLevelAnchors = useMemo(() => extractDungeonLevelAnchors(dungeons), [dungeons])
-  const realmLevel = useGameStore(hidden ? () => 1 : state => state.stats.realmLevel) ?? 1
+  const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats.realmLevel, 1) ?? 1
   const hasCurrentParticipation = Boolean(current && hasActionParticipation(current))
   const maxPartyMemberRealmLevel = useSocialStore(state =>
     !hidden && hasCurrentParticipation && state.party && state.party.members.length > 0

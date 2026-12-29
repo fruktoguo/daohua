@@ -3,7 +3,7 @@ import { localeColon, resolveLocalizedEntityName } from '../game/entityNames'
 import { Fragment, memo, useMemo, type ReactNode } from 'react'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { describeAbility, formatAbilityCategory, formatInteger } from '../game/format'
-import { useGameStore } from '../game/gameStore'
+import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { findAbilityInCatalog, findCombatantInCatalog } from '../game/ids'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import type { CombatantDefinition, CombatEncounterDefinition, MonsterDropDefinition, NearbyMonsterDefinition, WorldMapDefinition } from '../game/types'
@@ -399,12 +399,15 @@ export const MonsterTooltipTarget = memo(function MonsterTooltipTarget({
   displayContents = false,
   ...cardProps
 }: MonsterTooltipTargetProps): React.JSX.Element {
-  const encounters = useGameStore(state => state.encounters)
-  const maps = useGameStore(state => state.maps)
+  // 地图和图鉴常直接传入完整妖兽定义，每个瓦片都监听两份目录会放大每帧推送成本。
+  const needsCatalog = interactive === undefined &&
+    (typeof cardProps.monster === 'string' || !('enemyId' in cardProps.monster))
+  const encounters = useGameStoreWhenVisible(!needsCatalog, state => state.encounters, null)
+  const maps = useGameStoreWhenVisible(!needsCatalog, state => state.maps, null)
 
   const hasSecondary = useMemo(() => {
     if (interactive !== undefined) return interactive
-    const details = resolveMonsterDetails(cardProps.monster, encounters, maps)
+    const details = resolveMonsterDetails(cardProps.monster, encounters ?? undefined, maps ?? undefined)
     return hasMonsterSecondaryHover(details)
   }, [interactive, cardProps.monster, encounters, maps])
 
