@@ -38,6 +38,29 @@ public sealed class EcsShardOwnershipTests
     }
 
     [Fact]
+    public async Task RejectedCheckpointCannotLeaveAnUnfinishedActionOnThePlayer()
+    {
+        var catalog = DuelTagFixture.Catalog;
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var id = runtime.CreatePlayer(PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "装配回滚", SeedTime, catalog.Fingerprint));
+        var original = runtime.CaptureDirtyCheckpoint(id);
+        runtime.RestoreDirtyCheckpoint(id, new PlayerDirtyCheckpoint(
+            [PlayerSectionKind.World, PlayerSectionKind.Progression],
+            new Dictionary<PlayerSectionKind, long>
+            {
+                [PlayerSectionKind.World] = long.MaxValue,
+                [PlayerSectionKind.Progression] = 1
+            }));
+
+        var target = SeedTime.AddSeconds(1);
+        await Assert.ThrowsAsync<OverflowException>(() => runtime.RunPlayerOnceAsync(id, target).AsTask());
+        Assert.Equal(SeedTime, runtime.ExportSnapshot(id).State.LastSimulatedAt);
+        runtime.RestoreDirtyCheckpoint(id, original);
+        await runtime.RunPlayerOnceAsync(id, target);
+        Assert.Equal(target, runtime.ExportSnapshot(id).State.LastSimulatedAt);
+    }
+
+    [Fact]
     public async Task SnapshotWaitsForTheFrameAndCancelledWriterDoesNotConsumeItsTurn()
     {
         var catalog = DuelTagFixture.Catalog;

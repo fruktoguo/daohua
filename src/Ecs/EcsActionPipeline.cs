@@ -129,9 +129,11 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         var player = queue.BindContext();
         var from = player.LastSimulatedAt;
         if (target < from) throw new DomainException(DomainErrorCode.InvalidArgument, "行动目标时间不能倒退。");
+        // 分片只能回收已成功返回的请求。装配前先验证检查点，避免异常留下占用队列的工作态。
+        var dirtyMarkSum = EcsActionSession.SumDirtyMarks(entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
+        var (incomeCapBoundary, offlineLimit) = ActionExecutionRules.ResolveIncomeCap(player, from);
         var working = sharedWallet ?? new AssetWallet(player.PlayerId);
         if (sharedWallet is null) working.Restore(initialBalances);
-        component.Queue = queue;
         component.Catalog = catalog;
         component.Player = player;
         component.WorkingWallet = working;
@@ -144,7 +146,8 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         // 边界 = min(请求起点 + limit 保险丝, 离线锚点 + limit)。
         // 保险丝既限收益也防单请求事件量与转换预算失控（MaxTransitionsPerAdvance）；
         // 无锚点时只受保险丝约束，锚点存在时封顶以真实断线时刻起算。
-        (component.IncomeCapBoundary, component.OfflineLimit) = ActionExecutionRules.ResolveIncomeCap(player, from);
+        component.IncomeCapBoundary = incomeCapBoundary;
+        component.OfflineLimit = offlineLimit;
         // 连接状态不是撮合能力：只有同批收口的实时推进才允许离线玩家等待对手，历史补算不能停在 DuelPending。
         var canMatch = player.Presence == PresenceState.Online
             || (allowOfflineDuelMatching && player.Presence == PresenceState.Offline && target < component.IncomeCapBoundary);
@@ -165,10 +168,9 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.BattleFrom = component.BattleSustainedDrainedUntil = component.BattleTarget = 0;
         component.CombatStepDue = false;
         component.BulkStepCount = 0;
-        component.InitialDirtyMarkSum = EcsActionSession.SumDirtyMarks(
-            entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
-        component.WindowDirtyMarkFloor = component.InitialDirtyMarkSum;
+        component.InitialDirtyMarkSum = component.WindowDirtyMarkFloor = dirtyMarkSum;
         component.WindowPlanChanged = false;
+        component.Queue = queue;
         return component;
     }
 
@@ -183,6 +185,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         Request = null!;
         Versions = null!;
         Core = null!;
+        DuelAdvance = null;
         PreparedAction = null;
         Definition = null;
         Battle = null;
