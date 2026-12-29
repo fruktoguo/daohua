@@ -36,9 +36,8 @@ internal sealed partial class EcsWorldShard
         _yuanshen.Add(state.PlayerId.Value, unit);
         unit.GetComponent<PlayerProgressionComponent>()!.Progression = primary.Player.Progression;
         unit.GetComponent<PlayerLoadoutComponent>()!.Loadout.ShareGrowth(primary.Player.Loadout);
-        var execution = EcsActionExecutionComponent.Attach(unit, GameData, target, null, false);
-        primary.SharesWallet = execution.SharesWallet = true;
-        execution.WorkingWallet = primary.WorkingWallet;
+        var execution = EcsActionExecutionComponent.Attach(unit, GameData, target, assets, sharedWallet: primary.WorkingWallet);
+        primary.SharesWallet = true;
         return execution;
     }
 

@@ -201,7 +201,7 @@ public sealed class PlayerActionQueueComponent : YuoComponent
 
 /// <summary>
 /// 玩家资产余额镜像组件：按资产键镜像外部钱包余额，供行动准入与快照导出免查宿主。
-/// 不进玩家聚合——资产真源仍是 AssetWallet 与 economy.* 账本；请求提交边界由管线从外部钱包整表同步。
+/// 不进玩家聚合。资产真源仍是 AssetWallet 与 economy.* 账本；普通请求只回写实际变动项，双队列按共享钱包同步。
 /// </summary>
 public sealed class PlayerInventoryComponent : YuoComponent
 {

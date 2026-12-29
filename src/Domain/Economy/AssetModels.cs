@@ -114,6 +114,7 @@ public sealed class AssetWallet
     {
         ArgumentNullException.ThrowIfNull(balances);
         _balances.Clear();
+        if (balances.TryGetNonEnumeratedCount(out var count)) _balances.EnsureCapacity(count);
         foreach (var balance in balances)
         {
             if (balance.PlayerId != PlayerId || balance.PlayerId.IsEmpty || !balance.Asset.ItemId.IsValid || balance.Quantity < 0 || !double.IsFinite(balance.Quantity) || balance.Version < 0)

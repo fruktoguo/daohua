@@ -55,14 +55,14 @@ public sealed class DeterministicCatchUpEngine(GameDataCatalog gameData) : IDisp
                 _runtime.MutatePlayer(bundle.Identity.PlayerId, aggregate =>
                     aggregate.RebindGameDataFingerprint(GameData.Fingerprint));
                 await _runtime.RunPlayerOnceAsync(bundle.Identity.PlayerId, target, cancellationToken).ConfigureAwait(false);
-                var snapshot = _runtime.ExportSnapshot(bundle.Identity.PlayerId);
+                var snapshot = _runtime.ExportState(bundle.Identity.PlayerId);
                 var simulation = _runtime.DrainSimulationResult(bundle.Identity.PlayerId);
                 var dirty = _runtime.GetDirtySections(bundle.Identity.PlayerId);
-                var writes = SectionCodec.EncodeAggregate(snapshot.State, dirty, stamp);
+                var writes = SectionCodec.EncodeAggregate(snapshot, dirty, stamp);
                 return new DeterministicCatchUpResult(
                     sourceVersion,
-                    simulation?.StateVersion ?? snapshot.State.StateVersion,
-                    snapshot.State.LastSimulatedAt,
+                    simulation?.StateVersion ?? snapshot.StateVersion,
+                    snapshot.LastSimulatedAt,
                     writes,
                     simulation?.AssetDeltas ?? [],
                     (long)(simulation?.CompletedActions ?? 0));

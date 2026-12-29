@@ -385,6 +385,10 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     public EcsPlayerSnapshot ExportSnapshot(Guid playerId)
         => ExecuteOwned(() => ExportSnapshotCore(playerId));
 
+    /// <summary>补算只编码玩家分段，资产另走模拟增量。</summary>
+    internal PlayerAggregateState ExportState(Guid playerId)
+        => ExecuteOwned(() => ExportStateCore(GetPlayer(playerId)));
+
     /// <summary>按 PlayerId 升序导出本分片全部玩家的完整领域快照。</summary>
     public EcsPlayerSnapshot[] ExportSnapshots()
         => ExecuteOwned(() => _players.Keys.OrderBy(id => id).Select(ExportSnapshotCore).ToArray());
@@ -442,7 +446,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         var next = SimulationSchedule.NextVisibleBoundaryUtc(actor, GameData,
             entity.GetComponent<PlayerCombatComponent>()?.Encounter, balances);
         if (actor.World.Yuanshen is not { Actions.Count: > 0 }) return next;
-        var unit = PlayerAggregate.Restore(YuanshenRules.Project(ExportSnapshotCore(playerId).State));
+        var unit = PlayerAggregate.Restore(YuanshenRules.Project(ExportStateCore(entity)));
         var other = SimulationSchedule.NextVisibleBoundaryUtc(unit, GameData, assetBalances: balances);
         return next is null || other < next ? other : next;
     }
@@ -721,15 +725,18 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             foreach (var id in playerId is { } one ? new[] { one } : _players.Keys.ToArray())
             {
                 var entity = GetPlayer(id);
-                var state = ExportSnapshotCore(id).State;
-                var assets = entity.GetComponent<PlayerInventoryComponent>()!.Items
-                    .Select(pair => new AssetBalance(new PlayerId(id), pair.Key, pair.Value, 0)).ToArray();
+                var state = ExportStateCore(entity);
+                var inventory = entity.GetComponent<PlayerInventoryComponent>()!.Items;
+                var assets = inventory.Count == 0 ? Array.Empty<AssetBalance>() : new AssetBalance[inventory.Count];
+                var row = 0;
+                foreach (var (key, quantity) in inventory)
+                    assets[row++] = new AssetBalance(new PlayerId(id), key, quantity, 0);
                 var identity = entity.GetComponent<PlayerIdentityComponent>()!;
                 var pendingResult = _simulationResults.TryGetValue(id, out var prevResult) ? prevResult : null;
                 var pendingEvents = _simulationEvents.TryGetValue(id, out var prevEvents) && prevEvents.Count > 0
                     ? prevEvents.ToArray() : null;
                 backups[id] = (state, assets, identity.DirtySections.ToArray(), identity.DirtyMarks.ToArray(), pendingResult, pendingEvents);
-                executions[(id, false)] = EcsActionExecutionComponent.Attach(entity, GameData, target, _duelAdvance, allowOfflineDuelMatching);
+                executions[(id, false)] = EcsActionExecutionComponent.Attach(entity, GameData, target, assets, _duelAdvance, allowOfflineDuelMatching);
                 if (state.World.Yuanshen is { Actions.Count: > 0 } && target > state.LastSimulatedAt)
                 {
                     var unit = AttachYuanshen(state, assets, executions[(id, false)], target);
@@ -1223,7 +1230,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
         var player = GetPlayer(playerId);
         if (!GameData.CombatEncounters.TryGetValue(encounterId, out var definition)) throw new DomainException(DomainErrorCode.NotFound, $"遭遇 {encounterId} 不存在。");
         // 与正常远征入口共用属性解析和技能槽映射，不能用 Combat 分段里的静态面板或空技能覆盖装备结果。
-        var playerState = ExportSnapshotCore(playerId).State;
+        var playerState = ExportStateCore(player);
         // 战外 Buff 以 CombatEncounterState.Buffs 注入并由战斗边界计时；属性面板解析不能
         // 再把同一组 AttackSpeed/减伤点数折叠一次，否则会产生双倍增益与随机序列漂移。
         var resolved = PlayerAttributeResolver.Resolve(playerState with { Buffs = [] }, GameData);
@@ -1488,6 +1495,18 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     {
         using var snapshotMeasurement = RuntimeInstrumentation.Measure("snapshot.export");
         var entity = GetPlayer(id);
+        return new EcsPlayerSnapshot(id, entity.ID, BuildPlayerState(entity),
+            new Dictionary<AssetKey, double>(entity.GetComponent<PlayerInventoryComponent>()!.Items));
+    }
+
+    private static PlayerAggregateState ExportStateCore(YuoEntity entity)
+    {
+        using var snapshotMeasurement = RuntimeInstrumentation.Measure("snapshot.export");
+        return BuildPlayerState(entity);
+    }
+
+    private static PlayerAggregateState BuildPlayerState(YuoEntity entity)
+    {
         var identity = entity.GetComponent<PlayerIdentityComponent>()!;
         var progression = entity.GetComponent<PlayerProgressionComponent>()!;
         var world = entity.GetComponent<PlayerWorldComponent>()!;
@@ -1507,7 +1526,7 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                 : a.Intent;
             actions[i] = new QueuedActionState(a.Id, clonedIntent, a.EnqueuedAt, a.Status, a.ProgressSeconds, a.RemainingRepeats, a.CompletedRepeats, a.Expedition, a.Travel, a.Participation, a.EnhancementCurrentLevel, CombatTraitRules.CloneLockedTechniqueTraits(a.LockedTechniqueTraits), a.FrozenLoadout);
         }
-        var state = new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(identity.AccountId), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
+        return new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(identity.AccountId), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
             new PlayerProgressionState(progression.RealmLevel, progression.Experience, progression.CompletedActions, progression.Progression.SimulationCarrySeconds, progression.Progression.NormalKills, progression.Progression.EliteKills, progression.Progression.BossKills, progression.Progression.TotalDefeats, progression.Progression.CultivationSeconds, progression.AgeSeconds, progression.Progression.Foundation, progression.Progression.CombatExperience, progression.Progression.LifetimeExperience, progression.Progression.TraitIds.Count > 0 ? progression.Progression.TraitIds.ToArray() : null, progression.Progression.DefeatedMonsterIds.Count > 0 ? progression.Progression.DefeatedMonsterIds.ToArray() : null, progression.Progression.UnlockedTraits.Count > 0 ? progression.Progression.UnlockedTraits.Values.ToArray() : null, progression.Progression.HeavenGate.RolledValues, progression.Progression.HeavenGate.ConfirmedValues, progression.Progression.HeavenGate.Entered, progression.Progression.HeavenGate.RerollCount, progression.Progression.StagedEnhancements.Count > 0 ? progression.Progression.StagedEnhancements.Values.Select(r => r.Clone()).ToArray() : null, progression.Progression.DuelWins, progression.Progression.DuelLosses, progression.Progression.Genji.Points, progression.Progression.Genji.Unlocked, progression.Progression.TiliValue, progression.Progression.TiliUpdatedAtUnixSeconds, progression.Progression.Jindan.ActivePathId, progression.Progression.Jindan.ExportGrades(), progression.Progression.Jindan.SelectedPathId, progression.Progression.Jindan.ExportPendingWaves(),
                 progression.Progression.Jindan.HasStarted, progression.Progression.Jindan.FailureStacks),
             new PlayerWorldStateDocument(world.NodeId, world.X, world.Y, world.ExplorationSeed, world.World.EdgeId, world.World.EdgeProgress,
@@ -1522,10 +1541,6 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             new PlayerCombatStateDocument(resources.Hitpoints, resources.MaxHitpoints, resources.Manapoints, resources.MaxManapoints, combat.AttackPower, combat.Defense, resources.Resources.RegenCarrySeconds, JindanMana: resources.Resources.JindanMana, FabaoMana: resources.Resources.FabaoMana) { Skills = CloneCombatSkills(combat.Combat.Skills), Buffs = CloneCombatBuffs(combat.Combat.Buffs), TalismanCooldowns = combat.Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(combat.Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
             CloneActiveBuffs(buffs.Active), loadout.Loadout.EquippedInstances.ToArray(), loadout.Loadout.LearnedAbilities.ToArray(), new PlayerSettingsStateDocument(settings.Settings.Locale, settings.Settings.NotificationsEnabled, settings.Settings.LoopEnabled, settings.Settings.AutoTravelEnabled, settings.Settings.AutoUseSlots.ToArray(), settings.Settings.RenameCooldownUntilUnixSeconds, settings.Settings.QueuePaused, settings.Settings.TutorialStep, settings.Settings.TutorialRewardsStep, settings.Settings.Avatar, settings.Settings.UnlockedAvatars.ToArray(), settings.Settings.RespawnPolicy, settings.Settings.RespawnTargetPlayerId, settings.Settings.PublicLoadoutVisible, settings.Settings.LoadoutInspectPrice, settings.Settings.AppliedPresetActionId, settings.Settings.MonthlyCardExpiresAtUnixSeconds), actions, loadout.Loadout.Export(), duel.Document,
             loadout.Loadout.EquippedItemIds.ToArray());
-        var inventory = entity.GetComponent<PlayerInventoryComponent>() is { } invComponent
-            ? new Dictionary<AssetKey, double>(invComponent.Items)
-            : new Dictionary<AssetKey, double>();
-        return new EcsPlayerSnapshot(identity.PlayerId, entity.ID, state, inventory);
     }
 
     private static PlayerCombatSkillState CloneCombatSkills(PlayerCombatSkillState skills)

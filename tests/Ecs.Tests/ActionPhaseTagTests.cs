@@ -149,6 +149,10 @@ public sealed class ActionPhaseTagTests
         var (catalog, seed, balances) = CreateFixture();
         var instance = Guid.Parse("d73006a1-0312-48c9-9085-7f0d45f35710");
         seed = seed with { Actions = [seed.Actions[0] with { Id = instance }, ..seed.Actions.Skip(1)] };
+        // 2^56 的相邻可表示数间隔为 16。分两次加 8、4 会原地舍入，合并加 12 才能得到正确结果。
+        const double initial = 72_057_594_037_927_936d;
+        var untouched = new AssetKey(Product, "quality=rare");
+        balances = [..balances, new(seed.PlayerId, new(Product), initial, 0), new(seed.PlayerId, untouched, 3.25, 0)];
         using var runtime = new EcsGameRuntime(catalog, From);
         var id = runtime.CreatePlayer(seed, balances);
         var target = From.AddSeconds(2.5);
@@ -159,6 +163,10 @@ public sealed class ActionPhaseTagTests
         var rounds = runtime.DrainSimulationEvents(id).Where(entry => entry.Code == "action.completed" && entry.ActionId == Craft);
         Assert.Equal(new[] { (From.AddSeconds(1.25), 8d), (target, 4d) },
             rounds.Select(entry => (entry.At, entry.ItemDeltas![Product])));
+        var committed = runtime.GetAssetBalances(id);
+        Assert.Equal(initial + 12, committed[new(Product)]);
+        Assert.Equal(3.25, committed[untouched]);
+        Assert.Equal(0, committed[new(Material)]);
     }
 
     [Theory]

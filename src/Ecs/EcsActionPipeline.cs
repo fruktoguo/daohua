@@ -23,7 +23,6 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal PlayerActionQueueComponent Queue = null!;
     internal GameDataCatalog Catalog = null!;
     internal EcsPlayerActionContext Player = null!;
-    internal AssetWallet ExternalWallet = null!;
     internal AssetWallet WorkingWallet = null!;
     internal bool SharesWallet;
 
@@ -111,17 +110,19 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     public DateTimeOffset Target { get; internal set; }
 
     /// <summary>
-    /// 装配请求工作区：复用组件壳，快照外部钱包为工作钱包并重置全部推进游标与准备态。
+    /// 装配请求工作区：复用组件壳，从回滚检查点装配工作钱包并重置全部推进游标与准备态。
     /// 上一请求尚未提交（Committed=false）时抛异常，防止管线重入破坏单写者语义。
     /// </summary>
     /// <param name="entity">玩家实体。</param>
     /// <param name="catalog">本请求使用的配表目录。</param>
     /// <param name="target">请求目标时刻；不得早于玩家上次推进时刻。</param>
+    /// <param name="initialBalances">本次请求开始时冻结的余额，与回滚检查点共用不可变的余额行。</param>
     /// <param name="duelAdvance">斗法推进选项；null 表示无撮合环境。</param>
     /// <param name="allowOfflineDuelMatching">调用方同批处理斗法撮合；单人装载补算不设置。</param>
-    public static EcsActionExecutionComponent Attach(
-        YuoEntity entity, GameDataCatalog catalog, DateTimeOffset target,
-        DuelAdvanceOptions? duelAdvance = null, bool allowOfflineDuelMatching = false)
+    /// <param name="sharedWallet">元神使用本体的工作钱包，逐轮共享实耗。</param>
+    internal static EcsActionExecutionComponent Attach(
+        YuoEntity entity, GameDataCatalog catalog, DateTimeOffset target, AssetBalance[] initialBalances,
+        DuelAdvanceOptions? duelAdvance = null, bool allowOfflineDuelMatching = false, AssetWallet? sharedWallet = null)
     {
         var component = entity.GetOrAddComponent<EcsActionExecutionComponent>();
         if (component.Queue is not null && !component.Committed)
@@ -130,19 +131,13 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         var player = new EcsPlayerActionContext(entity);
         var from = player.LastSimulatedAt;
         if (target < from) throw new DomainException(DomainErrorCode.InvalidArgument, "行动目标时间不能倒退。");
-        var external = new AssetWallet(player.PlayerId);
-        external.Restore(entity.GetComponent<PlayerInventoryComponent>()!.Items.Select(
-            pair => new AssetBalance(player.PlayerId, pair.Key, pair.Value, 0)));
-        var working = new AssetWallet(player.PlayerId);
-        // 双钱包语义：外部钱包承载已提交真值，工作钱包承接本请求全部变更；
-        // Commit 时才把合并流水一次性应用回外部钱包，事务失败可直接丢弃工作钱包。
-        working.Restore(external.Balances);
+        var working = sharedWallet ?? new AssetWallet(player.PlayerId);
+        if (sharedWallet is null) working.Restore(initialBalances);
         component.Queue = queue;
         component.Catalog = catalog;
         component.Player = player;
-        component.ExternalWallet = external;
         component.WorkingWallet = working;
-        component.SharesWallet = false;
+        component.SharesWallet = sharedWallet is not null;
         component.Request = new();
         component.Versions = new();
         component.Core = new();
@@ -195,7 +190,6 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         Queue = null!;
         Catalog = null!;
         Player = null!;
-        ExternalWallet = null!;
         WorkingWallet = null!;
         Request = null!;
         Versions = null!;
@@ -407,11 +401,28 @@ public static class EcsActionSession
             throw new InvalidOperationException("行动请求尚未完整到达提交边界。");
         FlushCombatState(e);
         var deltas = e.Request.ToAssetDeltas(e.Player.PlayerId, sortByItem: false);
-        if (!e.SharesWallet)
-            foreach (var delta in deltas) e.ExternalWallet.Apply(delta);
-        var inventory = e.Entity.GetComponent<PlayerInventoryComponent>()!.Items;
-        inventory.Clear();
-        foreach (var balance in (e.SharesWallet ? e.WorkingWallet : e.ExternalWallet).Balances) inventory[balance.Asset] = balance.Quantity;
+        if (e.SharesWallet)
+        {
+            var inventory = e.Entity.GetComponent<PlayerInventoryComponent>()!.Items;
+            inventory.Clear();
+            foreach (var balance in e.WorkingWallet.Balances) inventory[balance.Asset] = balance.Quantity;
+        }
+        else if (deltas.Count > 0)
+        {
+            // 单写者在提交前不改库存。每个键只有一条合并流水，只取这些键的期初余额；
+            // 逐窗口累加的工作钱包可能因浮点舍入与一次合并不同，不能直接作为提交结果。
+            var inventory = e.Entity.GetComponent<PlayerInventoryComponent>()!.Items;
+            var initial = new AssetBalance[deltas.Count];
+            for (var i = 0; i < deltas.Count; i++)
+            {
+                var key = deltas[i].Asset;
+                initial[i] = new AssetBalance(e.Player.PlayerId, key, inventory.GetValueOrDefault(key), 0);
+            }
+            var external = new AssetWallet(e.Player.PlayerId);
+            external.Restore(initial);
+            foreach (var delta in deltas) external.Apply(delta);
+            foreach (var balance in external.Balances) inventory[balance.Asset] = balance.Quantity;
+        }
         var currentDirtyMarkSum = SumDirtyMarks(e.Entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
         if (currentDirtyMarkSum != e.InitialDirtyMarkSum || deltas.Count > 0)
         {
