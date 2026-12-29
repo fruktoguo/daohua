@@ -818,9 +818,12 @@ export class GameClient {
       // 防多开关闭码（4005-4008）：被顶替/配额拒绝/重复连接均禁止自动重连，否则两端互踢形成乒乓风暴。
       const antiMultiNoticeKey = ANTI_MULTI_CLOSE_NOTICE_KEYS[event.code]
       if (antiMultiNoticeKey) {
-        useGameStore.getState().setConnection('offline')
-        useGameStore.getState().setDisconnectReason(antiMultiNoticeKey)
-        useGameStore.getState().setNotice(getT()(antiMultiNoticeKey))
+        // 同一关闭码也用于握手阶段的通用账号保护。优先保留本次握手已收到的明确拒绝原因。
+        const store = useGameStore.getState()
+        const reasonKey = !this.helloAckReceived && store.disconnectReason ? store.disconnectReason : antiMultiNoticeKey
+        store.setConnection('offline')
+        store.setDisconnectReason(reasonKey)
+        store.setNotice(getT()(reasonKey))
         return
       }
       if (!this.helloAckReceived) this.consecutiveConnectFailures += 1
@@ -1134,7 +1137,12 @@ export class GameClient {
             sourceSocket.close(1000, '客户端配表指纹不匹配')
             window.dispatchEvent(new Event(GAME_DATA_MISMATCH_EVENT))
           }
-          useGameStore.getState().setNotice(resolveWsErrorNotice(error))
+          const errorKey = WS_ERROR_I18N_KEYS[error.code]
+          if (!this.helloAckReceived && errorKey === 'common.net.wsError.riskCheckFailed') {
+            useGameStore.getState().setDisconnectReason(errorKey)
+          } else {
+            useGameStore.getState().setNotice(resolveWsErrorNotice(error))
+          }
           appliedBusinessPayload = true
           break
         }

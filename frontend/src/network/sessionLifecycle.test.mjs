@@ -813,6 +813,23 @@ test('formatDisplayVersion 剥离构建哈希元数据仅展示主版本号', ()
   assert.equal(formatDisplayVersion('dev'), 'dev')
 })
 
+test('握手保护拒绝须保留错误帧的通用提示，重试连接不继承上次原因', async t => {
+  const env = setup(t)
+  const socket = env.login()
+  const { requestId } = await socket.sendHello()
+  await socket.deliver(Wire.Error, { requestId, code: 'ACCOUNT_RISK_REJECTED', message: '账号保护' }, requestId)
+  socket.close(4006)
+  assert.equal(useGameStore.getState().disconnectReason, 'common.net.wsError.riskCheckFailed')
+  assert.equal(useGameStore.getState().connection, 'offline')
+  assert.equal(env.pendingRetries(), 0)
+  gameClient.connect()
+  const retry = env.sockets.at(-1)
+  await retry.hello(getCatalogFingerprint() || 'test')
+  retry.close(4006)
+  assert.equal(useGameStore.getState().disconnectReason, 'common.net.deviceQuotaExceeded')
+  assert.equal(env.pendingRetries(), 0)
+})
+
 test('第 26 轮回归：开源桩 4005~4008 停止重连映射', async t => {
   assert.equal(ANTI_MULTI_CLOSE_NOTICE_KEYS[4005], 'common.net.kickedByOther')
   assert.equal(ANTI_MULTI_CLOSE_NOTICE_KEYS[4006], 'common.net.deviceQuotaExceeded')
