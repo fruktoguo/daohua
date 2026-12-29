@@ -688,7 +688,11 @@ public sealed class PostgresSectionRepository(
                     section.Codec, section.Payload.ToArray(), section.RawBytes, section.Checksum, section.UpdatedAt,
                     0, now, Guid.Empty, section.GameDataFingerprint ?? string.Empty,
                     section.LastSimulatedAt ?? section.UpdatedAt)).ToArray();
-                await ApplyBatchAsync(connection, transaction, items, [], now, cancellationToken);
+                HeadMetadata? head;
+                await using (var locks = CreateFlushLockBatch(connection, transaction, group.Key.PlayerId))
+                await using (var reader = await locks.ExecuteReaderAsync(cancellationToken))
+                    head = await ReadLockedHeadAsync(reader, cancellationToken);
+                await ApplyLockedBatchAsync(connection, transaction, items, [], head, now, cancellationToken);
             }
         }
         await InsertReceiptsInTransactionAsync(connection, transaction, receipts, cancellationToken);
@@ -818,6 +822,31 @@ public sealed class PostgresSectionRepository(
         CancellationToken cancellationToken = default)
         => FlushPendingCoreAsync(maxRows, lease, ignoreSchedule: true, cancellationToken);
 
+    /// <summary>同一玩家同一分段的认领结果。版本相同时取最后入队的行，落选行随胜者提交或重试。</summary>
+    private sealed class FlushClaim(Guid playerId, string sectionKind, long queueId, long stateVersion)
+    {
+        public Guid PlayerId { get; } = playerId;
+        public string SectionKind { get; } = sectionKind;
+        public long QueueId { get; private set; } = queueId;
+        public long StateVersion { get; private set; } = stateVersion;
+        public List<long>? Superseded { get; private set; }
+
+        public void Include(long id, long version)
+        {
+            Superseded ??= [];
+            if (version > StateVersion || (version == StateVersion && id > QueueId))
+            {
+                Superseded.Add(QueueId);
+                QueueId = id;
+                StateVersion = version;
+            }
+            else
+            {
+                Superseded.Add(id);
+            }
+        }
+    }
+
     private async ValueTask<FlushBatchResult> FlushPendingCoreAsync(
         int maxRows,
         TimeSpan lease,
@@ -830,14 +859,14 @@ public sealed class PostgresSectionRepository(
         var leaseUntil = now.Add(lease);
         var leaseToken = Guid.NewGuid();
         // 8192 是批次上限。空队列不为每秒轮询分配整批引用数组，首个玩家按一套分段起步。
-        List<FlushQueueItem>? claimed = null;
+        Dictionary<(Guid PlayerId, string Kind), FlushClaim>? claims = null;
+        var claimedRows = 0;
 
         var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         try
         {
             // UPDATE ... FROM CTE 已在单语句事务内完成锁行和认领。后续逐组落盘仍单独开事务。
-            // 追加式收件箱按 queue_id 锁定单行：写入方只做 INSERT，与本认领/update/delete
-            // 不共享元组，Serializable 资产事务不再因本 worker 的并发更新而回退。
+            // 这里只认领并读取排序键。落盘前核对整组租约时才读取胜者载荷，避免传输失效的旧存档。
             await using (var command = new NpgsqlCommand("""
                 WITH candidates AS (
                     SELECT queue_id
@@ -853,9 +882,7 @@ public sealed class PostgresSectionRepository(
                 SET lease_until = $3, lease_token = $4
                 FROM candidates AS c
                 WHERE q.queue_id = c.queue_id
-                RETURNING q.queue_id, q.player_id, q.section_kind, q.state_version, q.schema_version,
-                          q.codec, q.payload, q.raw_bytes, q.checksum, q.attempts, q.next_attempt_at,
-                          q.updated_at, q.game_data_fingerprint, q.last_simulated_at
+                RETURNING q.queue_id, q.player_id, q.section_kind, q.state_version
                 """, connection))
             {
                 command.Parameters.Add(new NpgsqlParameter { Value = now });
@@ -866,48 +893,54 @@ public sealed class PostgresSectionRepository(
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
                 {
-                    (claimed ??= new(PlayerSectionKinds.All.Count)).Add(new FlushQueueItem(
-                        reader.GetInt64(0), reader.GetGuid(1), reader.GetString(2), reader.GetInt64(3), reader.GetInt32(4),
-                        reader.GetString(5), reader.GetFieldValue<byte[]>(6), reader.GetInt32(7), reader.GetString(8),
-                        reader.GetFieldValue<DateTimeOffset>(11), reader.GetInt32(9), reader.GetFieldValue<DateTimeOffset>(10),
-                        leaseToken, reader.GetString(12),
-                        reader.IsDBNull(13) ? null : reader.GetFieldValue<DateTimeOffset>(13)));
+                    claimedRows++;
+                    var queueId = reader.GetInt64(0);
+                    var playerId = reader.GetGuid(1);
+                    var kind = reader.GetString(2);
+                    var version = reader.GetInt64(3);
+                    claims ??= new(PlayerSectionKinds.All.Count);
+                    if (claims.TryGetValue((playerId, kind), out var claim))
+                        claim.Include(queueId, version);
+                    else
+                        claims.Add((playerId, kind), new(playerId, kind, queueId, version));
                 }
             }
-            if (claimed is null)
+            if (claims is null)
                 return new FlushBatchResult(0, 0, 0, Stopwatch.GetElapsedTime(startedAt));
 
             var applied = 0;
             var failed = 0;
-            // 追加式收件箱允许同 (player,kind) 多行共存：认领后仅最高版本行保留为应用项，
-            // 落选行并入其胜者所在分组——apply 成功时随组删除，失败时随组归还队列重试。
-            var winners = new List<FlushQueueItem>(claimed.Count);
-            var supersededByWinner = new Dictionary<FlushQueueItem, List<long>>();
-            foreach (var pair in claimed.GroupBy(item => (item.PlayerId, item.SectionKind)))
+            var winners = claims.Values.ToArray();
+            Array.Sort(winners, static (a, b) =>
             {
-                var winner = pair
-                    .OrderByDescending(item => item.StateVersion)
-                    .ThenByDescending(item => item.QueueId)
-                    .First();
-                winners.Add(winner);
-                var superseded = pair.Where(item => !ReferenceEquals(item, winner))
-                    .Select(item => item.QueueId).ToList();
-                if (superseded.Count > 0) supersededByWinner[winner] = superseded;
-            }
-
-            // 同一玩家、同一状态版本在一个事务内完成；不同玩家之间独立提交，避免一名玩家的坏载荷阻塞整批。
-            // 同一玩家可能因不同 section 的刷盘时机出现多个版本；严格按版本升序应用，
-            // 避免旧 action_queue 覆盖已经提交的新队列。
-            foreach (var group in winners
-                         .GroupBy(item => (item.PlayerId, item.StateVersion))
-                         .OrderBy(group => group.Key.PlayerId)
-                         .ThenBy(group => group.Key.StateVersion))
+                var player = a.PlayerId.CompareTo(b.PlayerId);
+                if (player != 0) return player;
+                var version = a.StateVersion.CompareTo(b.StateVersion);
+                return version != 0 ? version : a.QueueId.CompareTo(b.QueueId);
+            });
+            // 一个玩家的一个版本一笔事务。胜者排在编号数组前段，锁定、删除和失败退回共用整组编号。
+            for (var start = 0; start < winners.Length;)
             {
-                var items = group.ToArray();
-                var queueIds = items.Select(item => item.QueueId)
-                    .Concat(items.Where(supersededByWinner.ContainsKey)
-                                 .SelectMany(item => supersededByWinner[item]))
-                    .ToArray();
+                var first = winners[start];
+                var end = start;
+                var count = 0;
+                while (end < winners.Length && winners[end].PlayerId == first.PlayerId
+                       && winners[end].StateVersion == first.StateVersion)
+                {
+                    count += 1 + (winners[end].Superseded?.Count ?? 0);
+                    end++;
+                }
+                var group = new ArraySegment<FlushClaim>(winners, start, end - start);
+                var queueIds = new long[count];
+                var index = group.Count;
+                for (var i = 0; i < group.Count; i++)
+                {
+                    queueIds[i] = group[i].QueueId;
+                    if (group[i].Superseded is not { } ids) continue;
+                    ids.CopyTo(queueIds, index);
+                    index += ids.Count;
+                }
+                start = end;
                 NpgsqlTransaction? transaction = null;
                 try
                 {
@@ -917,7 +950,8 @@ public sealed class PostgresSectionRepository(
                         connection = await dataSource.OpenConnectionAsync(cancellationToken);
                     }
                     transaction = await connection.BeginTransactionAsync(cancellationToken);
-                    await ApplyBatchAsync(connection, transaction, items, queueIds, now, cancellationToken);
+                    var (head, items) = await LockAndReadClaimsAsync(connection, transaction, group, queueIds, leaseToken, cancellationToken);
+                    await ApplyLockedBatchAsync(connection, transaction, items, queueIds, head, now, cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
                     applied += queueIds.Length;
                 }
@@ -933,7 +967,7 @@ public sealed class PostgresSectionRepository(
                     failed += queueIds.Length;
                     if (_flushErrorLog.TryAcquire())
                         logger.LogError(ex, "写入玩家 section 批次失败 player={PlayerId} version={Version} sections={Sections}",
-                            group.Key.PlayerId, group.Key.StateVersion, string.Join(',', items.Select(item => item.SectionKind)));
+                            first.PlayerId, first.StateVersion, string.Join(',', group.Select(item => item.SectionKind)));
                     try
                     {
                         // 先把原连接归还池，再借新连接释放租约，避免池满时所有失败批次互等。
@@ -944,12 +978,12 @@ public sealed class PostgresSectionRepository(
                         await releaseTransaction.CommitAsync(CancellationToken.None);
                         if (deadCount > 0)
                             logger.LogError("玩家 section 队列达到最大重试次数转入死信 player={PlayerId} version={Version} deadCount={DeadCount}",
-                                group.Key.PlayerId, group.Key.StateVersion, deadCount);
+                                first.PlayerId, first.StateVersion, deadCount);
                     }
                     catch (Exception releaseEx)
                     {
                         logger.LogWarning(releaseEx, "释放失败分段批次租约失败（等待租约自然到期） player={PlayerId} version={Version}",
-                            group.Key.PlayerId, group.Key.StateVersion);
+                            first.PlayerId, first.StateVersion);
                     }
                 }
                 finally
@@ -959,7 +993,7 @@ public sealed class PostgresSectionRepository(
                 }
             }
 
-            return new FlushBatchResult(claimed.Count, applied, failed, Stopwatch.GetElapsedTime(startedAt));
+            return new FlushBatchResult(claimedRows, applied, failed, Stopwatch.GetElapsedTime(startedAt));
         }
         finally
         {
@@ -970,7 +1004,7 @@ public sealed class PostgresSectionRepository(
     /// <summary>
     /// 冷挂机计算结果落库：仅当提交头仍是任务发起时的 sourceStateVersion 才写入，
     /// 在线写者或其他补算已推进提交头时整体丢弃，保证远端结果绝不覆盖较新状态。
-    /// 与 ApplyBatchAsync 遵循同一加锁顺序（先提交头后 section 行）。
+    /// 与分段刷盘遵循同一加锁顺序（先身份行、提交头，再锁 section 行）。
     /// </summary>
     /// <param name="playerId">玩家唯一标识。</param>
     /// <param name="sourceStateVersion">任务发起时的提交头版本。</param>
@@ -1418,7 +1452,7 @@ public sealed class PostgresSectionRepository(
         command.Parameters.Add(new NpgsqlParameter { Value = storedBytes });
         command.Parameters.Add(new NpgsqlParameter { Value = checksums });
         command.Parameters.Add(new NpgsqlParameter { Value = updatedAts });
-        var applied = new HashSet<(Guid, string)>();
+        var applied = new HashSet<(Guid, string)>(playerIds.Length);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
@@ -1427,68 +1461,110 @@ public sealed class PostgresSectionRepository(
         return applied;
     }
 
-    private static async Task ApplyBatchAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        IReadOnlyList<FlushQueueItem> items,
-        IReadOnlyList<long> queueIds,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+    private static NpgsqlBatch CreateFlushLockBatch(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid playerId)
     {
-        if (items.Count == 0) return;
+        // 同一批按语句顺序先通过专用函数锁身份行，再锁提交头。事务结束前头元数据不会被其他写者修改。
+        var batch = connection.CreateBatch();
+        batch.Transaction = transaction;
+        var identityLock = new NpgsqlBatchCommand("SELECT game.lock_player_for_section_flush($1)");
+        identityLock.Parameters.Add(new NpgsqlParameter { Value = playerId });
+        batch.BatchCommands.Add(identityLock);
+        var headLock = new NpgsqlBatchCommand("""
+            SELECT state_version, last_simulated_at, game_data_fingerprint
+            FROM game.player_state_heads WHERE player_id = $1 FOR UPDATE
+            """);
+        headLock.Parameters.Add(new NpgsqlParameter { Value = playerId });
+        batch.BatchCommands.Add(headLock);
+        return batch;
+    }
+
+    private static async ValueTask<HeadMetadata?> ReadLockedHeadAsync(NpgsqlDataReader reader, CancellationToken cancellationToken)
+    {
+        if (!await reader.ReadAsync(cancellationToken) || reader.IsDBNull(0) || !reader.GetBoolean(0))
+            throw new InvalidDataException("刷盘目标玩家身份不存在。");
+        await reader.NextResultAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new HeadMetadata(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1), reader.GetString(2))
+            : null;
+    }
+
+    private static async Task<(HeadMetadata? Head, FlushQueueItem[] Items)> LockAndReadClaimsAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, ArraySegment<FlushClaim> group,
+        long[] queueIds, Guid leaseToken, CancellationToken cancellationToken)
+    {
+        // 前段编号只用于选出要读取的存档。包括落选行在内的全部编号都必须仍属本次认领，
+        // 按主键顺序锁定并核对行数后才允许落盘。取回的分段也按主键顺序与认领键逐一核对。
+        await using var batch = CreateFlushLockBatch(connection, transaction, group[0].PlayerId);
+        var command = new NpgsqlBatchCommand("""
+            WITH locked AS (
+                SELECT queue_id FROM platform.section_flush_queue
+                WHERE queue_id = ANY($1) AND status = 'pending' AND lease_token = $2
+                ORDER BY queue_id FOR UPDATE
+            )
+            SELECT section_kind, schema_version, codec, payload, raw_bytes, checksum, attempts,
+                   next_attempt_at, updated_at, game_data_fingerprint, last_simulated_at
+            FROM platform.section_flush_queue
+            WHERE queue_id = ANY(($1)[1:$3]) AND player_id = $4 AND state_version = $5
+              AND (SELECT count(*) FROM locked) = cardinality($1)
+            ORDER BY queue_id
+            """);
+        command.Parameters.Add(new NpgsqlParameter { Value = queueIds });
+        command.Parameters.Add(new NpgsqlParameter { Value = leaseToken });
+        command.Parameters.Add(new NpgsqlParameter { Value = group.Count });
+        command.Parameters.Add(new NpgsqlParameter { Value = group[0].PlayerId });
+        command.Parameters.Add(new NpgsqlParameter { Value = group[0].StateVersion });
+        batch.BatchCommands.Add(command);
+        await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
+        var head = await ReadLockedHeadAsync(reader, cancellationToken);
+        await reader.NextResultAsync(cancellationToken);
+        var items = new FlushQueueItem[group.Count];
+        var index = 0;
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var claim = group[index];
+            if (reader.GetString(0) != claim.SectionKind)
+                throw new InvalidOperationException("刷盘队列认领行发生变更。");
+            items[index++] = new FlushQueueItem(
+                claim.QueueId, claim.PlayerId, claim.SectionKind, claim.StateVersion, reader.GetInt32(1),
+                reader.GetString(2), reader.GetFieldValue<byte[]>(3), reader.GetInt32(4), reader.GetString(5),
+                reader.GetFieldValue<DateTimeOffset>(8), reader.GetInt32(6), reader.GetFieldValue<DateTimeOffset>(7),
+                leaseToken, reader.GetString(9),
+                reader.IsDBNull(10) ? null : reader.GetFieldValue<DateTimeOffset>(10));
+        }
+        if (index != group.Count)
+            throw new InvalidOperationException("刷盘队列认领已失效，不可应用旧认领载荷。");
+        return (head, items);
+    }
+
+    private static async Task ApplyLockedBatchAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction,
+        FlushQueueItem[] items, long[] queueIds,
+        HeadMetadata? existingHead, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var first = items[0];
-        // 全局加锁顺序：先锁 identity.players 父行，再锁提交头、section 与投影，
-        // 函数只取身份行锁，将独立 worker 的行锁能力与身份表 DML 隔离。
-        await using (var identityLock = new NpgsqlCommand("SELECT game.lock_player_for_section_flush($1)", connection, transaction))
-        {
-            identityLock.Parameters.Add(new NpgsqlParameter { Value = first.PlayerId });
-            if (await identityLock.ExecuteScalarAsync(cancellationToken) is not true)
-                throw new InvalidDataException("刷盘目标玩家身份不存在。");
-        }
-        await using (var headLock = new NpgsqlCommand("""
-            SELECT 1 FROM game.player_state_heads WHERE player_id = $1 FOR UPDATE
-            """, connection, transaction))
-        {
-            headLock.Parameters.Add(new NpgsqlParameter { Value = first.PlayerId });
-            await headLock.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        // 已抢占或人工重排的认领行不能用旧内存载荷写穿；锁住匹配行直至落盘或回滚。
-        if (queueIds.Count > 0)
-        {
-            await using var claims = new NpgsqlCommand("""
-                SELECT count(*) FROM (
-                    SELECT queue_id FROM platform.section_flush_queue
-                    WHERE queue_id = ANY($1) AND status = 'pending' AND lease_token = $2
-                    ORDER BY queue_id FOR UPDATE
-                ) locked
-                """, connection, transaction);
-            claims.Parameters.Add(new NpgsqlParameter { Value = queueIds.ToArray() });
-            claims.Parameters.Add(new NpgsqlParameter { Value = first.LeaseToken });
-            if ((long)(await claims.ExecuteScalarAsync(cancellationToken))! != queueIds.Count)
-                throw new InvalidOperationException("刷盘队列认领已失效，不可应用旧认领载荷。");
-        }
-
         foreach (var item in items)
         {
             if (item.PlayerId != first.PlayerId || item.StateVersion != first.StateVersion)
                 throw new InvalidDataException("section 批次必须属于同一玩家和状态版本。");
-            ValidateQueueItem(item, requireLease: queueIds.Count > 0);
+            ValidateQueueItem(item, requireLease: queueIds.Length > 0);
         }
 
         // 合批 upsert 单语句落库；RETURNING 精确给出真正写入的 (player, kind) 集合，
         // 保持「逐 section affected-rows → applied」判定语义不变。
         var appliedKeys = await UpsertSectionsAsync(connection, transaction, items, cancellationToken);
-        var applied = new List<FlushQueueItem>(appliedKeys.Count);
+        List<StoredSection>? appliedProjectable = null;
         foreach (var item in items)
         {
             if (!appliedKeys.Contains((item.PlayerId, item.SectionKind))) continue;
-            applied.Add(item);
             // 仅当这次 UPSERT 真正写入了更新版本时才重建关系型行动队列。
             // PostgreSQL 的 ON CONFLICT ... WHERE 对旧版本不回行，不能让旧载荷删除新队列。
             if (item.SectionKind == PlayerSectionKinds.ActionQueue)
             {
                 await ApplyActionQueueAsync(connection, transaction, ToStoredSection(item), cancellationToken);
+            }
+            else if (item.SectionKind is PlayerSectionKinds.Progression or PlayerSectionKinds.World or PlayerSectionKinds.Settings)
+            {
+                (appliedProjectable ??= new(3)).Add(ToStoredSection(item));
             }
         }
 
@@ -1516,15 +1592,13 @@ public sealed class PostgresSectionRepository(
         {
             var headChecksum = ComputeHeadChecksum(checkpoints, out var maxSectionVersion);
 
-            var metadata = new List<FlushQueueItem>();
             string? firstFingerprint = null;
             DateTimeOffset? maxSimulatedAt = null;
-            for (var i = 0; i < items.Count; i++)
+            // 同组已经校验过版本一致，只有本组仍是最高版本时才能推进时钟和指纹。
+            if (first.StateVersion == maxSectionVersion)
             {
-                var item = items[i];
-                if (item.StateVersion == maxSectionVersion)
+                foreach (var item in items)
                 {
-                    metadata.Add(item);
                     if (!string.IsNullOrWhiteSpace(item.GameDataFingerprint))
                     {
                         if (firstFingerprint is null)
@@ -1546,14 +1620,13 @@ public sealed class PostgresSectionRepository(
 
             // 旧 worker 可能只提交了较低版本 section；没有当前最高版本的元数据时，
             // 保留数据库已有 head，避免把 last_simulated_at/指纹回拨。
-            var existingHead = await ReadHeadMetadataAsync(connection, transaction, first.PlayerId, cancellationToken);
             var fingerprint = firstFingerprint ?? existingHead?.GameDataFingerprint;
             var lastSimulatedAt = maxSimulatedAt ?? existingHead?.LastSimulatedAt ?? first.UpdatedAt;
             if (existingHead is not null && existingHead.LastSimulatedAt > lastSimulatedAt)
                 lastSimulatedAt = existingHead.LastSimulatedAt;
             if (string.IsNullOrWhiteSpace(fingerprint) && existingHead is null)
                 throw new InvalidDataException("完整 section 缺少游戏数据指纹，无法建立提交头。");
-            if (metadata.Count == 0 && existingHead is null)
+            if (first.StateVersion != maxSectionVersion && existingHead is null)
                 throw new InvalidDataException("完整 section 缺少当前版本元数据，无法建立提交头。");
             var headVersion = Math.Max(maxSectionVersion, existingHead?.StateVersion ?? 0);
             await using (var command = new NpgsqlCommand("""
@@ -1585,13 +1658,7 @@ public sealed class PostgresSectionRepository(
         }
 
         // 读模型投影与真源提交同事务顺带维护：仅含实质投影字段或投影行缺失时写入，减少非投影段刷盘对投影表的行锁与写放大。
-        var appliedProjectable = applied
-            .Where(item => item.SectionKind is PlayerSectionKinds.Progression
-                or PlayerSectionKinds.World
-                or PlayerSectionKinds.Settings)
-            .Select(ToStoredSection)
-            .ToArray();
-        if (appliedProjectable.Length > 0)
+        if (appliedProjectable is not null)
             await UpsertProjectionAsync(connection, transaction, first.PlayerId,
                 appliedProjectable, now, markActive: true, cancellationToken);
         else
@@ -1599,13 +1666,13 @@ public sealed class PostgresSectionRepository(
 
         // 已落盘收件箱行按 queue_id 主键删除（含被新版本取代的落选行）；租约令牌双确认，
         // 绝不误删本批之外或其他 worker 认领的行。写入方为纯 INSERT，与本删除不共享元组。
-        if (queueIds.Count > 0)
+        if (queueIds.Length > 0)
         {
             await using var delete = new NpgsqlCommand("""
                 DELETE FROM platform.section_flush_queue
                 WHERE queue_id = ANY($1) AND lease_token = $2
                 """, connection, transaction);
-            delete.Parameters.Add(new NpgsqlParameter { Value = queueIds.ToArray() });
+            delete.Parameters.Add(new NpgsqlParameter { Value = queueIds });
             delete.Parameters.Add(new NpgsqlParameter { Value = items[0].LeaseToken });
             await delete.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -1621,7 +1688,7 @@ public sealed class PostgresSectionRepository(
                   AND lease_token IS NULL
                 """, connection, transaction);
             prune.Parameters.Add(new NpgsqlParameter { Value = first.PlayerId });
-            prune.Parameters.Add(new NpgsqlParameter { Value = items.Select(item => item.SectionKind).ToArray() });
+            prune.Parameters.Add(new NpgsqlParameter { Value = Array.ConvertAll(items, static item => item.SectionKind) });
             prune.Parameters.Add(new NpgsqlParameter { Value = first.StateVersion });
             await prune.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -1654,30 +1721,13 @@ public sealed class PostgresSectionRepository(
             """, connection, transaction);
         command.Parameters.Add(new NpgsqlParameter { Value = playerId });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        var checksums = new List<SectionCheckpoint>();
+        var checksums = new List<SectionCheckpoint>(PlayerSectionKinds.All.Count);
         while (await reader.ReadAsync(cancellationToken))
         {
             checksums.Add(new SectionCheckpoint(reader.GetString(0), reader.GetInt64(1), reader.GetString(2)));
         }
 
         return checksums;
-    }
-
-    private static async Task<HeadMetadata?> ReadHeadMetadataAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        Guid playerId,
-        CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand("""
-            SELECT state_version, last_simulated_at, game_data_fingerprint
-            FROM game.player_state_heads
-            WHERE player_id = $1
-            """, connection, transaction);
-        command.Parameters.Add(new NpgsqlParameter { Value = playerId });
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken)) return null;
-        return new HeadMetadata(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1), reader.GetString(2));
     }
 
     private static async Task ApplyActionQueueAsync(
@@ -1940,7 +1990,7 @@ public sealed class PostgresSectionRepository(
     private static async Task<int> ReleaseClaimsAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
-        IReadOnlyList<long> queueIds,
+        long[] queueIds,
         Guid leaseToken,
         string error,
         CancellationToken cancellationToken)
@@ -1959,7 +2009,7 @@ public sealed class PostgresSectionRepository(
             RETURNING (q.status = 'dead')
             """, connection, transaction);
         command.Parameters.Add(new NpgsqlParameter { Value = error });
-        command.Parameters.Add(new NpgsqlParameter { Value = queueIds.ToArray() });
+        command.Parameters.Add(new NpgsqlParameter { Value = queueIds });
         command.Parameters.Add(new NpgsqlParameter { Value = leaseToken });
         command.Parameters.Add(new NpgsqlParameter { Value = MaxFlushAttempts });
         var deadCount = 0;

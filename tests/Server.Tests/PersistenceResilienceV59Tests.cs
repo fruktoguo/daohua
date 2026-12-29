@@ -99,6 +99,88 @@ public sealed class PersistenceResilienceV59Tests
     }
 
     [Fact]
+    public async Task SectionClaims_KeepNewestQueueIdAtHighestVersionAndRejectAnOlderBatch()
+    {
+        var cs = PostgresTestSchema.RequireConnectionString("分段去重与跨批版本顺序");
+        await using var source = NpgsqlDataSource.Create(cs);
+        await PostgresTestSchema.EnsureAsync(source);
+        var repository = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var id = await SeedPlayerAsync(source);
+        var at = new DateTimeOffset(2001, 1, 2, 0, 0, 0, TimeSpan.Zero);
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(new PlayerId(id), new AccountId(id), id.ToString("N"), at, catalog.Fingerprint);
+        var writes = SectionCodec.EncodeAggregateFull(player.ExportState(), at);
+        var empty = writes.Single(w => w.SectionKind == PlayerSectionKinds.ActionQueue);
+        await repository.EnqueueSectionsAsync(writes);
+        await repository.EnqueueSectionsAsync([empty with { StateVersion = 5 }]);
+        player.Enqueue(new(new ActionId("cultivation.draw-qi"), -1), at, catalog.Actions);
+        var occupied = SectionCodec.EncodeAggregateFull(player.ExportState(), at)
+            .Single(w => w.SectionKind == PlayerSectionKinds.ActionQueue);
+        await repository.EnqueueSectionsAsync([occupied with { StateVersion = 5 }]);
+        await repository.EnqueueSectionsAsync([empty with { StateVersion = 4 }]);
+
+        // 锁住首行，强制最低版本在下一批才被认领；本批最后入队的低版本也不能获胜。
+        await using var connection = await source.OpenConnectionAsync();
+        await using var hold = await connection.BeginTransactionAsync();
+        Assert.NotNull(await ScalarAsync(connection, hold, """
+            SELECT queue_id FROM platform.section_flush_queue
+            WHERE player_id=$1 AND section_kind='action_queue' AND state_version=1 FOR UPDATE
+            """, id));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var result = await repository.FlushPendingAsync(10, TimeSpan.FromMinutes(1), timeout.Token);
+        Assert.Equal((10, 10, 0), (result.Claimed, result.Applied, result.Failed));
+        await hold.CommitAsync(timeout.Token);
+        var older = await repository.FlushPendingAsync(1, TimeSpan.FromMinutes(1), timeout.Token);
+        Assert.Equal((1, 1, 0), (older.Claimed, older.Applied, older.Failed));
+        Assert.Equal(0L, await ScalarAsync(source, "SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1", id));
+        var bundle = await repository.LoadAsync(id, timeout.Token);
+        Assert.NotNull(bundle);
+        Assert.Equal(5L, bundle.Head.StateVersion);
+        Assert.Equal(occupied.Checksum, bundle.Sections[PlayerSectionKinds.ActionQueue].Checksum);
+        Assert.Equal("cultivation.draw-qi", Assert.Single(bundle.Actions).ActionId);
+    }
+
+    [Fact]
+    public async Task SectionClaims_ReclaimedSupersededRowFencesTheWholeGroup()
+    {
+        var cs = PostgresTestSchema.RequireConnectionString("旧版行被重新认领时整组禁止写穿");
+        await using var source = NpgsqlDataSource.Create(cs);
+        await PostgresTestSchema.EnsureAsync(source);
+        var repository = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var id = await SeedPlayerAsync(source);
+        var at = new DateTimeOffset(2001, 1, 3, 0, 0, 0, TimeSpan.Zero);
+        var write = SectionCodec.Encode(id, PlayerSectionKinds.Buffs, 1, Array.Empty<object>(), at);
+        await repository.EnqueueSectionsAsync([write]);
+        await repository.EnqueueSectionsAsync([write with { StateVersion = 2 }]);
+        var successor = Guid.NewGuid();
+        await using var connection = await source.OpenConnectionAsync();
+        await using var hold = await connection.BeginTransactionAsync();
+        await PostgresPlayerOwnershipRepository.LockPlayerIdentityAsync(connection, hold, id, CancellationToken.None);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var flush = repository.FlushPendingAsync(2, TimeSpan.FromMinutes(1), timeout.Token).AsTask();
+        // 刷盘已认领，但仍需等待身份行锁。仅替换旧版行的令牌，验证落选行也参加租约核对。
+        while (!Equals(2L, await ScalarAsync(source, """
+            SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1 AND lease_token IS NOT NULL
+            """, id)))
+            await Task.Delay(10, timeout.Token);
+        await SqlAsync(source, """
+            UPDATE platform.section_flush_queue SET lease_token=$2 WHERE player_id=$1 AND state_version=1
+            """, id, successor);
+        await hold.CommitAsync(timeout.Token);
+
+        var result = await flush;
+        Assert.Equal((2, 0, 2), (result.Claimed, result.Applied, result.Failed));
+        Assert.Equal(0L, await ScalarAsync(source, "SELECT count(*) FROM game.player_state_sections WHERE player_id=$1", id));
+        Assert.Equal(successor, await ScalarAsync(source,
+            "SELECT lease_token FROM platform.section_flush_queue WHERE player_id=$1 AND state_version=1", id));
+        Assert.Equal(1L, await ScalarAsync(source, """
+            SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1 AND state_version=2
+                AND attempts=1 AND status='pending' AND lease_token IS NULL AND last_error IS NOT NULL
+            """, id));
+        await SqlAsync(source, "DELETE FROM platform.section_flush_queue WHERE player_id=$1", id);
+    }
+
+    [Fact]
     public async Task SectionFlushFailure_ReleasesEntireGroupWithOnePooledConnectionAndContinues()
     {
         var cs = new NpgsqlConnectionStringBuilder(PostgresTestSchema.RequireConnectionString("单连接池刷盘失败归还"))
