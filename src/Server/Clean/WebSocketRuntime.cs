@@ -40,6 +40,9 @@ public sealed class WebSocketSession(
     private long _outboundSequence;
     private int _reliableWaiters;
     private long _lastPushedStateVersion;
+    private DateTimeOffset _lastPushedSimulatedAt;
+    internal FabaoDto? LastPushedFabao { get; private set; }
+    internal string? LastPushedDisplayName { get; private set; }
     private IReadOnlyList<AssetBalanceDto>? _lastPushedAssets;
     private IReadOnlyDictionary<string, string>? _lastPushedSectionChecksums;
     private volatile UnitInspectDto? _inspectedUnit;
@@ -312,18 +315,28 @@ public sealed class WebSocketSession(
     /// 帧成功入队后提交本次推送基线：分段校验和与资产余额原子成对前移；
     /// 可丢弃帧被丢弃时不得调用，基线保持在上次已送达内容，下一次增量重新携带缺失分段。
     /// </summary>
-    public void CommitPushBaseline(IReadOnlyDictionary<string, string> sectionChecksums, IReadOnlyList<AssetBalanceDto> assets, long stateVersion = 0)
+    public void CommitPushBaseline(IReadOnlyDictionary<string, string> sectionChecksums, IReadOnlyList<AssetBalanceDto> assets,
+        long stateVersion = 0, DateTimeOffset lastSimulatedAt = default, FabaoDto? fabao = null, string? displayName = null)
     {
         lock (OutboundSync)
         {
             _lastPushedSectionChecksums = sectionChecksums;
             _lastPushedAssets = assets;
             _lastPushedStateVersion = stateVersion;
+            _lastPushedSimulatedAt = lastSimulatedAt;
+            LastPushedFabao = fabao ?? LastPushedFabao;
+            LastPushedDisplayName = displayName ?? LastPushedDisplayName;
         }
     }
 
     internal bool IsOlderThanPushBaseline(long stateVersion) => stateVersion < _lastPushedStateVersion;
     internal long LastPushedStateVersion => _lastPushedStateVersion;
+
+    // 同版本仍可能更新钱包、内视或储灵。模拟时钟单独推进也必须交付给浏览器。
+    internal bool IsDuplicateDelta(PlayerSnapshotDeltaDto delta) =>
+        delta.StateVersion == _lastPushedStateVersion && delta.LastSimulatedAt == _lastPushedSimulatedAt
+        && delta.ChangedSections.Count == 0 && delta.ChangedAssets is null
+        && delta.Fabao is null && delta.DisplayName is null;
 
     /// 是否存在被拥塞丢弃且尚未补投的快照增量：为 true 时发送循环排空后应触发一次全段重投。
     public bool DeltaResyncPending => _deltaResyncPending;
@@ -340,7 +353,8 @@ public sealed class WebSocketSession(
         foreach (var section in snapshot.Sections) checksums[section.Section] = section.Checksum;
         lock (OutboundSync)
         {
-            CommitPushBaseline(checksums, snapshot.Assets, snapshot.StateVersion);
+            CommitPushBaseline(checksums, snapshot.Assets, snapshot.StateVersion, snapshot.LastSimulatedAt,
+                snapshot.Fabao, snapshot.DisplayName);
             _handshakeSnapshotPending = false;
         }
     }
@@ -763,8 +777,8 @@ public static class WebSocketEndpoint
     /// 推送可由模拟循环与斗法撮合多线程并发触发，交错会把未送达内容误记为已推送基线。
     /// touchedSections 为 null 时检查所有分段，例如会话订阅的单位详情发生变化。
     /// </summary>
-    /// <returns>帧已入队返回 true；拥塞或落后的快照不入队，并登记排空后补投。</returns>
-    private static bool TryPushDelta(WebSocketSession session, PlayerRuntimeSnapshot snapshot,
+    /// <returns>帧已入队或与基线完全一致返回 true；拥塞或落后的快照不入队，并登记排空后补投。</returns>
+    internal static bool TryPushDelta(WebSocketSession session, PlayerRuntimeSnapshot snapshot,
         Domain.GameData.GameDataCatalog gameData, IReadOnlySet<PlayerSectionKind>? touchedSections)
     {
         lock (session.OutboundSync)
@@ -795,7 +809,12 @@ public static class WebSocketEndpoint
                 snapshot, gameData.Fingerprint, gameData, effectiveTouched,
                 previousSections, previousAssets,
                 out var nextSections, out var nextAssets,
-                pendingInspect, () => attributesProjected = true);
+                pendingInspect, () => attributesProjected = true, session.LastPushedFabao, session.LastPushedDisplayName);
+            if (!session.DeltaResyncPending && session.IsDuplicateDelta(delta))
+            {
+                if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
+                return true;
+            }
             var packet = EncodeJson(WireMessageType.SnapshotDelta, Guid.NewGuid(), session.NextOutboundSequence(), delta);
             // 可丢弃帧入队成功才前移基线并原子更新丢帧重投标记；被丢弃时标记重投，消除锁外竞态覆盖。
             if (!session.TryWriteDroppable(packet))
@@ -804,7 +823,8 @@ public static class WebSocketEndpoint
                 return false;
             }
             if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
-            session.CommitPushBaseline(nextSections, nextAssets, snapshot.StateVersion);
+            session.CommitPushBaseline(nextSections, nextAssets, delta.StateVersion, delta.LastSimulatedAt,
+                delta.Fabao, delta.DisplayName);
             if (session.DeltaResyncPending && snapshot.StateVersion > lastBaselineVersion)
                 session.CompleteDeltaResync();
             return true;
@@ -1169,7 +1189,7 @@ public static class WebSocketEndpoint
                                 new ErrorDto("SESSION_CLOSED", "玩家会话已关闭，请重新连接。", commandEnvelope.RequestId), cancellationToken);
                             continue;
                         }
-                        // 回执快照双形态：触及差集精确且已有推送基线 → delta；否则全量兜底。
+                        // 已可靠入队的状态不重复嵌入回执。无触及差集时仍可按完整基线比对全部分段。
                         await session.SendReliableAsync((commandEnvelope.RequestId, EnvelopeId: envelope.RequestId, commandResult, gameData),
                             static (target, data) => EnqueueCommandResult(target, data.RequestId, data.EnvelopeId, data.commandResult, data.gameData),
                             cancellationToken);
@@ -1492,23 +1512,29 @@ public static class WebSocketEndpoint
     }
 
     /// <summary>必达回执在出站锁内编码、入队并更新基线；落后于基线的回执不能回退分段校验和。</summary>
-    private static void EnqueueCommandResult(WebSocketSession session, string requestId, Guid envelopeRequestId,
+    internal static void EnqueueCommandResult(WebSocketSession session, string requestId, Guid envelopeRequestId,
         PlayerCommandResult result, Domain.GameData.GameDataCatalog gameData)
     {
         var snapshot = result.Snapshot;
         var pendingInspect = session.PendingInspectedUnit;
         var attributesProjected = false;
         var data = result.Data is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(result.Data, ProtocolJson.Options);
-        var (previousSections, previousAssets) = session.ReadPushBaseline();
-        if (!session.HandshakeSnapshotPending && !session.DeltaResyncPending
-            && snapshot.TouchedSections is { } touched && previousSections is not null && !session.IsOlderThanPushBaseline(snapshot.StateVersion))
+        if (session.IsOlderThanPushBaseline(snapshot.StateVersion))
         {
-            var delta = ProtocolSnapshotMapper.BuildDelta(snapshot, gameData.Fingerprint, gameData, touched,
+            // 浏览器会丢弃旧版本，但仍要确认命令及业务附加数据。保留原有补投，修复乱序时漏掉的分段。
+            if (Enqueue(CommandResultSnapshotForms.Delta, null)) session.MarkDeltaDropped();
+            return;
+        }
+        var (previousSections, previousAssets) = session.ReadPushBaseline();
+        if (!session.HandshakeSnapshotPending && !session.DeltaResyncPending && previousSections is not null)
+        {
+            var delta = ProtocolSnapshotMapper.BuildDelta(snapshot, gameData.Fingerprint, gameData, snapshot.TouchedSections,
                 previousSections, previousAssets, out var nextSections, out var nextAssets,
-                pendingInspect, () => attributesProjected = true);
-            if (Enqueue(CommandResultSnapshotForms.Delta, delta))
+                pendingInspect, () => attributesProjected = true, session.LastPushedFabao, session.LastPushedDisplayName);
+            if (Enqueue(CommandResultSnapshotForms.Delta, session.IsDuplicateDelta(delta) ? null : delta))
             {
-                session.CommitPushBaseline(nextSections, nextAssets, snapshot.StateVersion);
+                session.CommitPushBaseline(nextSections, nextAssets, delta.StateVersion, delta.LastSimulatedAt,
+                    delta.Fabao, delta.DisplayName);
                 if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
             }
             return;
@@ -1516,18 +1542,14 @@ public static class WebSocketEndpoint
         var full = ProtocolSnapshotMapper.ToSnapshot(snapshot, gameData.Fingerprint, gameData,
             pendingInspect, () => attributesProjected = true);
         if (!Enqueue(CommandResultSnapshotForms.Snapshot, full)) return;
-        if (session.IsOlderThanPushBaseline(snapshot.StateVersion))
-            session.MarkDeltaDropped();
-        else
-        {
-            session.CommitFullSnapshot(full);
-            session.CompleteDeltaResync();
-            if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
-        }
+        session.CommitFullSnapshot(full);
+        session.CompleteDeltaResync();
+        if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
 
-        bool Enqueue<T>(string form, T payload) => session.TrySend(EncodeJson(WireMessageType.CommandResult, envelopeRequestId,
+        bool Enqueue(string form, object? payload) => session.TrySend(EncodeJson(WireMessageType.CommandResult, envelopeRequestId,
             session.NextOutboundSequence(), new CommandResultDto(requestId, result.Success, result.Code, result.Message,
-                snapshot.StateVersion, form, JsonSerializer.SerializeToElement(payload, ProtocolJson.Options), Data: data)));
+                snapshot.StateVersion, form, payload is null ? null : JsonSerializer.SerializeToElement(payload, ProtocolJson.Options),
+                Data: data)));
     }
 
     /// <summary>社交失败原因到协议错误码的映射。</summary>

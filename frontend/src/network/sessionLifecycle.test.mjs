@@ -239,6 +239,36 @@ test('坏首快照立即重连；有效全量、合法跳版本和同版本资�
   assert.equal(useGameStore.getState().inventory[0].amount, 2)
 })
 
+test('稀疏增量沿用法宝和道号，同版储灵、时钟和卸下独立生效，重连以新全量为准', async t => {
+  const env = setup(t)
+  let socket = env.login()
+  await socket.hello()
+  const full = snapshot(account().playerId)
+  const equipped = { fabaoEnhancementLevel: 7, fabaoItemId: 'item.fabao-sanshengjing', jindanThreshold: 50, fabaoThreshold: -1,
+    fabaoEnabled: false, jindanMana: 250, maxJindanMana: 1000, fabaoMana: 125, maxFabaoMana: 10000 }
+  await socket.deliver(Wire.Snapshot, { ...full, fabao: equipped })
+  const current = useGameStore.getState
+  const prior = current().fabao
+  await socket.deliver(Wire.SnapshotDelta, delta(6))
+  assert.equal(current().fabao, prior)
+  assert.equal(current().name, full.displayName)
+  await socket.deliver(Wire.SnapshotDelta, delta(6, { fabao: { ...equipped, fabaoMana: 135 } }))
+  assert.equal(current().fabao.fabaoMana, 135)
+  const nextTime = new Date(Date.parse(now) + 1500).toISOString()
+  await socket.deliver(Wire.SnapshotDelta, delta(6, { lastSimulatedAt: nextTime }))
+  assert.equal(current().serverTimeUnixMilliseconds, Date.parse(nextTime))
+  const empty = { ...equipped, fabaoItemId: '', fabaoEnhancementLevel: 0, fabaoMana: 0, maxFabaoMana: 0 }
+  await socket.deliver(Wire.SnapshotDelta, delta(6, { fabao: empty, displayName: '新道号' }))
+  assert.deepEqual(current().fabao, empty)
+  assert.equal(current().name, '新道号')
+  socket.close()
+  socket = env.fire(500)
+  await socket.hello()
+  await socket.deliver(Wire.Snapshot, { ...snapshot(account().playerId, 7), fabao: equipped })
+  assert.deepEqual(current().fabao, equipped)
+  assert.equal(current().name, full.displayName)
+})
+
 test('首快照缺席且仍有好帧时限期重连；连续坏命令快照熔断', async t => {
   const env = setup(t)
   let socket = env.login()

@@ -269,9 +269,10 @@ export interface PlayerSnapshotDto {
 
 /** 增量快照载荷（SnapshotDelta 帧，仅携带变化的分段与资产） */
 export interface PlayerSnapshotDeltaDto {
+  /** 未变化时省略，卸下时显式发送空槽。 */
   fabao?: import('../game/types').FabaoState | null
   playerId: string
-  /** 增量后的整体状态版本；小于等于本地版本时整包丢弃（乱序保护） */
+  /** 增量后的整体状态版本。严格更旧的版本丢弃，同版仍可更新钱包、内视、法宝及模拟时钟。 */
   stateVersion: number
   /** 本次增量的服务端权威模拟时刻，用于校准前端服务端时钟锚点 */
   lastSimulatedAt?: string
@@ -279,7 +280,7 @@ export interface PlayerSnapshotDeltaDto {
   changedSections: PlayerSectionDto[]
   /** 本次发生变化的资产（null/缺省表示无资产变更） */
   changedAssets?: AssetBalanceDto[] | null
-  /** 当前道号：身份标量不属任何分段，随增量透传使改名即时生效 */
+  /** 道号不属任何分段，改名时显式发送。 */
   displayName?: string | null
   /** 可选头像立绘标识：仅变更或显式携带时随增量下发 */
   avatarId?: string | null
@@ -380,7 +381,7 @@ export interface CommandResultDto {
   stateVersion: number
   /** 回执快照形态：snapshot=全量 / delta=触及分段增量 */
   snapshotForm: CommandResultSnapshotForm
-  /** 快照载荷；具体 DTO 由 snapshotForm 判定，不再做模糊探测 */
+  /** 快照由 snapshotForm 判定，状态已投递或回执版本落后时省略。 */
   snapshot?: unknown | null
   /** 业务附加数据，可选（如觉醒结果明细等） */
   data?: unknown | null

@@ -55,7 +55,7 @@ test('GA-FIX-20261211-09: SnapshotDelta 同 StateVersion 按需 UnitInspect 分�
   const clientSrc = readFileSync(path.resolve(FRONTEND_ROOT, 'src/network/gameClient.ts'), 'utf8')
   assert.match(
     clientSrc,
-    /this\.acceptSnapshotPatch\(\s*patch,\s*Boolean\(dto\.changedAssets\?\.length\s*\|\|\s*dto\.changedSections\?\.length\s*\|\|\s*dto\.displayName\s*\|\|\s*dto\.avatarId\),?\s*\)/,
+    /this\.acceptSnapshotPatch\(\s*patch,\s*Boolean\(dto\.changedAssets\?\.length\s*\|\|\s*dto\.changedSections\?\.length\s*\|\|\s*dto\.displayName\s*\|\|\s*dto\.avatarId\s*\|\|\s*dto\.fabao\s*\|\|\s*patch\.serverTimeUnixSeconds\s*>\s*current\.serverTimeUnixSeconds\),?\s*\)/,
   )
 
   const prevHasSnapshot = useGameStore.getState().hasReceivedSnapshot

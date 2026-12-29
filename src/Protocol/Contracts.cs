@@ -515,7 +515,7 @@ public sealed record PlayerSnapshotDto(
 /// <param name="StateVersion">状态版本号</param>
 /// <param name="LastSimulatedAt">最近一次模拟推进时间</param>
 /// <param name="ChangedSections">本次变更的分段快照列表</param>
-/// <param name="Fabao">跨配装与资源分段的实时投影，随每次增量下发</param>
+/// <param name="Fabao">跨配装与资源分段的实时投影。与已入队基线一致时省略，卸下时显式下发空槽。</param>
 /// <param name="ChangedAssets">本次变更的资产余额列表，可选</param>
 /// <param name="DisplayName">当前道号：身份标量不属任何分段，随增量透传使改名无需等待全量快照，可选</param>
 public sealed record PlayerSnapshotDeltaDto(
@@ -523,7 +523,7 @@ public sealed record PlayerSnapshotDeltaDto(
     long StateVersion,
     DateTimeOffset LastSimulatedAt,
     IReadOnlyList<PlayerSectionDto> ChangedSections,
-    FabaoDto Fabao,
+    FabaoDto? Fabao,
     IReadOnlyList<AssetBalanceDto>? ChangedAssets = null,
     string? DisplayName = null);
 
@@ -628,7 +628,7 @@ public static class CommandResultSnapshotForms
 /// <param name="Message">可展示给用户的提示消息</param>
 /// <param name="StateVersion">服务端当前状态版本</param>
 /// <param name="SnapshotForm">回执快照形态：<see cref="CommandResultSnapshotForms.Snapshot"/> 全量 / <see cref="CommandResultSnapshotForms.Delta"/> 增量</param>
-/// <param name="Snapshot">快照载荷；按 SnapshotForm 分别解释为 PlayerSnapshotDto（全量）或 PlayerSnapshotDeltaDto（增量），客户端按形态合并，不再做模糊探测</param>
+/// <param name="Snapshot">按 SnapshotForm 解释为全量或增量。已投递相同状态或回执落后于推送基线时省略，仅确认命令结果。</param>
 public sealed record CommandResultDto(
     string RequestId,
     bool Succeeded,

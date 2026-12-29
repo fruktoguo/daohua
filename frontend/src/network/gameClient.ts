@@ -1027,10 +1027,11 @@ export class GameClient {
           const current = useGameStore.getState().toSnapshotView()
           const patch = await decodePlayerSnapshotDeltaDto(dto, current, envelope.payload)
           if (this.snapshotRecoveryPending || !this.isCurrentSession(sourceSocket, sourceGeneration, sourcePlayerId)) return
-          // 邮件领奖、UnitInspect 按需内视属性/对手配装等不递增 StateVersion 的增量帧需允许同版本合入
+          // 同版本也可单独推进时钟、更新储灵、钱包或内视。未随包重复发送的道号、法宝沿用当前值。
           this.acceptSnapshotPatch(
             patch,
-            Boolean(dto.changedAssets?.length || dto.changedSections?.length || dto.displayName || dto.avatarId),
+            Boolean(dto.changedAssets?.length || dto.changedSections?.length || dto.displayName || dto.avatarId
+              || dto.fabao || patch.serverTimeUnixSeconds > current.serverTimeUnixSeconds),
           )
           appliedBusinessPayload = true
           break

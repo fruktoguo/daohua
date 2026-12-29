@@ -142,7 +142,9 @@ public static class ProtocolSnapshotMapper
         out IReadOnlyDictionary<string, string> nextSectionChecksums,
         out IReadOnlyList<AssetBalanceDto> nextAssets,
         UnitInspectDto? inspectedUnit = null,
-        Action? onAttributesProjected = null)
+        Action? onAttributesProjected = null,
+        FabaoDto? previousFabao = null,
+        string? previousDisplayName = null)
     {
         var state = runtime.State;
         var next = new Dictionary<string, string>(8, StringComparer.Ordinal);
@@ -167,14 +169,15 @@ public static class ProtocolSnapshotMapper
         }
         nextSectionChecksums = next;
         var changedAssets = MapDeltaAssets(runtime, previousAssets, out nextAssets);
+        var fabao = ToFabaoDto(state, state.Combat.MaxManapoints, gameData);
         return new PlayerSnapshotDeltaDto(
             runtime.PlayerId.ToString("D"),
             runtime.StateVersion,
             runtime.LastSimulatedAt,
             changed ?? [],
-            ToFabaoDto(state, state.Combat.MaxManapoints, gameData),
+            fabao == previousFabao ? null : fabao,
             changedAssets.Count == 0 ? null : changedAssets,
-            runtime.DisplayName);
+            runtime.DisplayName == previousDisplayName ? null : runtime.DisplayName);
     }
 
     /// <summary>
