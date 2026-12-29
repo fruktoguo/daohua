@@ -1,3 +1,4 @@
+import '../styles/heaven-gate-artifact.css'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { ConfirmDialog } from './ConfirmDialog'

@@ -1,3 +1,4 @@
+import '../styles/shop.css'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useId } from 'react'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'

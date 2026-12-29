@@ -1,3 +1,4 @@
+import '../styles/changelog.css'
 import { memo } from 'react'
 import type { ChangelogCategory, ChangelogEntry } from '../data/changelog'
 import { useT } from '../i18n'

@@ -1,3 +1,4 @@
+import '../styles/leaderboard.css'
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { ArenaTitle } from '../arena/ArenaTitle'
 import {

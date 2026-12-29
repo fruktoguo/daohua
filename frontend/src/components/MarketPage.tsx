@@ -1,3 +1,4 @@
+import '../styles/market-npc-offer.css'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveAssetName } from '../game/entityNames'
 import { parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemSubCategory, type ItemMetadata } from '../game/ids'

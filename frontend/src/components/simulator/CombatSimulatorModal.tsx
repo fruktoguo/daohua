@@ -1,3 +1,5 @@
+import '../../styles/simulator.css'
+import '../../styles/wasm-simulator.css'
 import { formatNodeBonusLines } from './nodeBonusLines'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isImeComposingKeyEvent, Modal } from '../Modal'
