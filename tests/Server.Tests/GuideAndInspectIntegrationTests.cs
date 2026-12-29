@@ -360,6 +360,14 @@ public sealed class GuideAndInspectIntegrationTests
         var after = await ReadAsync(author, $"guides/{questionId:D}", before.Tag);
         Assert.Contains("可以修炼。", after.Body);
         Assert.Equal(0, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
+
+        // 角色在发帖后被转为机器人也不能操作旧帖。
+        await using var markBot = source.CreateCommand("UPDATE identity.accounts SET is_bot = true WHERE account_id = $1");
+        markBot.Parameters.AddWithValue(author);
+        Assert.Equal(1, await markBot.ExecuteNonQueryAsync());
+        var restricted = await Assert.ThrowsAsync<GuideOperationException>(() => runtime.DeleteAsync(author, questionId).AsTask());
+        Assert.Equal(GuideOperationFailure.BotRestricted, restricted.Failure);
+        Assert.NotNull(await repo.GetPostMetaAsync(questionId));
     }
 
     [Fact]
@@ -658,6 +666,22 @@ public sealed class GuideAndInspectIntegrationTests
         var lockedCommentEx = await Assert.ThrowsAsync<GuideOperationException>(async () =>
             await runtime.CreateCommentAsync(responderB, Guid.Parse(q1.PostId), new CreateForumCommentRequest("结帖后追评应被拒")));
         Assert.Equal(GuideOperationFailure.PostLocked, lockedCommentEx.Failure);
+
+        // 拒绝操作时应返回领域原因，读取游标不能占用事务的回滚命令。
+        var questionId = Guid.Parse(q1.PostId);
+        var acceptedId = Guid.Parse(bReply1.CommentId);
+        static async Task Denied(GuideOperationFailure reason, Func<Task> action) =>
+            Assert.Equal(reason, (await Assert.ThrowsAsync<GuideOperationException>(action)).Failure);
+        await Denied(GuideOperationFailure.Forbidden, () => runtime.SetTradePostStatusAsync(responderB, questionId, true).AsTask());
+        await Denied(GuideOperationFailure.InvalidArgument, () => runtime.SetTradePostStatusAsync(askerA, questionId, true).AsTask());
+        await Denied(GuideOperationFailure.PostLocked, () => runtime.UpdateAsync(askerA, questionId, new UpdateGuidePostRequest("", null, "改写已结帖问题", 0d)).AsTask());
+        await Denied(GuideOperationFailure.Forbidden, () => runtime.DeleteCommentAsync(askerA, questionId, acceptedId).AsTask());
+        await Denied(GuideOperationFailure.PostLocked, () => runtime.DeleteCommentAsync(responderB, questionId, acceptedId).AsTask());
+        await Denied(GuideOperationFailure.NotFound, () => runtime.DeleteCommentAsync(askerA, questionId, Guid.NewGuid()).AsTask());
+        await Denied(GuideOperationFailure.NotFound, () => runtime.CreateCommentAsync(responderB, Guid.NewGuid(), new CreateForumCommentRequest("不存在")).AsTask());
+        var unchanged = await runtime.GetDetailAsync(askerA, questionId);
+        Assert.Equal(q1.Body, unchanged.Body);
+        Assert.Contains(unchanged.Comments!, comment => comment.CommentId == bReply1.CommentId && comment.IsAccepted);
 
         // 同日 A 再问、B 再答、A 再采纳 -> 触发 A-B 每日冷却，照常结帖但不重复发系统 10 绑定功德
         var q2 = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, "当日第二个提问", 0d, ForumBoards.Question));

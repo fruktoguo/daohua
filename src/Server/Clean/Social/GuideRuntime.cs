@@ -302,9 +302,11 @@ public sealed class GuideRuntime(
     {
         var flags = await repository.GetPlayerFlagsAsync(authorId, ct).ConfigureAwait(false)
             ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "角色不存在。");
+        if (flags.IsBot)
+            throw new GuideOperationException(GuideOperationFailure.BotRestricted, "系统或机器人账号禁止删除帖子。");
         var meta = await repository.GetPostMetaAsync(postId, ct).ConfigureAwait(false);
         await repository.DeletePostAsync(postId, authorId, _clock.UtcNow, ct).ConfigureAwait(false);
-        if (meta is { Board: ForumBoards.Question } && !flags.IsBot)
+        if (meta is { Board: ForumBoards.Question })
         {
             var summary = await GetForumSummaryAsync(authorId, knownIsBot: false, ct).ConfigureAwait(false);
             PushForumSummaryToSession(authorId, summary);

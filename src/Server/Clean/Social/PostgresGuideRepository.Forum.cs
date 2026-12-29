@@ -11,6 +11,8 @@ namespace Server.Clean.Social;
 /// - 提问/Bug/交易三板块共享每日 10 篇、自然周 30 篇发帖额度；
 /// - 提问采纳结帖由系统发放 10 绑定功德（item.gongde-bound），并经 social.forum_question_reward_pairs 强约束同两人每日至多触发 1 次；
 /// - 帖主手动打赏严格仅扣除流通功德（item.gongde），严禁动用绑定功德，按 10% 扣税实时入账并写入第⑤类白名单流水。
+/// 游标内拒绝操作直接抛出领域错误，由 await using 先释放 reader，再回滚未提交事务。
+/// 同一连接上仍有 reader 时显式发 ROLLBACK 会掩盖权限和结帖等原始错误。
 /// </summary>
 public sealed partial class PostgresGuideRepository
 {
@@ -197,23 +199,14 @@ public sealed partial class PostgresGuideRepository
             checkCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
             await using var reader = await checkCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.NotFound, "该帖子不存在或已删除。");
-            }
             var existingAuthor = reader.GetGuid(0);
             board = reader.GetString(1);
             status = reader.GetString(2);
             if (existingAuthor != authorId)
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.Forbidden, "只能编辑自己发布的帖子。");
-            }
             if (board == ForumBoards.Question && status == ForumPostStatuses.Resolved)
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.PostLocked, "该提问已结帖，不可再修改内容。");
-            }
         }
 
         await using (var updateCmd = new NpgsqlCommand("""
@@ -347,10 +340,7 @@ public sealed partial class PostgresGuideRepository
             lockPost.Parameters.Add(new NpgsqlParameter { Value = authorId });
             await using var reader = await lockPost.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.NotFound, "该帖子不存在或已删除。");
-            }
             postAuthorId = reader.GetGuid(0);
             board = reader.GetString(1);
             status = reader.GetString(2);
@@ -476,10 +466,7 @@ public sealed partial class PostgresGuideRepository
             lockPost.Parameters.Add(new NpgsqlParameter { Value = postId });
             await using var reader = await lockPost.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.NotFound, "该帖子不存在或已删除。");
-            }
             postAuthorId = reader.GetGuid(0);
             board = reader.GetString(1);
         }
@@ -495,22 +482,13 @@ public sealed partial class PostgresGuideRepository
             checkComment.Parameters.Add(new NpgsqlParameter { Value = postId });
             await using var reader = await checkComment.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.NotFound, "该评论不存在或已删除。");
-            }
             var commentAuthorId = reader.GetGuid(0);
             var isAccepted = reader.GetBoolean(1);
             if (commentAuthorId != actorId)
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.Forbidden, "只能删除自己发表的评论。");
-            }
             if (isAccepted)
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.PostLocked, "已被采纳为答案的回复不可删除。");
-            }
         }
 
         await using (var del = new NpgsqlCommand("""
@@ -952,20 +930,11 @@ public sealed partial class PostgresGuideRepository
             checkCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
             await using var reader = await checkCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.NotFound, "该帖子不存在或已删除。");
-            }
             if (reader.GetGuid(0) != authorId)
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.Forbidden, "仅交易帖主可以修改交易状态。");
-            }
             if (reader.GetString(1) != ForumBoards.Trade)
-            {
-                await tx.RollbackAsync(ct).ConfigureAwait(false);
                 throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "仅交易板块帖子支持开关状态。");
-            }
         }
 
         await using (var upd = new NpgsqlCommand("""
