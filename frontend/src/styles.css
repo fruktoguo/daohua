@@ -7760,6 +7760,7 @@ input[type="checkbox"] {
 
 /* 物品详情与盘口页 */
 .market-instrument-detail-view {
+  container: market-detail / inline-size;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -8040,6 +8041,7 @@ input[type="checkbox"] {
 
 .market-own-toolbar {
   display: flex;
+  flex-wrap: wrap;
   min-height: 31px;
   align-items: center;
   justify-content: space-between;
@@ -8048,6 +8050,7 @@ input[type="checkbox"] {
 }
 
 .market-claim {
+  margin-left: auto;
   height: 31px;
   padding: 0 14px;
   white-space: nowrap;
@@ -10339,7 +10342,7 @@ img.badge-item-icon[src^="https://"] {
 }
 
 @media (max-height: 350px) and (orientation: landscape) {
-  .main-content > .skill-page {
+  .main-content > :is(.skill-page, .market-page) {
     padding: 6px 8px;
     min-height: max(100%, 184px);
   }
@@ -10449,6 +10452,8 @@ img.badge-item-icon[src^="https://"] {
   .market-detail-actions {
     grid-column: 1 / -1;
   }
+
+  .market-detail-actions:empty { display: none; }
 
   .market-action-btn {
     flex: 1;
@@ -10617,8 +10622,7 @@ img.badge-item-icon[src^="https://"] {
 
   .market-order-side button,
   .market-price-shortcuts button,
-  .market-submit,
-  .market-claim {
+  .market-submit {
     width: 100%;
   }
 
@@ -14396,7 +14400,7 @@ img.badge-item-icon[src^="https://"] {
 .market-enhance {
   min-width: 0;
   border: 1px solid var(--gold-faint);
-  background: rgba(12, 10, 8, 0.25);
+  background: var(--surface-card);
   font-family: Arial, sans-serif;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -14450,9 +14454,8 @@ img.badge-item-icon[src^="https://"] {
 }
 
 .market-enhance-tile {
-  width: 52px;
-  height: 52px;
-  flex: 0 0 52px;
+  --item-tile-size: 52px;
+  flex: none;
 }
 
 .market-enhance-item-info {
@@ -14466,13 +14469,13 @@ img.badge-item-icon[src^="https://"] {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   color: var(--text);
   font-family: "Kaiti SC", STKaiti, KaiTi, serif;
   font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .market-enhance-held {
@@ -14523,18 +14526,18 @@ img.badge-item-icon[src^="https://"] {
   border-color: var(--gold-dim);
 }
 
-@media (max-width: 960px) {
+/* 窄桌面主栏与手机按实际可用宽度复用布局，不把价格或交易按钮挤出单元格。 */
+@container market-detail (max-width: 660px) {
   .market-enhance-row {
-    grid-template-columns: minmax(120px, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(56px, 0.5fr);
+    grid-template-columns: minmax(130px, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(64px, 0.5fr);
     gap: 6px;
-    min-height: 52px;
     padding: 4px 8px;
   }
 
+  .market-enhance-row:not(.market-enhance-row--header) { min-height: 52px; }
+
   .market-enhance-tile {
-    width: 42px;
-    height: 42px;
-    flex-basis: 42px;
+    --item-tile-size: 48px;
   }
 
   .market-enhance-item-name {
@@ -14545,6 +14548,60 @@ img.badge-item-icon[src^="https://"] {
     width: 48px;
     padding: 0 4px;
   }
+}
+
+@container market-detail (max-width: 475px) {
+  .market-enhance-row {
+    grid-template-columns: minmax(0, 1.45fr) repeat(2, minmax(60px, 1fr)) minmax(60px, .9fr);
+    gap: 4px;
+    padding-inline: 4px;
+    text-align: center;
+  }
+
+  .market-enhance-row--header > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .market-enhance-price,
+  .market-enhance-item-cell {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .market-enhance-item-info { max-width: 100%; }
+  .market-enhance-item-name { justify-content: center; }
+  .market-enhance-row .market-level-trade-btn {
+    width: 100%;
+    min-height: 30px;
+    padding: 0 2px;
+  }
+}
+
+@media (max-height: 520px) {
+  .market-instrument-detail-view { gap: 6px; }
+  .market-detail-navbar {
+    --item-tile-size: 44px;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+  .market-book-side-title { margin-bottom: 3px; }
+  .market-book-side-title h3 { font-size: 13px; }
+  .market-level--header { min-height: 22px; }
+  .market-book .market-empty { min-height: 40px; }
+}
+
+@media (max-height: 350px) and (orientation: landscape) {
+  .main-content > .market-page > .market-header {
+    padding-block: 0 3px;
+    margin-bottom: 4px;
+  }
+  .market-instrument-detail-view { gap: 3px; }
+  .market-detail-navbar {
+    --item-tile-size: 40px;
+    padding-block: 1px;
+  }
+  .market-book .market-empty { min-height: 32px; }
 }
 
 /* ========================================================================= */
