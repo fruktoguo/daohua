@@ -724,9 +724,14 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             }
             using var simulationMeasurement = RuntimeInstrumentation.Measure("core.simulation", scenario);
 
-            foreach (var id in playerId is { } one ? new[] { one } : _players.Keys.ToArray())
+            if (playerId is { } one)
+                Attach(one, GetPlayer(one));
+            else
+                foreach (var (id, entityId) in _players)
+                    Attach(id, World.GetEntity(entityId)!);
+
+            void Attach(Guid id, YuoEntity entity)
             {
-                var entity = GetPlayer(id);
                 var state = ExportStateCore(entity);
                 var inventory = entity.GetComponent<PlayerInventoryComponent>()!.Items;
                 var assets = inventory.Count == 0 ? Array.Empty<AssetBalance>() : new AssetBalance[inventory.Count];
@@ -745,24 +750,27 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                     executions.Add((id, true), unit);
                 }
             }
-            var cursor = executions.Count > 0 ? executions.Values.Min(EcsActionSession.Current) : target;
+            var cursor = target;
+            var frameAt = target;
+            var preparing = false;
+            var committing = false;
+            // 同一请求的帧严格串行，一份回执和委托即可覆盖全部自然窗口。
+            var frame = new OwnedMailboxCall<bool>(ApplyFrame);
             var steps = 0;
             // 离线采集/制造合并自然资源窗口，在所属 Fiber 的一条消息内派发各次准入，
             // 只消费邮箱不增加 World 帧；队首切到战斗或旅行后退回完整 ECS 逐边界推进循环。
             var bulkCompleted = false;
-            if (playerId is not null && executions.Count == 1 && executions.Values.All(EcsActionSession.CanBulkAdvance))
+            if (playerId is { } solo && executions.Count == 1 && EcsActionSession.CanBulkAdvance(executions[(solo, false)]))
             {
                 using var bulkMeasurement = RuntimeInstrumentation.Measure("ecs.bulk_advance", scenario);
-                var execution = executions.Values.Single();
+                var execution = executions[(solo, false)];
                 bulkCompleted = await CallOwnedMailboxAsync(() =>
                     EcsActionSession.AdvanceBulkTimedUntilUnsupported(execution, cancellationToken)).ConfigureAwait(false);
-                cursor = EcsActionSession.Current(execution);
                 steps = execution.BulkStepCount;
             }
-            if (!bulkCompleted)
+            while (!bulkCompleted && EarliestPending(boundary: false) is { } current)
             {
-            while (executions.Values.Any(e => !EcsActionSession.IsComplete(e)))
-            {
+                cursor = current;
                 if (++steps > SimulationEngine.MaxRequestStepsPerAdvance)
                 {
                     var diag = string.Join(";", executions.Where(pair => !EcsActionSession.IsComplete(pair.Value))
@@ -779,11 +787,10 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                         $"clock=[skip={_clock.SkipWorldUpdate},skipN={_clock.SkipWorldUpdateEntities},active={_clock.ActivePlayerId},prep={_clock.PreparationOnly}]");
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                while (executions.Values.Any(EcsActionSession.NeedsPreparation))
+                while (NeedsPreparation())
                     await Tick(cursor, true).ConfigureAwait(false);
-                if (executions.Values.All(EcsActionSession.IsComplete)) break;
                 // 真实系统分别推进自己的自然边界；UTC 只决定执行顺序，不再回减成战斗预算。
-                var next = executions.Values.Where(e => !EcsActionSession.IsComplete(e)).Min(EcsActionSession.NextBoundaryAt);
+                if (EarliestPending(boundary: true) is not { } next) break;
                 if (next < cursor)
                 {
                     // 不变量违例必须携带现场证据：外层游标与各会话的窗口/预算/战斗段状态，
@@ -804,12 +811,44 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                         $"ECS 自然边界时钟发生倒退。outer={cursor:o} [{diag}]");
                 }
                 await Tick(next, false).ConfigureAwait(false);
-                // 战斗段边界是预算承诺（窗口末），战斗提前终局时会话实际只推进到胜利时刻；
-                // 外层游标必须跟随会话真实游标，否则下一轮合法边界会被误判为时钟倒退。
-                cursor = executions.Values.Min(EcsActionSession.Current);
-            }
             }
             await Tick(target, preparation: false, commit: true).ConfigureAwait(false);
+
+            bool NeedsPreparation()
+            {
+                foreach (var execution in executions.Values)
+                    if (EcsActionSession.NeedsPreparation(execution)) return true;
+                return false;
+            }
+
+            DateTimeOffset? EarliestPending(bool boundary)
+            {
+                // 战斗提前终局时实际只推进到胜利时刻，下一轮必须重取真实游标，不能沿用窗口末预算。
+                DateTimeOffset? earliest = null;
+                foreach (var execution in executions.Values)
+                {
+                    if (EcsActionSession.IsComplete(execution)) continue;
+                    var at = boundary ? EcsActionSession.NextBoundaryAt(execution) : EcsActionSession.Current(execution);
+                    if (earliest is null || at < earliest.Value) earliest = at;
+                }
+                return earliest;
+            }
+
+            bool ApplyFrame()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var callbackMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.mailbox.callback");
+                if (committing) Commit();
+                else
+                {
+                    _clock.Target = _clock.Current = frameAt;
+                    _clock.RequestTarget = target;
+                    _clock.DeltaSeconds = preparing ? 0 : (frameAt - cursor).TotalSeconds;
+                    _clock.ActivePlayerId = playerId;
+                    _clock.PreparationOnly = preparing;
+                }
+                return true;
+            }
 
             void Commit()
             {
@@ -843,21 +882,8 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
                     {
                         // 普通邮箱只记录回调异常，单次 Tick 也可能停在上一批消息。
                         // 先等本帧命令成功，再驱动 World；提交失败时由同一请求回滚整个分片。
-                        await CallOwnedMailboxAsync(() =>
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            using var callbackMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.mailbox.callback");
-                            if (commit) Commit();
-                            else
-                            {
-                                _clock.Target = _clock.Current = at;
-                                _clock.RequestTarget = target;
-                                _clock.DeltaSeconds = preparation ? 0 : (at - cursor).TotalSeconds;
-                                _clock.ActivePlayerId = playerId;
-                                _clock.PreparationOnly = preparation;
-                            }
-                            return true;
-                        }, scenario).ConfigureAwait(false);
+                        (frameAt, preparing, committing) = (at, preparation, commit);
+                        await frame.InvokeAsync(_fiber, scenario).ConfigureAwait(false);
                         await _fiber.TickAsync(cancellationToken).ConfigureAwait(false);
                     }
                     finally
@@ -978,24 +1004,43 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
     }
 
     /// <summary>在持有分片所有权期间消费自己的邮箱请求，不推进世界帧。</summary>
-    private async ValueTask<T> CallOwnedMailboxAsync<T>(Func<T> action, string scenario = "all")
+    private ValueTask<T> CallOwnedMailboxAsync<T>(Func<T> action)
+        => new OwnedMailboxCall<T>(action).InvokeAsync(_fiber);
+
+    /// <summary>仅在当前所有者请求内顺序使用，下一次投递前上一条已消费完毕。</summary>
+    private sealed class OwnedMailboxCall<T>
     {
-        // 当前调用者就是邮箱的唯一消费者。用同一条同步消息带回结果，避免持有分片等待跨线程回传。
-        var consumed = false;
-        T? result = default;
-        ExceptionDispatchInfo? failure = null;
-        using (RuntimeInstrumentation.Measure("ecs.mailbox.post", scenario))
-            await _fiber.PostAsync(_ =>
-            {
-                try { result = action(); }
-                catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
-                finally { consumed = true; }
-            }).ConfigureAwait(false);
-        // 排在前面的消息可能占满一批。投递后必须消费到本条，随后才能观察取消或原异常。
-        while (!consumed)
-            await _fiber.DrainMailboxAsync().ConfigureAwait(false);
-        failure?.Throw();
-        return result!;
+        private readonly Func<T> _action;
+        private readonly Action<YuoFiber> _consume;
+        private bool _consumed;
+        private T? _result;
+        private ExceptionDispatchInfo? _failure;
+
+        internal OwnedMailboxCall(Func<T> action)
+        {
+            _action = action;
+            _consume = Consume;
+        }
+
+        private void Consume(YuoFiber _)
+        {
+            try { _result = _action(); }
+            catch (Exception ex) { _failure = ExceptionDispatchInfo.Capture(ex); }
+            finally { _consumed = true; }
+        }
+
+        internal async ValueTask<T> InvokeAsync(YuoFiber fiber, string scenario = "all")
+        {
+            _consumed = false;
+            _failure = null;
+            using (RuntimeInstrumentation.Measure("ecs.mailbox.post", scenario))
+                await fiber.PostAsync(_consume).ConfigureAwait(false);
+            // 排在前面的消息可能占满一批。投递后必须消费到本条，随后才能观察取消或原异常。
+            while (!_consumed)
+                await fiber.DrainMailboxAsync().ConfigureAwait(false);
+            _failure?.Throw();
+            return _result!;
+        }
     }
 
     private static SimulationResult MergeSimulationResults(SimulationResult prev, SimulationResult next)
