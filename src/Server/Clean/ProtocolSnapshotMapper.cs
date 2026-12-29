@@ -166,9 +166,7 @@ public static class ProtocolSnapshotMapper
                 (changed ??= []).Add(dto);
         }
         nextSectionChecksums = next;
-        var assets = MapAssets(runtime);
-        nextAssets = assets;
-        var changedAssets = DiffAssets(previousAssets, assets);
+        var changedAssets = MapDeltaAssets(runtime, previousAssets, out nextAssets);
         return new PlayerSnapshotDeltaDto(
             runtime.PlayerId.ToString("D"),
             runtime.StateVersion,
@@ -260,27 +258,50 @@ public static class ProtocolSnapshotMapper
         return changed ?? [];
     }
 
+    /// <summary>
+    /// 钱包键序不变时直接比较快照与已入队基线。常见的无变动帧复用整份基线，
+    /// 有变动时才复制引用数组，避免修改仍在排队的旧帧。版本单独变化只推进基线，不推送余额。
+    /// </summary>
+    private static IReadOnlyList<AssetBalanceDto> MapDeltaAssets(PlayerRuntimeSnapshot runtime,
+        IReadOnlyList<AssetBalanceDto>? previous, out IReadOnlyList<AssetBalanceDto> next)
+    {
+        if (previous is not null && previous.Count == runtime.Assets.Count)
+        {
+            AssetBalanceDto[]? updated = null;
+            List<AssetBalanceDto>? changed = null;
+            for (var i = 0; i < previous.Count; i++)
+            {
+                var current = runtime.Assets[i];
+                var prior = previous[i];
+                var variant = string.IsNullOrEmpty(current.Variant) ? null : current.Variant;
+                if (current.AssetId != prior.AssetId || variant != prior.Variant)
+                    return DiffAssets(previous, next = MapAssets(runtime));
+                if (current.Quantity == prior.Quantity && current.Version == prior.Version) continue;
+                var asset = new AssetBalanceDto(current.AssetId, variant, current.Quantity, current.Version);
+                (updated ??= previous.ToArray())[i] = asset;
+                if (current.Quantity != prior.Quantity) (changed ??= []).Add(asset);
+            }
+            next = updated ?? previous;
+            return changed ?? [];
+        }
+        return DiffAssets(previous, next = MapAssets(runtime));
+    }
+
     /// <summary>对比上次推送基线，返回余额发生变化的品种当前余额；无基线时返回当前全量。</summary>
     public static IReadOnlyList<AssetBalanceDto> DiffAssets(IReadOnlyList<AssetBalanceDto>? previous, IReadOnlyList<AssetBalanceDto> current)
     {
         if (previous is null || previous.Count == 0) return current;
         var baseline = new Dictionary<(string AssetId, string? Variant), AssetBalanceDto>(previous.Count);
         foreach (var asset in previous) baseline[(asset.AssetId, asset.Variant)] = asset;
-        var currentKeys = new HashSet<(string AssetId, string? Variant)>();
         List<AssetBalanceDto>? changed = null;
         foreach (var asset in current)
         {
-            var key = (asset.AssetId, asset.Variant);
-            currentKeys.Add(key);
-            if (baseline.TryGetValue(key, out var prior) && prior.Quantity == asset.Quantity) continue;
+            if (baseline.Remove((asset.AssetId, asset.Variant), out var prior) && prior.Quantity == asset.Quantity) continue;
             (changed ??= []).Add(asset);
         }
         // 余额归零后，领域钱包会移除该品种；显式发送零余额才能让浏览器删除旧库存项。
-        foreach (var (key, prior) in baseline)
-        {
-            if (currentKeys.Contains(key)) continue;
+        foreach (var prior in baseline.Values)
             (changed ??= []).Add(prior with { Quantity = 0 });
-        }
         return changed ?? [];
     }
 
