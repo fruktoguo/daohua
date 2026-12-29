@@ -1,10 +1,11 @@
 import { EquipmentExtraRows } from './EquipmentExtraRows'
+import { EquipmentStatOrderEditor } from './EquipmentStatOrderEditor'
 import { equipmentPosition } from '../game/qiwu'
 import { FabaoEditor } from './FabaoPanel'
 import { useId, useMemo, useRef, useState } from 'react'
 import { resolveAbilityDefaultTriggers } from '../game/combatAbilityRules'
 import { calculateTraitCapacity } from '../game/combatConstants'
-import { formatJindanTitle, JINDAN_PATH_METAS, resolveJindanExtraTraitCapacity } from '../game/jindanCalculations'
+import { formatJindanTitle, JINDAN_PATH_METAS, JINDAN_REALM_LEVEL, resolveJindanExtraTraitCapacity } from '../game/jindanCalculations'
 import { meetsEquipmentRequirement } from '../game/equipmentRequirement'
 import { displayTraitDefinition } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
@@ -180,6 +181,8 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
   const abilities = useGameStore(state => state.abilities)
   const unlockedTraits = useGameStore(state => state.stats.unlockedTraits)
   const realm = useGameStore(state => state.stats.realmLevel)
+  const currentStatOrder = useGameStore(state => state.equipmentStatOrder)
+  const statOrderUnlocked = (realm ?? 1) >= JINDAN_REALM_LEVEL + 1
   const jindanActivePathId = useGameStore(state => state.stats.jindanActivePathId ?? null)
   const jindanPathGrades = useGameStore(state => state.stats.jindanPathGrades ?? null)
   const locked = useCombatLoadoutLocked()
@@ -262,6 +265,7 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
       autoUseSlots: liveState.queue.autoUseSlots,
       traitIds: liveState.stats.traitIds ?? EMPTY_TRAITS,
       abilitySlotCount: COMBAT_ABILITY_SLOT_COUNT,
+      equipmentStatOrder: statOrderUnlocked ? liveState.equipmentStatOrder : null,
       availableEquipmentQuantity: (itemId, enhancementLevel) => {
         const key = `${itemId}#${enhancementLevel}`
         return (liveVariantAmountByKey.get(key) ?? 0) - (lockedCounts.get(key) ?? 0)
@@ -533,6 +537,21 @@ function LoadoutPresetDetail({ preset, editor, mirrorOnly }: { preset: LoadoutPr
       </div>
       <EquipmentExtraRows realm={realm ?? 1} renderQiwu={({ slot }) => renderGear(slot)}
         fabaoSlots={[<FabaoEditor key="fabao" config={draft} disabled={busy} onChange={value => setDraft({ ...draft, ...value })} />]} />
+      {statOrderUnlocked && (
+        <div className="insight-pill-group">
+          <div className="loadout-preset-toolbar">
+            <h4 className="insight-pill-group-title">{t('insight.statOrder.title')}</h4>
+            <DropdownSelect disabled={busy} label={t('insight.statOrder.title')}
+              options={[{ id: 'follow', label: t('app.loadout.jindanFollowCurrent') }, { id: 'custom', label: t('app.loadout.statOrderCustom') }]}
+              value={draft.equipmentStatOrder ? 'custom' : 'follow'}
+              onSelect={value => setDraft(current => ({ ...current, equipmentStatOrder: value === 'custom'
+                ? [...(current.equipmentStatOrder ?? currentStatOrder)] : null }))} />
+          </div>
+          <EquipmentStatOrderEditor order={draft.equipmentStatOrder ?? currentStatOrder} worn={draft.equipment}
+            disabled={busy || !draft.equipmentStatOrder}
+            onChange={equipmentStatOrder => setDraft(current => ({ ...current, equipmentStatOrder }))} />
+        </div>
+      )}
       {provenJindanOptions.length > 1 && (
         <div className="insight-pill-group">
           <div className="loadout-preset-toolbar">

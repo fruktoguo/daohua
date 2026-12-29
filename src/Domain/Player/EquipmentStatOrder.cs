@@ -11,14 +11,17 @@ public sealed partial class PlayerLoadoutState
 
     private string[] _equipmentStatOrder = DefaultOrder;
 
-    /// <summary>全身共用的基础属性顺位，不随预设切换。返回副本，避免外部修改绕过装备修订号。</summary>
+    /// <summary>当前全身共用的基础属性顺位，可由显式配装覆盖。返回副本，避免外部修改绕过装备修订号。</summary>
     public string[] EquipmentStatOrder => [.. _equipmentStatOrder];
 
     internal bool MatchesStatOrder(string[] order) => _equipmentStatOrder.AsSpan().SequenceEqual(order);
 
+    internal static bool IsValidStatOrder(string[]? order)
+        => order is not null && order.Length == DefaultOrder.Length && DefaultOrder.All(key => order.Contains(key, StringComparer.Ordinal));
+
     internal bool SetEquipmentStatOrder(string[] order)
     {
-        if (order is null || order.Length != DefaultOrder.Length || !DefaultOrder.All(key => order.Contains(key, StringComparer.Ordinal)))
+        if (!IsValidStatOrder(order))
             throw new DomainException(DomainErrorCode.InvalidArgument, "炼化顺位必须包含全部十二项基础属性，且不能重复。");
         if (MatchesStatOrder(order)) return false;
         _equipmentStatOrder = [.. order];

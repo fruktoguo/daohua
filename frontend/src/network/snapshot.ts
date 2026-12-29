@@ -1197,12 +1197,13 @@ function mapPresets(value: unknown): LoadoutPreset[] {
         consumableTriggers: mapAbilityTriggers(config.consumableTriggers, 'preset.consumableTriggers'),
         ...mapFabaoConfig(config),
         jindanPathId: optionalString(config.jindanPathId, 'preset.jindanPathId'),
+        equipmentStatOrder: config.equipmentStatOrder == null ? null : mapEquipmentStatOrder(config.equipmentStatOrder),
       },
     }
   })
 }
 
-/** 仅角色本体持有排序，不随预设或元神装配复制。 */
+/** 当前角色顺位与命名预设覆盖共用校验；预设可缺省为跟随当前。 */
 function mapEquipmentStatOrder(value: unknown): string[] {
   if (value === undefined) return [...DEFAULT_EQUIPMENT_STAT_ORDER]
   if (!isEquipmentStatOrder(value)) throw new Error('loadout.equipmentStatOrder 属性顺位无效。')

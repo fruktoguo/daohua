@@ -55,6 +55,33 @@ public sealed class EquipmentStatOrderTests
     }
 
     [Fact]
+    public void 普通与妖王预设独立冻结炼化顺位且恢复编辑态()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var player = CreatePlayer(data, 43);
+        var normalOrder = player.Loadout.EquipmentStatOrder;
+        var bossOrder = normalOrder.Reverse().ToArray();
+        var captured = PlayerLoadoutPresets.Capture(player, data);
+        var boss = captured with { EquipmentStatOrder = bossOrder };
+        player.Enqueue(new ActionIntent(new ActionId("combat.hunt-qi-beast"), -1,
+            LoadoutPreset: captured with { BossPreset = boss }), DateTimeOffset.UnixEpoch, data.Actions);
+        CombatLoadouts.Freeze(player, player.Actions[0], data, _ => 1);
+        var edited = normalOrder.ToArray();
+        (edited[0], edited[1]) = (edited[1], edited[0]);
+        player.ConfigureEquipmentStatOrder(edited, data);
+        var restored = PlayerAggregate.Restore(player.ExportState());
+        var frozen = restored.Actions[0].FrozenLoadout!;
+        Assert.Equal(normalOrder, frozen.FrozenStatOrder);
+        Assert.Equal(bossOrder, frozen.BossPreset!.FrozenStatOrder);
+        using (CombatLoadouts.Enter(restored, frozen, data))
+            Assert.Equal(normalOrder, restored.Loadout.EquipmentStatOrder);
+        Assert.Equal(edited, restored.Loadout.EquipmentStatOrder);
+        using (CombatLoadouts.Enter(restored, frozen.BossPreset, data))
+            Assert.Equal(bossOrder, restored.Loadout.EquipmentStatOrder);
+        Assert.Equal(edited, restored.Loadout.EquipmentStatOrder);
+    }
+
+    [Fact]
     public void 单列专属排除整项通用且各件独立强化()
     {
         var data = GameDataCatalog.LoadEmbedded();
@@ -106,7 +133,7 @@ public sealed class EquipmentStatOrderTests
         var player = CreatePlayer(data, 43);
         var bare = PlayerAttributeResolver.Resolve(player, data);
         player.ReplaceCombatSlots([], [new("equipment.a", 2), new("equipment.b", 0)]);
-        var preset = PlayerLoadoutPresets.Capture(player, data);
+        var preset = PlayerLoadoutPresets.Capture(player, data) with { EquipmentStatOrder = null };
         var scale = Math.Pow(1.05, 2);
         var before = PlayerAttributeResolver.Resolve(player, data);
         Assert.Equal((bare.PhysicalAttack + 107 * scale + 10) * (1.1 + 0.3 * scale), before.PhysicalAttack, 1e-9);

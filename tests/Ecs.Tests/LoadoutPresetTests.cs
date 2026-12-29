@@ -46,6 +46,31 @@ public sealed class LoadoutPresetTests
     }
 
     [Fact]
+    public void PresetStatOrderPersistsAppliesAndFollowCurrentDoesNotOverwrite()
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "炼化", At, data.Fingerprint);
+        player.Progression.RealmLevel = 43;
+        var original = player.Loadout.EquipmentStatOrder;
+        var custom = original.Reverse().ToArray();
+        var imported = PlayerLoadoutPresets.Capture(player, data);
+        Assert.Equal(original, imported.EquipmentStatOrder);
+        var config = PlayerLoadoutPresets.ValidateForSave(player, imported with { EquipmentStatOrder = custom }, data, _ => 1);
+        player.Loadout.Presets.Add(new(Guid.NewGuid(), "炼化预设", config));
+        Assert.Equal(original, player.Loadout.EquipmentStatOrder); // 保存不换装。
+        player = PlayerAggregate.Restore(RoundTrip(player.ExportState()));
+        config = Assert.Single(player.Loadout.Presets).Config;
+        Assert.Equal(custom, config.EquipmentStatOrder);
+        PlayerLoadoutPresets.Apply(player, PlayerLoadoutPresets.Resolve(player, config, data, _ => 1), data);
+        Assert.Equal(custom, player.Loadout.EquipmentStatOrder);
+        var follow = config with { EquipmentStatOrder = null };
+        PlayerLoadoutPresets.Apply(player, PlayerLoadoutPresets.Resolve(player, follow, data, _ => 1), data);
+        Assert.Equal(custom, player.Loadout.EquipmentStatOrder);
+        Assert.ThrowsAny<DomainException>(() => PlayerLoadoutPresets.ValidateForSave(player,
+            config with { EquipmentStatOrder = Enumerable.Repeat(original[0], original.Length).ToArray() }, data, _ => 1));
+    }
+
+    [Fact]
     public void LostWeaponOnlyKeepsItsSlotAndWeaponConflictDoesNotAffectArmor()
     {
         var (player, catalog, wallet) = Create();
@@ -95,6 +120,26 @@ public sealed class LoadoutPresetTests
         Assert.Empty(frozen.Triggers!);
         Assert.Equal(0, wave.PlayerState!.PendingSkillIndex);
         Assert.Equal(9d, Assert.Single(wave.PlayerState.SkillCooldownUntil!));
+    }
+
+    [Fact]
+    public async Task FrozenPresetStatOrderIsAppliedAtActionHandoffAfterReload()
+    {
+        var (player, catalog, wallet) = Create();
+        player.Progression.RealmLevel = 43;
+        var normal = player.Loadout.EquipmentStatOrder;
+        var custom = normal.Reverse().ToArray();
+        var config = PlayerLoadoutPresets.Empty with { EquipmentStatOrder = custom };
+        var preset = new PlayerLoadoutPreset(Guid.NewGuid(), "炼化开场", config);
+        player.Loadout.Presets.Add(preset);
+        player.Enqueue(new(A, LoadoutPreset: PlayerLoadoutPresets.Find(player.Loadout, preset.Id)), At, catalog.Actions);
+        player.Loadout.Presets[0] = preset with { Config = config with { EquipmentStatOrder = normal } };
+        var seed = RoundTrip(player.ExportState());
+        foreach (var mode in new[] { "aggregate", "normal", "bulk" })
+        {
+            var state = await Advance(seed, catalog, wallet, At.AddSeconds(1), mode);
+            Assert.Equal(custom, state.Loadout.EquipmentStatOrder);
+        }
     }
 
     [Fact]

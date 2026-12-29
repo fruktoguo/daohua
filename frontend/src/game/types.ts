@@ -2145,6 +2145,8 @@ export interface LoadoutPresetConfig extends FabaoConfig {
   consumableTriggers?: Record<string, CombatTrigger[]>
   /** 可选金丹道途覆盖（null/undefined 表示跟随当前激活不变；非空字符串表示切至指定已证道途） */
   jindanPathId?: string | null
+  /** 可选炼化顺位覆盖；null 或缺省表示跟随当前。 */
+  equipmentStatOrder?: string[] | null
 }
 
 export interface LoadoutPreset {

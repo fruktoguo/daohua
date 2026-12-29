@@ -964,6 +964,7 @@ app.loadout.normal,普通,Normal
 app.loadout.save,保存配装,Save Loadout
 app.loadout.saveBeforeApply,当前配装有未保存修改，请先保存后再使用。,Save unsaved changes before applying this loadout.
 app.loadout.specialHint,仅在对应战斗中临时切换，结束后恢复普通配装。不修改则沿用普通配装。,Only switches for this fight. The normal loadout resumes afterward. Select No change to keep the normal loadout.
+app.loadout.statOrderCustom,本配装独立炼化顺位,Custom Reforge Order
 app.loadout.use,使用配装,Use Loadout
 app.loadout.useCurrent,使用当前,Use current
 app.login.accountPrefix,账号: {account},Account: {account}

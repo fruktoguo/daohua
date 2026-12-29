@@ -32,7 +32,9 @@ public sealed record PlayerLoadoutPresetConfig(
 {
     /// <summary>仅行动冻结根持有，普通、妖王与斗法按槽位和物品共用；不属于可保存预设。</summary>
     public IReadOnlyList<AutoUseSlotState>? CombatClocks { get; init; }
-    /// <summary>仅战斗开场和临时恢复使用，不允许在命名预设中覆盖全身顺位。</summary>
+    /// <summary>命名配装可选炼化顺位；null 表示跟随当前，不覆盖角色顺位。</summary>
+    public string[]? EquipmentStatOrder { get; init; }
+    /// <summary>仅战斗开场和临时恢复使用的最终冻结顺位，不允许在命名预设中写入。</summary>
     public string[]? FrozenStatOrder { get; init; }
 }
 
@@ -128,7 +130,11 @@ public static class PlayerLoadoutPresets
             player.Progression.Jindan.ActivePathId,
             FabaoItemId: fabao, JindanThreshold: player.Loadout.JindanThreshold,
             FabaoThreshold: player.Loadout.FabaoThreshold, FabaoEnabled: player.Loadout.FabaoEnabled,
-            FabaoEnhancementLevel: fabao.Length == 0 ? 0 : player.Loadout.FabaoEnhancementLevel);
+            FabaoEnhancementLevel: fabao.Length == 0 ? 0 : player.Loadout.FabaoEnhancementLevel)
+        {
+            EquipmentStatOrder = player.Progression.RealmLevel >= PlayerLoadoutState.EquipmentStatOrderUnlockLevel
+                ? player.Loadout.EquipmentStatOrder : null
+        };
     }
 
     private static bool HasFabao(IPlayerResourceContext player, string itemId, int level, Func<AssetKey, double> balance)
@@ -181,6 +187,9 @@ public static class PlayerLoadoutPresets
             || config.AutoUseSlots is null || config.AutoUseSlots.Count > AutoUseSlotCount
             || config.AutoUseSlots.Any(s => s is null || string.IsNullOrWhiteSpace(s.ItemId)))
             throw Invalid("配装槽位无效。");
+        if (config.EquipmentStatOrder is { } statOrder &&
+            (player.Progression.RealmLevel < PlayerLoadoutState.EquipmentStatOrderUnlockLevel || !PlayerLoadoutState.IsValidStatOrder(statOrder)))
+            throw Invalid("炼化顺位须在金丹一层解锁，并包含全部十二项基础属性且不得重复。");
         var abilityIds = config.AbilitySlots.Where(IsAbility).Select(id => id!).ToHashSet(StringComparer.Ordinal);
         var itemIds = ConsumableIds(config.AbilitySlots, config.AutoUseSlots).ToHashSet(StringComparer.Ordinal);
         var normalizedJindanPathId = string.IsNullOrWhiteSpace(config.JindanPathId)
@@ -190,7 +199,8 @@ public static class PlayerLoadoutPresets
         {
             AbilityTriggers = NormalizeTriggers(config.AbilityTriggers, abilityIds, data, forAbility: true),
             ConsumableTriggers = NormalizeTriggers(config.ConsumableTriggers, itemIds, data, forAbility: false),
-            JindanPathId = normalizedJindanPathId
+            JindanPathId = normalizedJindanPathId,
+            EquipmentStatOrder = config.EquipmentStatOrder?.ToArray()
         };
         var resolved = Resolve(player, normalized, data, balance);
         if (resolved.Skipped.Count != 0)
@@ -221,6 +231,14 @@ public static class PlayerLoadoutPresets
         if (!FabaoRules.IsValidConfiguration(config.FabaoItemId, config.JindanThreshold, config.FabaoThreshold, config.FabaoEnhancementLevel))
             throw Invalid("法宝或灵力条件无效。");
         var skipped = new List<string>();
+        string[]? statOrder = null;
+        if (config.EquipmentStatOrder is { } wantedOrder)
+        {
+            if (player.Progression.RealmLevel >= PlayerLoadoutState.EquipmentStatOrderUnlockLevel && PlayerLoadoutState.IsValidStatOrder(wantedOrder))
+                statOrder = wantedOrder.ToArray();
+            else
+                skipped.Add("炼化属性顺位");
+        }
         var fabao = config.FabaoItemId;
         var missingFabao = fabao.Length != 0 && (player.Progression.RealmLevel < FabaoRules.UnlockLevel
             || !HasFabao(player, fabao, config.FabaoEnhancementLevel, balance));
@@ -376,7 +394,8 @@ public static class PlayerLoadoutPresets
             JindanThreshold: config.JindanThreshold,
             FabaoThreshold: missingFabao ? player.Loadout.FabaoThreshold : config.FabaoThreshold,
             FabaoEnabled: missingFabao ? player.Loadout.FabaoEnabled : config.FabaoEnabled,
-            FabaoEnhancementLevel: missingFabao ? player.Loadout.FabaoEnhancementLevel : config.FabaoEnhancementLevel), skipped);
+            FabaoEnhancementLevel: missingFabao ? player.Loadout.FabaoEnhancementLevel : config.FabaoEnhancementLevel)
+            { EquipmentStatOrder = statOrder }, skipped);
     }
 
     /// <summary>装配应用以配置为输入，按当前可变状态合并等级、时钟与未管理条件。</summary>
@@ -451,6 +470,9 @@ public static class PlayerLoadoutPresets
         changed |= ApplyTriggers(player.Loadout.ConsumableTriggers, config.ConsumableTriggers, ConsumableIds(config.AbilitySlots, config.AutoUseSlots));
         changed |= player.Loadout.SetFabao(config.FabaoItemId, config.JindanThreshold, config.FabaoThreshold, config.FabaoEnabled,
             config.FabaoEnhancementLevel);
+        // 命名配装在正式应用时切换顺位；临时战斗装配只能安装已冻结的最终顺位。
+        if (!temporary && config.EquipmentStatOrder is { } statOrder)
+            changed |= player.Loadout.SetEquipmentStatOrder(statOrder);
         // 临时作用域退出只恢复编辑态，不能用编辑态的小容量截断冻结战斗中的余额。
         if (!temporary && (player.Actions.Count == 0 || player.Actions[0] is { Participation: null, FrozenLoadout: null }))
         {

@@ -18,7 +18,8 @@ public static class CombatLoadouts
             {
                 AbilityTriggers = Overlay(normal.AbilityTriggers, resolved.AbilityTriggers),
                 ConsumableTriggers = Overlay(normal.ConsumableTriggers, resolved.ConsumableTriggers),
-                JindanPathId = resolved.JindanPathId ?? normal.JindanPathId
+                JindanPathId = resolved.JindanPathId ?? normal.JindanPathId,
+                FrozenStatOrder = resolved.EquipmentStatOrder ?? normal.EquipmentStatOrder
             };
         }
         var boss = Special(action.Intent.LoadoutPreset?.BossPreset);
@@ -55,8 +56,8 @@ public static class CombatLoadouts
         // 多数帧没有手动编辑，也没有切换；嵌套资源推进沿用外层装配。
         if (frozen is null) return null;
         var action = player.Actions.Count > 0 ? player.Actions[0] : null;
-        // 普通、妖王和斗法共用开场时的顺位，编辑态只供下一场使用。
-        var order = action?.FrozenLoadout?.FrozenStatOrder;
+        // 特殊战使用开场已冻结的独立顺位；无覆盖继承普通战，编辑态只供下一场使用。
+        var order = frozen.FrozenStatOrder ?? action?.FrozenLoadout?.FrozenStatOrder;
         var matches = (order is null || player.Loadout.MatchesStatOrder(order)) && Matches(player, frozen);
         // 仅进入有效配装时刷新，退出作用域恢复的编辑态不是本场装备。
         if (matches) QiwuRules.RefreshActiveEffects(player, data);

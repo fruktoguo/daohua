@@ -1,4 +1,5 @@
 import { equipmentPosition } from './qiwu'
+import { JINDAN_REALM_LEVEL } from './jindanCalculations'
 import {
   TRAIT_DEFINITIONS,
   calculateAbilityLevelAndProgress,
@@ -104,6 +105,7 @@ export function configForSave(config: LoadoutPresetConfig): LoadoutPresetConfig 
     abilityTriggers: cloneTriggerMap(config.abilityTriggers, abilities),
     consumableTriggers: cloneTriggerMap(config.consumableTriggers, items),
     jindanPathId: typeof config.jindanPathId === 'string' ? (config.jindanPathId.trim() || null) : null,
+    equipmentStatOrder: config.equipmentStatOrder ? [...config.equipmentStatOrder] : null,
   }
 }
 
@@ -121,6 +123,8 @@ export interface CaptureCurrentLoadoutInput {
   abilitySlotCount: number
   /** 可选：当前激活金丹道途 ID（null/undefined 表示默认不覆写，跟随当前） */
   jindanPathId?: string | null
+  /** 已解锁炼化时传入当前顺位；未解锁或空白配装保持跟随当前。 */
+  equipmentStatOrder?: readonly string[] | null
   /** 可选：物品库存总量与强化锁定数，用于跳过已锁定无法保存的装备。 */
   availableEquipmentQuantity?: (itemId: string, enhancementLevel: number) => number
 }
@@ -187,6 +191,7 @@ export function captureCurrentLoadoutPresetConfig(input: CaptureCurrentLoadoutIn
       input.availableEquipmentQuantity(input.fabao.fabaoItemId, input.fabao.fabaoEnhancementLevel) < 1
       ? { fabaoItemId: '', fabaoEnhancementLevel: 0 } : {}),
     jindanPathId: input.jindanPathId ?? null,
+    equipmentStatOrder: input.equipmentStatOrder ? [...input.equipmentStatOrder] : null,
   })
 }
 
@@ -222,6 +227,7 @@ function canonicalConfig(config: LoadoutPresetConfig): string {
     consumableTriggers: canonicalTriggerEntries(clean.consumableTriggers),
     ...fabaoConfig(clean),
     jindanPathId: clean.jindanPathId ?? null,
+    equipmentStatOrder: clean.equipmentStatOrder ?? null,
   })
 }
 
@@ -755,6 +761,8 @@ export function applyLoadoutPresetToSimulatorProfile(
     traitIds: nextTraitIds,
     unlockedTraits: [...unlockedById.values()],
     equipment: nextEquipment,
+    equipmentStatOrder: (profile.realmLevel ?? 1) >= JINDAN_REALM_LEVEL + 1 && config.equipmentStatOrder
+      ? [...config.equipmentStatOrder] : profile.equipmentStatOrder,
     abilitySlots: nextAbilitySlots,
     combatAutoUseSlots: nextCombatAutoUseSlots,
     abilityTriggers: nextAbilityTriggers,

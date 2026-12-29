@@ -1120,6 +1120,7 @@ export const appZh = {
       none: '不使用',
       save: '保存配装',
       saveBeforeApply: '当前配装有未保存修改，请先保存后再使用。',
+      statOrderCustom: '本配装独立炼化顺位',
       use: '使用配装',
     },
     // 储物袋物品操作（左键悬浮菜单 / 右键直接使用 / 数量处置弹窗）

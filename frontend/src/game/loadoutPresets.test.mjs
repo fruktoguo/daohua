@@ -13,6 +13,17 @@ const {
 } = await import('./loadoutPresets.ts')
 
 describe('loadoutPresets', () => {
+  it('炼化顺位可独立保存、比较并从当前装配复制，缺省与 null 等价', async () => {
+    const { DEFAULT_EQUIPMENT_STAT_ORDER } = await import('./equipmentStatOrder.ts')
+    const order = [...DEFAULT_EQUIPMENT_STAT_ORDER].reverse()
+    const captured = captureCurrentLoadoutPresetConfig({ equipmentById: new Map(), combat: null,
+      autoUseSlots: null, traitIds: [], abilitySlotCount: 5, equipmentStatOrder: order })
+    assert.deepEqual(captured.equipmentStatOrder, order)
+    assert.notStrictEqual(captured.equipmentStatOrder, order)
+    assert.equal(arePresetConfigsEqual(captured, { ...captured, equipmentStatOrder: [...order] }), true)
+    assert.equal(arePresetConfigsEqual(captured, { ...captured, equipmentStatOrder: [...order].reverse() }), false)
+    assert.equal(arePresetConfigsEqual({ ...captured, equipmentStatOrder: null }, { ...captured, equipmentStatOrder: undefined }), true)
+  })
   it('载具与普通奇物共享预设分类，缺货时仅回退对应位置', () => {
     const ids = ['chengfengzhuye', 'chiyufeisuo', 'wenyuyaochu'].map(name => 'equipment.qiwu-' + name)
     const [leaf, shuttle, tool] = ids.map(itemId => ({ itemId, enhancementLevel: 0 }))
