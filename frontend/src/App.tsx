@@ -4522,25 +4522,7 @@ export default function App(): React.JSX.Element {
     setCatalogReady(false)
     void fetchGameCatalog(controller.signal)
       .then(catalog => {
-        const localizedActions = catalog.actions.map(action => {
-          const fallback = resolveActionDefinition(action.id)
-          return fallback ? { ...action, name: fallback.name, description: fallback.description } : action
-        })
-        useGameStore.getState().setActions(localizedActions)
-        useGameStore.getState().setMaps(catalog.maps)
-        useGameStore.getState().setEncounters(catalog.encounters)
-        useGameStore.getState().setDungeons(catalog.dungeons)
-        useGameStore.getState().setAbilities(catalog.abilities)
-        useGameStore.getState().setBuildings(catalog.buildings)
-        // 触发条件编辑器的 Buff 词表与规约常量：服务端配表派生，前端不另写一份。
-        useGameStore.getState().setTriggerBuffs(catalog.buffs)
-        useGameStore.getState().setTriggerSpec(catalog.triggerSpec)
-        if (catalog.items && catalog.items.length > 0) {
-          useGameStore.getState().setItems(catalog.items)
-        }
-        if (catalog.equipment && catalog.equipment.length > 0) {
-          useGameStore.getState().setEquipment(catalog.equipment)
-        }
+        useGameStore.getState().setCatalog(catalog)
         setCatalogReady(true)
         gameClient.connect()
       })

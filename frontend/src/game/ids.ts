@@ -178,6 +178,8 @@ const dynamicActionsMap = new Map<string, ActionDefinition>()
  * 注册从服务端 Catalog 拉取的动态行动定义
  */
 export function registerCatalogActions(actions: readonly ActionDefinition[]): void {
+  // 服务端下发完整行动集合。热更删除的行动不能继续命中上次登记的定义。
+  dynamicActionsMap.clear()
   for (const action of actions) {
     dynamicActionsMap.set(action.id, action)
   }

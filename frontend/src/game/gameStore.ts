@@ -12,39 +12,24 @@ import type { ActionDefinition, AutoUseBarType, AutoUseSlot, BuildingDefinition,
 import { DEFAULT_TRIGGER_SPEC } from './types'
 import { DEFAULT_EQUIPMENT_STAT_ORDER } from './equipmentStatOrder'
 
-/** 服务端原始目录缓存：语言切换时基于权威原值即时重算本地化视图 */
+type GameCatalog = Awaited<ReturnType<typeof import('../network/apiClient').fetchGameCatalog>>
+
+/** 公开配表只保留一份原文。角色私有投影在切换会话时单独清除。 */
 const rawCatalogCache: {
-  actions: readonly ActionDefinition[] | null
-  items: readonly ItemDefinition[] | null
-  abilities: readonly CombatAbilityDefinition[] | null
-  encounters: readonly CombatEncounterDefinition[] | null
-  dungeons: readonly DungeonDefinition[] | null
-  equipment: readonly CombatEquipmentDefinition[] | null
-  maps: readonly WorldMapDefinition[] | null
+  catalog: GameCatalog | null
   zongmenOwn: { nodeId: string; anchorNodeId: string; name: string } | null
   zongmenSignature: string
   dongfuOwn: { nodeId: string; anchorNodeId: string; name: string } | null
   dongfuSignature: string
-  buildings: readonly BuildingDefinition[] | null
-  triggerBuffs: readonly TriggerBuffOption[] | null
   world: WorldState | null
 } = {
-  actions: null,
-  items: null,
-  abilities: null,
-  encounters: null,
-  dungeons: null,
-  equipment: null,
-  maps: null,
+  catalog: null,
   zongmenOwn: null,
   zongmenSignature: '',
   dongfuOwn: null,
   dongfuSignature: '',
-  buildings: null,
-  triggerBuffs: null,
   world: null,
 }
-
 /**
  * 前端与服务端的网络连接生命周期状态：
  * - 'connecting': 正在建立初始连接
@@ -175,30 +160,12 @@ interface GameStore {
   /** 更新在线与离线挂机人数、离线总人数及当前节点斗法战斗队伍数统计 */
   setPresenceStats: (onlineCount: number, offlineIdleCount: number, nodeDuelCombatTeamCount?: number, offlineCount?: number, nodeDuelCombatTeamsByBracket?: readonly number[]) => void
   setNotice: (notice: string | null) => void
-  /** 更新行动目录 */
-  setActions: (actions: readonly ActionDefinition[]) => void
-  /** 更新物品目录 */
-  setItems: (items: readonly ItemDefinition[]) => void
-  /** 更新功法技能目录 */
-  setAbilities: (abilities: readonly CombatAbilityDefinition[]) => void
-  /** 更新战斗遭遇目录 */
-  setEncounters: (encounters: readonly CombatEncounterDefinition[]) => void
-  /** 更新秘境副本目录 */
-  setDungeons: (dungeons: readonly DungeonDefinition[]) => void
-  /** 更新装备目录 */
-  setEquipment: (equipment: readonly CombatEquipmentDefinition[]) => void
-  /** 更新世界地图目录 */
-  setMaps: (maps: readonly WorldMapDefinition[]) => void
+  /** 同一批配表和先到快照的队列名称一次发布。 */
+  setCatalog: (catalog: GameCatalog) => void
   /** 按本宗驻地投影个人地图（签名未变时零克隆短路，不污染原始目录缓存） */
   syncZongmenResidence: (own: { nodeId: string; anchorNodeId: string; name: string } | null) => void
   /** 按个人洞府投影个人地图（与宗门联合避让排布，签名未变时零克隆短路） */
   syncDongfuResidence: (own: { nodeId: string; anchorNodeId: string; name: string } | null) => void
-  /** 更新可建造建筑目录 */
-  setBuildings: (buildings: readonly BuildingDefinition[]) => void
-  /** 更新触发条件 Buff 词表（配表派生） */
-  setTriggerBuffs: (buffs: readonly TriggerBuffOption[]) => void
-  /** 更新触发条件判定规约常量 */
-  setTriggerSpec: (spec: TriggerSpec) => void
   /** 更新坊市行情统计缓存（整表替换，键 `itemId|强化等级`） */
   setMarketStats: (stats: Readonly<Record<string, MarketItemStats>>) => void
   /** 应用服务端全量快照 (Snapshot) */
@@ -675,9 +642,49 @@ function reconcileDuel(
   return stagedItems === next.stagedItems ? next : { ...next, stagedItems }
 }
 
-/**
- * 游戏核心全局 Zustand 状态机
- */
+function projectCatalogMaps(maps: readonly WorldMapDefinition[]): WorldMapDefinition[] {
+  const { zongmenOwn, dongfuOwn } = rawCatalogCache
+  const projected = zongmenOwn || dongfuOwn ? withPrivateResidences(maps, zongmenOwn, dongfuOwn) : maps
+  return localizeMaps(projected, getT())
+}
+
+/** 配表按原始数组引用复用已翻译的结果。切换语言时不传旧目录，所有文案从原文重算。 */
+function projectCatalog(state: GameStore, catalog: GameCatalog | null, previous: GameCatalog | null): Partial<GameStore> {
+  const t = getT()
+  const patch: Partial<GameStore> = {}
+  if (catalog) {
+    if (catalog.actions !== previous?.actions) patch.actions = localizeActions(catalog.actions, t)
+    if (catalog.items !== previous?.items) patch.items = localizeItems(catalog.items, t)
+    if (catalog.abilities !== previous?.abilities) patch.abilities = localizeAbilities(catalog.abilities, t)
+    if (catalog.encounters !== previous?.encounters) patch.encounters = localizeEncounters(catalog.encounters, t)
+    if (catalog.dungeons !== previous?.dungeons) patch.dungeons = localizeDungeons(catalog.dungeons, t)
+    if (catalog.equipment !== previous?.equipment) patch.equipment = localizeEquipment(catalog.equipment, t)
+    if (catalog.maps !== previous?.maps) patch.maps = projectCatalogMaps(catalog.maps)
+    if (catalog.buildings !== previous?.buildings) patch.buildings = localizeBuildings(catalog.buildings, t)
+    if (catalog.buffs !== previous?.buffs) patch.triggerBuffs = localizeTriggerBuffs(catalog.buffs, t)
+    if (catalog.triggerSpec !== previous?.triggerSpec) patch.triggerSpec = catalog.triggerSpec
+    if (patch.actions) registerCatalogActions(patch.actions)
+  } else {
+    patch.actions = resolveActionDefinitions()
+  }
+
+  // 快照可先于目录到达，即便再次登录命中同一份目录也需补齐新队列的名称。
+  const actions = patch.actions ?? state.actions
+  let entries: QueueState['entries'] | undefined
+  for (const [index, entry] of state.queue.entries.entries()) {
+    const def = findActionInCatalog(actions, entry.actionId) ?? resolveActionDefinition(entry.actionId)
+    if (!def) continue
+    const actionName = def.name || entry.actionName
+    const type = def.type || entry.type
+    if (actionName === entry.actionName && type === entry.type) continue
+    entries ??= state.queue.entries.slice()
+    entries[index] = { ...entry, actionName, type }
+  }
+  if (entries) patch.queue = { ...state.queue, entries }
+  return patch
+}
+
+/** 游戏核心全局 Zustand 状态机 */
 export const useGameStore = create<GameStore>((set, get) => ({
   playerId: initial.playerId,
   name: initial.name,
@@ -747,59 +754,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setLatencyMs: (latencyMs) => set({ latencyMs }),
   setDisconnectReason: (key) => set({ disconnectReason: key }),
   setNotice: (notice) => set(state => ({ notice, noticeSeq: notice === null ? state.noticeSeq : state.noticeSeq + 1 })),
-  setActions: (actions) => {
-    rawCatalogCache.actions = actions
-    const localized = localizeActions(actions, getT())
-    registerCatalogActions(localized)
-    set((state) => {
-      // 快照可能先于目录到达：此时队列条目的 actionName 只回填了 actionId。
-      // 目录就绪后按 actionId 反查定义，补齐显示名与类型；未命中条目原样保留。
-      let entriesChanged = false
-      const updatedEntries = state.queue.entries.map(entry => {
-        const def = findActionInCatalog(localized, entry.actionId) ?? resolveActionDefinition(entry.actionId)
-        if (def && (!entry.actionName || entry.actionName === entry.actionId || def.name !== entry.actionName || def.type !== entry.type)) {
-          entriesChanged = true
-          return {
-            ...entry,
-            actionName: def.name || entry.actionName,
-            type: def.type || entry.type,
-          }
-        }
-        return entry
-      })
-
-      return {
-        actions: localized,
-        queue: entriesChanged ? { ...state.queue, entries: updatedEntries } : state.queue,
-      }
-    })
-  },
-  setItems: (items) => {
-    rawCatalogCache.items = items
-    set({ items: localizeItems(items, getT()) })
-  },
-  setAbilities: (abilities) => {
-    rawCatalogCache.abilities = abilities
-    set({ abilities: localizeAbilities(abilities, getT()) })
-  },
-  setEncounters: (encounters) => {
-    rawCatalogCache.encounters = encounters
-    set({ encounters: localizeEncounters(encounters, getT()) })
-  },
-  setDungeons: (dungeons) => {
-    rawCatalogCache.dungeons = dungeons
-    set({ dungeons: localizeDungeons(dungeons, getT()) })
-  },
-  setEquipment: (equipment) => {
-    rawCatalogCache.equipment = equipment
-    set({ equipment: localizeEquipment(equipment, getT()) })
-  },
-  setMaps: (maps) => {
-    rawCatalogCache.maps = maps
-    const projected = rawCatalogCache.zongmenOwn || rawCatalogCache.dongfuOwn
-      ? withPrivateResidences(maps, rawCatalogCache.zongmenOwn, rawCatalogCache.dongfuOwn)
-      : maps
-    set({ maps: localizeMaps(projected, getT()) })
+  setCatalog: catalog => {
+    const patch = projectCatalog(get(), catalog, rawCatalogCache.catalog)
+    rawCatalogCache.catalog = catalog
+    if (Object.keys(patch).length > 0) set(patch)
   },
   syncZongmenResidence: (own) => {
     const normalized = own ? { nodeId: own.nodeId, anchorNodeId: own.anchorNodeId, name: own.name } : null
@@ -807,11 +765,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (nextSig === rawCatalogCache.zongmenSignature) return
     rawCatalogCache.zongmenOwn = normalized
     rawCatalogCache.zongmenSignature = nextSig
-    if (!rawCatalogCache.maps) return
-    const projected = normalized || rawCatalogCache.dongfuOwn
-      ? withPrivateResidences(rawCatalogCache.maps, normalized, rawCatalogCache.dongfuOwn)
-      : rawCatalogCache.maps
-    set({ maps: localizeMaps(projected, getT()) })
+    if (rawCatalogCache.catalog) set({ maps: projectCatalogMaps(rawCatalogCache.catalog.maps) })
   },
   syncDongfuResidence: (own) => {
     const normalized = own ? { nodeId: own.nodeId, anchorNodeId: own.anchorNodeId, name: own.name } : null
@@ -819,21 +773,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (nextSig === rawCatalogCache.dongfuSignature) return
     rawCatalogCache.dongfuOwn = normalized
     rawCatalogCache.dongfuSignature = nextSig
-    if (!rawCatalogCache.maps) return
-    const projected = rawCatalogCache.zongmenOwn || normalized
-      ? withPrivateResidences(rawCatalogCache.maps, rawCatalogCache.zongmenOwn, normalized)
-      : rawCatalogCache.maps
-    set({ maps: localizeMaps(projected, getT()) })
+    if (rawCatalogCache.catalog) set({ maps: projectCatalogMaps(rawCatalogCache.catalog.maps) })
   },
-  setBuildings: (buildings) => {
-    rawCatalogCache.buildings = buildings
-    set({ buildings: localizeBuildings(buildings, getT()) })
-  },
-  setTriggerBuffs: (triggerBuffs) => {
-    rawCatalogCache.triggerBuffs = triggerBuffs
-    set({ triggerBuffs: localizeTriggerBuffs(triggerBuffs, getT()) })
-  },
-  setTriggerSpec: (triggerSpec) => set({ triggerSpec }),
   setMarketStats: (marketStats) => set({ marketStats }),
   applySnapshot: (snapshot) => {
     const state = get()
@@ -1020,12 +961,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   },
   resetGameStore: () => {
+    const hadResidence = rawCatalogCache.zongmenOwn || rawCatalogCache.dongfuOwn
     rawCatalogCache.world = null
     rawCatalogCache.zongmenOwn = null
     rawCatalogCache.zongmenSignature = ''
     rawCatalogCache.dongfuOwn = null
     rawCatalogCache.dongfuSignature = ''
-    const restoredMaps = rawCatalogCache.maps ? localizeMaps(rawCatalogCache.maps, getT()) : get().maps
+    const restoredMaps = hadResidence && rawCatalogCache.catalog ? projectCatalogMaps(rawCatalogCache.catalog.maps) : get().maps
     set({
     playerId: initial.playerId,
     name: initial.name,
@@ -1083,35 +1025,7 @@ if (typeof useI18nStore?.subscribe === 'function') {
     lastLocalizedLocale = i18nState.loadedLocale
     const t = getT()
     const storeState = useGameStore.getState()
-    const nextActions = rawCatalogCache.actions ? localizeActions(rawCatalogCache.actions, t) : resolveActionDefinitions()
-    if (rawCatalogCache.actions) registerCatalogActions(nextActions)
-
-    const patch: Partial<GameStore> = {
-      actions: nextActions,
-    }
-    if (rawCatalogCache.items) patch.items = localizeItems(rawCatalogCache.items, t)
-    if (rawCatalogCache.abilities) patch.abilities = localizeAbilities(rawCatalogCache.abilities, t)
-    if (rawCatalogCache.encounters) patch.encounters = localizeEncounters(rawCatalogCache.encounters, t)
-    if (rawCatalogCache.dungeons) patch.dungeons = localizeDungeons(rawCatalogCache.dungeons, t)
-    if (rawCatalogCache.equipment) patch.equipment = localizeEquipment(rawCatalogCache.equipment, t)
-    if (rawCatalogCache.maps) {
-      const projected = rawCatalogCache.zongmenOwn || rawCatalogCache.dongfuOwn
-        ? withPrivateResidences(rawCatalogCache.maps, rawCatalogCache.zongmenOwn, rawCatalogCache.dongfuOwn)
-        : rawCatalogCache.maps
-      patch.maps = localizeMaps(projected, t)
-    }
-    if (rawCatalogCache.buildings) patch.buildings = localizeBuildings(rawCatalogCache.buildings, t)
-    if (rawCatalogCache.triggerBuffs) patch.triggerBuffs = localizeTriggerBuffs(rawCatalogCache.triggerBuffs, t)
-
-    if (storeState.queue.entries.length > 0) {
-      patch.queue = {
-        ...storeState.queue,
-        entries: storeState.queue.entries.map(entry => {
-          const def = findActionInCatalog(nextActions, entry.actionId) ?? resolveActionDefinition(entry.actionId)
-          return def && def.name ? { ...entry, actionName: def.name } : entry
-        }),
-      }
-    }
+    const patch = projectCatalog(storeState, rawCatalogCache.catalog, null)
     const rawWorld = rawCatalogCache.world ?? storeState.world
     patch.world = localizeWorldState(rawWorld, t)
     useGameStore.setState(patch)
