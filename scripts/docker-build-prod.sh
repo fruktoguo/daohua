@@ -94,9 +94,13 @@ if [[ "$BUILD" == "1" ]]; then
   BUILD_DATE="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
   STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/daohua-prod-build-XXXXXX")"
   trap 'rm -rf -- "$STAGING_DIR"' EXIT
-  git archive "$VCS_REF" | tar -x -C "$STAGING_DIR"
+  # 先按提交裁掉母图、日志、工具与整套测试，避免创建后再被 .dockerignore 丢弃。
+  git archive "$VCS_REF" -- Dockerfile .dockerignore Directory.Build.props global.json \
+    frontend config/game-data src/Server src/Server.Clean src/ComputeNode src/Domain src/Ecs src/Protocol \
+    scripts/gen-simulator-catalog.mjs scripts/export-i18n-csv.mjs scripts/gen-asset-manifest.mjs \
+    docs/design/战斗演武画廊/v2/engine docs/design/战斗演武画廊/v2/fx | tar -x -C "$STAGING_DIR"
   mkdir -p "$STAGING_DIR/src/Private" "$STAGING_DIR/frontend/src/private-impl" "$STAGING_DIR/vendor/YuoCore"
-  git -C "$ROOT_DIR/vendor/YuoCore" archive "$yuo_revision" | tar -x -C "$STAGING_DIR/vendor/YuoCore"
+  git -C "$ROOT_DIR/vendor/YuoCore" archive "$yuo_revision" -- src | tar -x -C "$STAGING_DIR/vendor/YuoCore"
   git -C "$private_root" archive "$private_revision" server | tar -x -C "$STAGING_DIR/src/Private"
   git -C "$private_root" archive "$private_revision" frontend/antiMulti | tar -x --strip-components=2 -C "$STAGING_DIR/frontend/src/private-impl"
   if git -C "$private_root" cat-file -e "$private_revision:frontend/cdn/manifest.json" 2>/dev/null; then

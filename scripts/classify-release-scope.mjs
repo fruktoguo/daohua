@@ -47,6 +47,9 @@ function isInfraOrSchemaPath(filePath) {
     filePath === 'src/Server/Clean/PostgresSchema.cs' ||
     filePath === 'src/Domain/Persistence/SectionCodec.cs' ||
     filePath === 'Dockerfile' ||
+    filePath === '.dockerignore' ||
+    filePath === 'scripts/docker-build-prod.sh' ||
+    filePath === 'scripts/release-prod.sh' ||
     filePath === 'Directory.Build.props' ||
     filePath === 'global.json' ||
     filePath === 'Game.slnx' ||

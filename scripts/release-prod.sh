@@ -411,8 +411,11 @@ if [[ "$SKIP_ODIN" != "1" ]]; then
     ODIN_PUBLISH_DIR="$RELEASE_TMP/daohua-compute-odin"
     ODIN_SOURCE="$RELEASE_TMP/odin-source"
     mkdir -p "$ODIN_SOURCE/vendor/YuoCore"
-    git archive "$GIT_REV" | tar -x -C "$ODIN_SOURCE"
-    git -C "$ROOT_DIR/vendor/YuoCore" archive "$RELEASE_YUO_REVISION" | tar -x -C "$ODIN_SOURCE/vendor/YuoCore"
+    # 掌机只编译冷算节点及其领域依赖，不解包前端、母图、服务端和测试。
+    git archive "$GIT_REV" -- Directory.Build.props global.json config/game-data src/ComputeNode src/Domain src/Ecs |
+      tar -x -C "$ODIN_SOURCE"
+    git -C "$ROOT_DIR/vendor/YuoCore" archive "$RELEASE_YUO_REVISION" -- src README.md NuGet.config |
+      tar -x -C "$ODIN_SOURCE/vendor/YuoCore"
     ODIN_OUT="$ODIN_PUBLISH_DIR"
     if command -v cygpath >/dev/null 2>&1; then
       ODIN_OUT="$(cygpath -w "$ODIN_PUBLISH_DIR")"

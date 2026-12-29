@@ -31,6 +31,15 @@ test('纯前端修改且热更卷已就绪 -> 命中 L0 fast 零停机静态热�
   assert.equal(plan.needCaddy, false)
 })
 
+test('构建上下文和发布脚本改动必须走容器门禁', () => {
+  for (const path of ['.dockerignore', 'scripts/docker-build-prod.sh', 'scripts/release-prod.sh']) {
+    const plan = classifyChanges({ ...baseCommon, changedFiles: [{ path, added: 1, deleted: 1 }] })
+    assert.equal(plan.tier, 'full', path)
+    assert.equal(plan.deployStrategy, 'container', path)
+    assert.equal(plan.verifyCmd, 'bash scripts/verify.sh --full', path)
+  }
+})
+
 test('纯前端修改但远端尚未挂载 /app/host-static -> 自动降级 L1 quick 激活容器挂载底座', () => {
   const plan = classifyChanges({
     ...baseCommon,
