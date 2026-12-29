@@ -58,7 +58,7 @@ const AUTO_REFRESH_MS = 3000
  */
 export function OpsApp(): React.JSX.Element {
   const basePath = getOpsBasePath()
-  const [authenticated, setAuthenticated] = useState(false)
+  const [initialOverview, setInitialOverview] = useState<OpsOverview | null>(null)
   const [passwordInput, setPasswordInput] = useState('')
   const [verifying, setVerifying] = useState(() => getOpsToken().length > 0)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -66,7 +66,7 @@ export function OpsApp(): React.JSX.Element {
   useEffect(() => {
     const handleUnauthorized = (): void => {
       setOpsToken('')
-      setAuthenticated(false)
+      setInitialOverview(null)
       setAuthError('密码已失效或未授权，请重新输入。')
     }
     window.addEventListener(OPS_UNAUTHORIZED_EVENT, handleUnauthorized)
@@ -79,18 +79,20 @@ export function OpsApp(): React.JSX.Element {
     const controller = new AbortController()
     setVerifying(true)
     opsGet<OpsOverview>('/overview', controller.signal)
-      .then(() => {
+      .then(overview => {
         if (!controller.signal.aborted) {
-          setAuthenticated(true)
+          setInitialOverview(overview)
           setAuthError(null)
         }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setOpsToken('')
-        setAuthenticated(false)
+        setInitialOverview(null)
         if (error instanceof OpsApiError && error.status === 404) {
           setAuthError('当前后台随机路径无效或未启用。')
+        } else if (!(error instanceof OpsApiError && error.status === 401)) {
+          setAuthError(error instanceof Error ? error.message : '验证失败，请稍后重试。')
         }
       })
       .finally(() => {
@@ -110,12 +112,12 @@ export function OpsApp(): React.JSX.Element {
     setAuthError(null)
     setOpsToken(trimmed)
     try {
-      await opsGet<OpsOverview>('/overview')
+      const overview = await opsGet<OpsOverview>('/overview')
       setPasswordInput('')
-      setAuthenticated(true)
+      setInitialOverview(overview)
     } catch (error) {
       setOpsToken('')
-      setAuthenticated(false)
+      setInitialOverview(null)
       if (error instanceof OpsApiError && error.status === 401) {
         setAuthError('密码错误，请重新输入。')
       } else if (error instanceof OpsApiError && error.status === 404) {
@@ -130,12 +132,12 @@ export function OpsApp(): React.JSX.Element {
 
   const handleLock = (): void => {
     setOpsToken('')
-    setAuthenticated(false)
+    setInitialOverview(null)
     setPasswordInput('')
     setAuthError(null)
   }
 
-  if (!authenticated) {
+  if (!initialOverview) {
     return (
       <div className="ops-root">
         <div className="ops-login-wrap">
@@ -149,6 +151,7 @@ export function OpsApp(): React.JSX.Element {
               <span>访问密码</span>
               <input
                 type="password"
+                autoComplete="current-password"
                 value={passwordInput}
                 placeholder="请输入运维密码"
                 autoFocus
@@ -168,16 +171,22 @@ export function OpsApp(): React.JSX.Element {
     )
   }
 
-  return <OpsDashboard basePath={basePath} onLock={handleLock} />
+  return <OpsDashboard basePath={basePath} initialOverview={initialOverview} onLock={handleLock} />
 }
 
 /** 已通过密码验证后的监控主界面。 */
-function OpsDashboard({ basePath, onLock }: { basePath: string; onLock: () => void }): React.JSX.Element {
+function OpsDashboard({ basePath, initialOverview, onLock }: {
+  basePath: string
+  initialOverview: OpsOverview
+  onLock: () => void
+}): React.JSX.Element {
   const [view, setView] = useState<OpsViewId>('overview')
   const [autoRefresh, setAutoRefresh] = useState(true)
   const intervalMs = autoRefresh ? AUTO_REFRESH_MS : 0
 
-  const { data: overview } = useOpsData<OpsOverview>(signal => opsGet('/overview', signal), [], intervalMs)
+  // 登录验证已经取得首屏。顶栏和概览共用同一个轮询周期与重试入口。
+  const overviewState = useOpsData<OpsOverview>(signal => opsGet('/overview', signal), [], intervalMs, initialOverview)
+  const overview = overviewState.data
 
   return (
     <div className="ops-root">
@@ -187,7 +196,9 @@ function OpsDashboard({ basePath, onLock }: { basePath: string; onLock: () => vo
           <span className="ops-brand-sub">入口 {basePath} · 读写全量密码保护</span>
         </div>
         <div className="ops-status">
-          {overview ? (
+          {overviewState.error ? (
+            <button type="button" onClick={overviewState.reload}>状态刷新失败，重试</button>
+          ) : overview ? (
             <>
               <OpsPill tone="gold">{overview.service}</OpsPill>
               <OpsPill tone="qi">{overview.environment}</OpsPill>
@@ -230,7 +241,7 @@ function OpsDashboard({ basePath, onLock }: { basePath: string; onLock: () => vo
         </nav>
 
         <main className="ops-main">
-          {view === 'overview' && <OpsOverviewView intervalMs={intervalMs} />}
+          {view === 'overview' && <OpsOverviewView {...overviewState} />}
           {view === 'health' && <OpsHealthView intervalMs={intervalMs} />}
           {view === 'scheduler' && <OpsSchedulerView intervalMs={intervalMs} />}
           {view === 'compute' && <OpsComputeView intervalMs={intervalMs} />}

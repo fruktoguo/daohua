@@ -18,8 +18,7 @@ import {
 } from '../opsUi'
 
 /** 概览视图：进程资源、版本口径与市场累计指标。 */
-export function OpsOverviewView({ intervalMs }: { intervalMs: number }): React.JSX.Element {
-  const { data, error, loading, reload } = useOpsData<OpsOverview>(signal => opsGet('/overview', signal), [], intervalMs)
+export function OpsOverviewView({ data, error, loading, reload }: ReturnType<typeof useOpsData<OpsOverview>>): React.JSX.Element {
   return (
     <OpsAsyncView loading={loading} error={error} hasData={data !== null} onRetry={reload}>
       {data && (

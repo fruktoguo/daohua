@@ -213,10 +213,12 @@ export function useOpsData<T>(
   load: (signal: AbortSignal) => Promise<T>,
   deps: readonly unknown[],
   intervalMs = 0,
+  initialData?: T,
 ): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
-  const [data, setData] = useState<T | null>(null)
+  const [data, setData] = useState<T | null>(initialData ?? null)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(initialData === undefined)
+  const hasInitialData = useRef(initialData !== undefined)
   const loadRef = useRef(load)
   loadRef.current = load
   const controllerRef = useRef<AbortController | null>(null)
@@ -254,7 +256,8 @@ export function useOpsData<T>(
   }, [runLoad])
 
   useEffect(() => {
-    reload()
+    if (hasInitialData.current) hasInitialData.current = false
+    else reload()
     return () => {
       controllerRef.current?.abort()
       controllerRef.current = null

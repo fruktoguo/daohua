@@ -10,7 +10,10 @@ import { build } from 'esbuild'
 const tempOut = path.join(tmpdir(), `daohua-ops-ui-test-${Date.now()}.mjs`)
 
 await build({
-  entryPoints: [path.resolve(process.cwd(), 'frontend/src/ops/opsUi.tsx')],
+  stdin: {
+    resolveDir: path.resolve('frontend/src/ops'),
+    contents: "export * from './opsUi.tsx'; export { createHarness } from 'react'",
+  },
   bundle: true,
   format: 'esm',
   outfile: tempOut,
@@ -140,6 +143,25 @@ await build({
 
 const opsUiMod = await import(pathToFileURL(tempOut).href)
 await rm(tempOut, { force: true })
+
+test('概览首屏使用验证响应，重绘不重复取数，手动重试仍刷新', async () => {
+  const first = { sessions: 1 }
+  let reads = 0
+  const hook = opsUiMod.createHarness(() =>
+    opsUiMod.useOpsData(async () => ({ sessions: 1 + ++reads }), [], 0, first))
+  try {
+    hook.rerender()
+    assert.equal(hook.current().data, first)
+    assert.equal(hook.current().loading, false)
+    assert.equal(reads, 0)
+    hook.current().reload()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(reads, 1)
+    assert.equal(hook.current().data.sessions, 2)
+  } finally {
+    hook.unmount()
+  }
+})
 
 test('useOpsData: 慢请求跨过轮询周期不会自我 abort 活锁，后台隐藏时跳过轮询且手动 reload 可正常中止旧请求', async () => {
   const intervals = new Map()
