@@ -272,6 +272,41 @@ public sealed class WebSocketRuntimeTests
     }
 
     [Fact]
+    public void PlayerSessionSnapshots_IsolateConcurrentReplacementAndSecondaryTeardown()
+    {
+        var registry = new SessionRegistry();
+        var playerId = Guid.NewGuid();
+        var original = new WebSocketSession(playerId, 1);
+        var secondary = new WebSocketSession(playerId, 1);
+        var unrelated = new WebSocketSession(Guid.NewGuid(), 1);
+        Assert.True(registry.TryAdd(original));
+        Assert.True(registry.TryAdd(unrelated));
+        registry.TrackSession(secondary);
+        var before = registry.SnapshotSessions(playerId);
+
+        Parallel.For(0, 32, _ =>
+        {
+            var incoming = new WebSocketSession(playerId, 1);
+            registry.AddOrKick(incoming, out var replaced);
+            Assert.NotNull(replaced);
+            Assert.False(registry.Remove(playerId, replaced));
+        });
+
+        Assert.Contains(original, before);
+        Assert.Equal(2, before.Count);
+        Assert.True(registry.TryGet(playerId, out var active));
+        var after = registry.FindByPlayer(playerId);
+        Assert.Equal(2, after.Count);
+        Assert.Contains(secondary, after);
+        Assert.Contains(active, after);
+        registry.UntrackSession(secondary);
+        Assert.Same(active, Assert.Single(registry.SnapshotSessions(playerId)));
+        Assert.True(registry.Remove(playerId, active));
+        Assert.Empty(registry.SnapshotSessions(playerId));
+        Assert.Same(unrelated, Assert.Single(registry.SnapshotSessions()));
+    }
+
+    [Fact]
     public void CoexistingSessions_CloseByPlayerClosesAllTabs_AndMailSummaryPushesToAllTabs()
     {
         var sessions = new SessionRegistry();

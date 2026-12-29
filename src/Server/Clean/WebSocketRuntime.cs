@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Protocol;
 
 namespace Server.Clean;
@@ -361,36 +362,51 @@ public sealed class WebSocketSession(
 }
 
 /// <summary>
-/// 在线 WebSocket 会话注册表。
-/// 保证同一玩家角色同时只能存在一个活跃连接，后到连接将排他拒绝或踢出。
+/// 在线 WebSocket 会话注册表。每名玩家有一个主登记位，开放准入时可有多个共存连接。
 /// </summary>
 public sealed class SessionRegistry
 {
     private readonly ConcurrentDictionary<Guid, WebSocketSession> _sessions = new();
-    private readonly ConcurrentDictionary<WebSocketSession, byte> _trackedSessions = new(ReferenceEqualityComparer.Instance);
+    // 登记与移除时统一维护主连接和按玩家分组的不可变快照。广播按收件人直接查表，
+    // 不为每个收件人复制、去重全部会话，也不在持锁期间等待网络写入。
+    private readonly object _registrationSync = new();
+    private readonly ConcurrentDictionary<Guid, ImmutableList<WebSocketSession>> _trackedSessions = new();
     // 已准入角色的并发装载须为后到连接、在线命令和冷补算保留数据库处理能力。
     internal SemaphoreSlim RuntimeLoadGate { get; } = new(12, 12);
 
     /// <summary>当前在线会话数。</summary>
     public int Count => _sessions.Count;
-    internal void TrackSession(WebSocketSession session) => _trackedSessions.TryAdd(session, 0);
-    internal void UntrackSession(WebSocketSession session) => _trackedSessions.TryRemove(session, out _);
+    internal void TrackSession(WebSocketSession session)
+    {
+        lock (_registrationSync) TrackOwned(session);
+    }
+
+    private void TrackOwned(WebSocketSession session, WebSocketSession? replaced = null)
+    {
+        var group = _trackedSessions.GetValueOrDefault(session.PlayerId) ?? ImmutableList<WebSocketSession>.Empty;
+        if (replaced is not null) group = group.Remove(replaced);
+        _trackedSessions[session.PlayerId] = group.Contains(session) ? group : group.Add(session);
+    }
+
+    internal void UntrackSession(WebSocketSession session)
+    {
+        lock (_registrationSync)
+        {
+            // 主连接仍由 Remove 按引用配对释放；提前退订不能使登记中的连接从踢线列表消失。
+            if (_sessions.TryGetValue(session.PlayerId, out var primary) && ReferenceEquals(primary, session)) return;
+            if (!_trackedSessions.TryGetValue(session.PlayerId, out var group)) return;
+            var remaining = group.Remove(session);
+            if (remaining.Count == 0) _trackedSessions.TryRemove(session.PlayerId, out _);
+            else _trackedSessions[session.PlayerId] = remaining;
+        }
+    }
     /// <summary>在线会话玩家 ID 快照（本地运维面板只读视图）。</summary>
     public IReadOnlyList<Guid> SnapshotPlayerIds() => _sessions.Keys.ToArray();
     /// <summary>当前全部在线会话引用快照（含开放准入多标签共存连接，用于全服传书单帧旁路广播）。</summary>
     public IReadOnlyList<WebSocketSession> SnapshotSessions() => EnumerateAllTrackedSessions().ToArray();
     /// <summary>读取指定玩家当前全部在线连接（含开放准入多标签共存副连接）。</summary>
     public IReadOnlyList<WebSocketSession> SnapshotSessions(Guid playerId)
-    {
-        if (playerId == Guid.Empty) return [];
-        List<WebSocketSession>? list = null;
-        foreach (var session in EnumerateAllTrackedSessions())
-        {
-            if (session.PlayerId != playerId) continue;
-            (list ??= []).Add(session);
-        }
-        return list ?? (IReadOnlyList<WebSocketSession>)[];
-    }
+        => playerId != Guid.Empty && _trackedSessions.TryGetValue(playerId, out var group) ? group : [];
     /// <summary>按玩家 ID 取出当前在线会话；不在线时返回 false（传音广播收件人解析）。</summary>
     /// <param name="playerId">玩家唯一标识。</param>
     /// <param name="session">命中的在线会话。</param>
@@ -402,9 +418,12 @@ public sealed class SessionRegistry
     /// <param name="session">待登记的新会话。</param>
     public bool TryAdd(WebSocketSession session)
     {
-        if (!_sessions.TryAdd(session.PlayerId, session)) return false;
-        _trackedSessions.TryAdd(session, 0);
-        return true;
+        lock (_registrationSync)
+        {
+            if (!_sessions.TryAdd(session.PlayerId, session)) return false;
+            TrackOwned(session);
+            return true;
+        }
     }
 
     /// <summary>
@@ -416,31 +435,13 @@ public sealed class SessionRegistry
     /// <returns>登记始终成功，返回 true</returns>
     public bool AddOrKick(WebSocketSession session, out WebSocketSession? kicked)
     {
-        while (true)
+        lock (_registrationSync)
         {
-            if (_sessions.TryGetValue(session.PlayerId, out var existing))
-            {
-                if (ReferenceEquals(existing, session))
-                {
-                    _trackedSessions.TryAdd(session, 0);
-                    kicked = null;
-                    return true;
-                }
-                if (_sessions.TryUpdate(session.PlayerId, session, existing))
-                {
-                    _trackedSessions.TryRemove(existing, out _);
-                    _trackedSessions.TryAdd(session, 0);
-                    kicked = existing;
-                    return true;
-                }
-                continue;
-            }
-            if (_sessions.TryAdd(session.PlayerId, session))
-            {
-                _trackedSessions.TryAdd(session, 0);
-                kicked = null;
-                return true;
-            }
+            _sessions.TryGetValue(session.PlayerId, out var existing);
+            kicked = ReferenceEquals(existing, session) ? null : existing;
+            _sessions[session.PlayerId] = session;
+            TrackOwned(session, kicked);
+            return true;
         }
     }
 
@@ -453,27 +454,21 @@ public sealed class SessionRegistry
     /// <returns>该会话仍为注册表中的当前会话且已移除时返回 true</returns>
     public bool Remove(Guid playerId, WebSocketSession session)
     {
-        var removed = ((ICollection<KeyValuePair<Guid, WebSocketSession>>)_sessions).Remove(new(playerId, session));
-        if (removed) _trackedSessions.TryRemove(session, out _);
+        bool removed;
+        lock (_registrationSync)
+        {
+            removed = _sessions.TryRemove(new KeyValuePair<Guid, WebSocketSession>(playerId, session));
+            if (removed) UntrackSession(session);
+        }
         session.Complete();
         return removed;
     }
 
     private IEnumerable<WebSocketSession> EnumerateAllTrackedSessions()
-        => _sessions.Values.Concat(_trackedSessions.Keys).Distinct<WebSocketSession>(ReferenceEqualityComparer.Instance);
+        => _trackedSessions.Values.SelectMany(static group => group);
 
     /// <summary>返回指定玩家当前仍在追踪中的全部在线会话（含多标签共存副连接）。</summary>
-    public IReadOnlyList<WebSocketSession> FindByPlayer(Guid playerId)
-    {
-        if (playerId == Guid.Empty) return [];
-        var matched = new List<WebSocketSession>();
-        foreach (var session in EnumerateAllTrackedSessions())
-        {
-            if (session.PlayerId == playerId)
-                matched.Add(session);
-        }
-        return matched;
-    }
+    public IReadOnlyList<WebSocketSession> FindByPlayer(Guid playerId) => SnapshotSessions(playerId);
 
     /// <summary>
     /// 按玩家 ID 关闭该角色名下全部在线会话（含多标签共存副连接），防止运维踢线被副连接自动顶补绕过。
@@ -481,15 +476,9 @@ public sealed class SessionRegistry
     /// </summary>
     public int CloseByPlayer(Guid playerId, int closeCode, string reason)
     {
-        if (playerId == Guid.Empty) return 0;
-        var closed = 0;
-        foreach (var session in EnumerateAllTrackedSessions())
-        {
-            if (session.PlayerId != playerId) continue;
-            session.RequestClose(closeCode, reason);
-            closed++;
-        }
-        return closed;
+        var targets = SnapshotSessions(playerId);
+        foreach (var session in targets) session.RequestClose(closeCode, reason);
+        return targets.Count;
     }
 
     /// <summary>
