@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
@@ -319,8 +320,17 @@ public sealed class GuideAndInspectIntegrationTests
             (author, "攻略作者", 25, 100d, true, 0d), (reader, "未付费读者", 10, 100d, true, 0d));
         var repo = new PostgresGuideRepository(source);
         var ranks = new LeaderboardRuntime(source, sections, new NullPlayerRuntime(), null, catalog, NullLogger<LeaderboardRuntime>.Instance);
-        var runtime = new GuideRuntime(repo, ranks, catalog, clock: clock);
+        var sessions = new SessionRegistry();
+        var authorTab = new WebSocketSession(author, 8);
+        authorTab.CommitHelloAck();
+        Assert.True(sessions.TryAdd(authorTab));
+        var runtime = new GuideRuntime(repo, ranks, catalog, clock: clock, sessions: sessions);
         var post = await repo.CreatePostAsync(author, "长攻略", "导语", new string('道', 10_000), 10d, clock.UtcNow);
+        // 冷启动时榜单尚未进内存。按当前调用链记录真实 Npgsql 命令，避免把并行测试算入。
+        var summaryReads = await CountDatabaseCallsAsync(() => runtime.GetForumSummaryAsync(author).AsTask());
+        var permissionReads = await CountDatabaseCallsAsync(() => runtime.GetPermissionsAsync(author).AsTask());
+        var listReads = await CountDatabaseCallsAsync(() => runtime.ListAsync(author, "hot", mineOnly: true).AsTask());
+        Assert.Equal((1, 2, 3), (summaryReads, permissionReads, listReads));
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
@@ -358,7 +368,11 @@ public sealed class GuideAndInspectIntegrationTests
         foreach (var field in new[] { "body", "board", "resolutionNote", "resolvedAt", "updatedAt", "hotScore", "tipperCount", "authorTopRank" })
             Assert.False(card.TryGetProperty(field, out _), field);
         Assert.Empty((await ReadAsync(author, "guides?mine=true", list.Tag, HttpStatusCode.NotModified)).Body);
-        Assert.Empty((await ReadAsync(author, "guides?mine=true&offset=1")).Tag);
+        var beyond = await ReadAsync(author, "guides?mine=true&offset=1");
+        Assert.Empty(beyond.Tag);
+        using var emptyPage = JsonDocument.Parse(beyond.Body);
+        Assert.Equal(1, emptyPage.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(0, emptyPage.RootElement.GetProperty("items").GetArrayLength());
         var path = $"guides/{post.PostId:D}";
         var own = await ReadAsync(author, path);
         Assert.Contains(post.Body, own.Body);
@@ -374,9 +388,18 @@ public sealed class GuideAndInspectIntegrationTests
         var question = await runtime.CreateAsync(author, new CreateGuidePostRequest("", null, "如何提升修为？", 0d, ForumBoards.Question));
         var questionId = Guid.Parse(question.PostId);
         var before = await ReadAsync(author, $"guides/{questionId:D}");
+        Assert.False(authorTab.Outbound.TryRead(out _));
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => runtime.GetDetailAsync(reader, questionId).AsTask()));
+        Assert.Equal(2, (await runtime.GetDetailAsync(reader, questionId)).ViewCount);
         await runtime.CreateCommentAsync(reader, questionId, new CreateForumCommentRequest("可以修炼。"));
+        Assert.True(authorTab.Outbound.TryRead(out var unread));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<ForumSummaryDto>(WireEnvelopeCodec.Decode(unread), out var pending));
+        Assert.Equal(1, pending!.UnreadQuestionCount);
         Assert.Equal(1, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
         var after = await ReadAsync(author, $"guides/{questionId:D}", before.Tag);
+        Assert.True(authorTab.Outbound.TryRead(out var cleared));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<ForumSummaryDto>(WireEnvelopeCodec.Decode(cleared), out var confirmed));
+        Assert.Equal(0, confirmed!.UnreadQuestionCount);
         Assert.Contains("可以修炼。", after.Body);
         using var questionView = JsonDocument.Parse(after.Body);
         var reply = questionView.RootElement.GetProperty("comments")[0];
@@ -385,14 +408,53 @@ public sealed class GuideAndInspectIntegrationTests
         Assert.False(questionView.RootElement.TryGetProperty("acceptedResponderId", out _));
         Assert.False(questionView.RootElement.TryGetProperty("isUnlocked", out _));
         Assert.Equal(0, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
+        var detailReads = await CountDatabaseCallsAsync(() => runtime.GetDetailAsync(author, questionId).AsTask());
+        Assert.Equal(5, detailReads);
+        Assert.False(authorTab.Outbound.TryRead(out _));
+
+        var unavailable = Guid.NewGuid();
+        Assert.Equal(0, (await runtime.GetForumSummaryAsync(unavailable)).UnreadQuestionCount);
+        var missing = await Assert.ThrowsAsync<GuideOperationException>(() => runtime.GetPermissionsAsync(unavailable).AsTask());
+        Assert.Equal(GuideOperationFailure.NotFound, missing.Failure);
 
         // 角色在发帖后被转为机器人也不能操作旧帖。
+        sessions.Remove(author, authorTab);
+        await runtime.CreateCommentAsync(reader, questionId, new CreateForumCommentRequest("还有新回复。"));
+        Assert.Equal(1, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
         await using var markBot = source.CreateCommand("UPDATE identity.accounts SET is_bot = true WHERE account_id = $1");
         markBot.Parameters.AddWithValue(author);
         Assert.Equal(1, await markBot.ExecuteNonQueryAsync());
+        Assert.Equal(0, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
+        var bot = await runtime.GetPermissionsAsync(author);
+        Assert.True(bot.IsBot);
+        Assert.False(bot.CanCreate);
+        Assert.False(bot.CanCreateGeneral);
+        Assert.Equal(0, bot.UnreadQuestionCount);
+        Assert.Equal(0, bot.GeneralTodayPublishedCount);
+        Assert.Equal(0, bot.GeneralWeekPublishedCount);
+        Assert.Equal(bot, (await runtime.ListAsync(author, "hot", mineOnly: true)).Permissions);
         var restricted = await Assert.ThrowsAsync<GuideOperationException>(() => runtime.DeleteAsync(author, questionId).AsTask());
         Assert.Equal(GuideOperationFailure.BotRestricted, restricted.Failure);
         Assert.NotNull(await repo.GetPostMetaAsync(questionId));
+    }
+
+    private static async Task<int> CountDatabaseCallsAsync(Func<Task> run)
+    {
+        using var scope = new Activity("forum-read").Start();
+        int count = 0;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Npgsql",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStarted = activity =>
+            {
+                if (activity.Kind == ActivityKind.Client && activity.TraceId == scope.TraceId)
+                    Interlocked.Increment(ref count);
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        await run();
+        return count;
     }
 
     [Fact]

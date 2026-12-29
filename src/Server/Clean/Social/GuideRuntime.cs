@@ -54,57 +54,40 @@ public sealed class GuideRuntime(
         bool? knownIsBot = null,
         CancellationToken ct = default)
     {
-        if (knownIsBot == true)
-            return new ForumSummaryDto(0);
-        if (knownIsBot is null)
-        {
-            var flags = await repository.GetPlayerFlagsAsync(playerId, ct).ConfigureAwait(false);
-            if (flags is null || flags.Value.IsBot)
-                return new ForumSummaryDto(0);
-        }
-        var unread = await repository.GetUnreadQuestionCountAsync(playerId, ct).ConfigureAwait(false);
+        var unread = knownIsBot == true ? 0
+            : await repository.GetUnreadQuestionCountAsync(playerId, checkIdentity: knownIsBot is null, ct).ConfigureAwait(false);
         return new ForumSummaryDto(unread);
     }
 
     /// <summary>获取玩家当前在道友论坛的发帖资格、分板块配额与未读提问红点摘要。</summary>
     public async ValueTask<GuidePermissionsDto> GetPermissionsAsync(Guid playerId, CancellationToken ct = default)
     {
-        var flags = await repository.GetPlayerFlagsAsync(playerId, ct).ConfigureAwait(false)
-            ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "角色不存在或不可用。");
-
-        var nowUtc = _clock.UtcNow;
-        var (cstDate, _) = PostgresGuideRepository.ResolveCstDayWindow(nowUtc);
-        var cstWeekStart = PostgresGuideRepository.ResolveCstWeekStart(nowUtc);
-        var todayCount = await repository.GetDailyPublishedCountAsync(playerId, cstDate, ct).ConfigureAwait(false);
-        var (generalToday, generalWeek) = flags.IsBot
-            ? (0, 0)
-            : await repository.GetGeneralQuotaUsageAsync(playerId, cstDate, cstWeekStart, ct).ConfigureAwait(false);
-        var unreadQuestions = flags.IsBot
-            ? 0
-            : await repository.GetUnreadQuestionCountAsync(playerId, ct).ConfigureAwait(false);
-        var topRank = flags.IsBot
+        var usage = await repository.GetPermissionUsageAsync(playerId, _clock.UtcNow, ct).ConfigureAwait(false);
+        var topRank = usage.IsBot
             ? null
             : await leaderboards.GetBestPersonalRankAsync(playerId, LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
+        return MapPermissions(usage, topRank);
+    }
 
-        var isRanked = topRank is not null;
-        var canCreate = isRanked && todayCount < PostgresGuideRepository.DailyPublishLimit;
-        var canCreateGeneral = !flags.IsBot
-            && generalToday < PostgresGuideRepository.GeneralDailyPublishLimit
-            && generalWeek < PostgresGuideRepository.GeneralWeeklyPublishLimit;
+    private static GuidePermissionsDto MapPermissions(PostgresGuideRepository.PermissionUsage usage, GuideRankBadgeDto? topRank)
+    {
+        var canCreateGeneral = !usage.IsBot
+            && usage.GeneralToday < PostgresGuideRepository.GeneralDailyPublishLimit
+            && usage.GeneralWeek < PostgresGuideRepository.GeneralWeeklyPublishLimit;
 
         return new GuidePermissionsDto(
-            CanCreate: canCreate,
-            IsRanked: isRanked,
-            IsBot: flags.IsBot,
+            CanCreate: topRank is not null && usage.GuideToday < PostgresGuideRepository.DailyPublishLimit,
+            IsRanked: topRank is not null,
+            IsBot: usage.IsBot,
             DailyLimit: PostgresGuideRepository.DailyPublishLimit,
-            TodayPublishedCount: todayCount,
+            TodayPublishedCount: usage.GuideToday,
             TopRank: topRank,
             CanCreateGeneral: canCreateGeneral,
             GeneralDailyLimit: PostgresGuideRepository.GeneralDailyPublishLimit,
-            GeneralTodayPublishedCount: generalToday,
+            GeneralTodayPublishedCount: usage.GeneralToday,
             GeneralWeeklyLimit: PostgresGuideRepository.GeneralWeeklyPublishLimit,
-            GeneralWeekPublishedCount: generalWeek,
-            UnreadQuestionCount: unreadQuestions);
+            GeneralWeekPublishedCount: usage.GeneralWeek,
+            UnreadQuestionCount: usage.Unread);
     }
 
     /// <summary>分页查询指定板块论坛列表，附带当前玩家发帖配额、红点摘要与各作者当前最优上榜头衔。</summary>
@@ -134,7 +117,7 @@ public sealed class GuideRuntime(
             ? tradeSideToken
             : "all";
 
-        var permissions = await GetPermissionsAsync(viewerId, ct).ConfigureAwait(false);
+        var usage = await repository.GetPermissionUsageAsync(viewerId, _clock.UtcNow, ct).ConfigureAwait(false);
         var (totalCount, rows) = await repository.ListPostsAsync(
             viewerId,
             normalizedSort,
@@ -146,8 +129,10 @@ public sealed class GuideRuntime(
             normalizedStatus == "all" ? null : normalizedStatus,
             normalizedTradeSide == "all" ? null : normalizedTradeSide).ConfigureAwait(false);
 
-        var authorIds = rows.Select(r => r.AuthorId).Distinct().ToArray();
+        var authorIds = rows.Select(r => r.AuthorId).ToHashSet();
+        if (!usage.IsBot) authorIds.Add(viewerId);
         var bestRanks = await leaderboards.GetBestPersonalRanksAsync(authorIds, LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
+        var permissions = MapPermissions(usage, usage.IsBot ? null : bestRanks.GetValueOrDefault(viewerId));
 
         var items = new List<GuidePostSummaryDto>(rows.Count);
         foreach (var row in rows)
@@ -205,7 +190,7 @@ public sealed class GuideRuntime(
         if (row.Board == ForumBoards.Question && row.AuthorId == viewerId && !flags.IsBot)
         {
             summary = await GetForumSummaryAsync(viewerId, knownIsBot: false, ct).ConfigureAwait(false);
-            PushForumSummaryToSession(viewerId, summary);
+            if (row.MarkedRead) PushForumSummaryToSession(viewerId, summary);
         }
 
         return await MapDetailDtoAsync(row, commentRows, summary, ct).ConfigureAwait(false);
@@ -295,10 +280,7 @@ public sealed class GuideRuntime(
         var meta = await repository.GetPostMetaAsync(postId, ct).ConfigureAwait(false);
         await repository.DeletePostAsync(postId, authorId, _clock.UtcNow, ct).ConfigureAwait(false);
         if (meta is { Board: ForumBoards.Question })
-        {
-            var summary = await GetForumSummaryAsync(authorId, knownIsBot: false, ct).ConfigureAwait(false);
-            PushForumSummaryToSession(authorId, summary);
-        }
+            await PushCurrentForumSummaryAsync(authorId, ct).ConfigureAwait(false);
     }
 
     /// <summary>发表论坛评论；若他人回复未结帖提问帖，实时推送红点摘要给在线帖主。</summary>
@@ -318,13 +300,10 @@ public sealed class GuideRuntime(
         var (row, notifyQuestionAuthorId) = await repository.CreateCommentAsync(postId, authorId, body, _clock.UtcNow, ct).ConfigureAwait(false);
 
         if (notifyQuestionAuthorId is { } targetAuthorId)
-        {
-            var summary = await GetForumSummaryAsync(targetAuthorId, knownIsBot: false, ct).ConfigureAwait(false);
-            PushForumSummaryToSession(targetAuthorId, summary);
-        }
+            await PushCurrentForumSummaryAsync(targetAuthorId, ct).ConfigureAwait(false);
 
-        var mapped = await MapCommentsAsync([row], ct).ConfigureAwait(false);
-        return mapped[0];
+        var topRank = await leaderboards.GetBestPersonalRankAsync(row.AuthorId, LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
+        return MapComment(row, topRank);
     }
 
     /// <summary>删除本人未被采纳的评论，并按需刷新提问帖主红点。</summary>
@@ -341,10 +320,7 @@ public sealed class GuideRuntime(
 
         var questionAuthorId = await repository.DeleteCommentAsync(postId, commentId, actorId, _clock.UtcNow, ct).ConfigureAwait(false);
         if (questionAuthorId is { } targetAuthorId)
-        {
-            var summary = await GetForumSummaryAsync(targetAuthorId, knownIsBot: false, ct).ConfigureAwait(false);
-            PushForumSummaryToSession(targetAuthorId, summary);
-        }
+            await PushCurrentForumSummaryAsync(targetAuthorId, ct).ConfigureAwait(false);
     }
 
     /// <summary>提问帖主采纳回答并结帖（系统发放 10 绑定功德且同两人每日限 1 次 + 可选流通功德打赏）。</summary>
@@ -624,6 +600,14 @@ public sealed class GuideRuntime(
             && party.Members.Any(member => member.PlayerId == targetId);
     }
 
+    private async ValueTask PushCurrentForumSummaryAsync(Guid playerId, CancellationToken ct)
+    {
+        // 离线玩家下次登录读取持久化红点。在线时查询后重新取连接，避免等待数据库期间持有失效会话。
+        if (sessions is null || sessions.SnapshotSessions(playerId).Count == 0) return;
+        var summary = await GetForumSummaryAsync(playerId, knownIsBot: false, ct).ConfigureAwait(false);
+        PushForumSummaryToSession(playerId, summary);
+    }
+
     private void PushForumSummaryToSession(Guid playerId, ForumSummaryDto summary)
     {
         if (sessions is null) return;
@@ -681,31 +665,20 @@ public sealed class GuideRuntime(
         return (dbAvatar, Math.Max(1, dbRealmLevel));
     }
 
-    private async ValueTask<IReadOnlyList<ForumCommentDto>> MapCommentsAsync(
-        IReadOnlyList<ForumCommentRow> rows,
-        CancellationToken ct)
+    private ForumCommentDto MapComment(ForumCommentRow row, GuideRankBadgeDto? topRank)
     {
-        if (rows.Count == 0) return [];
-        var authorIds = rows.Select(r => r.AuthorId).Distinct().ToArray();
-        var bestRanks = await leaderboards.GetBestPersonalRanksAsync(authorIds, LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
-        var list = new List<ForumCommentDto>(rows.Count);
-        foreach (var row in rows)
-        {
-            var (avatar, _) = ResolveAuthorAppearance(row.AuthorId, row.AuthorAvatar, row.AuthorRealmLevel);
-            bestRanks.TryGetValue(row.AuthorId, out var topRank);
-            list.Add(new ForumCommentDto(
-                CommentId: row.CommentId.ToString("D"),
-                AuthorId: row.AuthorId.ToString("D"),
-                AuthorName: row.AuthorName,
-                AuthorAvatar: avatar,
-                AuthorZongmenPrefix: row.AuthorZongmenPrefix,
-                AuthorTopRank: topRank,
-                Body: row.Body,
-                IsAccepted: row.IsAccepted,
-                MeritTippedTotal: row.MeritTippedTotal,
-                CreatedAt: row.CreatedAt));
-        }
-        return list;
+        var onlineAvatar = playerRuntime?.TryGetLoaded(row.AuthorId)?.State.Settings.Avatar;
+        return new ForumCommentDto(
+            CommentId: row.CommentId.ToString("D"),
+            AuthorId: row.AuthorId.ToString("D"),
+            AuthorName: row.AuthorName,
+            AuthorAvatar: string.IsNullOrWhiteSpace(onlineAvatar) ? row.AuthorAvatar : onlineAvatar,
+            AuthorZongmenPrefix: row.AuthorZongmenPrefix,
+            AuthorTopRank: topRank,
+            Body: row.Body,
+            IsAccepted: row.IsAccepted,
+            MeritTippedTotal: row.MeritTippedTotal,
+            CreatedAt: row.CreatedAt);
     }
 
     private async ValueTask<GuidePostDetailDto> MapDetailDtoAsync(
@@ -715,10 +688,27 @@ public sealed class GuideRuntime(
         CancellationToken ct)
     {
         var (authorAvatar, authorRealm) = ResolveAuthorAppearance(row.AuthorId, row.AuthorAvatar, row.AuthorRealmLevel);
-        var bestRanks = await leaderboards.GetBestPersonalRanksAsync([row.AuthorId], LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
-        bestRanks.TryGetValue(row.AuthorId, out var topRank);
         var locked = !row.IsUnlockedByViewer;
-        var comments = locked ? [] : await MapCommentsAsync(commentRows, ct).ConfigureAwait(false);
+        GuideRankBadgeDto? topRank;
+        ForumCommentDto[] comments;
+        if (locked || commentRows.Count == 0)
+        {
+            topRank = await leaderboards.GetBestPersonalRankAsync(row.AuthorId, LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
+            comments = [];
+        }
+        else
+        {
+            var authorIds = commentRows.Select(c => c.AuthorId).ToHashSet();
+            authorIds.Add(row.AuthorId);
+            var bestRanks = await leaderboards.GetBestPersonalRanksAsync(authorIds, LeaderboardAssembler.TopN, ct).ConfigureAwait(false);
+            topRank = bestRanks.GetValueOrDefault(row.AuthorId);
+            comments = new ForumCommentDto[commentRows.Count];
+            for (var i = 0; i < comments.Length; ++i)
+            {
+                var comment = commentRows[i];
+                comments[i] = MapComment(comment, bestRanks.GetValueOrDefault(comment.AuthorId));
+            }
+        }
         return new GuidePostDetailDto(
             PostId: row.PostId.ToString("D"),
             AuthorId: row.AuthorId.ToString("D"),

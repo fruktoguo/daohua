@@ -53,29 +53,24 @@ public sealed record GuidePostRow(
     int TipperCount,
     double TotalRewardStones,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
     string Board = ForumBoards.Guide,
     string Status = ForumPostStatuses.Open,
     string? TradeSide = null,
     int CommentCount = 0,
     bool HasUnreadReplies = false,
-    Guid? AcceptedCommentId = null,
-    Guid? AcceptedResponderId = null,
     string? AcceptedResponderName = null,
-    DateTimeOffset? AcceptedAt = null,
     double SystemMeritGranted = 0d,
     double TotalMeritTipped = 0d,
     string ResolutionNote = "",
-    DateTimeOffset? ResolvedAt = null);
+    bool ViewAlreadyCounted = false,
+    bool MarkedRead = false);
 
 /// <summary>数据库查询出的单条论坛评论原始持久化记录。</summary>
 public sealed record ForumCommentRow(
     Guid CommentId,
-    Guid PostId,
     Guid AuthorId,
     string AuthorName,
     string AuthorAvatar,
-    int AuthorRealmLevel,
     string? AuthorZongmenPrefix,
     string Body,
     bool IsAccepted,
@@ -361,27 +356,8 @@ public sealed partial class PostgresGuideRepository(
         return (reader.GetGuid(0), reader.GetString(1), reader.GetBoolean(2));
     }
 
-    /// <summary>读取玩家在指定北京时间自然日已发布的攻略次数。</summary>
-    public async ValueTask<int> GetDailyPublishedCountAsync(
-        Guid playerId,
-        DateOnly cstDate,
-        CancellationToken ct = default)
-    {
-        await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand("""
-            SELECT post_count
-            FROM social.guide_daily_quotas
-            WHERE player_id = $1 AND post_date = $2
-            LIMIT 1
-            """, conn);
-        cmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
-        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Date, Value = cstDate });
-        var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        return scalar is int count ? count : 0;
-    }
-
     /// <summary>分页查询论坛帖子列表（支持分板块、状态/交易方向过滤、热度/打赏/最新排序以及本人帖子筛选）。</summary>
-    public async ValueTask<(int TotalCount, IReadOnlyList<GuidePostRow> Rows)> ListPostsAsync(
+    internal async ValueTask<(int TotalCount, IReadOnlyList<GuidePostRow> Rows)> ListPostsAsync(
         Guid viewerId,
         string sort,
         bool mineOnly,
@@ -420,33 +396,33 @@ public sealed partial class PostgresGuideRepository(
                 : "gp.created_at DESC, gp.post_id DESC";
         }
 
-        await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-
-        int totalCount;
-        await using (var countCmd = new NpgsqlCommand("""
-            SELECT count(*)::integer
+        const string authors = """
             FROM social.guide_posts gp
             JOIN identity.players p ON p.player_id = gp.author_id
             JOIN identity.accounts a ON a.account_id = p.account_id
+            """;
+        const string filters = """
             WHERE gp.deleted_at IS NULL
-              AND gp.board = $1
+              AND gp.board = $2
               AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-              AND ($2::boolean = false OR gp.author_id = $3)
+              AND ($3::boolean = false OR gp.author_id = $1)
               AND ($4::varchar IS NULL OR gp.status = $4)
               AND ($5::varchar IS NULL OR gp.trade_side = $5)
-            """, conn))
+            """;
+        NpgsqlBatchCommand Query(string sql)
         {
-            countCmd.Parameters.Add(new NpgsqlParameter { Value = normalizedBoard });
-            countCmd.Parameters.Add(new NpgsqlParameter { Value = mineOnly });
-            countCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
-            countCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)normalizedStatus ?? DBNull.Value });
-            countCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)normalizedTradeSide ?? DBNull.Value });
-            totalCount = (int)(await countCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? 0);
+            var command = new NpgsqlBatchCommand(sql);
+            command.Parameters.AddWithValue(viewerId);
+            command.Parameters.AddWithValue(normalizedBoard);
+            command.Parameters.AddWithValue(mineOnly);
+            command.Parameters.AddWithValue(NpgsqlDbType.Varchar, (object?)normalizedStatus ?? DBNull.Value);
+            command.Parameters.AddWithValue(NpgsqlDbType.Varchar, (object?)normalizedTradeSide ?? DBNull.Value);
+            return command;
         }
 
-        if (totalCount == 0 || clampedOffset >= totalCount)
-            return (totalCount, []);
-
+        // 计数和分页共享过滤条件与连接，一次往返。分页保留独立 LIMIT，避免为算总数物化所有作者与正文。
+        await using var batch = dataSource.CreateBatch();
+        batch.BatchCommands.Add(Query($"SELECT count(*)::integer {authors} {filters}"));
         var sql = $"""
             SELECT gp.post_id,
                    gp.author_id,
@@ -460,13 +436,12 @@ public sealed partial class PostgresGuideRepository(
                    gp.unlock_price,
                    (gp.unlock_price <= 0 OR gp.author_id = $1 OR u.viewer_id IS NOT NULL) AS is_unlocked,
                    (l.player_id IS NOT NULL) AS liked_by_me,
-                   COALESCE(t.total_tipped_stones, 0) AS my_tipped,
+                   0::double precision AS my_tipped,
                    gp.view_count,
                    gp.like_count,
                    gp.tipper_count,
                    gp.total_reward_stones,
                    gp.created_at,
-                   gp.updated_at,
                    gp.board,
                    gp.status,
                    gp.trade_side,
@@ -476,49 +451,34 @@ public sealed partial class PostgresGuideRepository(
                     AND gp.author_id = $1
                     AND gp.last_other_comment_at IS NOT NULL
                     AND (gp.author_last_read_comment_at IS NULL OR gp.last_other_comment_at > gp.author_last_read_comment_at)) AS has_unread_replies,
-                   gp.accepted_comment_id,
-                   gp.accepted_responder_id,
                    ap.display_name AS accepted_responder_name,
-                   gp.accepted_at,
                    gp.system_merit_granted,
                    gp.total_merit_tipped,
-                   gp.resolution_note,
-                   gp.resolved_at
-            FROM social.guide_posts gp
-            JOIN identity.players p ON p.player_id = gp.author_id
-            JOIN identity.accounts a ON a.account_id = p.account_id
+                   '' AS resolution_note,
+                   false AS view_already_counted
+            {authors}
             LEFT JOIN game.player_projection proj ON proj.player_id = gp.author_id
             LEFT JOIN social.zongmen_members zm ON zm.player_id = gp.author_id
             LEFT JOIN social.zongmen z ON z.zongmen_id = zm.zongmen_id AND z.disbanded_at IS NULL
             LEFT JOIN social.guide_post_unlocks u ON u.post_id = gp.post_id AND u.viewer_id = $1
             LEFT JOIN social.guide_post_likes l ON l.post_id = gp.post_id AND l.player_id = $1
-            LEFT JOIN social.guide_post_tips t ON t.post_id = gp.post_id AND t.tipper_id = $1
             LEFT JOIN identity.players ap ON ap.player_id = gp.accepted_responder_id
-            WHERE gp.deleted_at IS NULL
-              AND gp.board = $2
-              AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-              AND ($3::boolean = false OR gp.author_id = $1)
-              AND ($4::varchar IS NULL OR gp.status = $4)
-              AND ($5::varchar IS NULL OR gp.trade_side = $5)
+            {filters}
             ORDER BY {orderClause}
             LIMIT $6 OFFSET $7
             """;
 
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        cmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
-        cmd.Parameters.Add(new NpgsqlParameter { Value = normalizedBoard });
-        cmd.Parameters.Add(new NpgsqlParameter { Value = mineOnly });
-        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)normalizedStatus ?? DBNull.Value });
-        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)normalizedTradeSide ?? DBNull.Value });
-        cmd.Parameters.Add(new NpgsqlParameter { Value = clampedLimit });
-        cmd.Parameters.Add(new NpgsqlParameter { Value = clampedOffset });
-
-        var rows = new List<GuidePostRow>();
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var page = Query(sql);
+        page.Parameters.AddWithValue(clampedLimit);
+        page.Parameters.AddWithValue(clampedOffset);
+        batch.BatchCommands.Add(page);
+        await using var reader = await batch.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await reader.ReadAsync(ct).ConfigureAwait(false);
+        var totalCount = reader.GetInt32(0);
+        await reader.NextResultAsync(ct).ConfigureAwait(false);
+        var rows = new List<GuidePostRow>(Math.Clamp(totalCount - clampedOffset, 0, clampedLimit));
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
             rows.Add(ReadPostRow(reader));
-        }
         return (totalCount, rows);
     }
 
@@ -537,41 +497,44 @@ public sealed partial class PostgresGuideRepository(
         return await ReadPostDetailAsync(conn, postId, viewerId, recordView, nowUtc, ct).ConfigureAwait(false);
     }
 
+    // 已读快捷判断只能节省重复调用，并发首读仍以唯一键冲突为准。只有真正插入阅读记录的事务递增阅读数。
+    private static async ValueTask<int?> AddViewAsync(
+        NpgsqlConnection conn, NpgsqlTransaction tx, Guid postId, Guid viewerId, DateTimeOffset nowUtc, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            WITH first_view AS (
+                INSERT INTO social.guide_post_views (post_id, player_id, viewed_at)
+                VALUES ($1, $2, $3)
+                ON CONFLICT (post_id, player_id) DO NOTHING
+                RETURNING post_id
+            )
+            UPDATE social.guide_posts
+            SET view_count = view_count + 1
+            WHERE post_id = $1 AND EXISTS (SELECT 1 FROM first_view)
+            RETURNING view_count
+            """, conn, tx);
+        cmd.Parameters.AddWithValue(postId);
+        cmd.Parameters.AddWithValue(viewerId);
+        cmd.Parameters.AddWithValue(nowUtc);
+        return (int?)await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+    }
+
     private static async ValueTask<GuidePostRow?> ReadPostDetailAsync(
         NpgsqlConnection conn, Guid postId, Guid viewerId, bool recordView, DateTimeOffset nowUtc, CancellationToken ct)
     {
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-        var row = await LoadSinglePostCoreAsync(conn, tx, postId, viewerId, ct).ConfigureAwait(false);
+        var row = await LoadSinglePostCoreAsync(conn, tx, postId, viewerId, ct, checkView: recordView).ConfigureAwait(false);
         if (row is null)
         {
             await tx.RollbackAsync(ct).ConfigureAwait(false);
             return null;
         }
 
-        if (recordView && row.IsUnlockedByViewer)
+        if (recordView && row.IsUnlockedByViewer && !row.ViewAlreadyCounted)
         {
-            await using var viewCmd = new NpgsqlCommand("""
-                INSERT INTO social.guide_post_views (post_id, player_id, viewed_at)
-                VALUES ($1, $2, $3)
-                ON CONFLICT (post_id, player_id) DO NOTHING
-                RETURNING 1
-                """, conn, tx);
-            viewCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
-            viewCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
-            viewCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
-            if (await viewCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null)
-            {
-                await using var incCmd = new NpgsqlCommand("""
-                    UPDATE social.guide_posts
-                    SET view_count = view_count + 1
-                    WHERE post_id = $1
-                    RETURNING view_count
-                    """, conn, tx);
-                incCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
-                var updatedViews = (int)(await incCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? (row.ViewCount + 1));
-                row = row with { ViewCount = updatedViews };
-            }
+            var updatedViews = await AddViewAsync(conn, tx, postId, viewerId, nowUtc, ct).ConfigureAwait(false);
+            if (updatedViews is { } views) row = row with { ViewCount = views };
         }
 
         if (row.Board == ForumBoards.Question && row.AuthorId == viewerId && row.HasUnreadReplies)
@@ -579,13 +542,15 @@ public sealed partial class PostgresGuideRepository(
             await using var readMarkCmd = new NpgsqlCommand("""
                 UPDATE social.guide_posts
                 SET author_last_read_comment_at = GREATEST(COALESCE(author_last_read_comment_at, $2), COALESCE(last_other_comment_at, $2), $2)
-                WHERE post_id = $1 AND author_id = $3 AND deleted_at IS NULL
+                WHERE post_id = $1 AND author_id = $3 AND deleted_at IS NULL AND status = 'open'
+                  AND last_other_comment_at IS NOT NULL
+                  AND (author_last_read_comment_at IS NULL OR last_other_comment_at > author_last_read_comment_at)
                 """, conn, tx);
             readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
             readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
             readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
-            await readMarkCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            row = row with { HasUnreadReplies = false };
+            var markedRead = await readMarkCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 0;
+            row = row with { HasUnreadReplies = false, MarkedRead = markedRead };
         }
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -929,26 +894,8 @@ public sealed partial class PostgresGuideRepository(
                     await updPost.ExecuteNonQueryAsync(token).ConfigureAwait(false);
                 }
 
-                // 解锁同时计入有效阅读去重。
-                await using (var viewCmd = new NpgsqlCommand("""
-                    INSERT INTO social.guide_post_views (post_id, player_id, viewed_at)
-                    VALUES ($1, $2, $3)
-                    ON CONFLICT (post_id, player_id) DO NOTHING
-                    RETURNING 1
-                    """, conn, tx))
-                {
-                    viewCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
-                    viewCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
-                    viewCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
-                    if (await viewCmd.ExecuteScalarAsync(token).ConfigureAwait(false) is not null)
-                    {
-                        await using var incView = new NpgsqlCommand("""
-                            UPDATE social.guide_posts SET view_count = view_count + 1 WHERE post_id = $1
-                            """, conn, tx);
-                        incView.Parameters.Add(new NpgsqlParameter { Value = postId });
-                        await incView.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-                    }
-                }
+                // 解锁与首次阅读使用同一去重规则。
+                await AddViewAsync(conn, tx, postId, viewerId, nowUtc, token).ConfigureAwait(false);
 
                 var finalRow = await LoadSinglePostCoreAsync(conn, tx, postId, viewerId, token).ConfigureAwait(false)
                     ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "该攻略不存在。");
@@ -1271,7 +1218,8 @@ public sealed partial class PostgresGuideRepository(
         NpgsqlTransaction tx,
         Guid postId,
         Guid viewerId,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool checkView = false)
     {
         await using var cmd = new NpgsqlCommand("""
             SELECT gp.post_id,
@@ -1292,7 +1240,6 @@ public sealed partial class PostgresGuideRepository(
                    gp.tipper_count,
                    gp.total_reward_stones,
                    gp.created_at,
-                   gp.updated_at,
                    gp.board,
                    gp.status,
                    gp.trade_side,
@@ -1302,14 +1249,13 @@ public sealed partial class PostgresGuideRepository(
                     AND gp.author_id = $2
                     AND gp.last_other_comment_at IS NOT NULL
                     AND (gp.author_last_read_comment_at IS NULL OR gp.last_other_comment_at > gp.author_last_read_comment_at)) AS has_unread_replies,
-                   gp.accepted_comment_id,
-                   gp.accepted_responder_id,
-                   ap.display_name AS accepted_responder_name,
-                   gp.accepted_at,
+                   NULL::text AS accepted_responder_name,
                    gp.system_merit_granted,
                    gp.total_merit_tipped,
                    gp.resolution_note,
-                   gp.resolved_at
+                   CASE WHEN $3 THEN EXISTS (
+                       SELECT 1 FROM social.guide_post_views WHERE post_id = $1 AND player_id = $2
+                   ) ELSE false END AS view_already_counted
             FROM social.guide_posts gp
             JOIN identity.players p ON p.player_id = gp.author_id
             JOIN identity.accounts a ON a.account_id = p.account_id
@@ -1319,7 +1265,6 @@ public sealed partial class PostgresGuideRepository(
             LEFT JOIN social.guide_post_unlocks u ON u.post_id = gp.post_id AND u.viewer_id = $2
             LEFT JOIN social.guide_post_likes l ON l.post_id = gp.post_id AND l.player_id = $2
             LEFT JOIN social.guide_post_tips t ON t.post_id = gp.post_id AND t.tipper_id = $2
-            LEFT JOIN identity.players ap ON ap.player_id = gp.accepted_responder_id
             WHERE gp.post_id = $1
               AND gp.deleted_at IS NULL
               AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
@@ -1327,6 +1272,7 @@ public sealed partial class PostgresGuideRepository(
             """, conn, tx);
         cmd.Parameters.Add(new NpgsqlParameter { Value = postId });
         cmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
+        cmd.Parameters.AddWithValue(checkView);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
             return null;
@@ -1352,20 +1298,16 @@ public sealed partial class PostgresGuideRepository(
         TipperCount: reader.GetInt32(15),
         TotalRewardStones: reader.GetDouble(16),
         CreatedAt: reader.GetFieldValue<DateTimeOffset>(17).ToUniversalTime(),
-        UpdatedAt: reader.GetFieldValue<DateTimeOffset>(18).ToUniversalTime(),
-        Board: reader.GetString(19),
-        Status: reader.GetString(20),
-        TradeSide: reader.IsDBNull(21) ? null : reader.GetString(21),
-        CommentCount: reader.GetInt32(22),
-        HasUnreadReplies: reader.GetBoolean(23),
-        AcceptedCommentId: reader.IsDBNull(24) ? null : reader.GetGuid(24),
-        AcceptedResponderId: reader.IsDBNull(25) ? null : reader.GetGuid(25),
-        AcceptedResponderName: reader.IsDBNull(26) ? null : reader.GetString(26),
-        AcceptedAt: reader.IsDBNull(27) ? null : reader.GetFieldValue<DateTimeOffset>(27).ToUniversalTime(),
-        SystemMeritGranted: reader.GetDouble(28),
-        TotalMeritTipped: reader.GetDouble(29),
-        ResolutionNote: reader.GetString(30),
-        ResolvedAt: reader.IsDBNull(31) ? null : reader.GetFieldValue<DateTimeOffset>(31).ToUniversalTime());
+        Board: reader.GetString(18),
+        Status: reader.GetString(19),
+        TradeSide: reader.IsDBNull(20) ? null : reader.GetString(20),
+        CommentCount: reader.GetInt32(21),
+        HasUnreadReplies: reader.GetBoolean(22),
+        AcceptedResponderName: reader.IsDBNull(23) ? null : reader.GetString(23),
+        SystemMeritGranted: reader.GetDouble(24),
+        TotalMeritTipped: reader.GetDouble(25),
+        ResolutionNote: reader.GetString(26),
+        ViewAlreadyCounted: reader.GetBoolean(27));
 
     private static async ValueTask CommitTransactionAsync(NpgsqlTransaction tx, Guid txId, CancellationToken ct)
         => await PostgresEconomyRepository.CommitTransactionAsync(tx, txId, ct).ConfigureAwait(false);

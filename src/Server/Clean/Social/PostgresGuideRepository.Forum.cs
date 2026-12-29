@@ -20,42 +20,52 @@ public sealed partial class PostgresGuideRepository
     public const int MaxCommentListLimit = 1000;
     public const int MaxPublicBugCommentsPerPost = 50;
 
-    /// <summary>读取玩家在非攻略板块（提问/Bug/交易）当前北京时间自然日与自然周累计发帖次数。</summary>
-    public async ValueTask<(int TodayCount, int WeekCount)> GetGeneralQuotaUsageAsync(
-        Guid playerId,
-        DateOnly cstDate,
-        DateOnly cstWeekStart,
-        CancellationToken ct = default)
+    internal readonly record struct PermissionUsage(bool IsBot, int GuideToday, int GeneralToday, int GeneralWeek, int Unread);
+
+    private const string CountUnreadSql = """
+        SELECT count(*)::integer
+        FROM social.guide_posts
+        WHERE author_id = $1 AND deleted_at IS NULL AND board = 'question' AND status = 'open'
+          AND last_other_comment_at IS NOT NULL
+          AND (author_last_read_comment_at IS NULL OR last_other_comment_at > author_last_read_comment_at)
+        """;
+
+    /// <summary>以同一条语句读取有效身份、北京日周额度与红点，避免跨零点或并发发帖时拼出不同快照。</summary>
+    internal async ValueTask<PermissionUsage> GetPermissionUsageAsync(Guid playerId, DateTimeOffset now, CancellationToken ct)
     {
-        await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand("""
-            SELECT COALESCE((SELECT post_count FROM social.forum_general_daily_quotas WHERE player_id = $1 AND post_date = $2), 0),
-                   COALESCE((SELECT post_count FROM social.forum_general_weekly_quotas WHERE player_id = $1 AND week_start_date = $3), 0)
-            """, conn);
-        cmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
-        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Date, Value = cstDate });
-        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Date, Value = cstWeekStart });
+        var (day, _) = ResolveCstDayWindow(now);
+        await using var cmd = dataSource.CreateCommand($"""
+            SELECT a.is_bot, COALESCE(g.post_count, 0),
+                   CASE WHEN a.is_bot THEN 0 ELSE COALESCE(d.post_count, 0) END,
+                   CASE WHEN a.is_bot THEN 0 ELSE COALESCE(w.post_count, 0) END,
+                   CASE WHEN a.is_bot THEN 0 ELSE ({CountUnreadSql}) END
+            FROM identity.players p
+            JOIN identity.accounts a ON a.account_id = p.account_id
+            LEFT JOIN social.guide_daily_quotas g ON g.player_id = p.player_id AND g.post_date = $2
+            LEFT JOIN social.forum_general_daily_quotas d ON d.player_id = p.player_id AND d.post_date = $2
+            LEFT JOIN social.forum_general_weekly_quotas w ON w.player_id = p.player_id AND w.week_start_date = $3
+            WHERE p.player_id = $1 AND p.status = 1 AND a.status = 1
+            """);
+        cmd.Parameters.AddWithValue(playerId);
+        cmd.Parameters.AddWithValue(day);
+        cmd.Parameters.AddWithValue(ResolveCstWeekStart(now));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-            return (0, 0);
-        return (reader.GetInt32(0), reader.GetInt32(1));
+            throw new GuideOperationException(GuideOperationFailure.NotFound, "角色不存在或不可用。");
+        return new(reader.GetBoolean(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4));
     }
 
-    /// <summary>统计当前玩家存在他人新回复且尚未结帖的提问帖数（用于红点提示）。</summary>
-    public async ValueTask<int> GetUnreadQuestionCountAsync(Guid playerId, CancellationToken ct = default)
+    /// <summary>未提供已核验的身份时，同一次数据库往返排除无效角色和机器人。</summary>
+    internal async ValueTask<int> GetUnreadQuestionCountAsync(Guid playerId, bool checkIdentity, CancellationToken ct)
     {
-        await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = new NpgsqlCommand("""
-            SELECT count(*)::integer
-            FROM social.guide_posts
-            WHERE author_id = $1
-              AND deleted_at IS NULL
-              AND board = 'question'
-              AND status = 'open'
-              AND last_other_comment_at IS NOT NULL
-              AND (author_last_read_comment_at IS NULL OR last_other_comment_at > author_last_read_comment_at)
-            """, conn);
-        cmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
+        await using var cmd = dataSource.CreateCommand(checkIdentity
+            ? $"""
+              SELECT ({CountUnreadSql})
+              FROM identity.players p JOIN identity.accounts a ON a.account_id = p.account_id
+              WHERE p.player_id = $1 AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+              """
+            : CountUnreadSql);
+        cmd.Parameters.AddWithValue(playerId);
         return (int)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? 0);
     }
 
@@ -256,11 +266,9 @@ public sealed partial class PostgresGuideRepository
         await using var cmd = new NpgsqlCommand("""
             WITH recent AS (
                 SELECT c.comment_id,
-                       c.post_id,
                        c.author_id,
                        p.display_name,
                        COALESCE(NULLIF(proj.avatar, ''), 'player') AS avatar,
-                       GREATEST(1, FLOOR(COALESCE(proj.realm_rank, 1))::integer) AS realm_level,
                        z.prefix,
                        c.body,
                        c.is_accepted,
@@ -278,7 +286,7 @@ public sealed partial class PostgresGuideRepository
                 ORDER BY c.is_accepted DESC, c.created_at DESC, c.comment_id DESC
                 LIMIT $2
             )
-            SELECT comment_id, post_id, author_id, display_name, avatar, realm_level, prefix, body, is_accepted, merit_tipped_total, created_at
+            SELECT comment_id, author_id, display_name, avatar, prefix, body, is_accepted, merit_tipped_total, created_at
             FROM recent
             ORDER BY is_accepted DESC, created_at ASC, comment_id ASC
             """, conn, tx);
@@ -288,22 +296,20 @@ public sealed partial class PostgresGuideRepository
         var list = new List<ForumCommentRow>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            list.Add(new ForumCommentRow(
-                CommentId: reader.GetGuid(0),
-                PostId: reader.GetGuid(1),
-                AuthorId: reader.GetGuid(2),
-                AuthorName: reader.GetString(3),
-                AuthorAvatar: reader.GetString(4),
-                AuthorRealmLevel: reader.GetInt32(5),
-                AuthorZongmenPrefix: reader.IsDBNull(6) ? null : reader.GetString(6),
-                Body: reader.GetString(7),
-                IsAccepted: reader.GetBoolean(8),
-                MeritTippedTotal: reader.GetDouble(9),
-                CreatedAt: reader.GetFieldValue<DateTimeOffset>(10).ToUniversalTime()));
-        }
+            list.Add(ReadCommentRow(reader));
         return list;
     }
+
+    private static ForumCommentRow ReadCommentRow(NpgsqlDataReader reader) => new(
+        CommentId: reader.GetGuid(0),
+        AuthorId: reader.GetGuid(1),
+        AuthorName: reader.GetString(2),
+        AuthorAvatar: reader.GetString(3),
+        AuthorZongmenPrefix: reader.IsDBNull(4) ? null : reader.GetString(4),
+        Body: reader.GetString(5),
+        IsAccepted: reader.GetBoolean(6),
+        MeritTippedTotal: reader.GetDouble(7),
+        CreatedAt: reader.GetFieldValue<DateTimeOffset>(8).ToUniversalTime());
 
     /// <summary>发表评论：校验解锁/结帖/关闭边界，并在非本人回复未结帖提问时推进未读锚点以触发帖主红点。</summary>
     public async ValueTask<(ForumCommentRow Comment, Guid? NotifyQuestionAuthorId)> CreateCommentAsync(
@@ -413,9 +419,8 @@ public sealed partial class PostgresGuideRepository
 
         ForumCommentRow? created = null;
         await using (var readCmd = new NpgsqlCommand("""
-            SELECT c.comment_id, c.post_id, c.author_id, p.display_name,
+            SELECT c.comment_id, c.author_id, p.display_name,
                    COALESCE(NULLIF(proj.avatar, ''), 'player') AS avatar,
-                   GREATEST(1, FLOOR(COALESCE(proj.realm_rank, 1))::integer) AS realm_level,
                    z.prefix, c.body, c.is_accepted, c.merit_tipped_total, c.created_at
             FROM social.forum_comments c
             JOIN identity.players p ON p.player_id = c.author_id
@@ -429,13 +434,7 @@ public sealed partial class PostgresGuideRepository
             readCmd.Parameters.Add(new NpgsqlParameter { Value = commentId });
             await using var reader = await readCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                created = new ForumCommentRow(
-                    reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3),
-                    reader.GetString(4), reader.GetInt32(5), reader.IsDBNull(6) ? null : reader.GetString(6),
-                    reader.GetString(7), reader.GetBoolean(8), reader.GetDouble(9),
-                    reader.GetFieldValue<DateTimeOffset>(10).ToUniversalTime());
-            }
+                created = ReadCommentRow(reader);
         }
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -504,27 +503,13 @@ public sealed partial class PostgresGuideRepository
 
         await using (var recalc = new NpgsqlCommand("""
             UPDATE social.guide_posts gp
-            SET comment_count = (
-                    SELECT count(*)::integer
-                    FROM social.forum_comments c
-                    JOIN identity.players p ON p.player_id = c.author_id
-                    JOIN identity.accounts a ON a.account_id = p.account_id
-                    WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-                ),
-                last_comment_at = (
-                    SELECT max(c.created_at)
-                    FROM social.forum_comments c
-                    JOIN identity.players p ON p.player_id = c.author_id
-                    JOIN identity.accounts a ON a.account_id = p.account_id
-                    WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-                ),
-                last_other_comment_at = (
-                    SELECT max(c.created_at)
-                    FROM social.forum_comments c
-                    JOIN identity.players p ON p.player_id = c.author_id
-                    JOIN identity.accounts a ON a.account_id = p.account_id
-                    WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL AND c.author_id <> gp.author_id AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-                )
+            SET (comment_count, last_comment_at, last_other_comment_at) = (
+                SELECT count(*)::integer, max(c.created_at), max(c.created_at) FILTER (WHERE c.author_id <> gp.author_id)
+                FROM social.forum_comments c
+                JOIN identity.players p ON p.player_id = c.author_id
+                JOIN identity.accounts a ON a.account_id = p.account_id
+                WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+            )
             WHERE gp.post_id = $1
             """, conn, tx))
         {
