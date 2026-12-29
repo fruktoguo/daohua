@@ -981,7 +981,7 @@ public sealed class ActionParticipationRuntimeTests
             Assert.False(doc.DuelSeekReady);
             Assert.NotNull(doc.DuelPlaybacks);
             Assert.Equal(3, doc.DuelPlaybacks.Count);
-            var strike = Assert.Single(doc.DuelPlaybacks[0].Events.Where(e => e.AttackerIsInitiator && e.AbilityId == Fixture.ConsumableId));
+            var strike = Assert.Single(doc.DuelPlaybacks[0].Events, e => e.AttackerIsInitiator && e.AbilityId == Fixture.ConsumableId);
             Assert.Equal(1, strike.AttackerUnitIndex);
             duelId ??= doc.DuelPlaybacks[0].DuelId;
             for (var i = 0; i < doc.DuelPlaybacks.Count; i++)

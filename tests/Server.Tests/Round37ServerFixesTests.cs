@@ -349,6 +349,7 @@ public sealed class Round37ServerFixesTests
             }), 0, requestId);
 
         Assert.True(result.Success, $"{result.Code}: {result.Message}");
+        Assert.NotNull(result.Snapshot.State.Progression.UnlockedTraits);
         var progress = Assert.Single(result.Snapshot.State.Progression.UnlockedTraits, item => item.Id == traitId);
         Assert.Equal(2, progress.Level);
         Assert.Equal(1, progress.Exp);
