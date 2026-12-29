@@ -164,8 +164,14 @@ public sealed partial class ActionParticipationSessionEngine
         }
         if (spec.PvpEnabled)
             Canonical.Duel.CooldownUntilUnixSeconds = spec.Members.Max(m => m.InitialDuelCooldownUntil);
+    }
+
+    /// <summary>只在新建会话时初始化搜寻和槽位，恢复路径直接接管检查点中的远征与台账。</summary>
+    private void InitializeSession(IReadOnlyList<AssetBalance> wallet, ParticipationSessionTags tags)
+    {
+        var spec = _spec;
         var initialization = new ActionMutationBatch();
-        CombatActionRules.InitializeCombatAction(Canonical, Action, catalog.Actions.Get(spec.ActionId), catalog,
+        CombatActionRules.InitializeCombatAction(Canonical, Action, _catalog.Actions.Get(spec.ActionId), _catalog,
             _advancedAt, initialization);
         foreach (var collector in _collectors) collector.AddEvents(initialization);
         // 同一物品同一槽共用时钟；异物品即便占同一槽也不能把药效和冷却互相覆盖。
@@ -175,12 +181,16 @@ public sealed partial class ActionParticipationSessionEngine
             var slots = spec.Members[i].ConsumableSlots ?? [];
             var bossSlots = _bossSpec?.Members[i].ConsumableSlots ?? [];
             var duelSlots = spec.Members[i].DuelLoadout?.ConsumableSlots ?? [];
+            if (slots.Count == 0 && bossSlots.Count == 0 && duelSlots.Count == 0) continue;
             foreach (var slot in slots.Concat(bossSlots).Concat(duelSlots).DistinctBy(s => (s.Group, s.SlotIndex, s.ItemId)))
                 (ledger ??= []).Add(new SessionConsumableSlot(i, slot.ItemId, slot.Group, slot.SlotIndex,
                     slot.CooldownUntilUnixSeconds, slot.SustainedRemainingSeconds, slot.ConsumableEffectPoints));
         }
         _consumables = ledger?.ToArray();
         BuildWakeMasks();
+        SynchronizeViews();
+        SetWorkingWallet(wallet);
+        EvaluateConsumables(_advancedAt, tags);
         SynchronizeViews();
     }
 
@@ -280,7 +290,7 @@ public sealed partial class ActionParticipationSessionEngine
         return CombatEventAdvanceSystem.RunInIsolatedWorld(world =>
         {
             using var tags = new ParticipationSessionTags(world, engine);
-            engine.PrepareInitialWallet(workingWallet ?? [], tags);
+            engine.InitializeSession(workingWallet ?? [], tags);
             return engine;
         });
     }
@@ -291,15 +301,8 @@ public sealed partial class ActionParticipationSessionEngine
     {
         var engine = new ActionParticipationSessionEngine(spec, catalog, ConsumableScheduleMode.EventDriven);
         using var tags = new ParticipationSessionTags(world, engine);
-        engine.PrepareInitialWallet(wallet, tags);
+        engine.InitializeSession(wallet, tags);
         return (engine, engine.Advance(engine._advancedAt, ending: false, tags));
-    }
-
-    private void PrepareInitialWallet(IReadOnlyList<AssetBalance> wallet, ParticipationSessionTags tags)
-    {
-        SetWorkingWallet(wallet);
-        EvaluateConsumables(_advancedAt, tags);
-        SynchronizeViews();
     }
 
     internal Guid OwnerId => Canonical.PlayerId.Value;
@@ -486,7 +489,6 @@ public sealed partial class ActionParticipationSessionEngine
                 deferTraitReconciliation);
             engine._battleSustainedDrainedUntil = engine._battle.ElapsedSeconds;
         }
-        foreach (var collector in engine._collectors) collector.Reset();
         engine.SynchronizeViews();
         engine.RestoreDuel(document);
         return engine;
