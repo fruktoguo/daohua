@@ -800,14 +800,12 @@ public sealed record MarketFillDto(
 /// <param name="Asks">卖方档位列表</param>
 /// <param name="Bids">买方档位列表</param>
 /// <param name="Version">盘口版本号</param>
-/// <param name="CapturedAt">快照捕获时间</param>
 public sealed record MarketBookDto(
     string AssetId,
     string? Variant,
     IReadOnlyList<MarketLevelDto> Asks,
     IReadOnlyList<MarketLevelDto> Bids,
-    long Version,
-    DateTimeOffset CapturedAt);
+    long Version);
 
 /// <summary>盘口单一价格档位明细 DTO</summary>
 /// <param name="Price">档位价格</param>
@@ -816,11 +814,10 @@ public sealed record MarketBookDto(
 public sealed record MarketLevelDto(double Price, double Quantity, int OrderCount);
 
 /// <summary>坊市变体盘口一阶价摘要 DTO（GET /api/v1/market/variants 返回项）</summary>
-/// <param name="AssetId">资产配置 ID</param>
 /// <param name="Variant">资产变体；null 表示基础（无强化）簿</param>
 /// <param name="BestAsk">当前最低挂售价（卖一档）；无卖单为 null</param>
 /// <param name="BestBid">当前最高收购价（买一档）；无买单为 null</param>
-public sealed record MarketVariantSummaryDto(string AssetId, string? Variant, double? BestAsk, double? BestBid);
+public sealed record MarketVariantSummaryDto(string? Variant, double? BestAsk, double? BestBid);
 
 /// <summary>坊市单品种行情统计 DTO（GET /api/v1/market/stats 返回项；悬浮行情卡数据源）</summary>
 /// <param name="AssetId">资产配置 ID</param>

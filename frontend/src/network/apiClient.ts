@@ -236,6 +236,16 @@ export async function requestJson<T>(path: string, init: RequestInit = {}): Prom
  * requestJson 的明细变体：返回配表指纹响应头供批次校验，不用 HTTP 缓存验证器作为指纹。
  */
 async function requestJsonDetailed<T>(path: string, init: RequestInit = {}): Promise<{ data: T; fingerprint: string | null }> {
+  return requestWithTimeout(path, init, async response => {
+    if (!response.ok) throw await parseError(response)
+    const fingerprint = path.startsWith('/api/v1/catalog/') ? response.headers.get('X-Game-Data-Fingerprint') : null
+    if (response.status === 204) return { data: undefined as T, fingerprint }
+    return { data: await response.json() as T, fingerprint }
+  })
+}
+
+/** 读取正文也在超时范围内，调用方按端点语义处理 304 与空正文。 */
+async function requestWithTimeout<T>(path: string, init: RequestInit, read: (response: Response, signal: AbortSignal) => Promise<T>): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (init.body !== undefined && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
@@ -258,10 +268,7 @@ async function requestJsonDetailed<T>(path: string, init: RequestInit = {}): Pro
       credentials: init.credentials ?? 'include',
       cache: init.cache ?? (init.method && init.method !== 'GET' ? 'no-store' : 'no-cache'),
     })
-    if (!response.ok) throw await parseError(response)
-    const fingerprint = path.startsWith('/api/v1/catalog/') ? response.headers.get('X-Game-Data-Fingerprint') : null
-    if (response.status === 204) return { data: undefined as T, fingerprint }
-    return { data: await response.json() as T, fingerprint }
+    return await read(response, controller.signal)
   } catch (error) {
     if (timedOut) throw new ApiResponseError(getT()('common.net.requestTimeout'), 'REQUEST_TIMEOUT')
     throw error
@@ -294,14 +301,43 @@ export function postPlayerCommand<TPayload extends object, TResult = unknown>(
   })
 }
 
+/**
+ * 每个轮询端点仅保留最近一份已映射结果。完整 URL 含品种、强化、档深或玩家，登录世代隔离重登。
+ * 关闭浏览器持久缓存，304 只复用发起该次请求的基线，避免弹窗与行情页重叠请求时串用其他品种。
+ */
+function createMarketReader<Dto, Result>() {
+  let cached: { generation: number; path: string; sequence: number; etag: string | null; value: Result } | null = null
+  let latest = 0
+  return (path: string, signal: AbortSignal | undefined, project: (dto: Dto) => Result): Promise<Result> => {
+    const generation = getSessionGeneration()
+    if (cached?.generation !== generation) cached = null
+    const baseline = cached?.path === path && cached.etag ? cached : null
+    const sequence = ++latest
+    const headers = new Headers()
+    if (baseline?.etag) headers.set('If-None-Match', baseline.etag)
+    return requestWithTimeout(path, { signal, headers, cache: 'no-store' }, async (response, requestSignal) => {
+      const hit = response.status === 304 && baseline
+      if (!hit && !response.ok) throw await parseError(response)
+      const value = hit ? hit.value : project(await response.json() as Dto)
+      if (requestSignal.aborted || generation !== getSessionGeneration()) throw new DOMException('', 'AbortError')
+      if (cached?.path === path && cached.sequence > sequence) return cached.value
+      if (sequence === latest) {
+        cached = { generation, path, sequence, etag: hit ? hit.etag : response.headers.get('ETag'), value }
+      }
+      return value
+    })
+  }
+}
+
 interface MarketBookDto {
   assetId: string
   variant: string | null
   asks: MarketBook['asks']
   bids: MarketBook['bids']
   version: number
-  capturedAt: string
 }
+
+const readMarketBook = createMarketReader<MarketBookDto, MarketBook>()
 
 /** 拉取指定标的盘口深度（wire 的 assetId/variant 映射为 itemId/enhancementLevel，version 映射为 sequence） */
 export async function fetchMarketBook(
@@ -315,8 +351,7 @@ export async function fetchMarketBook(
   // 强化变体必须与钱包资产键同构发送 "+N"（EnhancementRules.ParseLevel 只认 '+' 前缀）。
   const query = new URLSearchParams({ assetId: itemId, depth: String(depth) })
   if (enhancementLevel > 0) query.set('variant', `+${enhancementLevel}`)
-  const dto = await requestJson<MarketBookDto>(`/api/v1/market/book?${query.toString()}`, { signal })
-  return {
+  return readMarketBook(`/api/v1/market/book?${query.toString()}`, signal, dto => ({
     itemId: dto.assetId,
     enhancementLevel: parseNumericVariant(dto.variant, enhancementLevel),
     asks: dto.asks,
@@ -324,15 +359,16 @@ export async function fetchMarketBook(
     activeOrderCount: dto.asks.reduce((count, level) => count + level.orderCount, 0)
       + dto.bids.reduce((count, level) => count + level.orderCount, 0),
     sequence: dto.version,
-  }
+  }))
 }
 
 interface MarketVariantDto {
-  assetId: string
   variant: string | null
   bestAsk: number | null
   bestBid: number | null
 }
+
+const readMarketVariants = createMarketReader<MarketVariantDto[], MarketVariantSummary[]>()
 
 /**
  * 拉取指定标的存在活动挂单（买或卖任一侧）的全部资产变体摘要。
@@ -340,12 +376,11 @@ interface MarketVariantDto {
  */
 export async function fetchMarketVariants(itemId: string, signal?: AbortSignal): Promise<MarketVariantSummary[]> {
   const query = new URLSearchParams({ assetId: itemId })
-  const rows = await requestJson<MarketVariantDto[]>(`/api/v1/market/variants?${query.toString()}`, { signal })
-  return rows.map(row => ({
+  return readMarketVariants(`/api/v1/market/variants?${query.toString()}`, signal, rows => rows.map(row => ({
     enhancementLevel: parseNumericVariant(row.variant, 0),
     bestAsk: row.bestAsk,
     bestBid: row.bestBid,
-  }))
+  })))
 }
 
 interface MarketItemStatsDto {
@@ -406,43 +441,19 @@ export async function fetchMarketStatsIfModified(signal?: AbortSignal): Promise<
   if (cachedMarketStatsETag && cachedMarketStatsMap !== null) {
     headers.set('If-None-Match', cachedMarketStatsETag)
   }
-  const controller = new AbortController()
-  let timedOut = false
-  const timeoutId = startTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, REQUEST_TIMEOUT_MS)
-  const forwardAbort = () => controller.abort()
-  if (signal) {
-    if (signal.aborted) controller.abort()
-    else signal.addEventListener('abort', forwardAbort, { once: true })
-  }
-  try {
-    const response = await fetch(getApiUrl('/api/v1/market/stats'), {
-      method: 'GET',
-      headers,
-      credentials: 'include',
-      cache: 'no-cache',
-      signal: controller.signal,
-    })
+  return requestWithTimeout('/api/v1/market/stats', { method: 'GET', headers, signal }, async (response, requestSignal) => {
     if (response.status === 304 && cachedMarketStatsMap !== null) {
       return null
     }
     if (!response.ok) throw await parseError(response)
     const rows = (await response.json()) as MarketItemStatsDto[]
     // 同一账号重连不更换登录世代。被旧连接取消的请求即使迟到，也不能改写新连接的 ETag。
-    if (controller.signal.aborted || generation !== getSessionGeneration()) return null
+    if (requestSignal.aborted || generation !== getSessionGeneration()) return null
     const map = mapMarketStatsRows(rows)
     cachedMarketStatsETag = response.headers.get('ETag')
     cachedMarketStatsMap = map
     return map
-  } catch (error) {
-    if (timedOut) throw new ApiResponseError(getT()('common.net.requestTimeout'), 'REQUEST_TIMEOUT')
-    throw error
-  } finally {
-    stopTimeout(timeoutId)
-    signal?.removeEventListener('abort', forwardAbort)
-  }
+  })
 }
 
 export async function fetchMarketStats(signal?: AbortSignal): Promise<Record<string, MarketItemStats>> {
@@ -543,9 +554,9 @@ export async function fetchShopState(playerId: string, signal?: AbortSignal): Pr
   }
 }
 
-/** 拉取指定玩家的全部挂单（wire 状态/字段名归一化为前端 MarketOrder 形态，附带云游散修传音议价） */
-export async function fetchMarketOrders(playerId: string, signal?: AbortSignal): Promise<MarketOrder[]> {
-  const rows = await requestJson<MarketOrderDto[]>(`/api/v1/players/${encodeURIComponent(playerId)}/market/orders`, { signal })
+const readMarketOrders = createMarketReader<MarketOrderDto[], MarketOrder[]>()
+
+function mapMarketOrders(rows: MarketOrderDto[]): MarketOrder[] {
   const receivedAtMs = Date.now()
   return rows.map(row => ({
     orderId: row.orderId,
@@ -562,6 +573,11 @@ export async function fetchMarketOrders(playerId: string, signal?: AbortSignal):
     expiresAt: row.expiresAt,
     npcOffer: mapMarketNpcOffer(row.npcOffer, receivedAtMs),
   }))
+}
+
+/** 拉取指定玩家的全部挂单，附带云游散修传音议价。 */
+export async function fetchMarketOrders(playerId: string, signal?: AbortSignal): Promise<MarketOrder[]> {
+  return readMarketOrders(`/api/v1/players/${encodeURIComponent(playerId)}/market/orders`, signal, mapMarketOrders)
 }
 
 export async function fetchAuctionLots(signal?: AbortSignal): Promise<AuctionLot[]> {

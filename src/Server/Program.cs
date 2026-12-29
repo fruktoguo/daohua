@@ -1207,16 +1207,22 @@ if (processRole == ServerProcessRole.Api)
             .ToArray();
         return Results.Ok(new ShopStateDto(dayIndex, weekIndex, offers, hasMonthlyCard));
     }).RequireRateLimiting("command");
-    players.MapGet("/{playerId:guid}/market/orders", async (Guid playerId, ClaimsPrincipal user, MarketRuntime marketRuntime, MarketBailoutService bailoutService, CancellationToken ct) =>
+    players.MapGet("/{playerId:guid}/market/orders", async (HttpContext context, Guid playerId, ClaimsPrincipal user, MarketRuntime marketRuntime, MarketBailoutService bailoutService, CancellationToken ct) =>
     {
         if (!IsPlayer(user, playerId)) return Results.Forbid();
         try
         {
             var orders = marketRuntime.GetOrders(new PlayerId(playerId), 100);
+            if (orders.Count == 0)
+                return CatalogHttpCache.WritePrivatePollingJson(context, Array.Empty<MarketOrderDto>());
             var offers = await bailoutService.GetActiveOfferDtosByPlayerAsync(playerId, ct);
-            return Results.Ok(orders.Select(order => MarketDtoMapper.ToOrder(
+            var rows = orders.Select(order => MarketDtoMapper.ToOrder(
                 order,
-                offers.TryGetValue(order.OrderId.Value, out var offer) ? offer : null)));
+                offers.TryGetValue(order.OrderId.Value, out var offer) ? offer : null)).ToArray();
+            // 议价倒计时依赖每次读取时的 serverNow，必须连同新时间下发。
+            if (offers.Count == 0) return CatalogHttpCache.WritePrivatePollingJson(context, rows);
+            context.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(rows);
         }
         catch (InvalidOperationException exception)
         {
@@ -1253,7 +1259,7 @@ if (processRole == ServerProcessRole.Api)
         catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }
         catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "INSUFFICIENT_BALANCE", "灵石余额不足。")); }
     });
-    market.MapGet("/book", (string assetId, string? variant, int? depth, MarketRuntime marketRuntime, Domain.GameData.GameDataCatalog gameData) =>
+    market.MapGet("/book", (HttpContext context, string assetId, string? variant, int? depth, MarketRuntime marketRuntime, Domain.GameData.GameDataCatalog gameData) =>
     {
         // 品种与变体口径与挂单一致：幻影品种/异形变体会催生永不回收的幽灵盘口簿（读端点同防线）。
         if (string.IsNullOrWhiteSpace(assetId) || assetId.Length > 128
@@ -1269,20 +1275,19 @@ if (processRole == ServerProcessRole.Api)
         try
         {
             var snapshot = marketRuntime.GetBook(instrument, Math.Clamp(depth ?? 20, 1, 200));
-            return Results.Ok(new MarketBookDto(
+            return CatalogHttpCache.WritePrivatePollingJson(context, new MarketBookDto(
                 snapshot.Instrument.ItemId.Value,
                 string.IsNullOrEmpty(snapshot.Instrument.Variant) ? null : snapshot.Instrument.Variant,
                 snapshot.Asks.Select(level => new MarketLevelDto(level.Price, level.Quantity, level.OrderCount)).ToArray(),
                 snapshot.Bids.Select(level => new MarketLevelDto(level.Price, level.Quantity, level.OrderCount)).ToArray(),
-                snapshot.Version,
-                snapshot.CapturedAt));
+                snapshot.Version));
         }
         catch (InvalidOperationException exception)
         {
             return Results.Conflict(Problem(409, "MARKET_NOT_READY", exception.Message));
         }
     }).RequireRateLimiting("command");
-    market.MapGet("/variants", (string assetId, MarketRuntime marketRuntime) =>
+    market.MapGet("/variants", (HttpContext context, string assetId, MarketRuntime marketRuntime) =>
     {
         if (string.IsNullOrWhiteSpace(assetId) || assetId.Length > 128)
             return Results.BadRequest(Problem(400, "INVALID_INSTRUMENT", "市场品种无效。"));
@@ -1290,8 +1295,7 @@ if (processRole == ServerProcessRole.Api)
         {
             // 不做 Owns 前置校验：_books 本身只含本进程分片品种，返回天然是分片局部视图。
             var summaries = marketRuntime.GetVariantSummaries(new ItemId(assetId));
-            return Results.Ok(summaries.Select(summary => new MarketVariantSummaryDto(
-                assetId,
+            return CatalogHttpCache.WritePrivatePollingJson(context, summaries.Select(summary => new MarketVariantSummaryDto(
                 summary.Variant.Length == 0 ? null : summary.Variant,
                 summary.BestAskPrice,
                 summary.BestBidPrice)));

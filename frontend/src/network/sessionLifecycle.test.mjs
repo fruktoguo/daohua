@@ -11,7 +11,7 @@ const extensionUrl = new URL('../private-impl/sessionFixture.mjs', import.meta.u
 const extension = existsSync(extensionUrl) ? await import(extensionUrl) : null
 const modules = {
   account: ['useAccountStore'],
-  apiClient: ['fetchGameCatalog', 'getCatalogFingerprint'],
+  apiClient: ['fetchGameCatalog', 'getCatalogFingerprint', 'fetchMarketBook', 'fetchMarketVariants', 'fetchMarketOrders'],
   gameClient: ['gameClient'],
   protocol: ['WireMessageType', 'UnknownWireMessageTypeError', 'createRequestId', 'encodeJsonEnvelope', 'decodeEnvelope'],
   sessionState: ['setSessionAccount', 'getSessionAccount', 'getSessionGeneration'],
@@ -48,6 +48,7 @@ new Function('require', 'module', 'exports', bundle.text)(createRequire(import.m
 const {
   useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore, useMarketStore,
   ANTI_MULTI_CLOSE_NOTICE_KEYS,
+  fetchMarketBook, fetchMarketVariants, fetchMarketOrders,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
   formatDisplayVersion, _resetVersionStateForTest,
@@ -391,6 +392,80 @@ test('不可读版本进入更新终态；更高标签但可读地板仍正常�
   await socket.hello()
   await socket.deliver(Wire.Snapshot, snapshot(account('c').playerId))
   assert.equal(useGameStore.getState().connection, 'online')
+})
+
+test('坊市三路轮询独立复用 304，品种、档深与变体隔离，迟到的旧请求不回退盘口', async t => {
+  const pending = deferred()
+  const requests = []
+  const fresh = (rows, tag) => Response.json(rows, { headers: { ETag: tag } })
+  const unchanged = () => new Response(null, { status: 304 })
+  const book = version => fresh({ assetId: 'item.a', asks: [], bids: [], variant: null, version }, `"book${version}"`)
+  const responses = [
+    book(1), fresh([{ variant: '+2', bestAsk: 3, bestBid: null }], '"variants"'),
+    unchanged(), unchanged(), pending.promise, book(2), unchanged(), book(3), book(4),
+    fresh([], '"other"'),
+  ]
+  setup(t, async (url, init) => {
+    assert.equal(init.cache, 'no-store')
+    assert.equal(init.credentials, 'include')
+    requests.push({ url: String(url), tag: init.headers.get('If-None-Match') })
+    return responses.shift()
+  })
+  setSessionAccount(account())
+  const first = await fetchMarketBook('item.a')
+  const variants = await fetchMarketVariants('item.a')
+  assert.equal(variants[0].enhancementLevel, 2)
+  assert.equal(await fetchMarketBook('item.a'), first)
+  assert.equal(await fetchMarketVariants('item.a'), variants)
+  const late = fetchMarketBook('item.a')
+  const latest = await fetchMarketBook('item.a')
+  pending.resolve(unchanged())
+  assert.equal(await late, latest)
+  assert.equal(await fetchMarketBook('item.a'), latest)
+  await fetchMarketBook('item.a', 0, 7)
+  await fetchMarketBook('item.a', 1, 7)
+  await fetchMarketVariants('item.b')
+  assert.match(requests[8].url, /depth=7&variant=%2B1/)
+  assert.deepEqual(requests.map(r => r.tag), [null, null, '"book1"', '"variants"', '"book1"', '"book1"', '"book2"', null, null, null])
+})
+
+test('订单条件读取隔离玩家与同号重登，议价按新服务端时间校准，注销和取消均阻断迟到正文', async t => {
+  const pending = deferred()
+  const cancelled = deferred()
+  const row = { orderId: 'order', assetId: 'item.a', variant: null, originalQuantity: 5, remainingQuantity: 3, status: 'partially_filled' }
+  const fresh = () => Response.json([row], { headers: { ETag: '"own"' } })
+  const offer = serverNow => Response.json([{ ...row, npcOffer: { serverNow } }])
+  const responses = [fresh(), new Response(null, { status: 304 }), offer('a'), offer('b'), fresh(), pending.promise, fresh(), cancelled.promise, fresh(), fresh()]
+  const tags = []
+  const env = setup(t, async (_, init) => {
+    tags.push(init.headers.get('If-None-Match'))
+    return responses.shift()
+  })
+  const id = account().playerId
+  setSessionAccount(account())
+  const orders = await fetchMarketOrders(id)
+  assert.equal(orders[0].filledQuantity, 2)
+  assert.equal(await fetchMarketOrders(id), orders)
+  const [first] = await fetchMarketOrders(id)
+  env.advance(5000)
+  const [next] = await fetchMarketOrders(id)
+  assert.equal(next.npcOffer.serverNow, 'b')
+  assert.equal(next.npcOffer.receivedAtMs - first.npcOffer.receivedAtMs, 5000)
+  await fetchMarketOrders(id)
+  const old = fetchMarketOrders(id)
+  setSessionAccount(null)
+  setSessionAccount(account())
+  await fetchMarketOrders(id)
+  pending.resolve(offer('old'))
+  await assert.rejects(old, { name: 'AbortError' })
+  const controller = new AbortController()
+  const aborted = fetchMarketOrders(id, controller.signal)
+  controller.abort()
+  cancelled.resolve(offer('cancelled'))
+  await assert.rejects(aborted, { name: 'AbortError' })
+  await fetchMarketOrders(id)
+  await fetchMarketOrders(account('b').playerId)
+  assert.deepEqual(tags, [null, '"own"', '"own"', null, null, '"own"', null, '"own"', '"own"', null])
 })
 
 test('行情切后台停表，重连复用 ETag，取消的旧请求不得覆盖行情或新连接的协商基线', async t => {

@@ -34,6 +34,19 @@ public static class CatalogHttpCache
         return Results.Bytes(body, "application/json; charset=utf-8");
     }
 
+    /// <summary>
+    /// 客户端只在本次登录的内存中持有轮询结果。直接对本次正文协商，避免重启、回滚或换档深时版本号碰撞。
+    /// SHA-256 弱验证器在请求与响应中各出现一次，合计约 160 字节，短正文直接发送。
+    /// </summary>
+    public static IResult WritePrivatePollingJson<T>(HttpContext context, T data)
+    {
+        const string policy = "private, no-store";
+        var body = JsonSerializer.SerializeToUtf8Bytes(data, JsonSerializerOptions.Web);
+        if (body.Length >= 192) return WriteConditionalJson(context, ComputeWeakETag(body), body, policy);
+        context.Response.Headers.CacheControl = policy;
+        return Results.Bytes(body, "application/json; charset=utf-8");
+    }
+
     internal static RouteHandlerBuilder MapCatalogGet<T>(this RouteGroupBuilder group, string route,
         Func<Domain.GameData.GameDataCatalog, T> select)
     {
