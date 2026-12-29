@@ -12,7 +12,7 @@ const extension = existsSync(extensionUrl) ? await import(extensionUrl) : null
 const modules = {
   account: ['useAccountStore'],
   apiClient: ['fetchGameCatalog', 'getCatalogFingerprint', 'fetchMarketBook', 'fetchMarketVariants', 'fetchMarketOrders',
-    'fetchAuctionLots', 'fetchAuctionMine'],
+    'fetchAuctionLots', 'fetchAuctionMine', 'fetchGuideList', 'fetchGuideDetail'],
   gameClient: ['gameClient'],
   protocol: ['WireMessageType', 'UnknownWireMessageTypeError', 'createRequestId', 'encodeJsonEnvelope', 'decodeEnvelope'],
   sessionState: ['setSessionAccount', 'getSessionAccount', 'getSessionGeneration'],
@@ -49,7 +49,7 @@ new Function('require', 'module', 'exports', bundle.text)(createRequire(import.m
 const {
   useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore, useMarketStore,
   ANTI_MULTI_CLOSE_NOTICE_KEYS,
-  fetchMarketBook, fetchMarketVariants, fetchMarketOrders, fetchAuctionLots, fetchAuctionMine,
+  fetchMarketBook, fetchMarketVariants, fetchMarketOrders, fetchAuctionLots, fetchAuctionMine, fetchGuideList, fetchGuideDetail,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
   formatDisplayVersion, _resetVersionStateForTest,
@@ -393,6 +393,45 @@ test('不可读版本进入更新终态；更高标签但可读地板仍正常�
   await socket.hello()
   await socket.deliver(Wire.Snapshot, snapshot(account('c').playerId))
   assert.equal(useGameStore.getState().connection, 'online')
+})
+
+test('论坛首屏和单篇详情独立校验，翻页不挤出首屏，改筛选、换号和旧回执不复用付费正文', async t => {
+  const requests = []
+  const pending = deferred()
+  const fresh = (data, etag) => Response.json(data, { headers: { ETag: etag } })
+  const unchanged = () => new Response(null, { status: 304 })
+  const responses = [
+    fresh({ items: [] }, '"first"'), fresh({ body: '已付费正文' }, '"paid"'), fresh({ items: [] }, '"page"'),
+    unchanged(), unchanged(), fresh({ items: [] }, '"trade"'), fresh({ body: '其他帖子' }, '"other"'),
+    pending.promise, fresh({ body: null, locked: true }, '"locked"'), unchanged(), fresh({ items: [] }, '"after"'),
+  ]
+  setup(t, async (url, init) => {
+    assert.equal(init.cache, 'no-store')
+    const parsed = new URL(url)
+    requests.push([parsed.pathname + parsed.search, init.headers.get('If-None-Match')])
+    return responses.shift()
+  })
+  setSessionAccount(account())
+  const first = await fetchGuideList('hot')
+  const paid = await fetchGuideDetail('a')
+  await fetchGuideList('hot', false, 50, 50)
+  assert.equal(await fetchGuideList('hot'), first)
+  assert.equal(await fetchGuideDetail('a'), paid)
+  const trade = () => fetchGuideList('latest', true, 10, 0, undefined, 'trade', 'open', 'sell')
+  await trade()
+  await fetchGuideDetail('b')
+  const late = fetchGuideDetail('b')
+  setSessionAccount(account('b'))
+  const locked = await fetchGuideDetail('b')
+  pending.resolve(fresh({ body: '上一账号正文' }, '"stale"'))
+  await assert.rejects(late, { name: 'AbortError' })
+  assert.equal(await fetchGuideDetail('b'), locked)
+  assert.equal(locked.body, null)
+  await trade()
+  assert.equal(requests[0][0], '/api/v1/guides')
+  assert.equal(requests[2][0], '/api/v1/guides?offset=50')
+  assert.equal(requests[5][0], '/api/v1/guides?board=trade&status=open&tradeSide=sell&mine=true&limit=10')
+  assert.deepEqual(requests.map(([, tag]) => tag), [null, null, null, '"first"', '"paid"', null, null, '"other"', null, '"locked"', null])
 })
 
 test('拍卖每次仅读可见来源，商会、玩家和个人记录各自协商，不跨角色复用身份标识', async t => {

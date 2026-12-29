@@ -975,6 +975,10 @@ export function fetchForumSummary(signal?: AbortSignal): Promise<ForumSummaryDto
   return requestJson<ForumSummaryDto>('/api/v1/guides/summary', { signal })
 }
 
+// 首屏和详情各保留一份同登录世代的协商基线。翻页不挤掉首屏，详情即使未变也须让服务端核验权限并标记已读。
+const readForumFirstPage = createMarketReader<GuideListResponseDto, GuideListResponseDto>()
+const readForumDetail = createMarketReader<GuidePostDetailDto, GuidePostDetailDto>()
+
 /** 拉取道友论坛指定板块列表（支持攻略/提问/Bug/交易及排序/状态/买卖筛选） */
 export function fetchGuideList(
   sort: 'hot' | 'reward' | 'latest',
@@ -986,21 +990,24 @@ export function fetchGuideList(
   status = 'all',
   tradeSide = 'all',
 ): Promise<GuideListResponseDto> {
-  const query = new URLSearchParams({
-    board,
-    sort,
-    status,
-    tradeSide,
-    mine: mineOnly ? 'true' : 'false',
-    limit: String(limit),
-    offset: String(offset),
-  })
-  return requestJson<GuideListResponseDto>(`/api/v1/guides?${query.toString()}`, { signal })
+  const query = new URLSearchParams()
+  if (board !== 'guide') query.set('board', board)
+  if (sort !== (board === 'guide' ? 'hot' : 'latest')) query.set('sort', sort)
+  if (status !== 'all') query.set('status', status)
+  if (tradeSide !== 'all') query.set('tradeSide', tradeSide)
+  if (mineOnly) query.set('mine', 'true')
+  if (limit !== 50) query.set('limit', String(limit))
+  if (offset !== 0) query.set('offset', String(offset))
+  const search = query.toString()
+  const path = search ? `/api/v1/guides?${search}` : '/api/v1/guides'
+  return offset === 0
+    ? readForumFirstPage(path, signal, page => page)
+    : requestJson<GuideListResponseDto>(path, { signal, cache: 'no-store' })
 }
 
 /** 拉取单篇攻略详情（已解锁时服务端自动去重记录阅读） */
 export function fetchGuideDetail(postId: string, signal?: AbortSignal): Promise<GuidePostDetailDto> {
-  return requestJson<GuidePostDetailDto>(`/api/v1/guides/${encodeURIComponent(postId)}`, { signal })
+  return readForumDetail(`/api/v1/guides/${encodeURIComponent(postId)}`, signal, detail => detail)
 }
 
 /** 发布新攻略（要求个人榜 Top 50 且当日未发帖） */

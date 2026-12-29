@@ -1,7 +1,13 @@
+using System.Net;
+using System.Security.Claims;
 using System.Text.Json;
 using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Protocol;
@@ -283,6 +289,77 @@ public sealed class GuideAndInspectIntegrationTests
             secondRankedId,
             new CreateGuidePostRequest("次日新篇", "", "跨零点恢复额度", 0));
         Assert.Equal("次日新篇", nextDayPost.Title);
+    }
+
+    [Fact]
+    [Trait("Category", "PostgresIntegration")]
+    public async Task ForumHttp_CachesOnlyIdenticalAuthorizedViews_AndKeepsReadingSideEffects()
+    {
+        var source = PostgresTestSchema.GetSharedDataSource(PostgresTestSchema.RequireConnectionString("论坛条件请求"));
+        await PostgresTestSchema.EnsureAsync(source);
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var sections = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var clock = new MutableSimulationClock(new DateTimeOffset(2026, 12, 7, 2, 0, 0, TimeSpan.Zero));
+        var author = Guid.NewGuid();
+        var reader = Guid.NewGuid();
+        await SeedPlayersAsync(source, clock.UtcNow, sections, catalog.Fingerprint,
+            (author, "攻略作者", 25, 100d, true, 0d), (reader, "未付费读者", 10, 100d, true, 0d));
+        var repo = new PostgresGuideRepository(source);
+        var ranks = new LeaderboardRuntime(source, sections, new NullPlayerRuntime(), null, catalog, NullLogger<LeaderboardRuntime>.Instance);
+        var runtime = new GuideRuntime(repo, ranks, catalog, clock: clock);
+        var post = await repo.CreatePostAsync(author, "长攻略", "导语", new string('道', 10_000), 10d, clock.UtcNow);
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddAuthentication();
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton(runtime);
+        await using var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("player_id", context.Request.Headers["X-Test-Player"].ToString())], "test"));
+            await next();
+        });
+        app.UseAuthorization();
+        GuideEndpoints.Map(app);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single() + "/api/v1/") };
+
+        async Task<(string Tag, string Body)> ReadAsync(Guid player, string path, string? tag = null, HttpStatusCode status = HttpStatusCode.OK)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add("X-Test-Player", player.ToString("D"));
+            if (tag is not null) request.Headers.IfNoneMatch.ParseAdd(tag);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(status, response.StatusCode);
+            Assert.True(response.Headers.CacheControl is { Private: true, NoStore: true });
+            return (response.Headers.ETag?.ToString() ?? "", await response.Content.ReadAsStringAsync());
+        }
+
+        var list = await ReadAsync(author, "guides?mine=true");
+        Assert.NotEmpty(list.Tag);
+        Assert.Empty((await ReadAsync(author, "guides?mine=true", list.Tag, HttpStatusCode.NotModified)).Body);
+        Assert.Empty((await ReadAsync(author, "guides?mine=true&offset=1")).Tag);
+        var path = $"guides/{post.PostId:D}";
+        var own = await ReadAsync(author, path);
+        Assert.Contains(post.Body, own.Body);
+        Assert.Empty((await ReadAsync(author, path, own.Tag, HttpStatusCode.NotModified)).Body);
+        var locked = await ReadAsync(reader, path, own.Tag);
+        Assert.NotEqual(own.Tag, locked.Tag);
+        Assert.DoesNotContain(post.Body, locked.Body);
+        await runtime.UnlockAsync(reader, post.PostId, new UnlockGuidePostRequest("http-unlock", 10d));
+        var paid = await ReadAsync(reader, path, locked.Tag);
+        Assert.Contains(post.Body, paid.Body);
+        Assert.Empty((await ReadAsync(reader, path, paid.Tag, HttpStatusCode.NotModified)).Body);
+        Assert.Equal(2, (await runtime.GetDetailAsync(reader, post.PostId)).ViewCount);
+        var question = await runtime.CreateAsync(author, new CreateGuidePostRequest("", null, "如何提升修为？", 0d, ForumBoards.Question));
+        var questionId = Guid.Parse(question.PostId);
+        var before = await ReadAsync(author, $"guides/{questionId:D}");
+        await runtime.CreateCommentAsync(reader, questionId, new CreateForumCommentRequest("可以修炼。"));
+        Assert.Equal(1, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
+        var after = await ReadAsync(author, $"guides/{questionId:D}", before.Tag);
+        Assert.Contains("可以修炼。", after.Body);
+        Assert.Equal(0, (await runtime.GetForumSummaryAsync(author)).UnreadQuestionCount);
     }
 
     [Fact]

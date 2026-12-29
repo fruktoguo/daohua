@@ -20,6 +20,7 @@ public static class GuideEndpoints
             .RequireRateLimiting("command");
 
         group.MapGet("/summary", async (
+            HttpContext context,
             ClaimsPrincipal user,
             GuideRuntime runtime,
             CancellationToken ct) =>
@@ -27,6 +28,7 @@ public static class GuideEndpoints
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
+                context.Response.Headers.CacheControl = "private, no-store";
                 return Results.Ok(await runtime.GetForumSummaryAsync(playerId, null, ct).ConfigureAwait(false));
             }
             catch (GuideOperationException ex)
@@ -36,6 +38,7 @@ public static class GuideEndpoints
         });
 
         group.MapGet("/", async (
+            HttpContext context,
             string? board,
             string? sort,
             string? status,
@@ -60,6 +63,9 @@ public static class GuideEndpoints
                     board,
                     status,
                     tradeSide).ConfigureAwait(false);
+                // 客户端只保留首屏，翻页结果直接追加，不为它重复编码和计算验证器。
+                if (offset is not > 0) return CatalogHttpCache.WritePrivatePollingJson(context, result);
+                context.Response.Headers.CacheControl = "private, no-store";
                 return Results.Ok(result);
             }
             catch (GuideOperationException ex)
@@ -69,6 +75,7 @@ public static class GuideEndpoints
         });
 
         group.MapGet("/{postId:guid}", async (
+            HttpContext context,
             Guid postId,
             ClaimsPrincipal user,
             GuideRuntime runtime,
@@ -77,7 +84,9 @@ public static class GuideEndpoints
             if (!TryGetPlayerId(user, out var playerId)) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await runtime.GetDetailAsync(playerId, postId, ct).ConfigureAwait(false));
+                // 阅读、权限和红点均由本次请求重新裁决，只省略完全相同的响应正文。
+                var detail = await runtime.GetDetailAsync(playerId, postId, ct).ConfigureAwait(false);
+                return CatalogHttpCache.WritePrivatePollingJson(context, detail);
             }
             catch (GuideOperationException ex)
             {
