@@ -267,12 +267,9 @@ public sealed class Round35ServerFixesTests
     private static void SeedInMemoryNodeBuilding(NodeBuildingRegistry registry, string nodeId, string buildingId, int level)
     {
         var building = new NodeBuildingState(buildingId, level, 0, 0, new Dictionary<string, double>());
-        var snapshotMap = new Dictionary<string, NodeBuildingSnapshot>(StringComparer.Ordinal)
-        {
-            [nodeId] = new(1, [building])
-        };
-        typeof(NodeBuildingRegistry).GetField("_snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(registry, snapshotMap);
+        var snapshotMap = (IDictionary<string, NodeBuildingSnapshot>)typeof(NodeBuildingRegistry)
+            .GetField("_snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(registry)!;
+        snapshotMap[nodeId] = new(1, [building]);
         typeof(NodeBuildingRegistry).GetField("_usageRefreshedTicks", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(registry, Epoch.UtcTicks);
         typeof(NodeBuildingRegistry).GetField("_loaded", BindingFlags.Instance | BindingFlags.NonPublic)!

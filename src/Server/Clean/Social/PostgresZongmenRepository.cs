@@ -121,7 +121,8 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
     }
 
     /// <summary>全局轮询按角色主键合并两处驻地，不读取大殿建材、成员名册或可加入宗门名录。</summary>
-    public async ValueTask<PlayerResidencesDto> ResidencesAsync(Guid playerId, DateTimeOffset now, CancellationToken ct)
+    public async ValueTask<PlayerResidencesDto> ResidencesAsync(Guid playerId, DateTimeOffset now, CancellationToken ct,
+        bool includeInvitations = false)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var command = Command(connection, null, """
@@ -135,11 +136,11 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
             LEFT JOIN (
                 SELECT r.zongmen_id,s.name,r.created_at FROM social.zongmen_requests r
                 JOIN social.zongmen s USING(zongmen_id)
-                WHERE r.player_id=$1 AND r.kind='invitation' AND s.disbanded_at IS NULL
+                WHERE $2 AND r.player_id=$1 AND r.kind='invitation' AND s.disbanded_at IS NULL
                 ORDER BY r.created_at LIMIT 100
             ) i ON true
             WHERE p.player_id=$1 ORDER BY i.created_at
-            """, playerId);
+            """, playerId, includeInvitations);
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("驻地查询缺少当前角色。");
         ZongmenResidenceDto? own = reader.IsDBNull(0) ? null : new(reader.GetGuid(0).ToString("D"),

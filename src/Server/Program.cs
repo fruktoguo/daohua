@@ -613,19 +613,17 @@ if (processRole == ServerProcessRole.Api)
 
     // 全图节点公共建筑索引：地图地点详情合并展示玩家建筑；
     // 数据来自注册表读路径（含惰性完工结算），不落任何玩家分段。
-    app.MapGet("/api/v1/world/node-buildings", async (ClaimsPrincipal user, NodeBuildingRegistry nodeBuildings, GameDataCatalog gameData, Server.Clean.Social.PostgresZongmenRepository zongmen, Server.Clean.Social.PostgresDongfuRepository dongfu, CancellationToken ct) =>
+    app.MapGet("/api/v1/world/node-buildings", async (ClaimsPrincipal user, NodeBuildingRegistry nodeBuildings, GameDataCatalog gameData, Server.Clean.Social.PostgresZongmenRepository zongmen, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
         var now = DateTimeOffset.UtcNow;
-        var ownZongmen = await zongmen.FindForPlayerAsync(playerId, ct);
-        var ownDongfu = await dongfu.FindForPlayerAsync(playerId, ct);
-        var index = await nodeBuildings.AllBuildingsAsync(now, ct);
+        var own = await zongmen.ResidencesAsync(playerId, now, ct);
+        var index = await nodeBuildings.VisibleBuildingsAsync(own.Zongmen?.NodeId, own.Dongfu?.NodeId, now, ct);
         var nowUnixSeconds = now.ToUnixTimeMilliseconds() / 1000d;
         var result = new Dictionary<string, object[]>(StringComparer.Ordinal);
         foreach (var (nodeId, snapshot) in index)
         {
-            if (ZongmenRules.TryResidenceId(nodeId, out _) && nodeId != ownZongmen?.NodeId) continue;
-            if (DongfuRules.TryResidenceId(nodeId, out _) && nodeId != ownDongfu?.NodeId) continue;
+            if (snapshot.Buildings.Count == 0) continue;
             var entries = snapshot.Buildings
                 .Select(state => gameData.Buildings.TryGetValue(state.BuildingId, out var definition)
                     ? new
@@ -987,7 +985,7 @@ if (processRole == ServerProcessRole.Api)
         Server.Clean.Social.PostgresZongmenRepository zongmen, Server.Clean.IPlayerSimulationClock clock, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
-        return Results.Ok(await zongmen.ResidencesAsync(playerId, clock.UtcNow, ct));
+        return Results.Ok(await zongmen.ResidencesAsync(playerId, clock.UtcNow, ct, includeInvitations: true));
     }).RequireAuthorization().RequireRateLimiting("command");
 
     app.MapGet("/api/v1/zongmen", async (ClaimsPrincipal user, string? search,

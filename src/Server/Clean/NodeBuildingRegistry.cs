@@ -495,7 +495,7 @@ public sealed record NodeBuildingSnapshot(long Version, IReadOnlyList<NodeBuildi
 /// 节点公共建筑共享注册表：跨玩家的权威建筑状态，进程内缓存 + PostgreSQL 持久化。
 /// 写路径（建造/升级/贡献/惰性完工落库）经仓储行锁事务按数据库活行裁决——进程内
 /// _gate 只负责本实例的缓存一致与快照发布，跨实例正确性由行锁保证；裁决后把活行
-/// 采纳进缓存并重发该节点快照。读路径为 Volatile 发布的不可变快照，玩家每拍推进
+/// 采纳进缓存并重发该节点快照。读路径按节点发布不可变快照，玩家每拍推进
 /// 零锁直读，仅在快照内检测到到期完工工程时才进锁结算并重发该节点快照。
 /// </summary>
 public sealed class NodeBuildingRegistry(
@@ -522,10 +522,10 @@ public sealed class NodeBuildingRegistry(
     private IReadOnlyDictionary<string, IReadOnlyDictionary<ActionKind, double>> _usage =
         new Dictionary<string, IReadOnlyDictionary<ActionKind, double>>(StringComparer.Ordinal);
     private readonly Dictionary<string, List<NodeBuildingState>> _nodes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, long> _versions = new(StringComparer.Ordinal);
-    /// <summary>已发布只读快照：锁内整体替换引用；锁外 Volatile 读取，数组内容不可变。</summary>
-    private IReadOnlyDictionary<string, NodeBuildingSnapshot> _snapshot =
-        new Dictionary<string, NodeBuildingSnapshot>(StringComparer.Ordinal);
+    // 单写者仍由 _gate 保证。单个驻地变更只发布该节点，不复制所有玩家的建筑索引。
+    private readonly ConcurrentDictionary<string, NodeBuildingSnapshot> _snapshot = new(StringComparer.Ordinal);
+    private readonly string[] _publicNodeIds = gameData.WorldGraph.Nodes.Select(node => node.Id)
+        .Where(id => !DongfuRules.IsResidenceNodeId(id)).Order(StringComparer.Ordinal).ToArray();
     private volatile bool _loaded;
 
     private async ValueTask EnsureLoadedAsync(CancellationToken cancellationToken)
@@ -535,13 +535,15 @@ public sealed class NodeBuildingRegistry(
         try
         {
             if (_loaded) return;
+            // 上一次播种若被取消，重新以数据库活行为准，避免逐次追加重复建筑。
+            _nodes.Clear();
             foreach (var (nodeId, state) in await repository.LoadAllAsync(cancellationToken))
             {
                 if (!_nodes.TryGetValue(nodeId, out var list)) _nodes[nodeId] = list = [];
                 list.Add(state);
             }
             await SeedPrebuiltBuildingsAsync(cancellationToken);
-            PublishAll();
+            foreach (var (nodeId, list) in _nodes) PublishNode(nodeId, list);
             _loaded = true;
         }
         finally { _gate.Release(); }
@@ -599,8 +601,7 @@ public sealed class NodeBuildingRegistry(
     public async ValueTask<NodeBuildingSnapshot> BuildingsForAsync(string nodeId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
-        var published = Volatile.Read(ref _snapshot);
-        if (!published.TryGetValue(nodeId, out var entry) || !HasDueCompletion(nodeId, entry.Buildings, now))
+        if (!_snapshot.TryGetValue(nodeId, out var entry) || !HasDueCompletion(nodeId, entry.Buildings, now))
             return entry ?? EmptySnapshot;
         // 读路径快进快出：只有快照内确有到期完工工程时才进写锁做惰性结算并重发。
         await _gate.WaitAsync(cancellationToken);
@@ -609,25 +610,26 @@ public sealed class NodeBuildingRegistry(
             if (!_nodes.TryGetValue(nodeId, out var list) || list.Count == 0) return EmptySnapshot;
             if (await FinalizeCompletionsAsync(nodeId, list, now, cancellationToken))
                 PublishNode(nodeId, list);
-            return Volatile.Read(ref _snapshot).GetValueOrDefault(nodeId, EmptySnapshot);
+            return _snapshot.GetValueOrDefault(nodeId, EmptySnapshot);
         }
         finally { _gate.Release(); }
     }
 
     /// <summary>
-    /// 全图建筑索引：遍历已发布快照的全部节点逐节点走 <see cref="BuildingsForAsync"/>
-    /// （含惰性完工结算），返回 nodeId → 建筑快照字典；供地图浏览等跨节点只读展示使用。
+    /// 地图和预演只读静态公共节点及当前角色的两个驻地。保留空节点供环境投影，
+    /// 不为一次地图查询排序、遍历和结算其他玩家的私有工程。
     /// </summary>
-    public async ValueTask<IReadOnlyDictionary<string, NodeBuildingSnapshot>> AllBuildingsAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyDictionary<string, NodeBuildingSnapshot>> VisibleBuildingsAsync(
+        string? zongmenNodeId, string? dongfuNodeId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
-        var published = Volatile.Read(ref _snapshot);
-        var result = new Dictionary<string, NodeBuildingSnapshot>(published.Count, StringComparer.Ordinal);
-        foreach (var nodeId in published.Keys.OrderBy(key => key, StringComparer.Ordinal))
-        {
-            var snapshot = await BuildingsForAsync(nodeId, now, cancellationToken);
-            if (snapshot.Buildings.Count > 0) result[nodeId] = snapshot;
-        }
+        var result = new Dictionary<string, NodeBuildingSnapshot>(_publicNodeIds.Length + 2, StringComparer.Ordinal);
+        foreach (var nodeId in _publicNodeIds)
+            result.Add(nodeId, await BuildingsForAsync(nodeId, now, cancellationToken));
+        if (zongmenNodeId is not null)
+            result.Add(zongmenNodeId, await BuildingsForAsync(zongmenNodeId, now, cancellationToken));
+        if (dongfuNodeId is not null)
+            result.Add(dongfuNodeId, await BuildingsForAsync(dongfuNodeId, now, cancellationToken));
         return result;
     }
 
@@ -859,9 +861,10 @@ public sealed class NodeBuildingRegistry(
     private bool HasDueCompletion(string nodeId, IReadOnlyList<NodeBuildingState> buildings, DateTimeOffset now)
     {
         var nowUnixSeconds = now.ToUnixTimeMilliseconds() / 1000d;
-        foreach (var state in buildings)
+        for (var i = 0; i < buildings.Count; i++)
         {
             // TargetLevel == Level 的退化行永远不会改写等级，不算到期（与 FinalizeCompletionsAsync 跳过条件对齐）。
+            var state = buildings[i];
             if (state.TargetLevel <= 0 || state.TargetLevel == state.Level) continue;
             if (gameData.Buildings.TryGetValue(state.BuildingId, out var definition)
                 && NodeBuildingRules.IsComplete(state, definition, nowUnixSeconds, nodeId))
@@ -888,18 +891,12 @@ public sealed class NodeBuildingRegistry(
     /// <summary>移除已解散宗门驻地等销毁节点的内存建筑缓存与已发布快照条目。</summary>
     public async ValueTask RemoveNodeAsync(string nodeId, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(nodeId) || !_loaded) return;
+        if (string.IsNullOrWhiteSpace(nodeId)) return;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var removed = _nodes.Remove(nodeId);
-            _versions.Remove(nodeId);
-            if (removed || _snapshot.ContainsKey(nodeId))
-            {
-                var next = new Dictionary<string, NodeBuildingSnapshot>(_snapshot, StringComparer.Ordinal);
-                next.Remove(nodeId);
-                Volatile.Write(ref _snapshot, next);
-            }
+            _nodes.Remove(nodeId);
+            _snapshot.TryRemove(nodeId, out _);
         }
         finally { _gate.Release(); }
     }
@@ -933,25 +930,8 @@ public sealed class NodeBuildingRegistry(
     private void PublishNode(string nodeId, List<NodeBuildingState> list)
     {
         list.Sort(static (a, b) => string.CompareOrdinal(a.BuildingId, b.BuildingId));
-        var version = _versions.GetValueOrDefault(nodeId) + 1;
-        _versions[nodeId] = version;
-        var next = new Dictionary<string, NodeBuildingSnapshot>(_snapshot, StringComparer.Ordinal);
-        next[nodeId] = new NodeBuildingSnapshot(version, list.ToArray());
-        Volatile.Write(ref _snapshot, next);
-    }
-
-    /// <summary>锁内重建全量快照：仅在初次加载后调用一次，各节点版本从 1 起（0 保留给空节点）。</summary>
-    private void PublishAll()
-    {
-        var next = new Dictionary<string, NodeBuildingSnapshot>(_nodes.Count, StringComparer.Ordinal);
-        foreach (var (nodeId, list) in _nodes)
-        {
-            list.Sort(static (a, b) => string.CompareOrdinal(a.BuildingId, b.BuildingId));
-            var version = _versions.GetValueOrDefault(nodeId) + 1;
-            _versions[nodeId] = version;
-            next[nodeId] = new NodeBuildingSnapshot(version, list.ToArray());
-        }
-        Volatile.Write(ref _snapshot, next);
+        var version = _snapshot.TryGetValue(nodeId, out var prior) ? prior.Version + 1 : 1;
+        _snapshot[nodeId] = new NodeBuildingSnapshot(version, list.ToArray());
     }
 
     /// <summary>

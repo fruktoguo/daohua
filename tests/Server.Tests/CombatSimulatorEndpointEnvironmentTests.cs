@@ -116,12 +116,19 @@ public sealed class CombatSimulatorEndpointEnvironmentTests
             INSERT INTO game.node_buildings(node_id, building_id, level, target_level, started_at_unix_seconds, updated_at)
             VALUES ($1, $2, 3, 0, 0, now()), ($1, 'building.mana-regen-array', 1, 0, 0, now()),
                    ($3, $2, 5, 0, 0, now()), ($3, 'building.mana-regen-array', 36, 0, 0, now()),
-                   ($4, $2, 37, 0, 0, now()), ($4, 'building.mana-regen-array', 5, 0, 0, now())
-            """, nodeId, buildingId, residenceNodeId, dongfuNodeId);
+                   ($4, $2, 37, 0, 0, now()), ($4, 'building.mana-regen-array', 5, 0, 0, now()),
+                   ($5, $2, 40, 0, 0, now()), ($6, $2, 40, 0, 0, now())
+            """, nodeId, buildingId, residenceNodeId, dongfuNodeId, otherResidenceNodeId, DongfuRules.ResidenceNodeId(Other));
 
         var (app, client) = await StartAsync(catalog, source);
         await using (app)
         {
+            var registry = app.Services.GetRequiredService<NodeBuildingRegistry>();
+            var visible = await registry.VisibleBuildingsAsync(residenceNodeId, dongfuNodeId, DateTimeOffset.UtcNow, default);
+            Assert.Contains(residenceNodeId, visible.Keys);
+            Assert.Contains(dongfuNodeId, visible.Keys);
+            Assert.DoesNotContain(otherResidenceNodeId, visible.Keys);
+            Assert.DoesNotContain(DongfuRules.ResidenceNodeId(Other), visible.Keys);
             var response = await client.GetAsync($"/api/v1/players/{Self}/simulator-environment");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("no-store", response.Headers.CacheControl?.ToString());

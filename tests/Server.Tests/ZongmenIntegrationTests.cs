@@ -44,7 +44,8 @@ public sealed class ZongmenIntegrationTests
         Assert.Single(full.Zongmen.Members);
         Assert.Single(full.Zongmen.Requests);
 
-        var invited = await fixture.Repository.ResidencesAsync(invitee, now, default);
+        var invited = await fixture.Repository.ResidencesAsync(invitee, now, default, includeInvitations: true);
+        Assert.Empty((await fixture.Repository.ResidencesAsync(invitee, now, default)).Invitations);
         Assert.Null(invited.Zongmen);
         Assert.Equal(own.Zongmen.ZongmenId, Assert.Single(invited.Invitations).ZongmenId);
         var dongfu = new PostgresDongfuRepository(fixture.Source, fixture.Catalog);

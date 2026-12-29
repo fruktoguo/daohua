@@ -61,31 +61,23 @@ public static class SimulatorEndpoints
         players.MapGet("/{playerId:guid}/simulator-environment", async (Guid playerId,
             ClaimsPrincipal user, HttpContext context,
             NodeBuildingRegistry nodeBuildings, Domain.GameData.GameDataCatalog gameData,
-            PostgresZongmenRepository zongmen, PostgresDongfuRepository dongfu, CancellationToken ct) =>
+            PostgresZongmenRepository zongmen, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             if (!IsPlayer(user, playerId)) return Results.Forbid();
             var now = DateTimeOffset.UtcNow;
             var nowUnixSeconds = now.ToUnixTimeMilliseconds() / 1000d;
-            var own = await zongmen.FindForPlayerAsync(playerId, ct);
-            var ownDongfu = await dongfu.FindForPlayerAsync(playerId, ct);
-            var index = await nodeBuildings.AllBuildingsAsync(now, ct);
-            // 环境节点集合 = 静态公共节点 ∪ 本人宗门动态驻地；其他玩家驻地一律过滤。
-            var nodeIds = gameData.WorldGraph.Nodes
-                .Where(entry => !DongfuRules.IsResidenceNodeId(entry.Id))
-                .Select(entry => entry.Id)
-                .OrderBy(id => id, StringComparer.Ordinal)
-                .ToList();
-            if (own is { Disbanded: false, NodeId: var ownNodeId })
-                nodeIds.Add(ownNodeId);
-            var nodes = new List<SimulatorEnvironmentNodeDto>();
-            foreach (var nodeId in nodeIds)
+            var (own, ownDongfu, _) = await zongmen.ResidencesAsync(playerId, now, ct);
+            var index = await nodeBuildings.VisibleBuildingsAsync(own?.NodeId, ownDongfu?.NodeId, now, ct);
+            var nodes = new List<SimulatorEnvironmentNodeDto>(index.Count);
+            foreach (var (nodeId, snapshot) in index)
             {
-                var snapshot = index.TryGetValue(nodeId, out var found) ? found : new NodeBuildingSnapshot(0, []);
+                // 洞府只在公共挂靠点与同址宗门合成效果，不是可独立选择的预演站位。
+                if (nodeId == ownDongfu?.NodeId) continue;
                 var counts = await nodeBuildings.UsageForAsync(nodeId, now, ct);
                 // 建筑和拥挤明细保留物理节点归属，战斗效果按目标锚点合成，即使公共节点没有建筑。
                 var anchor = own is not null && nodeId == own.NodeId ? own.AnchorNodeId : nodeId;
-                var zongmenId = own is { Disbanded: false } && own.AnchorNodeId == anchor ? own.NodeId : null;
+                var zongmenId = own?.AnchorNodeId == anchor ? own.NodeId : null;
                 var dongfuId = ownDongfu?.AnchorNodeId == anchor ? ownDongfu.NodeId : null;
                 var effects = NodeBuildingRules.AggregateCombinedEffects(
                     index.GetValueOrDefault(anchor)?.Buildings ?? [],
