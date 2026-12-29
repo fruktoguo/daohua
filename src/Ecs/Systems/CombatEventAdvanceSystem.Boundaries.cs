@@ -186,7 +186,11 @@ public sealed partial class CombatEventAdvanceSystem
 
     /// <summary>独立模拟以一次完整推进为租期，临时会话由调用方在同一 Fiber 中创建和释放。</summary>
     internal static TResult RunInIsolatedWorld<TResult>(Func<YuoWorld, TResult> action)
-        => IsolatedCombatHostPool.ExecuteOnIsolatedFiber(fiber => action(fiber.World));
+        => RunInIsolatedFiber(fiber => action(fiber.World));
+
+    /// <summary>需要核对当前 Fiber 所有权的独立推演与 PvE 共用隔离池，不占用在线分片。</summary>
+    internal static TResult RunInIsolatedFiber<TResult>(Func<YuoFiber, TResult> action)
+        => IsolatedCombatHostPool.ExecuteOnIsolatedFiber(action);
 
     /// <summary>在池化隔离 <see cref="YuoFiber"/> 内借用单个临时实体执行无遭遇上下文的 ECS Tag（如战外丹药恢复或单点燃烧提交）。</summary>
     internal static TResult RunOnIsolatedEntity<TResult>(Func<YuoEntity, TResult> action)

@@ -97,22 +97,8 @@ public static partial class DuelScriptEngine
         DuelSettings settings,
         GameDataCatalog? gameData = null,
         bool arena = false)
-    {
-        EcsWorldShard.EnterCloseSystemTry();
-        try
-        {
-            using var fibers = new YuoFiberManager();
-            var fiber = fibers.CreateFiber(arena ? "arena" : "duel-test", setWorldAsDefault: false);
-            var result = fiber.CallAsync((_, _) => ValueTask.FromResult(
-                ResolveOwned(fiber, initiatorSide, defenderSide, seed, settings, gameData, arena)));
-            fiber.DrainMailboxAsync().AsTask().GetAwaiter().GetResult();
-            return result.AsTask().GetAwaiter().GetResult();
-        }
-        finally
-        {
-            EcsWorldShard.ExitCloseSystemTry();
-        }
-    }
+        => CombatEventAdvanceSystem.RunInIsolatedFiber(fiber =>
+            ResolveOwned(fiber, initiatorSide, defenderSide, seed, settings, gameData, arena));
 
     /// <summary>已选对阵的正式推演。本场创建、所有 Tag 和销毁都在传入 Fiber 的同一回调内。</summary>
     internal static DuelScript ResolveOwned(

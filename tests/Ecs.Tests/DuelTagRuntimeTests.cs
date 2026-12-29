@@ -17,6 +17,46 @@ namespace Ecs.Tests;
 public sealed class DuelTagRuntimeTests
 {
     [Fact]
+    public async Task ArenaLeaseCleansUpAfterFailedOpeningAndKeepsParallelResultsIndependent()
+    {
+        using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
+        var (left, right, seed) = DuelTagFixture.Build("lethal");
+        string Resolve() => DuelTagFixture.Fingerprint(runtime.ResolveArena(left[0], right[0], seed));
+        var expected = Resolve();
+        var failure = new InvalidOperationException("开场中断");
+        YuoFiber? first = null;
+        try
+        {
+            ArenaOpeningProbe.Observe.Value = battle =>
+            {
+                first = YuoFiber.Current;
+                FabaoSummons.Summon(battle.Encounter, battle.Encounter.SideB[0], "ability.zhaoyingya");
+                throw failure;
+            };
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(Resolve));
+            Assert.NotNull(first);
+            Assert.NotSame(runtime.Fiber, first);
+            Assert.False(first.IsDisposed);
+            Assert.Equal(0, first.PendingMessageCount);
+            AssertReleased(first.World, []);
+            ArenaOpeningProbe.Observe.Value = _ => Assert.Same(first, YuoFiber.Current);
+            Assert.Equal(expected, Resolve());
+        }
+        finally { ArenaOpeningProbe.Observe.Value = null; }
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(Resolve)));
+        Assert.All(results, result => Assert.Equal(expected, result));
+        Assert.Same(runtime.World, YuoWorld.Instance);
+    }
+
+    [SystemOrder(1000)]
+    internal sealed class ArenaOpeningProbe : YuoSystem<DuelBattleComponent>, IDuelStartTraits
+    {
+        internal static readonly AsyncLocal<Action<DuelBattleComponent>?> Observe = new();
+        public override void Run(DuelBattleComponent battle) => Observe.Value?.Invoke(battle);
+    }
+
+    [Fact]
     public async Task DisposingDuelClearsHandlesForSummonsAddedAfterBinding()
     {
         using var runtime = new EcsGameRuntime(DuelTagFixture.Catalog);
