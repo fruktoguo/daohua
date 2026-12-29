@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { gameClient } from '../network/gameClient'
 import { getT, useI18nStore } from '../i18n'
@@ -1126,22 +1126,24 @@ function stateVisualFallback(name: string): NonNullable<PlayerSnapshot['visual']
 }
 
 const FROZEN_STORE_SENTINEL = Symbol('frozen-store-sentinel')
-const returnFrozenSentinel = () => FROZEN_STORE_SENTINEL
+const returnFrozenSentinel = (): typeof FROZEN_STORE_SENTINEL => FROZEN_STORE_SENTINEL
+const noopSubscribe = (): (() => void) => () => {}
 
 /**
  * 可见态冻结版 `useGameStore`：当面板处于 `hidden` 时停止订阅 store 变动，
  * 保留最近一次可见态快照并在切回可见时同步最新状态，防止隐藏大页签每拍空转重渲。
  */
 export function useGameStoreWhenVisible<T>(hidden: boolean, selector: (state: GameStore) => T): T {
-  const live = useGameStore(hidden ? (returnFrozenSentinel as unknown as (state: GameStore) => T) : selector)
-  const snapshotRef = useRef<{ initialized: boolean; value: T }>({ initialized: false, value: undefined as T })
-  if (!hidden || !snapshotRef.current.initialized) {
-    const nextValue = (live as unknown) === FROZEN_STORE_SENTINEL
-      ? selector(useGameStore.getState())
-      : live
-    snapshotRef.current = { initialized: true, value: nextValue }
-  }
-  return snapshotRef.current.value
+  // 仅把 selector 换成常量仍会在每次推送时唤醒所有旧页签的监听器。
+  const live = useSyncExternalStore<T | typeof FROZEN_STORE_SENTINEL>(
+    hidden ? noopSubscribe : useGameStore.subscribe,
+    hidden ? returnFrozenSentinel : () => selector(useGameStore.getState()),
+    hidden ? returnFrozenSentinel : () => selector(useGameStore.getInitialState()),
+  )
+  const snapshot = useRef<T | typeof FROZEN_STORE_SENTINEL>(FROZEN_STORE_SENTINEL)
+  if (live !== FROZEN_STORE_SENTINEL) snapshot.current = live
+  else if (snapshot.current === FROZEN_STORE_SENTINEL) snapshot.current = selector(useGameStore.getState())
+  return snapshot.current
 }
 
 /** 只认当前队首，挂起在后面的战斗和组队会话不占用单人装配锁。 */
