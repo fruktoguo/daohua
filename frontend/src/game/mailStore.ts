@@ -10,7 +10,7 @@ import {
   fetchMailList,
   resolveApiErrorMessage,
 } from '../network/apiClient'
-import type { MailAttachmentDto, MailDetailDto, MailListItemDto, MailSummaryDto } from '../network/protocol'
+import type { MailAttachmentDto, MailClaimResponseDto, MailDetailDto, MailListItemDto, MailListResponseDto, MailSummaryDto } from '../network/protocol'
 import { isExternalLocaleActive } from './entityNames'
 import { formatNumber } from './format'
 import { useGameStore } from './gameStore'
@@ -126,8 +126,55 @@ function resolveRetainedSelection(
   return visible.some(item => item.mailKey === currentKey) ? currentKey : null
 }
 
-// 用模块级递增序号取消/忽略乱序响应，避免旧请求覆盖新列表或新选定邮件。
-let listRequestSeq = 0
+/** 领取后月卡合并信件已经结清，普通邮件则保留已领取的记录。 */
+function applyClaim(state: MailStore, response: MailClaimResponseDto): Partial<MailStore> {
+  const claimed = new Set(response.claimedMailKeys)
+  const nextMails: MailListItemDto[] = []
+  const nextDetails = { ...state.detailsByKey }
+  for (const item of state.mails) {
+    const key = item.mailKey
+    if (!claimed.has(key)) {
+      nextMails.push(item)
+    } else if (key.startsWith('mc:')) {
+      delete nextDetails[key]
+    } else {
+      nextMails.push({ ...item, isRead: true, isClaimed: true })
+      if (nextDetails[key]) nextDetails[key] = { ...nextDetails[key], isRead: true, isClaimed: true }
+    }
+  }
+  return {
+    summary: response.summary,
+    mails: nextMails,
+    detailsByKey: nextDetails,
+    selectedMailKey: resolveRetainedSelection(state.selectedMailKey, nextMails, state.filter),
+    actionBusyKey: null,
+  }
+}
+
+function applyList(state: MailStore, response: MailListResponseDto): Partial<MailStore> {
+  const { mails, summary } = response
+  // 304 且没有本地变更时，保留列表和正文的对象引用。
+  if (mails === state.mails) return { summary, loadingList: false, listLoaded: true, error: null }
+  const nextDetails: Record<string, MailDetailDto> = {}
+  const byKey = new Map(mails.map(m => [m.mailKey, m]))
+  let selected = resolveRetainedSelection(state.selectedMailKey, mails, state.filter)
+  for (const [key, detail] of Object.entries(state.detailsByKey)) {
+    const updated = byKey.get(key)
+    if (!updated) continue
+    // 月卡连续多日未领取时复用同一个键，正文里的日期、天数与功德数量已经变化。
+    if (key.startsWith('mc:') && updated.createdAt !== detail.createdAt) {
+      if (selected === key) selected = null
+      continue
+    }
+    nextDetails[key] = { ...detail, ...updated }
+  }
+  return {
+    mails, summary, detailsByKey: nextDetails, selectedMailKey: selected,
+    loadingList: false, listLoaded: true, error: null,
+  }
+}
+
+let activeList: Promise<void> | null = null
 let detailRequestSeq = 0
 let mailResetEpoch = 0
 
@@ -160,65 +207,55 @@ export const useMailStore = create<MailStore>((set, get) => ({
     }))
   },
 
-  refreshList: async (options) => {
+  refreshList: options => {
+    if (!options?.silent) set({ loadingList: true, error: null })
+    if (activeList) return activeList
     const generation = getSessionGeneration()
-    const seq = ++listRequestSeq
     const resetEpoch = mailResetEpoch
-    if (!options?.silent) {
-      set({ loadingList: true, error: null })
-    }
-    try {
-      const response = await fetchMailList()
-      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
-      if (seq !== listRequestSeq) return
-      const nextMails = response.mails
-      set(state => {
-        const nextDetails: Record<string, MailDetailDto> = {}
-        const byKey = new Map(nextMails.map(m => [m.mailKey, m]))
-        // 同步缓存详情中的已读/已领标记，清除已过期或已删邮件的正文缓存
-        for (const [key, detail] of Object.entries(state.detailsByKey)) {
-          const updated = byKey.get(key)
-          if (updated) {
-            nextDetails[key] = { ...detail, ...updated }
-          }
+    const current = () => generation === getSessionGeneration() && resetEpoch === mailResetEpoch
+    const pending = (async () => {
+      try {
+        for (;;) {
+          const before = get().summary
+          const response = await fetchMailList()
+          if (!current()) return
+          // 列表在途时可能连续收到多封新信或完成领奖，丢弃先前结果并合并为一轮新读取。
+          if (before !== get().summary) continue
+          set(state => applyList(state, response))
+          return
         }
-        return {
-          mails: nextMails,
-          detailsByKey: nextDetails,
-          summary: response.summary,
-          selectedMailKey: resolveRetainedSelection(state.selectedMailKey, nextMails, state.filter),
-          loadingList: false,
-          listLoaded: true,
-          error: null,
-        }
-      })
-    } catch (cause) {
-      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
-      if (seq !== listRequestSeq) return
-      const message = extractErrorMessage(cause, 'app.mail.loadFailed')
-      set({ loadingList: false, error: message })
-    }
+      } catch (cause) {
+        if (!current()) return
+        set({ loadingList: false, error: extractErrorMessage(cause, 'app.mail.loadFailed') })
+      }
+    })().finally(() => {
+      if (activeList === pending) activeList = null
+    })
+    activeList = pending
+    return pending
   },
 
   clearSelection: () => {
-    set({ selectedMailKey: null })
+    detailRequestSeq++
+    set({ selectedMailKey: null, loadingDetailKey: null })
   },
 
   selectMail: async mailKey => {
     const generation = getSessionGeneration()
     const current = get()
-    set({ selectedMailKey: mailKey, error: null })
+    if (current.selectedMailKey === mailKey && current.loadingDetailKey === mailKey) return
+    const seq = ++detailRequestSeq
 
     const cachedDetail = current.detailsByKey[mailKey]
     const listItem = current.mails.find(m => m.mailKey === mailKey)
     // 已缓存详情且早已标为已读时零网络请求直接切过去
     if (cachedDetail && (cachedDetail.isRead || listItem?.isRead)) {
+      set({ selectedMailKey: mailKey, loadingDetailKey: null, error: null })
       return
     }
 
-    const seq = ++detailRequestSeq
     const resetEpoch = mailResetEpoch
-    set({ loadingDetailKey: mailKey })
+    set({ selectedMailKey: mailKey, loadingDetailKey: mailKey, error: null })
     try {
       const response = await fetchMailDetail(mailKey)
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
@@ -226,7 +263,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       set(state => {
         const existingItem = state.mails.find(item => item.mailKey === mailKey)
         // 若飞行途中该信件已被删除，绝不借迟到详情响应复活列表或缓存，仅收敛当前加载态。
-        if (!existingItem) {
+        if (!existingItem || (mailKey.startsWith('mc:') && Date.parse(existingItem.createdAt) > Date.parse(detail.createdAt))) {
           return {
             loadingDetailKey: seq === detailRequestSeq && state.loadingDetailKey === mailKey ? null : state.loadingDetailKey,
           }
@@ -239,8 +276,9 @@ export const useMailStore = create<MailStore>((set, get) => ({
           isRead: mergedIsRead,
           isClaimed: mergedIsClaimed,
         }
+        const { body: _body, ...metadata } = mergedDetail
         const nextMails = state.mails.map(item =>
-          item.mailKey === mailKey ? { ...item, ...mergedDetail } : item,
+          item.mailKey === mailKey ? { ...item, ...metadata } : item,
         )
         const localUnreadCount = state.listLoaded
           ? nextMails.filter(item => !item.isRead).length
@@ -281,25 +319,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     try {
       const response = await claimMailAttachments(mailKey)
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
-      const claimedSet = new Set(response.claimedMailKeys)
-      set(state => {
-        const nextMails = state.mails.map(item =>
-          claimedSet.has(item.mailKey) ? { ...item, isRead: true, isClaimed: true } : item,
-        )
-        const nextDetails = { ...state.detailsByKey }
-        for (const key of claimedSet) {
-          const existing = nextDetails[key]
-          if (existing) {
-            nextDetails[key] = { ...existing, isRead: true, isClaimed: true }
-          }
-        }
-        return {
-          summary: response.summary,
-          mails: nextMails,
-          detailsByKey: nextDetails,
-          actionBusyKey: null,
-        }
-      })
+      set(state => applyClaim(state, response))
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
@@ -318,25 +338,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     try {
       const response = await claimAllMailAttachments()
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
-      const claimedSet = new Set(response.claimedMailKeys)
-      set(state => {
-        const nextMails = state.mails.map(item =>
-          claimedSet.has(item.mailKey) ? { ...item, isRead: true, isClaimed: true } : item,
-        )
-        const nextDetails = { ...state.detailsByKey }
-        for (const key of claimedSet) {
-          const existing = nextDetails[key]
-          if (existing) {
-            nextDetails[key] = { ...existing, isRead: true, isClaimed: true }
-          }
-        }
-        return {
-          summary: response.summary,
-          mails: nextMails,
-          detailsByKey: nextDetails,
-          actionBusyKey: null,
-        }
-      })
+      set(state => applyClaim(state, response))
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
       if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
@@ -426,7 +428,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
   },
 
   reset: () => {
-    listRequestSeq += 1
+    activeList = null
     detailRequestSeq += 1
     mailResetEpoch += 1
     set({

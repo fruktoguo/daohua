@@ -488,6 +488,74 @@ test('新日签到不与前夜在途请求合并，同日其他设备已签到�
   assert.equal(checkin().summary.dayIndex, day)
 })
 
+test('传书并行列表只取一次，在途推送合并为一次校验，双击不重复读信', async t => {
+  const pending = []
+  const requests = []
+  setup(t, url => {
+    requests.push(new URL(url).pathname)
+    const task = deferred()
+    pending.push(task)
+    return task.promise
+  })
+  const mail = useMailStore.getState
+  const first = mail().refreshList({ silent: true })
+  const second = mail().refreshList()
+  assert.equal(mail().loadingList, true)
+  assert.equal(requests.length, 1)
+  const updates = []
+  for (let i = 0; i < 6; i++) {
+    mail().applySummary({ unreadCount: i + 1 })
+    updates.push(mail().refreshList({ silent: true }))
+  }
+  pending[0].resolve(json({ mails: [], summary: { unreadCount: 0 } }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(mail().summary.unreadCount, 6)
+  assert.equal(requests.length, 2)
+  const item = { mailKey: 'p:1', isRead: false }
+  pending[1].resolve(json({ mails: [item], summary: { unreadCount: 1 } }))
+  await Promise.all([first, second, ...updates])
+  assert.equal(mail().loadingList, false)
+  const read = mail().selectMail('p:1')
+  const repeated = mail().selectMail('p:1')
+  assert.equal(requests.length, 3)
+  pending[2].resolve(json({ mail: { ...item, body: '正文', isRead: true }, summary: { unreadCount: 0 } }))
+  await Promise.all([read, repeated])
+  assert.equal(mail().detailsByKey['p:1'].body, '正文')
+  assert.equal('body' in mail().mails[0], false)
+  await mail().selectMail('p:1')
+  assert.equal(requests.length, 3)
+})
+
+test('月卡同键跨日不保留昨天的正文，单领或全领后移出虚拟传书，普通信件仍保留', async t => {
+  const before = { mailKey: 'mc:0', createdAt: '2026-12-25T16:00:00Z', isRead: true, hasAttachments: true }
+  const next = { ...before, createdAt: '2026-12-26T16:00:00Z', isRead: false }
+  const other = { mailKey: 'p:1', isRead: false, hasAttachments: true }
+  setup(t, async url => {
+    const path = new URL(url).pathname
+    if (path === '/api/v1/mails') return json({ mails: [next, other], summary: { unreadCount: 2 } })
+    return json({
+      claimedMailKeys: path.endsWith('claim-all') ? ['mc:0', 'p:1'] : ['mc:0'],
+      summary: { unreadCount: 0 }, grantedAttachments: [],
+    })
+  })
+  const mail = useMailStore.getState
+  const prior = {
+    selectedMailKey: 'mc:0', listLoaded: true, mails: [before, other],
+    detailsByKey: { 'mc:0': { ...before, body: '昨日待领' } },
+  }
+  useMailStore.setState(prior)
+  await mail().refreshList()
+  assert.equal(mail().detailsByKey['mc:0'], undefined)
+  assert.equal(mail().selectedMailKey, null)
+  await mail().claimMail('mc:0')
+  assert.deepEqual(mail().mails, [other])
+  useMailStore.setState(prior)
+  await mail().claimAllMails()
+  assert.equal(mail().detailsByKey['mc:0'], undefined)
+  assert.equal(mail().selectedMailKey, null)
+  assert.deepEqual(mail().mails, [{ ...other, isRead: true, isClaimed: true }])
+})
+
 test('私信列表只复用本会话未变化的正文，摘要请求独立且不携带列表标签', async t => {
   const responses = [
     Response.json({ mails: [{ mailKey: 'p:1' }] }, { headers: { ETag: '"one"' } }),
