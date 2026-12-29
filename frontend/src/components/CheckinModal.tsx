@@ -1,8 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import {
   CHECKIN_REWARD_ITEM_ID,
+  checkinNowSeconds,
   formatCountdownClock,
   formatMonthlyCardRemaining,
+  getChinaDayIndex,
   getChinaDayOfWeekIndexMonday,
   getNextChinaResetUnixSeconds,
   normalizeCheckinFortuneTier,
@@ -57,42 +59,24 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
   )
   const locale = useI18nStore(state => state.locale)
 
-  // 打开弹窗时拉取最新权威签到状态；若恰好跨日则同步校正。
+  // 跨日可能已经取得当天完整状态。只有缺失、过期或上一轮失败才需要再取。
+  const hasStatus = status !== null
   useEffect(() => {
-    if (!open) return
-    void refreshStatus()
-  }, [open, refreshStatus])
+    if (!open || !documentVisible || useCheckinStore.getState().claiming) return
+    const current = useCheckinStore.getState()
+    if (!current.status || current.error || current.status.dayIndex < getChinaDayIndex(checkinNowSeconds())) {
+      void refreshStatus()
+    }
+  }, [open, documentVisible, hasStatus, summary?.dayIndex, summary?.canClaimToday, refreshStatus])
 
-  // 每秒更新距离明日 UTC+8 零点的倒计时（以最近一次服务端基准时间校准）。
-  const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000))
-  const autoResetRefreshedAtRef = useRef<number | null>(null)
+  const [nowSeconds, setNowSeconds] = useState(() => Math.floor(checkinNowSeconds()))
   useEffect(() => {
-    if (!open || !documentVisible) return undefined
-    const computeServerNow = (): number => {
-      const s = useGameStore.getState()
-      if (s.serverTimeUnixSeconds > 0) {
-        const elapsedSinceSync = Math.max(0, (performance.now() - s.lastSyncPerformanceTime) / 1000)
-        return Math.floor(s.serverTimeUnixSeconds + elapsedSinceSync)
-      }
-      return Math.floor(Date.now() / 1000)
-    }
-    const syncNow = (): void => {
-      const currentNow = computeServerNow()
-      setNowSeconds(currentNow)
-      const currentReset = useCheckinStore.getState().status?.nextResetUnixSeconds ?? null
-      if (
-        currentReset !== null &&
-        currentNow >= currentReset &&
-        autoResetRefreshedAtRef.current !== currentReset
-      ) {
-        autoResetRefreshedAtRef.current = currentReset
-        void refreshStatus({ silent: true })
-      }
-    }
-    syncNow()
-    const timer = window.setInterval(syncNow, 1000)
+    if (!open || !documentVisible) return
+    const updateClock = () => setNowSeconds(Math.floor(checkinNowSeconds()))
+    updateClock()
+    const timer = window.setInterval(updateClock, 1000)
     return () => window.clearInterval(timer)
-  }, [documentVisible, open, refreshStatus])
+  }, [documentVisible, open])
 
   const rewardDef = useMemo(
     () => findItemInCatalog(itemsCatalog, CHECKIN_REWARD_ITEM_ID) ?? null,

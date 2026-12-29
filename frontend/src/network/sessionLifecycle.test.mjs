@@ -28,6 +28,8 @@ const { outputFiles: [bundle] } = await build({
     contents: [
       ...Object.entries(modules).map(([file, names]) => `export { ${names.join(', ')} } from './${file}'`),
       ...stores,
+      `export { watchDailyReset } from '../game/dailyReset'`,
+      `export { useUiStore } from '../uiStore'`,
       extension?.exports ?? '',
       `export { ANTI_MULTI_CLOSE_NOTICE_KEYS } from '../private/stub'`,
     ].join('\n'),
@@ -51,6 +53,7 @@ const {
   ANTI_MULTI_CLOSE_NOTICE_KEYS,
   fetchMarketBook, fetchMarketVariants, fetchMarketOrders, fetchAuctionLots, fetchAuctionMine, fetchGuideList, fetchGuideDetail,
   fetchMailList, fetchMailSummary,
+  watchDailyReset, useUiStore, getChinaDayIndex,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
   formatDisplayVersion, _resetVersionStateForTest,
@@ -394,6 +397,95 @@ test('不可读版本进入更新终态；更高标签但可读地板仍正常�
   await socket.hello()
   await socket.deliver(Wire.Snapshot, snapshot(account('c').playerId))
   assert.equal(useGameStore.getState().connection, 'online')
+})
+
+for (const mode of ['快照先到', '计时器先到', '后台跨两日', '到期边界', '停用后迟到']) {
+  test(`签到与月卡跨日只同步一次，${mode}`, async t => {
+    const midnight = Date.UTC(2026, 11, 28, 16)
+    const day = getChinaDayIndex(midnight / 1000)
+    const tomorrow = mode === '后台跨两日' ? day + 1 : day
+    const requests = []
+    const late = deferred()
+    const env = setup(t, async url => {
+      const path = new URL(url).pathname
+      requests.push(path)
+      if (path === '/api/v1/checkin') return json({ dayIndex: tomorrow, canClaimToday: true })
+      if (path === '/api/v1/mails') return json({ mails: [{ mailKey: 'mc:0' }], summary: { unreadCount: 1 } })
+      return late.promise
+    })
+    setSessionAccount(account())
+    globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    useUiStore.setState({ mailOpen: mode === '计时器先到' })
+    const sync = time => useGameStore.setState({
+      hasReceivedSnapshot: true, serverTimeUnixMilliseconds: time,
+      serverTimeUnixSeconds: time / 1000, lastSyncPerformanceTime: performance.now(),
+    })
+    sync(midnight - 1000)
+    useCheckinStore.getState().applySummary({
+      dayIndex: day - 1, canClaimToday: false,
+      monthlyCardExpiresAtUnixSeconds: midnight / 1000 + (mode === '到期边界' ? 0 : 3600),
+    })
+    const stop = watchDailyReset()
+    assert.equal(env.timerCount(2500), 1)
+    const visibility = state => {
+      document.visibilityState = state
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    if (mode === '后台跨两日') {
+      visibility('hidden')
+      sync(midnight + 86400_000)
+      assert.equal(env.timerCount(2500), 0)
+      assert.deepEqual(requests, [])
+    } else if (mode === '计时器先到') {
+      env.fire(2500)
+      sync(midnight + 2000)
+    } else sync(midnight)
+    visibility('visible')
+    visibility('visible')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(useCheckinStore.getState().status.dayIndex, tomorrow)
+    const expected = ['/api/v1/checkin']
+    if (mode !== '到期边界') expected.push(mode === '计时器先到' ? '/api/v1/mails' : '/api/v1/mails/summary')
+    assert.deepEqual(requests, expected)
+    if (mode === '停用后迟到') stop()
+    if (mode === '快照先到') useMailStore.getState().applySummary({ unreadCount: 3 })
+    late.resolve(json({ unreadCount: 1 }))
+    await new Promise(resolve => setImmediate(resolve))
+    const count = mode === '快照先到' ? 3 : mode === '停用后迟到' || mode === '到期边界' ? 0 : 1
+    assert.equal(useMailStore.getState().summary.unreadCount, count)
+    if (mode !== '停用后迟到') stop()
+    useUiStore.setState({ mailOpen: false })
+    sync(midnight + 3 * 86400_000)
+    assert.deepEqual(requests, expected)
+  })
+}
+
+test('新日签到不与前夜在途请求合并，同日其他设备已签到后旧详情失效', async t => {
+  const pending = []
+  setup(t, () => {
+    const next = deferred()
+    pending.push(next)
+    return next.promise
+  })
+  const midnight = Date.UTC(2026, 11, 28, 16)
+  const day = getChinaDayIndex(midnight / 1000)
+  const checkin = useCheckinStore.getState
+  useGameStore.setState({ hasReceivedSnapshot: true, serverTimeUnixMilliseconds: midnight - 3000, lastSyncPerformanceTime: 0 })
+  const yesterday = checkin().refreshStatus()
+  useGameStore.setState({ serverTimeUnixMilliseconds: midnight })
+  const today = checkin().refreshStatus({ silent: true })
+  assert.equal(pending.length, 2)
+  pending[1].resolve(json({ dayIndex: day, canClaimToday: true }))
+  await today
+  pending[0].resolve(json({ dayIndex: day - 1, canClaimToday: false }))
+  await yesterday
+  assert.equal(checkin().status.dayIndex, day)
+  checkin().applySummary({ dayIndex: day, canClaimToday: false })
+  assert.equal(checkin().status, null)
+  checkin().applySummary({ dayIndex: day, canClaimToday: true })
+  assert.equal(checkin().summary.canClaimToday, false)
+  checkin().applySummary({ dayIndex: day - 1, canClaimToday: true })
+  assert.equal(checkin().summary.dayIndex, day)
 })
 
 test('私信列表只复用本会话未变化的正文，摘要请求独立且不携带列表标签', async t => {

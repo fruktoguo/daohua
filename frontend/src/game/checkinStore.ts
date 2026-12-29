@@ -24,6 +24,13 @@ export function getChinaDayIndex(unixSeconds: number): number {
   return Math.floor((unixSeconds + CHINA_OFFSET_SECONDS) / SECONDS_PER_DAY)
 }
 
+/** 倒计时和跨日调度共用最近一次服务端时刻，避免用户调整系统时间造成误刷新。 */
+export function checkinNowSeconds(): number {
+  const state = useGameStore.getState()
+  if (!state.hasReceivedSnapshot) return Date.now() / 1000
+  return (state.serverTimeUnixMilliseconds + Math.max(0, performance.now() - state.lastSyncPerformanceTime)) / 1000
+}
+
 /** 计算指定时刻在 UTC+8 自然周内的偏移索引（周一=0 .. 周日=6） */
 export function getChinaDayOfWeekIndexMonday(unixSeconds: number): number {
   const utcDay = new Date((unixSeconds + CHINA_OFFSET_SECONDS) * 1000).getUTCDay()
@@ -205,6 +212,7 @@ export interface CheckinStore {
 }
 
 let activeRefreshPromise: Promise<CheckinStatusDto | null> | null = null
+let activeRefreshDay = 0
 let checkinMutationEpoch = 0
 
 export const useCheckinStore = create<CheckinStore>((set, get) => ({
@@ -219,13 +227,18 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
   applySummary: summary => {
     const prevSummary = get().summary
     const prevStatus = get().status
+    // 同一自然日领取不可逆。较早查询的摘要迟到时不能把已领状态改回可领。
+    if (prevSummary && (summary.dayIndex < prevSummary.dayIndex ||
+      (summary.dayIndex === prevSummary.dayIndex && !prevSummary.isBot &&
+        !prevSummary.canClaimToday && summary.canClaimToday))) return
     if ((prevSummary?.monthlyCardExpiresAtUnixSeconds ?? null) !== (summary.monthlyCardExpiresAtUnixSeconds ?? null)) {
       invalidateMemberUploadCapability()
     }
-    const rolledDay = prevStatus !== null && prevStatus.dayIndex !== summary.dayIndex
+    const stale = prevStatus !== null && (prevStatus.dayIndex !== summary.dayIndex ||
+      prevStatus.canClaimToday !== summary.canClaimToday || prevStatus.totalDays !== summary.totalDays)
     set({
       summary,
-      ...(rolledDay
+      ...(stale
         ? { status: null, lastClaimResult: null }
         : prevStatus !== null
           ? {
@@ -243,13 +256,21 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
     if (!options?.silent) {
       set({ loading: true, error: null })
     }
-    if (activeRefreshPromise) return activeRefreshPromise
+    const day = getChinaDayIndex(checkinNowSeconds())
+    if (activeRefreshPromise && activeRefreshDay === day) return activeRefreshPromise
+    activeRefreshDay = day
     const generation = getSessionGeneration()
     const mutationEpoch = checkinMutationEpoch
     const promise = (async () => {
       try {
         const status = await fetchCheckinStatus()
-        if (generation !== getSessionGeneration() || mutationEpoch !== checkinMutationEpoch) return null
+        if (generation !== getSessionGeneration() || mutationEpoch !== checkinMutationEpoch || day !== activeRefreshDay) return null
+        const latest = get().summary
+        if (latest && (status.dayIndex < latest.dayIndex ||
+          (status.dayIndex === latest.dayIndex && !latest.canClaimToday && status.canClaimToday))) {
+          set({ loading: false })
+          return null
+        }
         const prevDay = get().status?.dayIndex
         set({
           status,
@@ -260,7 +281,7 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
         })
         return status
       } catch (err) {
-        if (generation !== getSessionGeneration() || mutationEpoch !== checkinMutationEpoch) return null
+        if (generation !== getSessionGeneration() || mutationEpoch !== checkinMutationEpoch || day !== activeRefreshDay) return null
         const message = resolveApiErrorMessage(err, CHECKIN_ERROR_CODE_MAP, 'app.checkin.loadFailed')
         set({ loading: false, error: message })
         return null

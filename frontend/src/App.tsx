@@ -70,15 +70,8 @@ import { getJindanPathName, resolveTribulationQueuePathId } from './game/jindanC
 import { isResidenceNodeId, isWorldNodePerceived } from './game/queueLocation'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
 import { useDocumentVisible } from './game/combatVfxStore'
-import {
-  computeMsUntilNextChinaMidnight,
-  getChinaDayIndex,
-  getNextChinaResetUnixSeconds,
-  hasCheckinRedDot,
-  SECONDS_PER_DAY,
-  useCheckinStore,
-} from './game/checkinStore'
-import { useMailStore } from './game/mailStore'
+import { hasCheckinRedDot, useCheckinStore } from './game/checkinStore'
+import { watchDailyReset } from './game/dailyReset'
 import { useMarketStore } from './game/marketStore'
 import { useSocialStore } from './game/socialStore'
 import { useForumStore } from './game/forumStore'
@@ -4241,92 +4234,12 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
   const auctionModalOpen = useUiStore(state => state.auctionModalOpen)
   const checkinModalOpen = useUiStore(state => state.checkinModalOpen)
   const setCheckinModalOpen = useUiStore(state => state.setCheckinModalOpen)
-  const serverClockAnchorRef = useRef<{ serverSec: number; clientMs: number } | null>(null)
-  const lastChinaDayIndexRef = useRef<number | null>(null)
 
   useEffect(() => {
-    const syncServerClock = (serverSec: number): void => {
-      if (serverSec <= 0) return
-      serverClockAnchorRef.current = { serverSec, clientMs: Date.now() }
-      const dayIndex = getChinaDayIndex(serverSec)
-      if (lastChinaDayIndexRef.current === null) {
-        lastChinaDayIndexRef.current = dayIndex
-      } else if (dayIndex > lastChinaDayIndexRef.current && connection === 'online' && hasReceivedSnapshot) {
-        lastChinaDayIndexRef.current = dayIndex
-        void useCheckinStore.getState().refreshStatus({ silent: true })
-      }
+    if (catalogReady && hasReceivedSnapshot && connection === 'online' && !tabBlocked && currentAccount?.playerId) {
+      return watchDailyReset()
     }
-    let prevServerSec = useGameStore.getState().serverTimeUnixSeconds
-    syncServerClock(prevServerSec)
-    return useGameStore.subscribe(state => {
-      if (state.serverTimeUnixSeconds === prevServerSec) return
-      prevServerSec = state.serverTimeUnixSeconds
-      syncServerClock(state.serverTimeUnixSeconds)
-    })
-  }, [connection, hasReceivedSnapshot])
-
-  useEffect(() => {
-    if (!catalogReady || !hasReceivedSnapshot || connection !== 'online' || tabBlocked || !currentAccount) {
-      return undefined
-    }
-    const resolveEstimatedNowSec = (): number => {
-      const anchor = serverClockAnchorRef.current
-      if (!anchor) return Math.floor(Date.now() / 1000)
-      return anchor.serverSec + (Date.now() - anchor.clientMs) / 1000
-    }
-    if (lastChinaDayIndexRef.current === null) {
-      lastChinaDayIndexRef.current = getChinaDayIndex(resolveEstimatedNowSec())
-    }
-    let timerId: number | undefined
-    const scheduleNextMidnight = (): void => {
-      const estimatedNow = resolveEstimatedNowSec()
-      const refreshOnDayRollover = (nowSec: number): void => {
-        void useCheckinStore.getState().refreshStatus({ silent: true })
-        const mcExpiry = useCheckinStore.getState().status?.monthlyCardExpiresAtUnixSeconds
-          ?? useCheckinStore.getState().summary?.monthlyCardExpiresAtUnixSeconds
-          ?? null
-        if (mcExpiry !== null && mcExpiry > getNextChinaResetUnixSeconds(nowSec) - SECONDS_PER_DAY) {
-          void useMailStore.getState().refreshList({ silent: true })
-        }
-      }
-      const currentDay = getChinaDayIndex(estimatedNow)
-      if (lastChinaDayIndexRef.current !== null && currentDay > lastChinaDayIndexRef.current) {
-        lastChinaDayIndexRef.current = currentDay
-        refreshOnDayRollover(estimatedNow)
-      }
-      const delayMs = computeMsUntilNextChinaMidnight(estimatedNow)
-      timerId = window.setTimeout(() => {
-        const nowAtFire = resolveEstimatedNowSec()
-        const firedDay = getChinaDayIndex(nowAtFire)
-        if (lastChinaDayIndexRef.current === null || firedDay > lastChinaDayIndexRef.current) {
-          lastChinaDayIndexRef.current = firedDay
-          refreshOnDayRollover(nowAtFire)
-        }
-        scheduleNextMidnight()
-      }, delayMs)
-    }
-    scheduleNextMidnight()
-    const onVisibilityChange = (): void => {
-      if (document.visibilityState !== 'visible') return
-      const nowSec = resolveEstimatedNowSec()
-      const nowDay = getChinaDayIndex(nowSec)
-      if (lastChinaDayIndexRef.current !== null && nowDay > lastChinaDayIndexRef.current) {
-        lastChinaDayIndexRef.current = nowDay
-        void useCheckinStore.getState().refreshStatus({ silent: true })
-        const mcExpiry = useCheckinStore.getState().status?.monthlyCardExpiresAtUnixSeconds
-          ?? useCheckinStore.getState().summary?.monthlyCardExpiresAtUnixSeconds
-          ?? null
-        if (mcExpiry !== null && mcExpiry > getNextChinaResetUnixSeconds(nowSec) - SECONDS_PER_DAY) {
-          void useMailStore.getState().refreshList({ silent: true })
-        }
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => {
-      if (timerId !== undefined) window.clearTimeout(timerId)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-    }
-  }, [catalogReady, hasReceivedSnapshot, connection, tabBlocked, currentAccount])
+  }, [catalogReady, hasReceivedSnapshot, connection, tabBlocked, currentAccount?.playerId])
 
   // 在线可见态低频同步云游散修传音议价红点（单行聚合查询，30s 间隔，页面切后台自动休眠）。
   useEffect(() => {
