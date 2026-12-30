@@ -140,6 +140,32 @@ internal static partial class ActionExecutionRules
             player.MarkDirty(PlayerSectionKind.Combat);
     }
 
+    /// <summary>术法成功施放或打坐完成一轮时，给对应的已习得功法结算 1 点参悟经验。</summary>
+    internal static void GrantAbilityUseExperience(IPlayerResourceContext player, Guid actionId,
+        string abilityIdValue, double atUnixSeconds)
+    {
+        var abilityId = new AbilityId(abilityIdValue);
+        if (!abilityId.IsValid || !player.Loadout.LearnedAbilities.Contains(abilityId)) return;
+        var previousExp = player.Loadout.AbilityExperiences.TryGetValue(abilityId, out var stored) ? stored : 0;
+        var nextExp = previousExp + 1;
+        player.Loadout.AbilityExperiences[abilityId] = nextExp;
+        var levelBefore = AbilityExpCurve.LevelFor(previousExp);
+        var levelAfter = AbilityExpCurve.LevelFor(nextExp);
+        if (levelAfter > levelBefore)
+        {
+            player.Loadout.RefreshAbilityLevel(abilityIdValue, levelAfter);
+            player.Loadout.YuanshenGrowthPeer?.RefreshAbilityLevel(abilityIdValue, levelAfter);
+        }
+        player.RecordStats(actionId, atUnixSeconds, new PlayerStatsDelta
+        {
+            AbilityId = abilityIdValue,
+            AbilityExperience = 1,
+            LevelUp = levelAfter > levelBefore
+                ? new PlayerReportLevelUp("ability", abilityIdValue, levelBefore, levelAfter) : null
+        });
+        player.MarkDirty(PlayerSectionKind.Loadout);
+    }
+
     /// <summary>单轮完成结算：按物品、材料、持续消耗品、统计与队列变更的固定顺序执行。</summary>
     public static void CompleteTimedAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, double multiplier, GameDataCatalog? gameData, AssetWallet? assets,
@@ -520,7 +546,12 @@ internal static partial class ActionExecutionRules
             var ganwuId = new ItemId(TechniqueCatalog.GanwuItemId);
             finalItemLosses[ganwuId] = finalItemLosses.GetValueOrDefault(ganwuId) + ganwuCost;
         }
-        player.RecordStats(action.Id, target.ToUnixTimeMilliseconds() / 1000d, new PlayerStatsDelta
+        var completedAt = target.ToUnixTimeMilliseconds() / 1000d;
+        if (definition.Kind == ActionKind.Cultivation && player.Loadout.AbilitySlots.Count > 0
+            && player.Loadout.AbilitySlots[0].AbilityId is { } internalId)
+            GrantAbilityUseExperience(player, action.Id, internalId, completedAt);
+
+        player.RecordStats(action.Id, completedAt, new PlayerStatsDelta
         {
             Experience = experienceDelta,
             Foundation = experienceGain - experienceDelta,

@@ -1892,7 +1892,7 @@ $$T(N) = T_0 \times \left( 1 + 0.30 \times (N - 1) \right)$$
 - `discipline: "internal"`：只入 0 号内功位（槽位双向互斥，术法位只收 `spell`）；internal 功法不配 `defaultTriggers`/`manaCostFactor`/`manaCost`/`castMilliseconds`/`damageRatio` 等施放字段，战斗施放管线对 `internal` 一律跳过。
 - `rootExpMultipliers`：六维乘率表，键为 `stamina`/`meridians`/`attack`/`bone`/`agility`/`consciousness` 子集，未列维度缺省 `1.0`，允许配 `0`（献祭归墟——该维终身停长，为真代价）。
 - **六维入账公式**：`share_i = experience × mult_i × eff`（每个归属维度各得全额乘以自身乘率）；非守恒——六维总效率 = `eff × Σmult/6`，允许偏离 100%（总量是内功强度的定价旋钮：偏科越狠/总量越高，代价越硬）。
-- `rootExpEfficiencyPerLevel`：参悟等级每级提升六维总效率，`eff = 1 + perLevel × (参悟Lv − 1)`；参悟等级与术法同口径由功法逐段取整经验表导出，内功不施放、参悟经验唯一来源为秘籍/残卷研读（§5.2）。
+- `rootExpEfficiencyPerLevel`：参悟等级每级提升六维总效率，`eff = 1 + perLevel × (参悟Lv − 1)`；参悟等级与术法同口径由功法逐段取整经验表导出，内功可通过秘籍/残卷研读（§5.2）获得参悟经验。各档打坐每完成一轮，结算时 0 号位已习得的内功固定获得 1 点参悟经验，不受修为倍率和灵石注灵影响。空位或未完成的轮次不计。
 - `cultivationExpBonusPoints`（修为获取）与 `combatExpBonusPoints`（战斗修为获取）：属于角色通用特殊属性族（100 点 = 100%）。其中 `cultivationExpBonusPoints` 为全路径修为收益通用增幅（击杀/行动收益/冥想/打坐引气，见 [第七篇](./07-战斗数值与内视规约.md) §7.11.1）；`combatExpBonusPoints` 为战斗专精修为增幅，仅在击杀怪物/战胜结算时额外叠加生效。
 - `passive`：常驻面板效果块，复用装备 `flatStats` 同族点数字段汇入 `PlayerAttributeResolver`；基础数值按现行口径配置，并随参悟等级线性成长，每级提升 +5%（`passiveScale = 1 + 0.05 × (Lv − 1)`）。内功心法不再使用独立的顶层修为字段，统一通过 `passive` 挂载上述属性（如炼精化气诀配置 `cultivationExpBonusPoints: 20`，焚血功配置 `combatExpBonusPoints: -10`），享受参悟等级成长红利。
 - `rootAttribute`：保留为主修维度标识（UI 归属展示/设计语义），不再承担分配计算——分配唯一由 `rootExpMultipliers` 决定。

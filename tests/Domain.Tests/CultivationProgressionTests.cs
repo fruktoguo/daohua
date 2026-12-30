@@ -201,6 +201,32 @@ public sealed class CultivationProgressionTests
         Assert.Equal(2048, PlayerAggregate.ResolveCultivationSpiritStoneScale(drawQi with { Level = 127 }));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(18)]
+    public void CultivationGrantsOneInternalExperiencePerCompletedCycle(int realm)
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "打坐修士", Baseline, catalog.Fingerprint);
+        player.Progression.RealmLevel = realm;
+        var ability = new AbilityId("ability.tuna-gong");
+        player.LearnAbility(ability);
+        player.GrantAbilityExperience(ability, 99, Baseline);
+        player.Loadout.AbilitySlots[0] = new PlayerAbilitySlot(ability.Value, 1);
+        player.Enqueue(new ActionIntent(new ActionId("cultivation.draw-qi"), -1), Baseline, catalog.Actions);
+        var wallet = new AssetWallet(player.PlayerId);
+
+        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(9), catalog, wallet);
+        Assert.Equal(99, player.Loadout.AbilityExperiences[ability]);
+        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(30), catalog, wallet);
+        Assert.Equal(102, player.Loadout.AbilityExperiences[ability]);
+        Assert.Equal(2, player.Loadout.AbilitySlots[0].Level);
+
+        player.Loadout.AbilitySlots[0] = new PlayerAbilitySlot(null, 1);
+        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(40), catalog, wallet);
+        Assert.Equal(102, player.Loadout.AbilityExperiences[ability]);
+    }
+
     [Fact]
     public void CultivationSpiritStoneTier3AndTier4Execution()
     {

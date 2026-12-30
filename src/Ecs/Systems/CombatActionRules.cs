@@ -569,7 +569,7 @@ internal static class CombatActionRules
         foreach (var combatEvent in combatResult.Events)
         {
             if (combatEvent.AttackerId == "player" && combatEvent.AbilityId is { } usedAbility)
-                GrantAbilityUseExperience(player, action.Id, usedAbility,
+                ActionExecutionRules.GrantAbilityUseExperience(player, action.Id, usedAbility,
                     from.AddSecondsExact(actionElapsedBeforeCombat + Math.Max(0, combatEvent.AtSeconds - battleFrom)).ToUnixTimeMilliseconds() / 1000d);
         }
         // 尾窗门控按「可产出日志的帧」计容量：普攻与无技能衍生帧不产行不占额；
@@ -1916,7 +1916,7 @@ internal static class CombatActionRules
             // 斗法本方本人施放功法计每次 1 点功法经验；消耗品、队友与镜像施放不入账。
             if (IsSelfActor(frame) && frame.AbilityId is { } frameAbility
                 && gameData.Abilities.ContainsKey(frameAbility))
-                GrantAbilityUseExperience(player, action.Id, frameAbility,
+                ActionExecutionRules.GrantAbilityUseExperience(player, action.Id, frameAbility,
                     WallAt(frame.AtSeconds).ToUnixTimeMilliseconds() / 1000d);
             ApplyDuelResources(frame);
         }
@@ -2326,36 +2326,6 @@ internal static class CombatActionRules
             : $"自动使用 {item.Name}。";
         events.Add(new SimulationEvent(eventAt, "auto-use.activated", logText,
             null, saved ? null : new Dictionary<ItemId, double> { [item.Id] = -1d }));
-    }
-
-    /// <summary>
-    /// 技能每次成功施放结算 1 点功法经验：写入装配分段账本并可触发参悟升级。
-    /// 与 <see cref="PlayerAggregate.GrantAbilityExperience"/> 同一入账口径，面向战斗逐次小额结算。
-    /// </summary>
-    private static void GrantAbilityUseExperience(IPlayerResourceContext player, Guid actionId,
-        string abilityIdValue, double atUnixSeconds)
-    {
-        var abilityId = new AbilityId(abilityIdValue);
-        // 与 GrantAbilityExperience 同规：参悟经验只对已习得功法累计，未习得功法的施放不入账。
-        if (!abilityId.IsValid || !player.Loadout.LearnedAbilities.Contains(abilityId)) return;
-        var previousExp = player.Loadout.AbilityExperiences.TryGetValue(abilityId, out var stored) ? stored : 0;
-        var nextExp = previousExp + 1;
-        player.Loadout.AbilityExperiences[abilityId] = nextExp;
-        var levelBefore = AbilityExpCurve.LevelFor(previousExp);
-        var levelAfter = AbilityExpCurve.LevelFor(nextExp);
-        if (levelAfter > levelBefore)
-        {
-            player.Loadout.RefreshAbilityLevel(abilityIdValue, levelAfter);
-            player.Loadout.YuanshenGrowthPeer?.RefreshAbilityLevel(abilityIdValue, levelAfter);
-        }
-        player.RecordStats(actionId, atUnixSeconds, new PlayerStatsDelta
-        {
-            AbilityId = abilityIdValue,
-            AbilityExperience = 1,
-            LevelUp = levelAfter > levelBefore
-                ? new PlayerReportLevelUp("ability", abilityIdValue, levelBefore, levelAfter) : null
-        });
-        player.MarkDirty(PlayerSectionKind.Loadout);
     }
 
     /// <summary>团灭分流到引擎参数：原地复活遭遇携带复活读条秒数，团灭即败遭遇传 0（引擎按 EnemyWon 终局处理）。</summary>
