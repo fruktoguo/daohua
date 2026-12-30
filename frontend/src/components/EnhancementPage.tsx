@@ -42,6 +42,7 @@ import { ActionDetailItem, ItemReference } from './ItemDisplay'
 import { ItemGridPicker, ItemUseSlot, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
 import { QuantitySelector } from './QuantitySelector'
 import { UnitNumber } from './UnitNumber'
+import { SecretArtDurationPreview } from './SecretArtDurationPreview'
 import { SecretArtOperations } from './SecretArtOperations'
 
 /**
@@ -339,9 +340,10 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   }, [heavenGateEntered, heavenGateMetal])
 
   const { consumableEffectPoints } = resolveQiwu(wornAtSelection, equipmentCatalog, realmLevel)
+  const effectiveTraitIds = selectedPreset ? selectedPreset.config.traitIds : equippedTraitIds
   const equippedTraitLevels = useMemo(
-    () => resolveEquippedTraitLevels(equippedTraitIds, unlockedTraits),
-    [equippedTraitIds, unlockedTraits],
+    () => resolveEquippedTraitLevels(effectiveTraitIds, unlockedTraits),
+    [effectiveTraitIds, unlockedTraits],
   )
   const enhancementTraitSpeed = useMemo(
     () => resolveTechniqueTraitSpeedBonuses(equippedTraitLevels, 'enhancement'),
@@ -711,15 +713,17 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
             {/* 4. 单次耗时 */}
             <div>
               <dt>{t('app.secretArt.previewSectionDuration')}</dt>
-              <dd className="enhancement-duration">
-                <strong>{t('app.enhancement.durationSeconds', { seconds: formatNumber(preview.actualDuration, { maxDecimals: 1 }) })}</strong>
-                {techniqueLevel > 0 && (
-                  <span className="enhancement-duration-note">{t('app.secretArt.speedNote', {
-                    level: techniqueLevel,
-                    percent: formatNumber(techniqueLevel * TECHNIQUE_SPEED_RATIO_PER_LEVEL * 100, { showDecimals: false }),
-                  })}</span>
-                )}
-              </dd>
+              <SecretArtDurationPreview
+                actualDuration={preview.actualDuration}
+                baseDuration={preview.baseDuration}
+                buildingSpeedRatio={buildingEnhancementSpeed}
+                consumableSpeedItems={consumableSpeed.items}
+                equipmentCatalog={equipmentCatalog}
+                linggenSpeedRatio={linggenSpeedRatio}
+                techniqueLevel={techniqueLevel}
+                traitSpeedEntries={enhancementTraitSpeed.entries}
+                wornEquipment={wornAtSelection}
+              />
             </div>
           </dl>
         )}

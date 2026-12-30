@@ -6983,8 +6983,9 @@ input[type="checkbox"] {
 }
 
 .enhancement-duration {
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .enhancement-duration-note {
