@@ -19,6 +19,27 @@ namespace Server.Tests;
 public sealed class EnhancementContractTests
 {
     [Fact]
+    public void ManualCatalogExposesFixedChancesAndRewardsOnlyForDedicatedManuals()
+    {
+        var items = JsonSerializer.SerializeToElement(StaticGameCatalogMapper.Items(GameDataCatalog.LoadEmbedded()), ProtocolJson.Options);
+        var found = 0;
+        foreach (var item in items.EnumerateArray())
+        {
+            var id = item.GetProperty("itemId").GetString()!;
+            var rule = SecretArtRules.ManualDisassembly(id);
+            if (rule is null)
+            {
+                Assert.False(item.TryGetProperty("disassembleSuccessChance", out var chance) && chance.ValueKind != JsonValueKind.Null);
+                continue;
+            }
+            found++;
+            Assert.Equal(rule.Value.Chance, item.GetProperty("disassembleSuccessChance").GetDouble());
+            Assert.Equal(rule.Value.Amount, item.GetProperty("disassembleOutputs").GetProperty(SecretArtRules.UniversalFragmentId).GetDouble());
+        }
+        Assert.True(found > 0);
+    }
+
+    [Fact]
     public async Task YuanyingCommands_UseSecondQueueAndRejectProduction()
     {
         var id = Guid.NewGuid();

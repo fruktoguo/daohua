@@ -6199,6 +6199,32 @@ input[type="checkbox"] {
   background: var(--gold);
 }
 
+.inventory-ability-select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  margin-bottom: 12px;
+  color: var(--gold);
+}
+
+.inventory-ability-select strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.inventory-ability-select span {
+  flex-shrink: 0;
+}
+
+.inventory-ability-select strong + span {
+  color: var(--text-dim);
+  margin-right: auto;
+}
+
 .inventory-dialog-total {
   color: var(--gold) !important;
 }

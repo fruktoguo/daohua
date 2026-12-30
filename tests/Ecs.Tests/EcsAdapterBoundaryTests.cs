@@ -115,6 +115,37 @@ public sealed class EcsAdapterBoundaryTests
     }
 
     [Fact]
+    public async Task UniversalFragmentsOnlyGrantExperienceToSelectedLearnedAbility()
+    {
+        const string universal = "item.universal-fragment";
+        var fixture = CreateFixture(
+            new AssetBalanceRecord(Guid.Empty, universal, "", 4, 1),
+            new AssetBalanceRecord(Guid.Empty, "item.tome.tuna-gong", "", 1, 1),
+            new AssetBalanceRecord(Guid.Empty, "item.tome.heavy-slash", "", 1, 1),
+            new AssetBalanceRecord(Guid.Empty, "item.fragment.heavy-slash", "", 1, 1));
+        await using var adapter = fixture.Adapter;
+        ValueTask<PlayerCommandResult> Learn(object request) => adapter.ExecuteAsync(fixture.PlayerId,
+            "ability.learn", JsonSerializer.SerializeToElement(request, ProtocolJson.Options), 0, Guid.NewGuid());
+
+        Assert.Equal("INVALID_ABILITY", (await Learn(new { itemId = universal })).Code);
+        Assert.Equal("INVALID_ABILITY", (await Learn(new { itemId = universal, abilityId = "ability.missing" })).Code);
+        const string heart = "ability.tuna-gong";
+        const string spell = "ability.heavy-slash";
+        Assert.Equal("ABILITY_NOT_LEARNED", (await Learn(new { itemId = universal, abilityId = heart })).Code);
+        Assert.True((await Learn(new { itemId = "item.tome.tuna-gong" })).Success);
+        Assert.True((await Learn(new { itemId = "item.tome.heavy-slash" })).Success);
+        Assert.Equal("INVALID_QUANTITY", (await Learn(new { itemId = universal, abilityId = heart, quantity = 1.2 })).Code);
+        Assert.Equal("INSUFFICIENT_ITEM", (await Learn(new { itemId = universal, abilityId = spell, quantity = 5 })).Code);
+        Assert.True((await Learn(new { itemId = universal, abilityId = heart, quantity = 3 })).Success);
+        Assert.True((await Learn(new { itemId = universal, abilityId = spell })).Success);
+        Assert.True((await Learn(new { itemId = "item.fragment.heavy-slash", abilityId = heart })).Success);
+        var snapshot = await adapter.LoadAsync(fixture.PlayerId);
+        Assert.Equal(0, snapshot.Assets.Single(asset => asset.AssetId == universal).Quantity);
+        Assert.Equal(1500, snapshot.State.Loadout.AbilityExperiences![heart]);
+        Assert.Equal(1000, snapshot.State.Loadout.AbilityExperiences[spell]);
+    }
+
+    [Fact]
     public async Task BatchAbilityLearnDebitsAllManualsAndGrantsPerBookExperience()
     {
         var fixture = CreateFixture(

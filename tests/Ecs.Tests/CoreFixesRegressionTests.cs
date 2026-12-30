@@ -509,6 +509,29 @@ public sealed class CoreFixesRegressionTests
         }
     }
 
+    [Theory]
+    [InlineData("item.fragment.heavy-slash", 0.35, 1)]
+    [InlineData("item.tome.wanjianguizong", 0.40, 20)]
+    public async Task ManualDisassemblyRollsOncePerRepeatRegardlessOfLevel(string manual, double chance, double amount)
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "分解功法", SeedTime, catalog.Fingerprint);
+        PlayerAttributeResolver.Apply(player, catalog);
+        var source = new AssetKey(new ItemId(manual));
+        var reward = new AssetKey(new ItemId(SecretArtRules.UniversalFragmentId));
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var id = runtime.CreatePlayer(player.ExportState(), [new AssetBalance(player.PlayerId, source, 40, 0)]);
+        var actionId = Guid.Parse("21000000-2000-4011-8012-111222333444");
+        runtime.EnqueueActionIntent(id, new ActionIntent(
+            new ActionId(SecretArtRules.DisassembleActionId), RepeatCount: 40, TargetItemId: manual), actionId);
+        await runtime.RunPlayerOnceAsync(id, SeedTime.AddHours(1));
+        var deltas = runtime.DrainSimulationResult(id)!.AssetDeltas;
+        var hits = Enumerable.Range(1, 40).Count(i => SecretArtRules.DisassembleSucceeds(actionId, i, chance));
+        Assert.InRange(hits, 1, 39);
+        Assert.Contains(deltas, d => d.Asset == source && d.QuantityDelta == -40);
+        Assert.Contains(deltas, d => d.Asset == reward && d.QuantityDelta == hits * amount);
+    }
+
     private static Guid FindDisassembleActionId(double completedRepeats, double chance, bool wantSuccess)
     {
         for (var i = 1; i < 10_000; i++)

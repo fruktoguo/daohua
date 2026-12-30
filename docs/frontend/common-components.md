@@ -195,6 +195,7 @@
   - **物品待选列表**（`ItemPickerEntry[]` 适配为候选：品质光晕瓦片 + 悬浮详情 + 持存 0 禁用；始终提供名称、品类、品阶、强化变体和描述的多词搜索，复用 `OptionToggle` 进行品类筛选。筛选栏与结果同属一个浮层，搜索、切换品类和重置不提交选择；筛选期间不显示卸下格。样式见 [item-picker.css](../../frontend/src/styles/item-picker.css)；传入 `ignoreQuantity` 时进入无限沙盒模式，隐藏库存数字与不足置灰） -> `ItemGridPicker`
   - **资产变体复合键纪律**：`ItemPickerEntry` 携带 `variant`（形如 `"+3"`）与 `enhancementLevel`；同 itemId 的多个强化等级资产行必须经 `itemPickerEntryKey(itemId, variant)` 复合键区分（与钱包 AssetKey 合入键同构），禁止仅以 itemId 去重或作选中态判定。`onSelect(itemId, entry)` 第二参回传完整条目，装备槽穿戴等需要保留强化等级的场景一律读取 `entry.enhancementLevel`，不得默认归 0。
   - **秘法即时转化收拢**：化灵、分解、转化三个工作台全面淘汰整屏平铺背包可用物品的旧网格，与装备强化同构收拢为目标槽位 `ItemUseSlot` + 点击浮动唤起 `ItemGridPicker`，配合 `QuantitySelector` 进行批量次数选择与多变体精准匹配。
+  - 通用功法选择（背包研读等，允许心法与术法混选，无卸下格）复用 [AbilityGridPicker](../../frontend/src/components/AbilityGridPicker.tsx) 的无槽位模式，入口见 [InventoryItemCell](../../frontend/src/components/InventoryItemCell.tsx)。
   - **功法/战技待选列表**（功法装配槽位选择；按 `slotIndex` 过滤功法 `discipline`——0 号内功位只列内功心法，术法位只列术法；`levelFor` 提供参悟等级供瓦片角标与悬浮详情） -> `AbilityGridPicker`
   - **通用目录选择弹窗**（针对秘籍、配方、地图地点等条目的网格选择模板，仍为全屏 Modal；附带子导出 `PickerTrigger` 选择器触发按钮与 `ChoiceMenu` 下拉选项菜单，供触发条件编辑器等内嵌场景复用） -> `CatalogPicker`
   - **行动队列双列搜索地点选择器**（队列每项内联开始地点徽章，点击经 `FloatingPopover` Portal 弹出「顶部搜索框 + 左列区域 / 右列具体地图节点」双列选择器；自动按行动白/黑名单与隐藏节点神识门槛过滤可执行地点并隐藏空区域；赶路、组队会话及单点已选态自动呈只读胶囊） -> `QueueLocationPicker`

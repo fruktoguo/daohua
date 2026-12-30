@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Domain.Combat;
 using Domain.GameData;
+using Domain.Player;
 
 namespace Server.Clean;
 
@@ -28,7 +29,10 @@ public static class StaticGameCatalogMapper
             var isTradable = ReadBool(item, "isTradable", true);
             var isDiscardable = ReadBool(item, "isDiscardable", true);
             Dictionary<string, double>? disassembleOutputs = null;
-            if (item.TryGetProperty("disassembleOutputs", out var disOutputsEl) && disOutputsEl.ValueKind == JsonValueKind.Object)
+            var manual = SecretArtRules.ManualDisassembly(id);
+            if (manual is { } rule)
+                disassembleOutputs = new() { [SecretArtRules.UniversalFragmentId] = rule.Amount };
+            else if (item.TryGetProperty("disassembleOutputs", out var disOutputsEl) && disOutputsEl.ValueKind == JsonValueKind.Object)
             {
                 var parsed = new Dictionary<string, double>(StringComparer.Ordinal);
                 foreach (var prop in disOutputsEl.EnumerateObject())
@@ -144,6 +148,7 @@ public static class StaticGameCatalogMapper
                 isTradable,
                 isDiscardable,
                 disassembleOutputs,
+                disassembleSuccessChance = manual?.Chance,
                 usableBars,
                 durationSeconds,
                 isContinuous,

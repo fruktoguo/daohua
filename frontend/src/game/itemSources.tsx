@@ -3,7 +3,7 @@ import { getT, type TFunction } from '../i18n'
 import { GANWU_ITEM_ID, isActionAvailableAtNode } from './actionCalculations'
 import { localeListSep, resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
-import { isGanwuCostAction, resolveActionLevel } from './ids'
+import { isGanwuCostAction, resolveActionLevel, UNIVERSAL_FRAGMENT_ID } from './ids'
 import type {
   ActionDefinition,
   CombatantDefinition,
@@ -446,6 +446,8 @@ function rebuildIndexIfNeeded(
     if (!srcItem.disassembleOutputs) continue
     const srcLevel = srcItem.level ?? 1
     for (const [outId, outAmt] of Object.entries(srcItem.disassembleOutputs)) {
+      // 通用残卷按整本、专属残卷归纳来源，不展开上百条同规则的配方。
+      if (outId === UNIVERSAL_FRAGMENT_ID) continue
       if (typeof outAmt !== 'number' || !Number.isFinite(outAmt) || outAmt <= 0) continue
       const existing = nextCraftingMap.get(outId) ?? []
       existing.push({
@@ -639,8 +641,13 @@ export function resolveItemSources(
 
   const generals: ItemGeneralSource[] = []
 
-  // 特殊资源处理：灵石与功德
-  if (isSpiritStone) {
+  if (itemId === UNIVERSAL_FRAGMENT_ID) {
+    generals.push({
+      tag: t('game.itemUsages.tagSecretArt'),
+      title: t('game.itemSources.manualSource'),
+      desc: t('game.itemSources.manualSourceDesc'),
+    })
+  } else if (isSpiritStone) {
     generals.push(
       {
         tag: t('game.itemSources.tagMonster'),

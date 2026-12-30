@@ -1364,13 +1364,14 @@ internal static partial class ActionExecutionRules
         }
         else if (definition.Id.Value == SecretArtRules.DisassembleActionId && gameData is not null)
         {
-            // 分解成功率与化灵一致：按秘法技艺等级与物品等级差折算（每低 1 级 −5%，下限 20%）；
+            // 书卷独立使用固定成功率，其余分解按秘法与物品等级差折算。
             // 判定失败物品照常扣除并损毁不产出材料，技艺/神识经验仍按当次实际基础耗时入账。
             var itemLevel = CraftingRecipeRules.ResolveItemLevel(targetItemId, gameData);
             var techniqueLevel = TechniqueCatalog.LevelFor(
                 player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
                 gameData.RealmProgression);
-            var successChance = SecretArtRules.DisassembleSuccessChance(techniqueLevel, itemLevel);
+            var successChance = SecretArtRules.ManualDisassembly(targetItemId)?.Chance
+                ?? SecretArtRules.DisassembleSuccessChance(techniqueLevel, itemLevel);
             if (SecretArtRules.DisassembleSucceeds(action.Id, action.CompletedRepeats, successChance))
             {
                 var returns = SecretArtRules.ComputeDisassemblyReturns(gameData, targetItemId);
@@ -1382,7 +1383,7 @@ internal static partial class ActionExecutionRules
                         if (matCount > 0)
                             (itemGains ??= [])[matId] = itemGains.GetValueOrDefault(matId) + matCount;
                     }
-                    eventDesc = $"分解成功：分解 1 件 {targetDisplay}，返还 {FormatItemListMarkup(returns, gameData)}。";
+                    eventDesc = $"分解成功：分解 1 件 {targetDisplay}，获得 {FormatItemListMarkup(returns, gameData)}。";
                 }
                 else
                 {

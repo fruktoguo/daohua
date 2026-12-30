@@ -1604,5 +1604,16 @@
     "sellPrice": 1850,
     "subCategory": "manualFragment",
     "level": 54
+  },
+  {
+    "id": "item.universal-fragment",
+    "name": "通用残卷",
+    "description": "分解秘籍或专属残卷所得。选一门已习得的功法，每张增加 500 点功法经验。",
+    "kind": "consumable",
+    "category": "manual",
+    "sellPrice": 100,
+    "subCategory": "manualFragment",
+    "level": 1,
+    "tier": 1
   }
 ]

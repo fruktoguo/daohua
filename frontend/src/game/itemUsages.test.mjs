@@ -338,3 +338,24 @@ test('resolveItemUsages: 可分解材料（disassembleOutputs）反推分解产�
   assert.equal(danUsages.disassembleMaterials[0].itemId, 'item.yunling-stone')
   assert.equal(danUsages.disassembleMaterials[0].recipeAmount, 2)
 })
+
+test('通用残卷只展示自选研读，专属书卷保留自身用途与分解产量', () => {
+  const universal = 'item.universal-fragment'
+  setMockState({
+    actions: [], buildings: [], equipment: [], encounters: [],
+    items: [
+      { itemId: universal, name: '通用残卷', kind: 'consumable', category: 'manual', subCategory: 'manualFragment' },
+      { itemId: 'item.tome.heavy-slash', name: '重斩秘籍', disassembleOutputs: { [universal]: 20 } },
+      { itemId: 'item.fragment.heavy-slash', name: '重斩残卷', disassembleOutputs: { [universal]: 1 } },
+    ],
+  })
+  const use = resolveItemUsages(universal)
+  assert.deepEqual(use.disassembleMaterials, [])
+  assert.equal(use.generals.length, 1)
+  assert.match(use.generals[0].desc, /500/)
+  const tome = resolveItemUsages('item.tome.heavy-slash')
+  const fragment = resolveItemUsages('item.fragment.heavy-slash')
+  assert.equal(tome.disassembleMaterials[0].recipeAmount, 20)
+  assert.equal(fragment.disassembleMaterials[0].recipeAmount, 1)
+  assert.equal(fragment.generals.length, 2)
+})

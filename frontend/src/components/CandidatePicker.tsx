@@ -61,6 +61,7 @@ interface CandidatePickerProps {
   allowEmpty?: boolean
   /** 候选数超过该阈值才显示搜索框（默认 12） */
   searchThreshold?: number
+  searchPlaceholder?: string
   /** 自带筛选栏时由调用方过滤 options，不再叠加内置搜索。 */
   filters?: ReactNode
   /** 仅主动筛选时回到首行，库存更新不改变滚动位置。 */
@@ -91,6 +92,7 @@ export function CandidatePicker({
   onSelect,
   allowEmpty = true,
   searchThreshold = DEFAULT_SEARCH_THRESHOLD,
+  searchPlaceholder,
   filters,
   filterKey,
   placement = 'top',
@@ -151,7 +153,7 @@ export function CandidatePicker({
                   autoFocus
                   className="candidate-picker-search"
                   onChange={event => setQuery(event.target.value)}
-                  placeholder={t('market.browse.searchItems')}
+                  placeholder={searchPlaceholder ?? t('market.browse.searchItems')}
                   type="search"
                   value={query}
                 />

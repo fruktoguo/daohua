@@ -825,6 +825,8 @@ app.idleTerminal.waveBadge,第 {wave} 波,Wave {wave}
 app.idleTerminal.waveNetLabel,网络脉冲,NET_PULSE
 app.idleTerminal.waveOpsLabel,推演吞吐,SIM_OPS
 app.idleTerminal.yieldEmpty,当前行动账本暂无物品产出记录。,No item yields recorded yet for the current action.
+app.inventoryPanel.changeAbility,"更换功法","Change ability"
+app.inventoryPanel.chooseAbility,"选择功法","Choose ability"
 app.inventoryPanel.confirmAwaken,确认觉醒,Confirm Awakening
 app.inventoryPanel.confirmDiscard,确认丢弃,Confirm Discard
 app.inventoryPanel.confirmOpen,确认开启,Confirm Open
@@ -847,6 +849,7 @@ app.inventoryPanel.group.manual,功法,Manuals
 app.inventoryPanel.group.material,材料,Materials
 app.inventoryPanel.groupTotalValue,总价值 {total} 灵石,Total {total} Spirit Stones
 app.inventoryPanel.groupTotalValueExact,该品类总价值：{total} 灵石,Category Value: {total} Spirit Stones
+app.inventoryPanel.noLearnedAbility,"尚未习得功法，请先研读完整秘籍。","Learn an ability from a tome first."
 app.inventoryPanel.quantityAria,处置数量,Disposal quantity
 app.inventoryPanel.recycle,出售,Sell
 app.inventoryPanel.recycleDescription,按单价 {price} 灵石出售，货款即时到账。,Sell at {price} Spirit Stones each; proceeds are credited immediately.
@@ -854,6 +857,7 @@ app.inventoryPanel.recycleHint,单价 {price} 灵石,{price} Spirit Stones ea.
 app.inventoryPanel.recycleTitle,出售 {name},Sell {name}
 app.inventoryPanel.recycleTotal,合计可得 {total} 灵石,Total: {total} Spirit Stones
 app.inventoryPanel.trade,交易,Trade
+app.inventoryPanel.universalExp,"为所选功法增加 {amount} 点经验。","Grant {amount} EXP to the selected ability."
 app.inventoryPanel.useAwaken,觉醒,Awaken
 app.inventoryPanel.useAwakenDescription,消耗觉醒石，觉醒或提升特质。,Use stones to awaken or improve traits.
 app.inventoryPanel.useAwakenQuantityAria,觉醒数量,Awakening quantity
@@ -1358,7 +1362,7 @@ app.rightTab.tabAria,右侧功能切换,Right panel tabs
 app.secretArt.active,进行中,Active
 app.secretArt.confirm,确认加入,Confirm Enqueue
 app.secretArt.confirmConvert,所选残卷将加入转化队列（每张 5% 获得完整秘籍，否则得相当于残卷回收价两倍的灵石），操作后无法撤回。,"Selected fragments will be queued for conversion (5% chance each for a full tome, otherwise 2x salvage value in Spirit Stones). This cannot be undone."
-app.secretArt.confirmDisassemble,所选装备将加入分解队列，按配方返还材料的 70%，操作后无法撤回。,"Selected gear will be queued for disassembly, returning 70% of crafting materials. This cannot be undone."
+app.secretArt.confirmDisassemble,"所选物品将加入分解队列，失败也会消耗物品。","Queue this item for disassembly? Failure also consumes the item."
 app.secretArt.confirmLiquefy,所选物品将按三倍回收价加入化灵队列，操作后无法撤回。,Selected items will be queued for liquefaction at 3x salvage value. This cannot be undone.
 app.secretArt.confirmTitle,确认秘法操作,Confirm Secret Art
 app.secretArt.convert,转化,Convert
@@ -1368,7 +1372,7 @@ app.secretArt.convertOutcomeStone,灵石保底产出,Guaranteed Spirit Stones
 app.secretArt.convertOutcomeTome,完整秘籍产出,Full Tome Yield
 app.secretArt.disassemble,分解,Disassemble
 app.secretArt.disassembleCountLabel,分解数量,Disassemble Count
-app.secretArt.disassembleDesc,拆解装备返还制造材料的 70%（向下取整），或分解追忆/稀有材料凝出蕴灵石；秘法等级低于物品等级时成功率下降，失败则物品损毁。,"Disassemble gear to recover 70% of crafting materials (rounded down), or break down remembrance/rare materials into Yunling Stones; lower Secret Art level than item level reduces success rate, and failure destroys the item."
+app.secretArt.disassembleDesc,"专属残卷固定 35% 得 1 张通用残卷，整本秘籍固定 40% 得 20 张。装备返还七成原料（向下取整），异材凝出蕴灵石，两者成功率受等级差影响。失败均损毁。","Ability fragments have a 35% chance to yield 1 Universal Fragment. Tomes have a 40% chance to yield 20. Gear returns 70% of materials (rounded down). Rare materials yield Yunling Stones. Only the latter two depend on level. Failure destroys the item."
 app.secretArt.disassembleFailNote,物品损毁（无产出）,Item destroyed (no yield)
 app.secretArt.empty,当前操作没有可用物品。,No eligible items for this operation.
 app.secretArt.enhance,强化,Enhance
@@ -1383,7 +1387,7 @@ app.secretArt.liquefyUnitPriceLabel,化灵单价（3倍）,Liquefy Value (3x)
 app.secretArt.noReturns,无返还材料,No materials returned
 app.secretArt.operations,物品转化,Item Transmutation
 app.secretArt.previewEmptyConvert,请先选择要转化的功法残卷。,Select ability fragments to convert first.
-app.secretArt.previewEmptyDisassemble,请先选择要分解的装备或材料。,Select an equipment or material to disassemble.
+app.secretArt.previewEmptyDisassemble,"请选择装备、材料、秘籍或专属残卷。","Select gear, a material, a tome or an ability fragment."
 app.secretArt.previewEmptyLiquefy,请先选择要化灵的物品。,Select an item to liquefy first.
 app.secretArt.previewSectionCost,消耗,Cost
 app.secretArt.previewSectionDuration,单次耗时,Duration
@@ -3025,6 +3029,7 @@ common.itemCodex.emptySources,暂无探明的获取途径,No known sources disco
 common.itemCodex.emptyUsages,暂无直接配方或系统消耗用途,No direct crafting or system usage found
 common.itemCodex.goMarket,去坊市,Market
 common.itemCodex.jumpToLocationTitle,前往大地图查看「{location}」,View {location} on World Map
+common.itemCodex.manualDisassembleDesc,"在「技艺 → 秘法 → 分解」中有 {chance}% 概率获得以下物品，失败则损毁。","Disassemble under Arts → Secret Arts for a {chance}% chance of the reward below. Failure destroys the item."
 common.itemCodex.navAria,物品图鉴分类导航,Item Codex Sections
 common.itemCodex.realmLevelReq,境界 Lv.{level},Realm Lv.{level}
 common.itemCodex.recipeCount,{count} 项配方,{count} Recipes
@@ -4080,7 +4085,7 @@ game.action.formation.deploy-juling.description,以桃木晶为枢、破碎灵�
 game.action.formation.deploy-juling.name,聚灵阵盘,Spirit-Gathering Formation Disk
 game.action.secret_art.convert.description,以神识推演残缺功法残卷，寻绎其中大道真意。,Deduce missing passages from fragmented ability scrolls with Divine Sense to uncover the true essence of the Dao.
 game.action.secret_art.convert.name,残卷转化,Fragment Conversion
-game.action.secret_art.disassemble.description,以秘法逆转器纹与异材灵韵，拆解装备返还原生材料或析出蕴灵石。,Reverse forging runes and exotic material essence via secret arts to recover raw materials or extract Yunling Stones.
+game.action.secret_art.disassemble.description,"分解装备回收原料，分解异材凝出蕴灵石，分解秘籍或专属残卷获得通用残卷。","Break down gear for materials, rare materials for Yunling Stones, or tomes and ability fragments for Universal Fragments."
 game.action.secret_art.disassemble.name,物品分解,Disassemble Item
 game.action.secret_art.liquefy.description,以秘法真火萃取物品灵蕴，化为本源灵石。,"Refine an item's spiritual essence with secret true fire, distilling it into pure Spirit Stones."
 game.action.secret_art.liquefy.name,物品化灵,Item Liquefaction
@@ -5794,6 +5799,8 @@ game.item.item.tongmai-pill.description,"紫纹锁丹，药透经络。
 修炼收益提高 50%，持续 300 秒。","Violet runes seal the pill, its power piercing the meridians.
 Increases cultivation gains by 50% for 300 seconds."
 game.item.item.tongmai-pill.label,通脉丹,Meridian-Clearing Pill
+game.item.item.universal-fragment.description,"分解秘籍或专属残卷所得。选一门已习得的功法，每张增加 500 点功法经验。","Obtained by disassembling tomes or ability fragments. Each grants 500 EXP to a learned ability of your choice."
+game.item.item.universal-fragment.label,"通用残卷","Universal Fragment"
 game.item.item.water-spirit-core.description,潮汐之灵体内凝聚的纯净水精灵核，触手温润冰凉，蕴含微弱潮汐灵力。,"A pure Water-essence core condensed inside a Tide Spirit. Smooth and cool to the touch, it holds a faint pulse of tidal spirit power."
 game.item.item.water-spirit-core.label,水灵原核,Water Spirit Core
 game.item.item.wuling-essence.description,"泽雾萃琼液，丹火自生辉。
@@ -5922,6 +5929,8 @@ game.itemSources.gongdeBoundDesc,邀请新道友共闯仙路与突破里程碑�
 game.itemSources.gongdeBoundTitle,仙途邀友与论道采纳,Fellowship Invites & Dao Forum
 game.itemSources.gongdeFateDesc,参与修仙界特殊机缘事件、渡劫登仙与天门探索等天道造化所赐。,"Bestowed by Heavenly Dao fortunes, special realm encounters, Tribulation breakthroughs, and Heaven's Gate exploration."
 game.itemSources.gongdeFateTitle,天象异境与天道机缘,Celestial Encounters & Fate
+game.itemSources.manualSource,"分解秘籍与专属残卷","Disassemble tomes and ability fragments"
+game.itemSources.manualSourceDesc,"每张专属残卷有 35% 概率获得 1 张，每本完整秘籍有 40% 概率获得 20 张。","Each ability fragment has a 35% chance to yield 1. Each tome has a 40% chance to yield 20."
 game.itemSources.mark,来源,Source
 game.itemSources.monthlyCardRedeemDesc,可在「坊市 → 商店」、礼包兑换码核销获取，或在坊市与其他道友流转购入。,"Obtain via Market -> Shop, gift code redemption, or player trading on the Market."
 game.itemSources.monthlyCardRedeemTitle,系统商店与礼包兑换,System Shop & Gift Code
@@ -5961,7 +5970,7 @@ game.itemUsages.choiceAwakeningStoneDesc,在储物袋打开独立选择界面，
 game.itemUsages.choiceAwakeningStoneTitle,指定并升级特质,Choose and upgrade a trait
 game.itemUsages.combatConsumableDesc,可装配至战斗自动使用栏域，在满足血量、灵力或触发条件时自动施放生效。,Equip to Combat Auto-Use slots to trigger automatically on HP/MP or custom conditions.
 game.itemUsages.combatConsumableTitle,战斗自动消耗装配,Combat Auto-Use Slot
-game.itemUsages.fragmentConvertDesc,可在「技艺 → 秘法 → 转化」中推演转化闲置残卷，获取其他功法残卷。,Convert surplus fragments into other ability fragments under Arts -> Secret Arts -> Convert.
+game.itemUsages.fragmentConvertDesc,"在「技艺 → 秘法 → 转化」中推演，有 5% 概率获得对应的完整秘籍。","Convert under Arts → Secret Arts for a 5% chance to obtain the matching tome."
 game.itemUsages.fragmentConvertTitle,秘法残卷转化,Secret Art Conversion
 game.itemUsages.fragmentLearnDesc,在储物袋批量研读可积累对应功法的参悟修为与等级。,Study in bulk from Inventory to gain mastery experience for the corresponding ability.
 game.itemUsages.fragmentLearnTitle,参悟招式残卷,Study Ability Fragment
@@ -6010,6 +6019,8 @@ game.itemUsages.tagTrait,特质,Trait
 game.itemUsages.tagUse,转化,Convert
 game.itemUsages.tomeDesc,在储物袋使用即可直接领悟对应功法或大幅增进该功法参悟修为。,Use from Inventory to learn the corresponding ability or gain substantial mastery experience.
 game.itemUsages.tomeTitle,研习功法真本,Learn Ability Manual
+game.itemUsages.universalDesc,"在储物袋选择已学心法或术法，每张增加 500 点功法经验。","Choose a learned internal art or spell in your bag. Each fragment grants 500 ability EXP."
+game.itemUsages.universalTitle,"自选已学功法","Choose a learned ability"
 game.itemUsages.zhujiPillGenjiDesc,在内视凝练根基时勾选消耗，每枚可抵扣 1000 万修为，单次最多抵扣 80% 修为消耗（所需颗数向上取整）。,"Check to consume during Root Base condensation: each pill offsets 10M Cultivation, up to 80% of a condensation's cost (pill count rounded up)."
 game.itemUsages.zhujiPillGenjiTitle,凝练根基大幅降费,Root Base Cost Reduction
 game.itemUsages.zhujiPillUseDesc,在储物袋直接批量服用，每枚立即获得 500 万点底蕴（不直接增加修为）。,Consume in bulk from Inventory to immediately gain 5M Foundation per pill (does not grant Cultivation directly).

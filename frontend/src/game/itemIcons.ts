@@ -37,6 +37,7 @@ registerIconModules(webpModules)
 
 // 金丹期沿用同类图元。秘籍与残卷取对应招式的同系列图，不改实体标识与词条。
 const jindanIcons: Record<string, string> = {
+  'item.universal-fragment': 'item.fragment.huangting-jing',
   'item.tianshu-qipei': 'item.cangwu-tianshu-crystal',
   'item.fabao-zijinhulu': 'item.dahuan-pill',
   'item.bihuo-yu': 'item.fire-feather',

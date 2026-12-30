@@ -1,5 +1,6 @@
 using Domain.GameData;
 using Domain.Market;
+using Domain.Player;
 using Xunit;
 
 namespace Domain.Tests;
@@ -77,10 +78,22 @@ public sealed class ManualPricingRulesTests
             .ToArray();
 
         Assert.NotEmpty(manuals);
-        Assert.Equal(learnableCount * 2, manuals.Length);
+        Assert.Equal(learnableCount * 2 + 1, manuals.Length);
+        var universal = Assert.Single(manuals, item => item.Id.Value == SecretArtRules.UniversalFragmentId);
+        Assert.Null(SecretArtRules.ComputeDisassemblyReturns(Catalog, universal.Id.Value));
 
         foreach (var item in manuals)
         {
+            if (item != universal)
+            {
+                var isTome = item.Id.Value.StartsWith("item.tome.", StringComparison.Ordinal);
+                var rule = SecretArtRules.ManualDisassembly(item.Id.Value);
+                Assert.Equal(isTome ? 0.40 : 0.35, rule!.Value.Chance);
+                var output = Assert.Single(SecretArtRules.ComputeDisassemblyReturns(Catalog, item.Id.Value)!);
+                Assert.Equal(universal.Id, output.Key);
+                Assert.Equal(isTome ? 20d : 1d, output.Value);
+                Assert.True(output.Value * universal.SellPrice <= item.SellPrice);
+            }
             var level = CraftingRecipeRules.ResolveItemLevel(item.Id.Value, Catalog);
             var expected = item.Id.Value.StartsWith("item.tome.", StringComparison.Ordinal)
                 ? ManualPricingRules.ComputeTomeSellPrice(level, item.Tier)

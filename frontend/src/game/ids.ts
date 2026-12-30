@@ -406,6 +406,8 @@ export type InventoryGroupKey = 'important' | 'consumable' | 'equipment' | 'manu
 /** 储物袋分组固定展示顺序（空组不渲染） */
 export const INVENTORY_GROUP_ORDER: readonly InventoryGroupKey[] = ['important', 'consumable', 'equipment', 'manual', 'material']
 
+export const UNIVERSAL_FRAGMENT_ID = 'item.universal-fragment'
+
 /**
  * 判定背包物品所属的展示分组。
  * 依据物品目录 kind/category 键与装备目录命中（InventoryItem.subCategory 是二级细分键，不作一级分组依据）；
@@ -417,7 +419,7 @@ export function resolveInventoryGroup(
   equipment: readonly { equipmentId: string }[],
 ): InventoryGroupKey {
   if (isFabao(itemId) || itemId.startsWith('equipment.') || findEquipmentInCatalog(equipment, itemId) !== undefined) return 'equipment'
-  if (itemId.startsWith('item.tome.') || itemId.startsWith('item.fragment.')) return 'manual'
+  if (itemId === UNIVERSAL_FRAGMENT_ID || itemId.startsWith('item.tome.') || itemId.startsWith('item.fragment.')) return 'manual'
   if (itemId.startsWith('currency.') || itemId === 'item.awakening-stone' || itemId === 'item.awakening-stone-choice' || itemId === 'item.monthly-card' || itemId === 'item.mingshi' || itemId.startsWith('item.storage-bag')) return 'important'
   const definition = findItemInCatalog(items, itemId)
   if (!definition) return 'material'
@@ -1080,7 +1082,7 @@ export function resolveItemSubCategory(
   if (equipmentDef?.slot) return equipmentDef.slot
   if (definition?.subCategory) return definition.subCategory
   if (itemId.startsWith('item.tome.')) return 'manualTome'
-  if (itemId.startsWith('item.fragment.')) return 'manualFragment'
+  if (itemId === UNIVERSAL_FRAGMENT_ID || itemId.startsWith('item.fragment.')) return 'manualFragment'
   return fallbackSubCategory ?? undefined
 }
 
@@ -1888,6 +1890,7 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.monthly-card': { glyph: '令', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'special' },
   'item.mingshi': { glyph: '命', tone: 'jade', rarity: 'yellow', level: 1, subCategory: 'special' },
   'item.tome.heavy-slash': { glyph: '谱', tone: 'gray', rarity: 'mundane', level: 2, subCategory: 'manualTome' },
+  'item.universal-fragment': { glyph: '卷', tone: 'gray', rarity: 'mundane', level: 1, subCategory: 'manualFragment' },
   'item.fragment.heavy-slash': { glyph: '卷', tone: 'gray', rarity: 'mundane', level: 2, subCategory: 'manualFragment' },
   'item.tome.chain-strike': { glyph: '谱', tone: 'gray', rarity: 'mundane', level: 8, subCategory: 'manualTome' },
   'item.fragment.chain-strike': { glyph: '卷', tone: 'gray', rarity: 'mundane', level: 8, subCategory: 'manualFragment' },

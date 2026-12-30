@@ -1,12 +1,12 @@
 import { equipmentPosition } from '../game/qiwu'
 import { isFabao } from '../game/fabaoAssets'
 import { fabaoConfig } from '../game/loadoutPresets'
-import { memo, useId, useState } from 'react'
-import { resolveAssetName } from '../game/entityNames'
+import { memo, useId, useMemo, useState } from 'react'
+import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { meetsEquipmentRequirement, resolveEquipmentTechnique } from '../game/equipmentRequirement'
-import { findEquipmentInCatalog, parseEnhancementVariant } from '../game/ids'
+import { findEquipmentInCatalog, learnedAbilityLevel, parseEnhancementVariant, UNIVERSAL_FRAGMENT_ID } from '../game/ids'
 import { sendLoadoutReplace } from '../game/loadoutCommands'
 import { useMarketStore } from '../game/marketStore'
 import { useT } from '../i18n'
@@ -22,6 +22,8 @@ import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '.
 import { AwakeningSettlementButton } from './AwakeningSettlementButton'
 import { AwakeningChoiceDialog } from './AwakeningChoiceDialog'
 import { FloatingMenuDivider, FloatingMenuGroup, FloatingMenuItem, FloatingPopover } from './FloatingPopover'
+import { AbilityGridPicker } from './AbilityGridPicker'
+import { ItemIcon } from './ItemIcon'
 import { ItemCard } from './ItemDisplay'
 import { MingshiModal } from './MingshiModal'
 import { Modal } from './Modal'
@@ -65,6 +67,14 @@ function ItemQuantityDialog({
   const isUse = mode === 'use'
   const isDiscard = mode === 'discard'
   const isTome = item.itemId.startsWith('item.tome.')
+  const isUniversal = isUse && item.itemId === UNIVERSAL_FRAGMENT_ID
+  const [abilityId, setAbilityId] = useState<string | null>(null)
+  const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
+  const abilities = useGameStore(state => isUniversal ? state.abilities : undefined)
+  const learnedIds = useGameStore(state => isUniversal ? state.combat?.learnedAbilityIds : undefined)
+  const experiences = useGameStore(state => isUniversal ? state.combat?.abilityExperiences : undefined)
+  const learned = useMemo(() => abilities?.filter(a => learnedIds?.includes(a.abilityId)) ?? [], [abilities, learnedIds])
+  const selected = learned.find(a => a.abilityId === abilityId)
   const isAwakeningStone = isUse && item.itemId === 'item.awakening-stone'
   const isStorageBag = item.itemId.startsWith('item.storage-bag')
   const isMonthlyCard = isUse && item.itemId === 'item.monthly-card'
@@ -132,7 +142,11 @@ function ItemQuantityDialog({
       } else if (isStorageBag || isMonthlyCard || isZhujiPill || isGanwu) {
         gameClient.sendCommand('item.use', { itemId: item.itemId, quantity: useQuantity })
       } else {
-        gameClient.sendCommand('ability.learn', { itemId: item.itemId, quantity: useQuantity })
+        if (isUniversal && !selected) return
+        gameClient.sendCommand('ability.learn', {
+          itemId: item.itemId, quantity: useQuantity,
+          ...(selected ? { abilityId: selected.abilityId } : {}),
+        })
       }
     } else {
       gameClient.sendCommand(isDiscard ? 'item.discard' : 'item.sell', {
@@ -168,7 +182,11 @@ function ItemQuantityDialog({
            {pendingRequestId
              ? t(pending ? 'app.awakeningPool.checking' : 'app.awakeningPool.pending')
              : isUse
-            ? isStorageBag
+            ? isUniversal
+              ? learned.length === 0
+                ? t('app.inventoryPanel.noLearnedAbility')
+                : t('app.inventoryPanel.universalExp', { amount: formatNumber(500 * useQuantity) })
+            : isStorageBag
               ? t('app.inventoryPanel.useStorageBagDescription')
               : isMonthlyCard
                 ? t('app.inventoryPanel.useMonthlyCardDescription', { days: useQuantity * 30 })
@@ -187,6 +205,36 @@ function ItemQuantityDialog({
                ? t('app.inventoryPanel.discardDescription')
                : t('app.inventoryPanel.recycleDescription', { price: formatNumber(unitPrice) })}
          </p>
+        {isUniversal && learned.length > 0 && (
+          <>
+            <button
+              aria-expanded={Boolean(pickerAnchor)}
+              className="inventory-ability-select"
+              onClick={event => setPickerAnchor(pickerAnchor ? null : event.currentTarget)}
+              type="button"
+            >
+              {selected && (
+                <>
+                  <ItemIcon itemId={selected.abilityId} size={24} />
+                  <strong>{resolveLocalizedEntityName(t, 'ability', selected.abilityId, selected.name)}</strong>
+                  <span>Lv. {learnedAbilityLevel(experiences, selected.abilityId)}</span>
+                </>
+              )}
+              <span>{t(selected ? 'app.inventoryPanel.changeAbility' : 'app.inventoryPanel.chooseAbility')}</span>
+            </button>
+            <AbilityGridPicker
+              abilities={learned}
+              abilityExperiences={experiences}
+              anchor={pickerAnchor}
+              levelFor={id => learnedAbilityLevel(experiences, id)}
+              onClose={() => setPickerAnchor(null)}
+              onSelect={setAbilityId}
+              open={Boolean(pickerAnchor)}
+              title={t('app.inventoryPanel.chooseAbility')}
+              value={abilityId}
+            />
+          </>
+        )}
         {isAwakeningStone && !pendingRequestId && (
           <div className="awakening-pool">
             {catalog && (
@@ -208,7 +256,7 @@ function ItemQuantityDialog({
             </div>
           </div>
         )}
-        {!pendingRequestId && !isSuilingPill && <QuantitySelector
+        {!pendingRequestId && !isSuilingPill && (!isUniversal || learned.length > 0) && <QuantitySelector
           ariaLabel={t(isUse ? (isStorageBag ? 'app.inventoryPanel.useStorageBagQuantityAria' : isMonthlyCard ? 'app.inventoryPanel.useMonthlyCardQuantityAria' : isZhujiPill ? 'app.inventoryPanel.useZhujiPillQuantityAria' : isGanwu ? 'app.inventoryPanel.useGanwuQuantityAria' : isAwakeningStone ? 'app.inventoryPanel.useAwakenQuantityAria' : 'app.inventoryPanel.useQuantityAria') : 'app.inventoryPanel.quantityAria')}
           max={max}
           maxShortcut={isGanwu}
@@ -228,7 +276,7 @@ function ItemQuantityDialog({
               playerId={playerId} requestId={pendingRequestId} />
           ) : <button
             className={isDiscard || isSuilingPill ? 'danger confirm-primary' : 'confirm-primary'}
-            disabled={(isAwakeningStone && (pending || !canAwaken)) || (isSuilingPill && !canUseSuilingPill)}
+            disabled={(isUniversal && !selected) || (isAwakeningStone && (pending || !canAwaken)) || (isSuilingPill && !canUseSuilingPill)}
             onClick={confirm}
             type="button"
           >
@@ -297,7 +345,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   const isZhujiPill = item.itemId === 'item.zhuji-pill'
   const isSuilingPill = item.itemId === 'item.suiling-pill'
   const isGanwu = item.itemId === 'item.ganwu'
-  const isManual = item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
+  const isManual = item.itemId === UNIVERSAL_FRAGMENT_ID || item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
   const usable = !occupied && (fabao || isManual || isAwakeningStone || isChoiceAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || isSuilingPill || isGanwu || equipmentDef !== undefined)
   const tradable = equipmentDef !== undefined || definition?.isTradable === true
   const discardable = definition?.isDiscardable !== false

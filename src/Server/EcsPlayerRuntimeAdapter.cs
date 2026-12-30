@@ -1249,17 +1249,30 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             ? manualElement.GetString() : null;
                         var isTome = itemId?.StartsWith("item.tome.", StringComparison.Ordinal) == true;
                         var isFragment = itemId?.StartsWith("item.fragment.", StringComparison.Ordinal) == true;
-                        if (itemId is null || (!isTome && !isFragment) || !gameData.RawItems.ContainsKey(itemId))
+                        var isUniversal = itemId == SecretArtRules.UniversalFragmentId;
+                        if (itemId is null || (!isTome && !isFragment && !isUniversal) || !gameData.RawItems.ContainsKey(itemId))
                             return new PlayerCommandResult(false, "INVALID_MANUAL", "请选择完整功法秘籍或残卷。", before);
                         // 批量研读：quantity 缺省 1，语义与逐本点击等价（同一笔事务内按总量一次结算）。
-                        var learnQuantity = payload.TryGetProperty("quantity", out var learnQuantityElement)
-                            && learnQuantityElement.TryGetDouble(out var parsedLearnQuantity)
-                            ? parsedLearnQuantity : 1d;
-                        if (!double.IsFinite(learnQuantity) || learnQuantity < 1 || learnQuantity != Math.Floor(learnQuantity)
-                            || learnQuantity > MaxLearnQuantity)
+                        var learnQuantity = 1d;
+                        if (payload.TryGetProperty("quantity", out var learnQuantityElement)
+                            && (learnQuantityElement.ValueKind != JsonValueKind.Number || !learnQuantityElement.TryGetDouble(out learnQuantity)
+                                || !double.IsFinite(learnQuantity) || learnQuantity < 1 || learnQuantity != Math.Floor(learnQuantity)
+                                || learnQuantity > MaxLearnQuantity))
                             return new PlayerCommandResult(false, "INVALID_QUANTITY", "研读数量无效。", before);
-                        var prefix = isTome ? "item.tome." : "item.fragment.";
-                        var abilityId = new AbilityId("ability." + itemId[prefix.Length..]);
+                        AbilityId abilityId;
+                        if (isUniversal)
+                        {
+                            if (!payload.TryGetProperty("abilityId", out var selected) || selected.ValueKind != JsonValueKind.String
+                                || string.IsNullOrWhiteSpace(selected.GetString()))
+                                return new PlayerCommandResult(false, "INVALID_ABILITY", "请选择要参悟的功法。", before);
+                            abilityId = new AbilityId(selected.GetString()!);
+                        }
+                        else
+                        {
+                            // 专属书卷始终由物品决定功法，不能通过附带参数改投其他功法。
+                            var prefix = isTome ? "item.tome." : "item.fragment.";
+                            abilityId = new AbilityId("ability." + itemId[prefix.Length..]);
+                        }
                         if (!gameData.Abilities.ContainsKey(abilityId.Value))
                             return new PlayerCommandResult(false, "INVALID_ABILITY", "秘籍对应功法不存在。", before);
                         (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(

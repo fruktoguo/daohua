@@ -15,7 +15,8 @@ const EMPTY_ABILITY_OPTIONS: readonly CandidateOption[] = []
 
 /** AbilityGridPicker 功法待选列表 Props */
 export interface AbilityGridPickerProps {
-  readLoadout: () => SkillContext
+  /** 仅装配槽需要计算换装提示。 */
+  readLoadout?: () => SkillContext
   swapSlots?: boolean
   /** 待选列表展开状态 */
   open: boolean
@@ -35,7 +36,7 @@ export interface AbilityGridPickerProps {
   onClose: () => void
   /** 选中功法或符箓回调 */
   onSelect: (abilityId: string | null) => void
-  /** 是否提供空选/卸下槽位按钮（默认 true） */
+  /** 是否提供空选/卸下槽位按钮（装配槽默认开启，通用选择默认关闭） */
   allowEmpty?: boolean
   /** 正在选择的槽位索引（0 为内功槽位，1+ 为术法槽位） */
   slotIndex?: number
@@ -68,8 +69,8 @@ export function AbilityGridPicker({
   value,
   onClose,
   onSelect,
-  allowEmpty = true,
   slotIndex,
+  allowEmpty = slotIndex !== undefined,
   levelFor,
   abilityExperiences,
   onEditCondition,
@@ -87,10 +88,6 @@ export function AbilityGridPicker({
     [abilities, isInternalSlot, slotIndex],
   )
 
-  const ribbonLabel = isInternalSlot ? t('app.combatPanel.internalRibbon') : t('app.combatPanel.spellRibbon')
-  // 品质色与功法面板槽位统一：内功槽 emperor 帝金、术法槽 mystic 玄紫。
-  const rarity = isInternalSlot ? 'emperor' : 'mystic'
-
   const conditionAction = useMemo(() => {
     if (!onEditCondition) return null
     const count = triggerCount ?? 0
@@ -105,12 +102,17 @@ export function AbilityGridPicker({
   const options = useMemo<readonly CandidateOption[]>(() => {
     if (!open) return EMPTY_ABILITY_OPTIONS
     const abilityOpts: CandidateOption[] = slotAbilities.map(ability => {
+      const internal = ability.discipline === 'internal'
+      const ribbonLabel = t(internal ? 'app.combatPanel.internalRibbon' : 'app.combatPanel.spellRibbon')
+      const rarity = internal ? 'emperor' : 'mystic'
       const learnedLevel = levelFor?.(ability.abilityId) ?? 1
       const abilityExp = abilityExperiences
         ? (abilityExperiences[ability.abilityId] ?? 0)
         : undefined
       const asideCards = resolveAbilityAsideCards(ability, abilityExp, 'qi', learnedLevel)
       const iconUrl = resolveItemIconUrl(ability.abilityId)
+      const name = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
+      const corner = slotIndex === undefined ? name : formatAbilityCornerCost(ability, t)
       return {
         key: ability.abilityId,
         tile: (
@@ -122,17 +124,14 @@ export function AbilityGridPicker({
               Lv. {learnedLevel}
             </span>
             {iconUrl
-              ? <img alt={resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)} className="item-tile-icon" decoding="async" draggable={false} src={iconUrl} />
-              : <strong className="item-tile-name">{resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)}</strong>}
-            {(() => {
-              const cornerCost = formatAbilityCornerCost(ability, t)
-              return cornerCost !== null ? <span className="item-corner item-corner--bottom-right">{cornerCost}</span> : null
-            })()}
+              ? <img alt={name} className="item-tile-icon" decoding="async" draggable={false} src={iconUrl} />
+              : <strong className="item-tile-name">{name}</strong>}
+            {corner !== null && <span className="item-corner item-corner--bottom-right">{corner}</span>}
             <span aria-hidden="true" className="item-tile-glow" />
           </span>
         ),
-        ariaLabel: resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name),
-        searchText: `${resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)} ${ability.name} ${ability.category} ${ability.element ?? ''} ${formatAbilityCategory(ability.category, ability.element)}`,
+        ariaLabel: name,
+        searchText: `${ribbonLabel} ${name} ${ability.name} ${ability.category} ${ability.element ?? ''} ${formatAbilityCategory(ability.category, ability.element)}`,
         wrapCell: cell => (
           <EffectTooltipTarget
             asideCards={asideCards}
@@ -188,7 +187,7 @@ export function AbilityGridPicker({
     }
 
     return abilityOpts
-  }, [abilityExperiences, isInternalSlot, itemAmountFor, levelFor, open, rarity, ribbonLabel, slotAbilities, slotIndex, t, talismanItems])
+  }, [abilityExperiences, isInternalSlot, itemAmountFor, levelFor, open, slotAbilities, slotIndex, t, talismanItems])
 
   return (
     <CandidatePicker
@@ -199,7 +198,7 @@ export function AbilityGridPicker({
       onSelect={selected => {
         // 装配后提示卡会重建内部按钮，使用持续存在的槽位外框定位。
         const slot = anchor?.closest<HTMLElement>('.conditioned-tile, .loadout-preset-slot-cell') ?? anchor
-        if (slotIndex && selected !== value) {
+        if (slotIndex && readLoadout && selected !== value) {
           const before = readLoadout()
           const slots = before.slots.map((id, i) => i === slotIndex ? selected : selected && id === selected ? (swapSlots ? value : null) : id)
           hintSkillChange(before, { ...before, slots }, abilities, slot, slotIndex)
@@ -208,6 +207,8 @@ export function AbilityGridPicker({
       }}
       open={open}
       options={options}
+      searchPlaceholder={t('combat.trigger.searchAbility')}
+      searchThreshold={slotIndex === undefined ? 0 : undefined}
       title={title}
       value={value}
     />

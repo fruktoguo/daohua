@@ -13,7 +13,7 @@ import { rankedStatAt, formatRankedBonus } from '../game/equipmentStatOrder'
 import { EquipmentRank, rankTone } from './EquipmentRank'
 import { useGameStore } from '../game/gameStore'
 import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEnhancedAssetDisplayLabel, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
-import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
+import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, UNIVERSAL_FRAGMENT_ID, type ItemMetadata, type ItemRarity } from '../game/ids'
 import { applyCdnImageFallback, isCdnAssetUrl } from '../game/cdnAssets'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { getT, useT } from '../i18n'
@@ -1090,8 +1090,18 @@ function describeManualEffects(
 ): ReactNode[] {
   const isTome = itemId.startsWith('item.tome.')
   const isFragment = itemId.startsWith('item.fragment.')
-  if (!isTome && !isFragment) return []
   const t = getT()
+  if (itemId === UNIVERSAL_FRAGMENT_ID) {
+    return [
+      <PillBonusLabel
+        key="manual-exp"
+        label={t('game.itemUsages.universalTitle')}
+        tone="emerald"
+        value={t('market.effect.manualExpValue', { n: formatNumber(500) })}
+      />,
+    ]
+  }
+  if (!isTome && !isFragment) return []
   const slug = itemId.slice(isTome ? 'item.tome.'.length : 'item.fragment.'.length)
   const allAbilities = abilities.length > 0 ? abilities : useGameStore.getState().abilities
   const itemDef = useGameStore.getState().items.find(i => i.itemId === itemId)
@@ -2479,7 +2489,7 @@ export function resolveManualAsideCard(
   const isTome = itemId.startsWith('item.tome.')
   const isFragment = itemId.startsWith('item.fragment.')
   const isManual = isTome || isFragment || category === 'manual' || category === 'manualFragment'
-  if (!isManual) return null
+  if (!isManual || itemId === UNIVERSAL_FRAGMENT_ID) return null
 
   let abilityId: string
   if (isTome) {

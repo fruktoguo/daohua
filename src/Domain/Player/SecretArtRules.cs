@@ -22,6 +22,16 @@ public static class SecretArtRules
     public const double LiquefactionMultiplier = 3;
     /// <summary>拆解材料返还比例（原配方消耗的 70%）。</summary>
     public const double DisassemblyReturnRatio = 0.70;
+    public const string UniversalFragmentId = "item.universal-fragment";
+
+    /// <summary>专属书卷只判定一次。通用残卷不属于任何一门功法，不能循环分解。</summary>
+    public static (double Chance, double Amount)? ManualDisassembly(string itemId)
+    {
+        if (itemId.StartsWith("item.fragment.", StringComparison.Ordinal)) return (0.35, 1);
+        if (itemId.StartsWith("item.tome.", StringComparison.Ordinal)) return (0.40, 20);
+        return null;
+    }
+
     /// <summary>残卷合成完整功法秘籍的基础成功概率（5%）。</summary>
     public const double FragmentTomeChance = 0.05;
     /// <summary>化灵单轮基础耗时基数（秒）：实际 = 基数 + 每级耗时 × (物品等级 − 1)。</summary>
@@ -136,7 +146,8 @@ public static class SecretArtRules
     /// <summary>
     /// 解析目标装备或可分解材料的单次分解产出：
     /// 1) 装备：展开锻造配方并汇总为基础物品原料，再按每种原料 70% 向下取整（嵌套装备递归展开）；
-    /// 2) 材料：读取配表声明的 <see cref="ItemDefinition.DisassembleOutputs"/> 直接返回。
+    /// 2) 书卷：按专属残卷或整本秘籍返还通用残卷；
+    /// 3) 材料：读取配表声明的 <see cref="ItemDefinition.DisassembleOutputs"/> 直接返回。
     /// </summary>
     public static IReadOnlyDictionary<ItemId, double>? ComputeDisassemblyReturns(GameDataCatalog gameData, string targetItemId)
     {
@@ -154,8 +165,11 @@ public static class SecretArtRules
             return returns;
         }
 
-        if (gameData.Items.TryGetValue(new ItemId(targetItemId), out var item)
-            && item.DisassembleOutputs is { Count: > 0 } directOutputs)
+        if (!gameData.Items.TryGetValue(new ItemId(targetItemId), out var item)) return null;
+        if (ManualDisassembly(targetItemId) is { } manual)
+            return new Dictionary<ItemId, double> { [new ItemId(UniversalFragmentId)] = manual.Amount };
+
+        if (item.DisassembleOutputs is { Count: > 0 } directOutputs)
         {
             var returns = new Dictionary<ItemId, double>();
             foreach (var (outputId, amount) in directOutputs)

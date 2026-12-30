@@ -97,7 +97,7 @@
 | `queue.configure` / `queue.move` / `queue.clear` | 循环与自动移动开关（写 Settings）/队列排序/清空行动队列（队首斗法按弃战路由后整队出队） |
 | `queue.auto_use.configure` | 自动使用槽配置（战斗栏域 `potion` 药品 3 槽 + `general` 通用 3 槽双组，以及历练 6 槽与炼丹/炼器/符箓/阵法/强化各 3 槽共 7 大栏域） |
 | `loadout.replace` | 装备/功法/消耗品装配变更 |
-| `ability.learn` | 功法秘籍/残卷研读（`item.tome.*`/`item.fragment.*`，`quantity` 支持批量逐本结算，幂等键必需） |
+| `ability.learn` | 秘籍/残卷批量研读（`quantity` 合计一次结算，幂等键必需）。专属书卷按 ID 后缀定位，`item.universal-fragment` 必须传已习得的 `abilityId`，每张 +500 经验。 |
 | `progression.breakthrough` | 境界突破 |
 | `progression.heaven_gate` | 天门阵盘：开天门抽取（`action=roll`）/五行重分配（`allocate`）/入天门（`enter`）/逆天改命（`reroll`，`usePill` 可用逆命丹把底蕴成本 25%→5%） |
 | `progression.genji` | 根基凝练：`Lv.30` 满修为或 `Lv.31+` 解锁后，支持单次/批量消耗当前层修为（按含灵根乘区升级修为守恒曲线）或辅以筑基丹抵扣凝练根基点数 |

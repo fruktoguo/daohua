@@ -805,13 +805,15 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                     <section className="item-codex-section">
                       <div className="item-codex-section-head">
                         <span className="item-codex-section-badge item-codex-section-badge--purple">
-                          {t(eqDef ? 'game.itemUsages.categoryDisassemble' : 'game.itemUsages.categoryMaterialDisassemble')}
+                          {t(itemDef?.disassembleSuccessChance != null ? 'app.secretArt.disassemble' : eqDef ? 'game.itemUsages.categoryDisassemble' : 'game.itemUsages.categoryMaterialDisassemble')}
                         </span>
                         <span className="item-codex-section-count">{usages.disassembleMaterials.length}</span>
                       </div>
                       <div className="item-codex-row item-codex-row--stacked">
                         <div className="item-codex-building-effect">
-                          {t('common.itemCodex.disassembleDesc')}
+                          {itemDef?.disassembleSuccessChance != null
+                            ? t('common.itemCodex.manualDisassembleDesc', { chance: itemDef.disassembleSuccessChance * 100 })
+                            : t('common.itemCodex.disassembleDesc')}
                         </div>
                         <div className="item-codex-chips">
                           {usages.disassembleMaterials.map(mat => {

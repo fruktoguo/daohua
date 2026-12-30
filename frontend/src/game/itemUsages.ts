@@ -2,7 +2,7 @@ import { getT, type TFunction } from '../i18n'
 import { computeDisassemblyReturns, GANWU_ITEM_ID } from './actionCalculations'
 import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
-import { findEquipmentInCatalog, findItemInCatalog, resolveActionLevel } from './ids'
+import { findEquipmentInCatalog, findItemInCatalog, resolveActionLevel, UNIVERSAL_FRAGMENT_ID } from './ids'
 import type {
   ActionDefinition,
   BuildingDefinition,
@@ -486,6 +486,12 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
       tag: t('game.itemUsages.tagSocial'),
       title: t('game.itemUsages.zongmenLingpaiTitle'),
       desc: t('game.itemUsages.zongmenLingpaiDesc'),
+    })
+  } else if (itemId === UNIVERSAL_FRAGMENT_ID) {
+    generals.push({
+      tag: t('game.itemUsages.tagManual'),
+      title: t('game.itemUsages.universalTitle'),
+      desc: t('game.itemUsages.universalDesc'),
     })
   } else if (isTome) {
     generals.push({

@@ -20,7 +20,7 @@
   {
     "id": "secret_art.disassemble",
     "name": "物品分解",
-    "description": "以秘法逆转器纹与异材灵韵，拆解装备返还原生材料或析出蕴灵石。",
+    "description": "分解装备回收原料，分解异材凝出蕴灵石，分解秘籍或专属残卷获得通用残卷。",
     "type": "enhancement",
     "technique": "enhancement",
     "executionKind": "timed",

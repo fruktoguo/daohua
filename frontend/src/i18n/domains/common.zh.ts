@@ -236,6 +236,7 @@ export const commonZh = {
       craftingGroupTitle: '{technique}制造',
       recipeCount: '{count} 项配方',
       realmLevelReq: '境界 Lv.{level}',
+      manualDisassembleDesc: '在「技艺 → 秘法 → 分解」中有 {chance}% 概率获得以下物品，失败则损毁。',
       disassembleDesc: '在「技艺 → 秘法 → 分解」中拆解该物品，返还原生材料或凝出蕴灵石：',
       jumpToLocationTitle: '前往大地图查看「{location}」',
     },

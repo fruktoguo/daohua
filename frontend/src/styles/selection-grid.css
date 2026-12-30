@@ -1242,6 +1242,15 @@
   white-space: nowrap;
 }
 
+/* 可搜索列表按可用宽度排多列，过滤后保持浮层宽度。 */
+.candidate-picker-card:has(.candidate-picker-search) {
+  width: min(390px, calc((100vw - 28px) / var(--floating-scale, 1)));
+}
+
+.candidate-picker:has(.candidate-picker-search) .candidate-picker-grid {
+  justify-content: space-evenly;
+}
+
 .candidate-picker-search {
   width: 120px;
   min-height: 24px;

@@ -237,7 +237,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     return null
   }, [candidates, selectedKey])
 
-  // 感悟经验与化灵/分解耗时及成功率按目标物品自身显式 level 结算（与服务端 ResolveItemLevel 同口径，缺省 1，强化 +N 不计入）
+  // 感悟经验与化灵/分解耗时按目标物品自身显式 level 结算（与服务端 ResolveItemLevel 同口径，缺省 1，强化 +N 不计入）
   const itemLevel = resolveCatalogItemLevel(selected?.equipmentDefinition, selected?.definition)
 
   const baseDuration = operation === 'liquefy'
@@ -314,9 +314,11 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     return Math.round(resolveInventoryItemUnitPrice(selected.itemId, selected.variant, items, equipment) * 2)
   }, [equipment, items, operation, selected])
 
-  // 化灵与分解成功率：秘法技艺等级低于物品等级时每低 1 级 −5%，下限 20%
+  // 书卷使用目录下发的固定概率，只有其他物品按等级差折算。
   const liquefyChance = operation === 'liquefy' ? liquefySuccessRate(itemLevel, techniqueLevel) : 1
-  const disassembleChance = operation === 'disassemble' ? disassembleSuccessRate(itemLevel, techniqueLevel) : 1
+  const disassembleChance = operation === 'disassemble'
+    ? selected?.definition?.disassembleSuccessChance ?? disassembleSuccessRate(itemLevel, techniqueLevel)
+    : 1
 
   const yields = useMemo(() => {
     const base = calculateSecretArtYields(itemLevel, baseDuration)

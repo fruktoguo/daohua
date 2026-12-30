@@ -1365,6 +1365,8 @@ export interface ItemDefinition {
   isDiscardable?: boolean
   /** 可分解材料在「秘法 · 分解」中成功时的直接产出（itemId → 数量） */
   disassembleOutputs?: Record<string, number> | null
+  /** 书卷的固定分解概率，其他物品按秘法等级与物品等级差计算。 */
+  disassembleSuccessChance?: number | null
   /** 可挂载自动使用槽位的物品栏域集合（自动消耗品准入声明） */
   usableBars: AutoUseBarType[]
   /** 使用冷却秒数 */
