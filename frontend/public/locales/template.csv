@@ -4375,7 +4375,7 @@ game.item.equipment.jindan-34.description,"内衬缀满小符，抬袖便能取�
 game.item.equipment.jindan-34.label,"天机百符衣",""
 game.item.equipment.jindan-38.description,"方玉四角各藏两门，在掌中一转便换了阵势。",""
 game.item.equipment.jindan-38.label,"天机阵玉",""
-game.item.equipment.jindan-39.description,"【镇海】单次受敌方伤害损失超过生命上限1%时，每损失上限的1%获得1层镇海。每层物理减伤、法术减伤各加1点，持续至战斗结束。",""
+game.item.equipment.jindan-39.description,"【镇海】单次受敌方伤害损失超过生命上限1%时，每损失上限的1%获得1层镇海。每层物理减伤、法术减伤各加1点，每波结束时清空。",""
 game.item.equipment.jindan-39.label,"鲸脊镇海盾",""
 game.item.equipment.jindan-40.description,"【同心】释放技能时，按实际消耗灵力的30%向下取整，为生命比例最低的友方（含自己）施加对应层数的甘露。保留较高层数，刷新至10秒。",""
 game.item.equipment.jindan-40.label,"鲛泪同心佩",""

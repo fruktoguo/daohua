@@ -56,6 +56,7 @@ public sealed class JindanReactionsTests
         var restored = CombatEncounterState.Restore("four", 1, hero, CombatEncounterState.Snapshot(unit),
             [Enemy, Enemy, Enemy], battle.Enemies.Select(CombatEncounterState.Snapshot).ToArray(), 0, battle.Outcome, battle.Sequence);
         CombatActSystem.DecideInitialActions(restored);
+        Assert.Equal(7, restored.Player.BuffStacks(CombatEquipmentRules.ZhenhaiId));
         Assert.Equal(30, restored.Player.EffectiveStats.ActionSpeedPoints);
         Assert.All(restored.Enemies, foe => Assert.Equal(-10, foe.EffectiveStats.ActionSpeedPoints));
         var carry = PlayerCombatBuffState.FromCombatant(restored.Player, 11);
@@ -63,7 +64,9 @@ public sealed class JindanReactionsTests
         var next = CombatEncounterState.Create("next", 2, hero, [Enemy]);
         AttackConversionRules.ConversionCarry(carry)!.ApplyTo(next.Player, 0);
         CombatActSystem.DecideInitialActions(next);
-        Assert.Equal(7, next.Player.EffectiveStats.PhysicalDamageReductionPoints);
+        Assert.Equal(0, next.Player.BuffStacks(CombatEquipmentRules.ZhenhaiId));
+        Assert.Equal(0, next.Player.EffectiveStats.PhysicalDamageReductionPoints);
+        Assert.Equal(0, next.Player.EffectiveStats.SpellDamageReductionPoints);
         Assert.Equal(30, next.Player.EffectiveStats.ActionSpeedPoints);
         Assert.Equal(0, next.Enemies[0].EffectiveStats.ActionSpeedPoints);
     }
@@ -110,5 +113,8 @@ public sealed class JindanReactionsTests
         wave.Commit(battle, ref events);
         battle.ActiveWave = null;
         Assert.Equal(2, target.EffectiveStats.PhysicalDamageReductionPoints);
+        Assert.Equal(2, target.BuffStacks(CombatEquipmentRules.ZhenhaiId));
+        var carry = PlayerCombatBuffState.FromCombatant(target, battle.ElapsedSeconds);
+        Assert.DoesNotContain(carry.Buffs, buff => buff.BuffId == CombatEquipmentRules.ZhenhaiId);
     }
 }

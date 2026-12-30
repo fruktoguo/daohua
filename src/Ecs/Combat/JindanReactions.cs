@@ -11,7 +11,7 @@ internal static class JindanReactions
         if ((target.Stats.EquipmentPassives & EquipmentPassives.Zhenhai) == 0 || attacker.Side == target.Side
             || actual * 100 <= target.Stats.MaxHitpoints) return;
         var stacks = target.BuffStacks(CombatEquipmentRules.ZhenhaiId) + Math.Floor(actual * 100 / target.Stats.MaxHitpoints);
-        target.SetBuff(new(CombatEquipmentRules.ZhenhaiId, CombatTraitRules.BattleLifetimeSeconds, stacks, "镇海",
+        target.SetBuff(new(CombatEquipmentRules.ZhenhaiId, CombatTraitRules.BattleLifetimeSeconds, stacks, "镇海", ResetOnWave: true,
             Effects: [new(BuffEffectChannel.PhysicalSpellDamageReductionPoints, 1)]));
     }
 

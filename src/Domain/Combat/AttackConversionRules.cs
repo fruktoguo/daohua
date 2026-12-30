@@ -26,7 +26,7 @@ public static class AttackConversionRules
 
     /// <summary>辨认仅限同场单战斗行动跨波保留、换行动/改锚/入队/入斗法时隔离的单行动专属携带状态（双极转换、生机绽放与金丹装备状态）。</summary>
     internal static bool IsSingleActionCarryBuff(string id)
-        => IsConversionBuff(id) || id == CombatTraitRules.ShengjiZhanfangBuffId || CombatEquipmentRules.IsBattleCarryBuff(id);
+        => IsConversionBuff(id) || id == CombatTraitRules.ShengjiZhanfangBuffId || CombatEquipmentRules.IsJindanEquipmentBuff(id);
 
     /// <summary>单行动专属跨波状态（双极、生机绽放与金丹装备状态）只沿原行动携带，不允许随角色级 Buff 进入另一条行动、组队快照或斗法视图。</summary>
     public static PlayerCombatBuffState WithoutConversion(PlayerCombatBuffState carry)

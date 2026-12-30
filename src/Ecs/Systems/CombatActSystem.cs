@@ -868,7 +868,7 @@ public abstract class CombatActSystem : CombatUnitPhaseSystem
     /// </summary>
     private static double DevourBuff(CombatEncounterState encounter, CombatantState caster, string buffId)
     {
-        if (AttackConversionRules.IsConversionBuff(buffId) || CombatEquipmentRules.IsBattleCarryBuff(buffId)) return 0;
+        if (AttackConversionRules.IsConversionBuff(buffId) || CombatEquipmentRules.IsJindanEquipmentBuff(buffId)) return 0;
         var total = 0d;
         Collect(encounter.AlliesOf(caster));
         Collect(encounter.OpponentsOf(caster));

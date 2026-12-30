@@ -155,7 +155,7 @@ internal static class CombatTraitReactions
                     for (var j = unit.Buffs.Count - 1; j >= 0; j--)
                     {
                         var id = unit.Buffs[j].BuffId;
-                        if (AttackConversionRules.IsConversionBuff(id) || CombatEquipmentRules.IsBattleCarryBuff(id))
+                        if (AttackConversionRules.IsConversionBuff(id) || CombatEquipmentRules.IsJindanEquipmentBuff(id))
                             CombatBuffTags.Commit(enc, new(CombatBuffWriteKind.Remove, unit, id));
                     }
                 var remainingShield = unit.Shield;

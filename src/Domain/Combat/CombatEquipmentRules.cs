@@ -51,7 +51,7 @@ public static class CombatEquipmentRules
     internal const string ZhenhaiId = "equipment.zhenhai";
     internal const string QieyingId = "equipment.qieying";
     internal const string MingmieId = "equipment.mingmie";
-    internal static bool IsBattleCarryBuff(string id) => id is ZhenhaiId or QieyingId or MingmieId;
+    internal static bool IsJindanEquipmentBuff(string id) => id is ZhenhaiId or QieyingId or MingmieId;
 
     /// <summary>金背撼岳甲受击叠层状态「坚决」标识。</summary>
     public const string JianjueBuffId = "buff.jianjue";
