@@ -82,7 +82,7 @@ test('顺位装备：预演读取角色顺位，固定生命按十二倍、百�
   const resolve = p => resolvePlayerAttributesFromState(restoreToState(p, 0, 'test', {}, live, 1000), live)
   const bare = resolve({ ...profile, equipment: [] })
   const stats = resolve(profile)
-  assert.ok(Math.abs(stats.maxHitpoints - (bare.maxHitpoints + 44 * 12 * 1.05) * (1 + 0.36 * 1.05)) < 1e-8)
+  assert.ok(Math.abs(stats.maxHitpoints - (bare.maxHitpoints + 48 * 24 * 1.05) * (1 + 1.04 * 1.05)) < 1e-8)
   assert.ok(Math.abs(stats.maxManapoints - (bare.maxManapoints + 7 * 1.05) * (1 + 0.005 * 1.05)) < 1e-8)
   assert.throws(() => validateMember({ ...profile, realmLevel: 42 }, 0, live), /装备所需境界/)
   assert.throws(() => validateMember({ ...profile, equipmentStatOrder: order.slice(1) }, 0, live), /炼化顺位无效/)

@@ -30,6 +30,8 @@ public sealed partial class PlayerLoadoutState
         return true;
     }
 
+    internal static double RankedDefenseScale(string key) => key is "physicalArmor" or "maxHitpoints" ? 2 : 1;
+
     internal static double RankedFlatWeight(string key) => key switch
     {
         "maxHitpoints" => 12,

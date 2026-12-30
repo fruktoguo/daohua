@@ -2081,7 +2081,7 @@ export interface CombatEquipmentDefinition {
   enhancementBonus?: Record<string, number>
   /** 配表原始比例段（服务端透传，供详情面板展示） */
   baseStatRatios?: Record<string, number>
-  /** 从第一顺位起的固定值（按属性权重换算）与原样百分比。 */
+  /** 从第一顺位起的固定值（按属性权重换算）与百分比，炼化为护甲或生命时两列翻倍。 */
   rankedFlatStats?: number[]
   rankedBaseStatRatios?: number[]
   /** 本件没有任何专属值的每个顺位均获得此固定点数和小数比例。 */

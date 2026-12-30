@@ -98,24 +98,44 @@ public sealed class EquipmentStatOrderTests
     }
 
     [Theory]
-    [InlineData("01 02 03 24 04 09", 140)]
-    [InlineData("05 06 07 24 21 09", 165)]
-    [InlineData("22 23 03 24 25 09", 125)]
-    [InlineData("10 11 12 16 13 09", 120)]
-    [InlineData("27 28 12 16 32 29", 115)]
-    [InlineData("33 34 03 08 21 38", 120)]
-    public void 金丹六槽主攻按第一顺位定值且术攻只翻倍固定点数(string ids, double target)
+    [InlineData("01 02 03 24 04 09", 181, 197)]
+    [InlineData("05 06 07 24 21 09", 201, 209)]
+    [InlineData("22 23 03 24 25 09", 166, 194)]
+    [InlineData("10 11 12 16 13 09", 143, 181)]
+    [InlineData("27 28 12 16 32 29", 140, 145)]
+    [InlineData("33 34 03 08 21 38", 162, 196)]
+    public void 金丹六槽主攻按第一顺位定值且术攻只翻倍固定点数(string ids, double flat, double ratio)
     {
         var data = GameDataCatalog.LoadEmbedded();
         var player = CreatePlayer(data, 43);
         var bare = PlayerAttributeResolver.Resolve(player, data);
         player.ReplaceCombatSlots([], ids.Split(' ').Select(id => new PlayerEquipmentSlot($"equipment.jindan-{id}", 0)).ToArray());
-        var factor = 1 + target / 100;
-        Assert.Equal((bare.PhysicalAttack + target) * factor, PlayerAttributeResolver.Resolve(player, data).PhysicalAttack, 1e-9);
+        var factor = 1 + ratio / 100;
+        Assert.Equal((bare.PhysicalAttack + flat) * factor, PlayerAttributeResolver.Resolve(player, data).PhysicalAttack, 1e-9);
         var order = player.Loadout.EquipmentStatOrder;
         (order[0], order[4]) = (order[4], order[0]);
         player.ConfigureEquipmentStatOrder(order, data);
-        Assert.Equal((bare.SpellAttack + 2 * target) * factor, PlayerAttributeResolver.Resolve(player, data).SpellAttack, 1e-9);
+        Assert.Equal((bare.SpellAttack + 2 * flat) * factor, PlayerAttributeResolver.Resolve(player, data).SpellAttack, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    public void 负岳整套护甲和生命按炼化目标翻倍且法抗不变(int level)
+    {
+        var data = GameDataCatalog.LoadEmbedded();
+        var player = CreatePlayer(data, 43);
+        var bare = PlayerAttributeResolver.Resolve(player, data);
+        var order = player.Loadout.EquipmentStatOrder;
+        (order[0], order[1], order[2], order[5], order[7], order[6]) =
+            (order[5], order[7], order[6], order[0], order[1], order[2]);
+        player.ConfigureEquipmentStatOrder(order, data);
+        player.ReplaceCombatSlots([], "10 11 12 16 13 09".Split(' ').Select(id => new PlayerEquipmentSlot($"equipment.jindan-{id}", level)).ToArray());
+        var stats = PlayerAttributeResolver.Resolve(player, data);
+        var scale = Math.Pow(1.05, level);
+        Assert.Equal((bare.Armor + 572 * scale) * (1 + 3.62 * scale), stats.Armor, 1e-8);
+        Assert.Equal((bare.MaxHitpoints + 2184 * scale) * (1 + 2.08 * scale), stats.MaxHitpoints, 1e-8);
+        Assert.Equal((bare.MagicResistance + 124 * scale) * (1 + 0.39 * scale), stats.MagicResistance, 1e-8);
     }
 
     [Fact]
@@ -140,7 +160,7 @@ public sealed class EquipmentStatOrderTests
         var order = player.Loadout.EquipmentStatOrder;
         (order[0], order[7]) = (order[7], order[0]);
         player.ConfigureEquipmentStatOrder(order, data);
-        var hp = (bare.MaxHitpoints + 12 * (100 * scale + 10)) * (1 + 0.3 * scale);
+        var hp = (bare.MaxHitpoints + 24 * (100 * scale + 10)) * (1 + 0.6 * scale);
         Assert.Equal(hp, player.Resources.MaxHitpoints, 1e-9);
         var frozen = player.CaptureActionParticipantSnapshot(data);
         var state = player.ExportState();

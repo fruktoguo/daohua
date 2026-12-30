@@ -7209,7 +7209,7 @@ Each point grants +1% +1 Physical ATK, +1% +1 Crit, +1% +1 Break."
 insight.root.strength.name,力道,Strength
 insight.root.strength.pinyin,lì dào,lì dào
 insight.statOrder.empty,未穿戴炼化装备,No refinable gear equipped
-insight.statOrder.hint,拖放或点选两项交换顺位，全身金丹装备共用。,Drag or select two stats to swap them. All Golden Core gear shares this order.
+insight.statOrder.hint,拖放或点选两项交换顺位，全身金丹装备共用。炼化为护甲或生命时，固定值和百分比均翻倍。,Drag or select two stats to swap them. All Golden Core gear shares this order. Armor and Max HP receive double flat and percentage bonuses.
 insight.statOrder.preview,炼化预览,Refinement Preview
 insight.statOrder.save,确认炼化,Confirm Refinement
 insight.statOrder.title,炼化,Refinement

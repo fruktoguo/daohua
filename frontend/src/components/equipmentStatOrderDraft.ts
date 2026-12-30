@@ -1,4 +1,4 @@
-import { equipmentStatWeight, rankedStatAt } from '../game/equipmentStatOrder'
+import { scaledRankedStat } from '../game/equipmentStatOrder'
 import { findEquipmentInCatalog } from '../game/ids'
 import type { CombatEquipmentDefinition, EquippedItem } from '../game/types'
 
@@ -21,15 +21,15 @@ export function editStatOrder(draft: OrderDraft, action: { target: number; sourc
 
 /** 仅预览炼化部分，具名属性不随顺位调整。 */
 export function previewStatOrder(order: readonly string[], worn: readonly EquippedItem[], catalog: readonly CombatEquipmentDefinition[]) {
-  const rows = order.map(() => ({ flat: 0, ratio: 0, sources: [] as (EquippedItem & ReturnType<typeof rankedStatAt>)[] }))
+  const rows = order.map(() => ({ flat: 0, ratio: 0, sources: [] as (EquippedItem & ReturnType<typeof scaledRankedStat>)[] }))
   for (const item of worn) {
     const def = findEquipmentInCatalog(catalog, item.itemId)
     if (!def) continue
     const scale = Math.pow(1.05, item.enhancementLevel)
     order.forEach((key, i) => {
-      const raw = rankedStatAt(def, i)
+      const raw = scaledRankedStat(def, i, key)
       if (!raw.flat && !raw.ratio) return
-      const flat = raw.flat * equipmentStatWeight(key) * scale
+      const flat = raw.flat * scale
       const ratio = raw.ratio * scale
       rows[i].flat += flat
       rows[i].ratio += ratio

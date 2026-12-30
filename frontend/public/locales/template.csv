@@ -6787,7 +6787,7 @@ insight.root.strength.desc,"力可拔山，势能断岳。
 insight.root.strength.name,"力道",""
 insight.root.strength.pinyin,"lì dào",""
 insight.statOrder.empty,"未穿戴炼化装备",""
-insight.statOrder.hint,"拖放或点选两项交换顺位，全身金丹装备共用。",""
+insight.statOrder.hint,"拖放或点选两项交换顺位，全身金丹装备共用。炼化为护甲或生命时，固定值和百分比均翻倍。",""
 insight.statOrder.preview,"炼化预览",""
 insight.statOrder.save,"确认炼化",""
 insight.statOrder.title,"炼化",""

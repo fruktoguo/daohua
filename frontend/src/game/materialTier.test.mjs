@@ -191,10 +191,10 @@ test('金丹：32 张配方都有新料，四珍与追忆的锻材、代护、�
 test('金丹升阶：专属与通用互斥，逐件核对白板，升阶不降低任一顺位和特殊点数', () => {
   // 按装备编号核对定稿白板，分散型与专精型不再共用部位定额。
   const budgets = {
-    1: 140.5, 2: 152, 3: 84.5, 4: 80, 5: 134, 6: 145.5, 7: 78, 8: 88, 9: 78,
-    10: 143.5, 11: 154, 12: 86.5, 13: 86.5, 16: 88, 21: 80, 22: 141, 23: 151,
-    24: 83.5, 25: 82, 27: 102, 28: 143, 29: 78, 32: 77, 33: 145.5, 34: 151,
-    38: 81.5, 39: 103, 40: 92, 41: 99.5, 42: 97, 43: 116, 44: 111,
+    1: 160.5, 2: 186, 3: 96.5, 4: 89, 5: 146, 6: 168.5, 7: 90, 8: 96,
+    9: 93, 10: 183.5, 11: 194, 12: 95.5, 13: 92.5, 16: 103, 21: 90, 22: 175,
+    23: 176, 24: 91.5, 25: 98, 27: 120, 28: 149, 29: 85, 32: 87, 33: 193.5,
+    34: 176, 38: 96.5, 39: 111, 40: 103, 41: 117.5, 42: 112, 43: 132, 44: 128,
   }
   const atRank = (e, index) => index < Math.max(e.rankedFlatStats.length, e.rankedBaseStatRatios.length)
     ? [e.rankedFlatStats[index] ?? 0, e.rankedBaseStatRatios[index] ?? 0]
@@ -202,6 +202,14 @@ test('金丹升阶：专属与通用互斥，逐件核对白板，升阶不降�
   const byId = new Map(readDir('equipment').flatMap(f => readJson(`equipment/${f}`)).map(e => [e.id, e]))
   const gear = [...byId.values()].filter(e => e.id.startsWith('equipment.jindan-'))
   assert.equal(gear.length, 32)
+  const damageGear = gear.filter(e => /^(逐浪|断潮|回风|天机)/.test(e.name))
+  for (const tank of gear.filter(e => /^(负岳|鲸脊)/.test(e.name))) {
+    const peers = damageGear.filter(e => e.slot === tank.slot)
+    assert.ok(peers.length, tank.name)
+    for (const peer of peers) {
+      assert.ok(atRank(tank, 0).every((v, i) => v < atRank(peer, 0)[i]), tank.name + peer.name)
+    }
+  }
   for (const e of byId.values()) {
     if (!e.id.startsWith('equipment.jindan-')) {
       assert.equal(e.rankedFlatStats, undefined, e.id)
@@ -220,6 +228,18 @@ test('金丹升阶：专属与通用互斥，逐件核对白板，升阶不降�
     assert.equal(e.level, 43)
     assert.equal(e.quality, Number(e.id.slice(-2)) <= 38 ? 4 : Number(e.id.slice(-2)) <= 42 ? 5 : 6)
     assert.equal(base.quality, e.quality === 4 ? 3 : 4)
+    if (base.quality === 3) {
+      // 同槽锻造原型的进攻与护甲分别按第一顺位复核。筑基具名护甲在加载时两列翻倍。
+      const [flat, ratio] = atRank(e, 0)
+      for (const key of ['physicalAttack', 'spellAttack', 'physicalArmor']) {
+        const defense = key === 'physicalArmor' ? 2 : 1
+        const weight = key === 'physicalAttack' ? 1 : 2
+        const baseFlat = (base.flatStats[key] ?? 0) * defense
+        const baseRatio = (base.baseStatRatios[key] ?? 0) * defense
+        assert.ok(flat * weight * defense >= 1.3 * baseFlat, e.name + key)
+        assert.ok(ratio * defense >= 1.3 * baseRatio, e.name + key)
+      }
+    }
     assert.equal(e.baseStatRatios, undefined, e.id)
     assert.equal(e.flatStats.physicalDamageBonusPoints, e.flatStats.spellDamageBonusPoints, e.id)
     assert.equal(e.flatStats.talismanDamageBonusPoints, e.flatStats.formationDamageBonusPoints, e.id)

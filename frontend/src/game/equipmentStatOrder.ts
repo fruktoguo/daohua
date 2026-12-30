@@ -1,4 +1,4 @@
-/** 与总纲 §7.5、服务端初始排序一致。六维只换算固定值，不缩放百分比。 */
+/** 与总纲 §7.5、服务端初始排序一致。六维权重只换算固定值。 */
 export const DEFAULT_EQUIPMENT_STAT_ORDER: readonly string[] = [
   'physicalAttack', 'accuracy', 'criticalChance', 'break', 'spellAttack', 'physicalArmor',
   'spellResistance', 'maxHitpoints', 'maxManapoints', 'evasion', 'criticalAvoidance', 'parry',
@@ -9,7 +9,7 @@ export function isEquipmentStatOrder(value: unknown): value is string[] {
     && DEFAULT_EQUIPMENT_STAT_ORDER.every(key => value.includes(key))
 }
 
-export function equipmentStatWeight(key: string): number {
+function equipmentStatWeight(key: string): number {
   switch (key) {
     case 'maxHitpoints': return 12
     case 'maxManapoints': return 7
@@ -33,6 +33,12 @@ export function rankedStatAt(item: RankedStats, index: number) {
     : { flat: item.universalFlatStat ?? 0, ratio: item.universalBaseStatRatio ?? 0, universal: true }
 }
 
+export function scaledRankedStat(item: RankedStats, index: number, key: string) {
+  const { flat, ratio, universal } = rankedStatAt(item, index)
+  const scale = key === 'physicalArmor' || key === 'maxHitpoints' ? 2 : 1
+  return { flat: flat * equipmentStatWeight(key) * scale, ratio: ratio * scale, universal }
+}
+
 export function formatRankedBonus(flat: number, ratio: number) {
   const integer = (n: number) => Math.abs(n) < 1 ? '<1' : String(Math.round(Math.abs(n)))
   const percent = ratio ? `${ratio < 0 ? '-' : ''}${integer(ratio * 100)}%` : ''
@@ -49,9 +55,9 @@ export function resolveEquipmentStats(
   const flatStats = { ...equipment.flatStats }
   const baseStatRatios = { ...equipment.baseStatRatios }
   order.forEach((key, i) => {
-    const { flat, ratio, universal } = rankedStatAt(equipment, i)
+    const { flat, ratio, universal } = scaledRankedStat(equipment, i, key)
     if (universal && scope === 'specialized') return
-    if (flat) flatStats[key] = (flatStats[key] ?? 0) + flat * equipmentStatWeight(key)
+    if (flat) flatStats[key] = (flatStats[key] ?? 0) + flat
     if (ratio) baseStatRatios[key] = (baseStatRatios[key] ?? 0) + ratio
   })
   return { flatStats, baseStatRatios }

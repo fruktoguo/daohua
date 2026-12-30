@@ -476,19 +476,19 @@ public static class PlayerAttributeResolver
             Add(item, "baseStatRatios", ratios, enhancementScale);
             if (catalog.RankedEquipmentStats.TryGetValue(id.Value, out var ranked))
             {
-                // 固定值只按目标属性折算一次，不走指定属性的防御翻倍；百分比原样强化。
+                // 专属和通用均按当前目标属性结算，护甲与生命的双倍增益不随装备转移给攻击。
                 var order = loadout.EquipmentStatOrder;
                 for (var i = 0; i < ranked.Flat.Length; i++)
                 {
                     if (ranked.Flat[i] == 0) continue;
                     var key = order[i];
-                    flat[key] = flat.GetValueOrDefault(key) + ranked.Flat[i] * PlayerLoadoutState.RankedFlatWeight(key) * enhancementScale;
+                    flat[key] = flat.GetValueOrDefault(key) + ranked.Flat[i] * PlayerLoadoutState.RankedFlatWeight(key) * PlayerLoadoutState.RankedDefenseScale(key) * enhancementScale;
                 }
                 for (var i = 0; i < ranked.Ratios.Length; i++)
                 {
                     if (ranked.Ratios[i] == 0) continue;
                     var key = order[i];
-                    ratios[key] = ratios.GetValueOrDefault(key) + ranked.Ratios[i] * enhancementScale;
+                    ratios[key] = ratios.GetValueOrDefault(key) + ranked.Ratios[i] * PlayerLoadoutState.RankedDefenseScale(key) * enhancementScale;
                 }
             }
         }
