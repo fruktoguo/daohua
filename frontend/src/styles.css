@@ -12153,6 +12153,32 @@ img.badge-item-icon[src^="https://"] {
   outline-offset: 2px;
 }
 
+/* 无提示时 FloatingTooltip 直接返回按钮，有提示时由触发器参与排版。 */
+.insight-hero-info.has-breakthrough .insight-progress-block > :is(.insight-breakthrough-btn, .insight-breakthrough-tooltip-trigger) {
+  width: fit-content;
+  align-self: center;
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+.insight-hero-info.has-breakthrough .insight-breakthrough-btn {
+  margin-top: 0;
+}
+
+@container insight (min-width: 800px) {
+  .insight-hero-info.has-breakthrough {
+    display: grid;
+    grid-template-columns: fit-content(55%) minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+  }
+
+  .insight-hero-info.has-breakthrough .insight-progress-block {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 14px;
+  }
+}
+
 .insight-breakthrough-btn:hover:not(:disabled) {
   background: linear-gradient(135deg, rgba(201, 180, 109, 0.5) 0%, rgba(232, 214, 154, 0.65) 100%);
   box-shadow: 0 0 16px rgba(232, 214, 154, 0.6);

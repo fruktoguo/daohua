@@ -476,6 +476,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   )
   const showCondenseGenjiBtn = !showOpenGateBtn
     && shouldShowCondenseGenjiForBreakthrough(realmLevel, maxEffectiveRootLevel, expFull)
+  const showBreakthroughBtn = !showOpenGateBtn && !showCondenseGenjiBtn && !showCondenseJindanBtn
+    && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && currentExp > 0))
 
   const handleGuideOrCondenseGenji = () => {
     if (activeTab !== 'roots' || rootsSubTab !== 'sixDimensions') {
@@ -616,7 +618,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       {/* 头部：道号、境界与形象总览 */}
       <header className="panel-header insight-page-header">
         <div className="insight-hero">
-          <div className="insight-hero-info">
+          <div className={`insight-hero-info${showBreakthroughBtn ? ' has-breakthrough' : ''}`}>
             <div className="insight-title-row">
               <h2 className="insight-main-title">{name}</h2>
               <RealmBadge realmInfo={realmInfo} />
@@ -766,7 +768,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   )}
                 </div>
               )}
-              {!showOpenGateBtn && !showCondenseGenjiBtn && !showCondenseJindanBtn && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && currentExp > 0)) && (
+              {showBreakthroughBtn && (
                 <FloatingTooltip
                   placement="top"
                   title={breakthroughCapped ? t('insight.breakthroughCappedTooltip') : needSwitchDan ? t('insight.poJing.switchDan') : undefined}
