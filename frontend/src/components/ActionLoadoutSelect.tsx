@@ -1,3 +1,4 @@
+import { unlock } from '../game/featureGuide'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { hintPreset } from './LoadoutHints'
@@ -153,6 +154,11 @@ export function resolveActionLoadoutGroup(normal: ActionLoadout, boss: ActionLoa
       ...(duelSelection?.id ? { duelPresetId: duelSelection.id } : {}),
     },
   }
+}
+
+export function showActionLoadout(level: number, { normal, boss, duel }: ReturnType<typeof useActionLoadoutGroup>) {
+  // 已经选择的预设必须可见，便于玩家取消会改变实际行动的配置。
+  return level >= unlock.loadout || !!(normal.id || boss?.id || duel?.id)
 }
 
 export function ActionLoadoutGroup({ loadout, disabled }: {

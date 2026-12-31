@@ -1,3 +1,4 @@
+import { featureLevel, unlock } from '../game/featureGuide'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { resolveAbilityDefaultTriggers } from '../game/combatAbilityRules'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
@@ -102,6 +103,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked, yuanshen = 
     return map
   }, [equippedTalismanStockKey])
   // 触发条件按功法 ID 或符箓物品 ID 编辑（跟随实体而非槽位）。
+  const showConditions = useGameStore(featureLevel) >= unlock.loadout
   const [editingTrigger, setEditingTrigger] = useState<TriggerEditTarget | null>(null)
   useEffect(() => {
     if (!locked) return
@@ -272,7 +274,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked, yuanshen = 
               />
             </button>
           </ItemTooltipTarget>
-          {!locked && (
+          {showConditions && !locked && (
             <button
               aria-label={t('app.combatPanel.editTriggersAria', { name: talismanName, count: triggerCount })}
               className={`item-slot-inline-action item-slot-inline-action--condition${triggerCount > 0 ? ' has-triggers' : ''}`}
@@ -358,7 +360,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked, yuanshen = 
         as="div"
         asideCards={slotAsideCards}
         className={`abilities-slot-card${isInternal ? ' is-internal' : ''}${activePicker?.index === index ? ' is-picking' : ''}`}
-        condition={!locked && ability ? {
+        condition={showConditions && !locked && ability ? {
           ariaLabel: t('app.combatPanel.editTriggersAria', { name: ability.name, count: triggerCount }),
           hasTriggers: triggerCount > 0,
           label: t('app.combatPanel.triggerConditionBtn', { count: triggerCount > 0 ? triggerCount : '' }),
@@ -463,7 +465,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked, yuanshen = 
                     <ConditionedTile
                       conditionId={ability.abilityId}
                       asideCards={cellAsideCards}
-                      condition={!locked ? {
+                      condition={showConditions && !locked ? {
                         ariaLabel: t('app.combatPanel.editTriggersAria', { name: localizedAbilityName, count: triggerCount }),
                         hasTriggers: triggerCount > 0,
                         label: t('app.combatPanel.triggerConditionBtn', { count: triggerCount > 0 ? triggerCount : '' }),
@@ -480,9 +482,9 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked, yuanshen = 
                       <button
                         className={`item-tile combat-ability-cell${equippedIndex !== null ? ' is-equipped' : ''}`}
                         data-rarity={group.key === 'internal' ? 'emperor' : 'mystic'}
-                        disabled={locked}
+                        disabled={locked || !showConditions}
                         onClick={() => setEditingTrigger({ kind: 'ability', id: ability.abilityId })}
-                        title={locked ? undefined : t('app.combatPanel.editTriggersTitle')}
+                        title={locked || !showConditions ? undefined : t('app.combatPanel.editTriggersTitle')}
                         type="button"
                       >
                         <span aria-hidden="true" className="item-type-ribbon">
@@ -523,7 +525,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked, yuanshen = 
         levelFor={abilityLevelFor}
         onClose={() => setActivePicker(null)}
         onEditCondition={
-          currentPickerAbility
+          !showConditions ? undefined : currentPickerAbility
             ? () => setEditingTrigger({ kind: 'ability', id: currentPickerAbility.abilityId })
             : currentPickerItem
               ? () => setEditingTrigger({ kind: 'item', id: currentPickerItem.itemId })

@@ -1,3 +1,5 @@
+import { featureLevel, helpTargetVisible } from '../game/featureGuide'
+import { useGameStore } from '../game/gameStore'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   HELP_CHAPTERS,
@@ -26,6 +28,7 @@ export interface HelpModalProps {
  */
 export function HelpModal({ open, onClose }: HelpModalProps): React.JSX.Element | null {
   const t = useT()
+  const level = useGameStore(featureLevel)
   const executeHelpJump = useUiStore(state => state.executeHelpJump)
   const titleId = useId()
   const contentRef = useRef<HTMLElement>(null)
@@ -181,14 +184,14 @@ export function HelpModal({ open, onClose }: HelpModalProps): React.JSX.Element 
                             <h4 className="help-card-title">{t(section.titleKey)}</h4>
                             <span className="help-card-tag">{t(section.tagKey)}</span>
                           </div>
-                          <button
+                          {helpTargetVisible(level, section.jumpTarget) && <button
                             className="help-jump-btn"
                             onClick={() => executeHelpJump(section.jumpTarget)}
                             type="button"
                           >
                             <span>{t(section.jumpLabelKey)}</span>
                             <span aria-hidden="true">›</span>
-                          </button>
+                          </button>}
                         </header>
 
                         <ul className="help-bullet-list">

@@ -191,6 +191,8 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
     }
   }, [])
 
+  const showAllFeatures = useGameStore(state => state.showAllFeatures)
+  const setShowAllFeatures = useGameStore(state => state.setShowAllFeatures)
   const tutorialStep = useGameStore(state => state.tutorialStep)
   const playerId = useGameStore(state => state.playerId)
 
@@ -762,6 +764,12 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                     : t('app.settings.tutorialStatusInProgress', { step: tutorialStep + 1 })}
                 </span>
               </div>
+              <label className="setting-row">
+                <span className="setting-label">{t('app.guide.showAll')}</span>
+                <input type="checkbox" checked={showAllFeatures}
+                  onChange={event => setShowAllFeatures(event.target.checked)} />
+              </label>
+              <p className="setting-desc">{t('app.guide.showAllHint')}</p>
               {tutorialStep < TUTORIAL_DONE && (
                 <div className="setting-row">
                   <span className="setting-label">{t('app.tutorial.skip')}</span>

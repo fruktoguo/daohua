@@ -329,7 +329,6 @@ function activateSession(info: StoredAccountInfo | null): void {
   ui.closeItemCodex()
   ui.setSimulatorOpen(false)
   ui.setIdleModeOpen(false)
-  ui.setHelpPromptOpen(false)
   ui.setTutorialOverlayActive(false)
   ui.setTutorialMapFocusNodeId(null)
   ui.setMapFocusNodeId(null)

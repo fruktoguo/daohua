@@ -560,6 +560,82 @@ app.errorBoundary.reportTime,时间: {time},Time: {time}
 app.errorBoundary.resetCacheBtn,清除缓存并重启,Clear Cache & Restart
 app.errorBoundary.subtitle,界面遇到未处理的异常，已被拦截并停止渲染，您的角色数据不受影响。,An unhandled UI exception occurred and rendering was halted. Your character data remains safe.
 app.errorBoundary.title,界面发生错误,UI Error Occurred
+app.guide.alchemy.body,查找当前可炼制的丹药，看看手头材料能炼几炉。,Check the available pills and see how many batches your materials can make.
+app.guide.alchemy.go,前往炼丹,Open alchemy
+app.guide.alchemy.title,备好丹药,Prepare pills
+app.guide.analysis.body,在模拟器中试一场战斗，比较换装前后的表现。试装不会改变当前配装。,Try a battle in the simulator and compare two loadouts. Your equipped gear will stay the same.
+app.guide.analysis.go,打开模拟器,Open simulator
+app.guide.analysis.title,模拟器、数值表与榜单,"Simulator, tables and rankings"
+app.guide.arena.body,先到竞技场了解赛制。野外讨伐可调整难度，勾选斗法后才会匹配其他修士，请留意战败损失。,Check the arena rules. You can adjust hunt difficulty and opt into duels. Check the defeat penalties before opting in.
+app.guide.arena.go,前往竞技场,Visit arena
+app.guide.arena.title,竞技场、斗法与对弈,"Arena, duels and games"
+app.guide.auction.body,看看商会本轮的拍品和结束时间。出价按整包计算，先核对数量和总价。,"Check the current lots and closing times. Bids cover the whole lot, so verify the quantity and total price first."
+app.guide.auction.go,查看拍品,View lots
+app.guide.auction.title,拍卖行与商会,Auctions and guild sales
+app.guide.challenge.body,打开讨伐，看看下一档的妖兽强度与收益。拿不准时先用模拟器试试。,Check the enemies and rewards for the next difficulty in a hunt. Try the simulator first if unsure.
+app.guide.challenge.go,前往历练,Open Exploration
+app.guide.challenge.title,试探新难度,Try a higher difficulty
+app.guide.curio,查看奇物,View curios
+app.guide.discovery.awakening,在储物袋中使用觉醒石，觉醒后到内视查看特质。,"Use the Awakening Stone in your bag, then check your traits in Insight."
+app.guide.discovery.charm,洗髓后，可把符箓或阵盘放进详情的通用物品槽。,"At Lv.5, put talismans or formation disks in a general item slot in Details."
+app.guide.discovery.dismiss,知道了,Got it
+app.guide.discovery.equipment,装备可在储物袋中穿戴。易筋后可到秘法查看强化。,"Equip gear from your bag. At Lv.4, open Secret Art to preview enhancements."
+app.guide.discovery.manual,点开秘籍选择学习，再到功法中装配。,"Select the manual to learn it, then equip the art in Abilities."
+app.guide.dungeon.body,在云巅草庐打开历练，选择「追忆·青云古涧」，查看难度和体力消耗。可以先组队再出发。,Open Exploration at Cloud Peak and select the first Memory Dungeon to check its difficulty and stamina cost. You can form a party first.
+app.guide.dungeon.go,查看副本入口,Find entrance
+app.guide.dungeon.title,追忆副本与体力,Memory Dungeons and stamina
+app.guide.enhance.body,选一件常用装备，先看强化成功率和所需材料。多余的装备可以分解。,Choose a favorite piece of gear and check the success rate and materials needed. You can dismantle spare gear.
+app.guide.enhance.go,查看强化,Preview enhancement
+app.guide.enhance.title,秘法 · 强化与分解,Enhancement and dismantling
+app.guide.explore.body,查看当前地点的妖兽属性和掉落，决定下一次讨伐目标。,Review the local monsters and drops before choosing your next hunt.
+app.guide.explore.go,查看妖兽,View monsters
+app.guide.explore.title,观察附近妖兽,Study local monsters
+app.guide.gear.body,查看还有哪些空位，优先换上能改善生存的装备。,Check your empty slots and prioritize equipment that helps you survive.
+app.guide.gear.go,检查装备,Check gear
+app.guide.gear.title,补齐装备,Fill empty slots
+app.guide.insight,前往内视,Open Insight
+app.guide.later,稍后再看,Maybe later
+app.guide.loadout.body,把常用装备和功法存成一套预设，开战时就能选用。还可以在功法旁设置出手条件。,Save your gear and abilities as a preset to select before combat. Set a trigger next to an ability to control when it fires.
+app.guide.loadout.go,打开配装,Open loadouts
+app.guide.loadout.title,配装与触发条件,Loadouts and triggers
+app.guide.market.body,先在坊市找一份刚采过的材料，对比求购和挂售价格。想用功德换补给，可打开同组的商店。,Find a material you gathered and compare bids with asking prices. The Shop in the same menu accepts Merit for supplies.
+app.guide.market.go,查看坊市,Browse market
+app.guide.market.title,坊市与商店,Market and Shop
+app.guide.next,下一级 · Lv.{level}　{name},Next · Lv.{level}  {name}
+app.guide.party.body,到组队大厅看看谁正在附近讨伐。也可以在论坛提问，或在图鉴查找材料来源。,Check the party lobby for nearby hunts. Ask a question in the Forum or look up materials in the Codex.
+app.guide.party.go,前往组队大厅,Find a party
+app.guide.party.title,同道与图鉴,Fellows and Codex
+app.guide.practice.body,挑一个熟悉的对手，调整功法后再试一次，比较战斗耗时与剩余气血。,"Pick a familiar opponent. Adjust your abilities, then compare the time taken and remaining HP."
+app.guide.practice.go,开始推演,Simulate
+app.guide.practice.title,试一试新配装,Test a new loadout
+app.guide.prepare.body,查看当前修为和下一境界，检查是否还需要补足根基或调整配装。,Check your progress and next realm. Decide whether you need a stronger foundation or a different loadout.
+app.guide.prepare.go,查看进境,Check progress
+app.guide.prepare.title,准备破境,Prepare to break through
+app.guide.ready,修为已满，前往内视突破至炼皮，开启坊市与商店。,You are ready. Break through in Insight to unlock the Market and Shop.
+app.guide.residence.body,看看有哪些宗门正在招收弟子。想独自经营，也可以从同道进入洞府，或到地图查看附近建筑。,See which sects are recruiting. You can also manage your own cave under Fellows or check nearby buildings on the map.
+app.guide.residence.go,浏览宗门,Browse sects
+app.guide.residence.title,宗门、洞府与建筑,"Sects, caves and buildings"
+app.guide.resources.body,从图鉴里选一种缺少的材料，查看采集地点和可用配方。,Pick a material you need in the Codex and check its gathering locations and recipes.
+app.guide.resources.go,查阅图鉴,Open Codex
+app.guide.resources.title,寻找材料,Find materials
+app.guide.roots.body,对照六维和基础属性，选一项想提高的属性，再安排下一轮历练。,Compare your six attributes with your base stats and choose one to improve on your next outing.
+app.guide.roots.go,查看六维,View attributes
+app.guide.roots.title,查找短板,Find your weakest attribute
+app.guide.route.body,先在地图上找到云巅草庐。下一境界可以从那里进入首个追忆副本。,Find Cloud Peak on the map. The first Memory Dungeon opens there next level.
+app.guide.route.go,定位草庐,Locate Cloud Peak
+app.guide.route.title,探路 · 云巅草庐,Scout Cloud Peak
+app.guide.showAll,显示全部功能,Show all features
+app.guide.showAllHint,提前显示各境界的功能入口，配方和使用条件不变。仅对本机当前角色生效。,Show all menus early. Recipes and other requirements still apply. Saved for this character on this device.
+app.guide.spells.body,检查功法顺序和触发条件，让保命招式在气血不足时及时出手。,Review your ability order and triggers so a lifesaving spell can fire when your HP is low.
+app.guide.spells.go,查看功法,View abilities
+app.guide.spells.title,调整出手顺序,Adjust casting order
+app.guide.start,继续引气入体，修为满后到内视突破。炼皮可开启坊市与商店。,"Keep drawing Qi. When your cultivation bar fills, break through in Insight to unlock the Market and Shop."
+app.guide.talisman.body,选一道符看看材料。制成后，可在详情的通用物品槽设置自动使用。队列也可以循环执行了。,"Check a talisman recipe. Once crafted, put it in a general item slot in Details. You can also loop your queue now."
+app.guide.talisman.go,查看符箓,View talismans
+app.guide.talisman.title,符箓、阵法与自动用物,"Talismans, formations and auto-use"
+app.guide.upgrade.body,对比常用装备的强化收益和失败风险，再决定是否投入材料。,Compare the benefits of enhancing your gear against the risk of failure before investing materials.
+app.guide.upgrade.go,查看强化,Check enhancement
+app.guide.upgrade.title,强化主力装备,Improve your gear
 app.help.chapterCountBadge,{count} 卷 · {sectionCount} 篇,{count} Ch. · {sectionCount} Sec.
 app.help.chapterNavAria,修行指南章节目录,Cultivation Guide Chapters
 app.help.chapters.craft.badge,卷四,Vol. IV
@@ -682,13 +758,6 @@ app.help.deviceEvicted.queueHint,已下线账号的行动队列配置仍会保�
 app.help.deviceEvicted.singleBody,您当前设备的账号 {account} 已下线（已停止离线挂机）。,Account {account} on this device has been signed out (offline idle stopped).
 app.help.deviceEvicted.title,当前设备的其他账号已下线,Other Account on This Device Signed Out
 app.help.hoverHint,悬停高亮词条看详情 · 点击地点直达大地图,Hover highlighted terms for details · Click locations to jump to World Map
-app.help.prompt.body,"初入太初仍有诸多门道待解：灵石生财路线、0CD 技能防误装、特质流派抉择与组队收益取舍，皆已整理成册。
-日后随时可在左侧导航「其他 → 帮助」（竖屏右下角「更多 → 帮助」）翻阅对照。","Many mysteries remain in the Primordial Realm: Spirit Stone loops, 0-CD skill pitfalls, Trait builds, and party yield trade-offs are all compiled for you.
-Revisit this handbook anytime via ""Other → Help"" on the left nav (or ""More → Help"" at the bottom-right on portrait screens)."
-app.help.prompt.dismiss,稍后再看,Maybe Later
-app.help.prompt.goHelp,前往帮助,Open Help
-app.help.prompt.kicker,新手引导已收官,Tutorial Complete
-app.help.prompt.title,修行手账常驻「其他 → 帮助」,"Handbook Always Available in ""Other → Help"""
 app.help.searchClear,清空,Clear
 app.help.searchEmptyDesc,换个关键词试试，或清空搜索查看全卷目录。,"Try another keyword, or clear the search to browse all chapters."
 app.help.searchEmptyTitle,未搜到相关指引,No Matching Guides Found
@@ -1679,9 +1748,7 @@ app.tutorial.cultivate.tap.body,点击高亮的「引气入体」行动卡。,"C
 app.tutorial.cultivate.tap.title,选择引气入体,Select Draw Qi Inward
 app.tutorial.cultivate.wait.body,静心吐纳，修为进境后自动进入下一环。,Calm your mind and circulate Qi. The next step begins once your cultivation advances.
 app.tutorial.cultivate.wait.title,修炼进行中,Cultivation in Progress
-app.tutorial.done.body,"你已掌握仙途的基本门道。师门赠礼如下——
-此后山高水长，修行之路自行探索。","You have mastered the fundamentals of the Immortal Path. Here is your sect's parting gift—
-The mountains are high and the waters long; explore the path ahead at your own pace."
+app.tutorial.done.body,师门赠礼已收入储物袋。,Your rewards are in your bag.
 app.tutorial.done.title,引导礼成,Tutorial Complete
 app.tutorial.finish,踏入仙途,Step onto the Path
 app.tutorial.forge.enqueue.body,材料已备齐，点击「入队」开炉锻造。,"Materials are ready. Click ""Enqueue"" to begin forging."

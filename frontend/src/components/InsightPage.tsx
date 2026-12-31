@@ -1,3 +1,4 @@
+import { featureLevel, unlock, levelGoal } from '../game/featureGuide'
 import { useEffect, useMemo, useRef, useState, memo } from 'react'
 import { resistanceTooltip } from '../game/resistancePreview'
 import { RealmBadge } from './RealmBadge'
@@ -121,6 +122,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   }, [])
 
   const name = useGameStore(state => state.name)
+  const level = useGameStore(featureLevel)
+  const hasTraits = useGameStore(s => Boolean(s.stats.unlockedTraits?.length || s.stats.traitIds?.length))
   const rawRealmLevel = useGameStore(state => state.stats.realmLevel)
   const rawExperience = useGameStore(state => state.stats.experience)
   const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
@@ -791,7 +794,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* 内视四大核心分类导航：根基 | 底蕴 | 斗法 | 生平 */}
+        {level < unlock.dungeon && <div className="guide-preview">
+          {t('app.guide.next', { level: realmLevel + 1, name: t(`app.guide.${levelGoal(realmLevel + 1).key}.title`) })}
+        </div>}
         <nav className="insight-tabs" role="tablist">
           <button
             aria-selected={activeTab === 'roots'}
@@ -802,7 +807,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
           >
             {t('insight.tab.roots')}
           </button>
-          <button
+          {level >= unlock.market && <button
             aria-selected={activeTab === 'foundation'}
             className={`insight-tab-btn ${activeTab === 'foundation' ? 'active' : ''}`}
             onClick={() => setActiveTab('foundation')}
@@ -810,8 +815,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
             type="button"
           >
             {t('insight.tab.foundation')}
-          </button>
-          <button
+          </button>}
+          {level >= unlock.loadout && <button
             aria-selected={activeTab === 'combat'}
             className={`insight-tab-btn ${activeTab === 'combat' ? 'active' : ''}`}
             onClick={() => setActiveTab('combat')}
@@ -819,8 +824,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
             type="button"
           >
             {t('insight.tab.combat')}
-          </button>
-          <button
+          </button>}
+          {level >= unlock.consumables && <button
             aria-selected={activeTab === 'technique'}
             className={`insight-tab-btn ${activeTab === 'technique' ? 'active' : ''}`}
             onClick={() => setActiveTab('technique')}
@@ -828,8 +833,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
             type="button"
           >
             {t('insight.tab.technique')}
-          </button>
-          <button
+          </button>}
+          {level >= unlock.analysis && <button
             aria-selected={activeTab === 'biography'}
             className={`insight-tab-btn ${activeTab === 'biography' ? 'active' : ''}`}
             onClick={() => setActiveTab('biography')}
@@ -837,8 +842,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
             type="button"
           >
             {t('insight.tab.biography')}
-          </button>
-          <button
+          </button>}
+          {(hasTraits || level >= unlock.loadout) && <button
             aria-selected={activeTab === 'traits'}
             className={`insight-tab-btn ${activeTab === 'traits' ? 'active' : ''}`}
             onClick={() => setActiveTab('traits')}
@@ -846,7 +851,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
             type="button"
           >
             {t('insight.tab.traits')}
-          </button>
+          </button>}
         </nav>
       </header>
 

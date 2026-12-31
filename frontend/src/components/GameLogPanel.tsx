@@ -1,3 +1,6 @@
+import { featureLevel, unlock } from '../game/featureGuide'
+import { useGameStore } from '../game/gameStore'
+import { useSocialStore } from '../game/socialStore'
 import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useT } from '../i18n'
 import { gameLogService, type LogChannel } from '../logging/gameLogService'
@@ -53,6 +56,8 @@ const LogGroupPanel = memo(function LogGroupPanel({ channel }: { channel: LogCha
  */
 export const GameLogPanel = memo(function GameLogPanel({ className = '', expandable = true }: { className?: string; expandable?: boolean }): React.JSX.Element {
   const t = useT()
+  const level = useGameStore(featureLevel)
+  const inParty = useSocialStore(s => !!s.party || !!s.partyInvitation)
   const group = useLogUnreadStore(state => state.activeGroup)
   const setActiveGroup = useLogUnreadStore(state => state.setActiveGroup)
   const unreadCounts = useLogUnreadStore(state => state.unreadCounts)
@@ -62,7 +67,12 @@ export const GameLogPanel = memo(function GameLogPanel({ className = '', expanda
     <section className={`panel log-panel ${expanded ? 'is-expanded' : ''} ${className}`.trim()}>
       <div className="log-head">
         <div className="log-tabs" role="tablist" aria-label={t('combat.log.messagesAria')}>
-          {LOG_GROUPS.map(entry => {
+          {LOG_GROUPS.filter(({ id }) => {
+            if (id === group || unreadCounts[id]) return true
+            if (id === 'party') return inParty || level >= unlock.social
+            if (id === 'sect') return level >= unlock.residence
+            return true
+          }).map(entry => {
             const isActive = group === entry.id
             const unread = entry.id === 'combat' ? 0 : (unreadCounts[entry.id] ?? 0)
             return (

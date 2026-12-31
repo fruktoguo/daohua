@@ -1,3 +1,4 @@
+import { featureLevel, unlock } from '../game/featureGuide'
 import { equipmentPosition } from '../game/qiwu'
 import { isFabao } from '../game/fabaoAssets'
 import { fabaoConfig } from '../game/loadoutPresets'
@@ -347,6 +348,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   const isGanwu = item.itemId === 'item.ganwu'
   const isManual = item.itemId === UNIVERSAL_FRAGMENT_ID || item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
   const usable = !occupied && (fabao || isManual || isAwakeningStone || isChoiceAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || isSuilingPill || isGanwu || equipmentDef !== undefined)
+  const level = useGameStore(featureLevel)
   const tradable = equipmentDef !== undefined || definition?.isTradable === true
   const discardable = definition?.isDiscardable !== false
   const recyclable = !occupied
@@ -433,10 +435,10 @@ export const InventoryItemCell = memo(function InventoryItemCell({
           tone="jade"
         />
       )}
-      {tradable && (
+      {level >= unlock.market && tradable && (
         <FloatingMenuItem label={t('app.inventoryPanel.trade')} onClick={trade} />
       )}
-      <FloatingMenuItem label={t('common.itemMenu.codex')} onClick={openCodex} tone="gold" />
+      {level >= unlock.social && <FloatingMenuItem label={t('common.itemMenu.codex')} onClick={openCodex} tone="gold" />}
       {recyclable && (
         <FloatingMenuItem
           hint={t('app.inventoryPanel.recycleHint', { price: formatNumber(unitPrice) })}

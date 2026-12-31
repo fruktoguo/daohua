@@ -132,6 +132,10 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
   const hasSnapshot = useGameStore(state => state.hasReceivedSnapshot)
   const worldNodeId = useGameStore(state => state.world.nodeId)
   const tutorialExternalSkipSeq = useUiStore(state => state.tutorialExternalSkipSeq)
+  const firstGoal = useGameStore(state => {
+    if ((state.stats.realmLevel ?? 1) !== 1) return null
+    return state.stats.experience >= (state.stats.expToNextLinggen ?? Infinity) ? 'ready' : 'start'
+  })
   const documentVisible = useDocumentVisible()
   const [phase, setPhase] = useState<OverlayPhase>('guiding')
   const [substep, setSubstep] = useState(0)
@@ -198,11 +202,9 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
     gameClient.sendCommand('tutorial.skip', {})
     setConfirmingSkip(false)
     setPhase('hidden')
-    useUiStore.getState().setHelpPromptOpen(true)
   }, [])
   const finishTutorial = useCallback(() => {
     setPhase('hidden')
-    useUiStore.getState().setHelpPromptOpen(true)
   }, [])
 
   // 同步外部（如「设置 → 引导」确认跳过）状态，避免延迟收到服务端 Done 后误弹完成卡
@@ -212,7 +214,6 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
     skippedRef.current = true
     setConfirmingSkip(false)
     setPhase('hidden')
-    useUiStore.getState().setHelpPromptOpen(true)
   }, [tutorialExternalSkipSeq])
 
   // 完成进度可能先于阶段切换到达；没有可展示的卡片时不能挂载全屏遮罩。
@@ -507,6 +508,7 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
               <ItemReference amount={1000} itemId="item.gongde" />
               <ItemReference amount={10000} itemId="currency.spirit-stone" />
             </div>
+            {firstGoal && <p className="tutorial-body">{t(`app.guide.${firstGoal}`)}</p>}
             <div className="tutorial-actions">
               <button className="tutorial-btn tutorial-btn--primary" onClick={finishTutorial} type="button">{t('app.tutorial.finish')}</button>
             </div>

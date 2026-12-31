@@ -45,7 +45,30 @@
   white-space: normal;
 }
 
-.realm-milestone .primary-btn { width: 100%; }
+.guide-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.guide-actions button { min-height: 38px; }
+.guide-actions .primary-btn { flex: 1; }
+.guide-preview, .guide-discovery {
+  color: var(--gold-bright);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.guide-discovery {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+  background: var(--gold-faint);
+  border-radius: 6px;
+}
+.guide-discovery button { flex-shrink: 0; }
+
 
 /* 三缕丹气自外向内收束，结丹后保留静态丹纹。 */
 .realm-core {

@@ -7,6 +7,8 @@ import { localizeAbilities, localizeActions, localizeBuildings, localizeDungeons
 import { mergeBattleReportHistory } from './battleReportStore'
 import { ingestStagedEnhancements } from './enhancementRecordStore'
 import { withPrivateResidences } from './zongmenMap'
+import { TUTORIAL_DONE } from '../tutorial/steps'
+import { readShowAll, writeShowAll } from './featureGuide'
 import { useUiStore } from '../uiStore'
 import type { ActionDefinition, AutoUseBarType, AutoUseSlot, BuildingDefinition, CombatAbilityDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ItemDefinition, MarketItemStats, PlayerPatch, PlayerSnapshot, QueueState, TriggerBuffOption, TriggerSpec, WorldMapDefinition, WorldState } from './types'
 import { DEFAULT_TRIGGER_SPEC } from './types'
@@ -78,6 +80,9 @@ interface GameStore {
   hasReceivedSnapshot: boolean
   /** 新手引导里程碑下标（settings 分段权威；0~6 进行中，7 完成/跳过终态） */
   tutorialStep: number
+  showAllFeatures: boolean
+  setShowAllFeatures: (show: boolean) => void
+  firstTutorialSession: boolean
   /** 本人组队讨伐复活时机策略（settings 分段权威） */
   respawnPolicy: PlayerSnapshot['respawnPolicy']
   fabao: PlayerSnapshot['fabao']
@@ -702,6 +707,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   presenceMode: initial.presenceMode,
   isPendingBreakthrough: false,
   hasReceivedSnapshot: false,
+  showAllFeatures: false,
+  firstTutorialSession: false,
+  setShowAllFeatures: show => {
+    writeShowAll(get().playerId, show)
+    set({ showAllFeatures: show })
+  },
   tutorialStep: 0,
   respawnPolicy: initial.respawnPolicy,
   fabao: initial.fabao,
@@ -805,6 +816,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       createdAtUnixSeconds: snapshot.createdAtUnixSeconds ?? snapshot.serverTimeUnixSeconds,
       renameCooldownSeconds: snapshot.renameCooldownSeconds ?? 0,
       hasReceivedSnapshot: true,
+      ...(isFirstSnapshot || !isSamePlayer ? {
+        showAllFeatures: readShowAll(snapshot.playerId),
+        firstTutorialSession: snapshot.tutorialStep < TUTORIAL_DONE,
+      } : {}),
       visual: snapshot.visual ?? stateVisualFallback(snapshot.name),
       version: snapshot.version,
       serverTimeUnixSeconds: snapshot.serverTimeUnixSeconds,
@@ -985,6 +1000,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     presenceMode: initial.presenceMode,
     isPendingBreakthrough: false,
     hasReceivedSnapshot: false,
+    showAllFeatures: false,
+    firstTutorialSession: false,
     connection: 'offline',
     latencyMs: null,
     disconnectReason: null,

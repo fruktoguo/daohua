@@ -489,79 +489,6 @@
   line-height: 1.5;
 }
 
-/* ====== 新手引导结束/跳过「帮助」提示弹窗 ====== */
-
-.help-prompt-container {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.help-prompt-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.help-prompt-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--gold) 50%, transparent);
-  background: color-mix(in srgb, var(--gold) 16%, transparent);
-  color: var(--gold-bright, var(--gold));
-  flex-shrink: 0;
-}
-
-.help-prompt-title-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.help-prompt-kicker {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--gold);
-  letter-spacing: 0.04em;
-}
-
-.help-prompt-heading {
-  margin: 0;
-  font-family: var(--font-kaiti);
-  font-size: var(--text-lg);
-  font-weight: 700;
-  color: var(--text-bright, var(--text));
-}
-
-.help-prompt-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: 7px;
-  border: 1px solid var(--gold-faint);
-  background: color-mix(in srgb, var(--bg) 52%, transparent);
-  font-size: var(--text-base);
-  line-height: 1.6;
-  color: var(--text);
-}
-
-.help-prompt-body p {
-  margin: 0;
-}
-
-.help-prompt-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
 .help-btn {
   display: inline-flex;
   align-items: center;
@@ -585,17 +512,6 @@
 .help-btn--secondary:hover:not(:disabled) {
   border-color: var(--gold);
   background: color-mix(in srgb, var(--gold) 12%, transparent);
-}
-
-.help-btn--primary {
-  border: 1px solid color-mix(in srgb, var(--gold) 65%, transparent);
-  background: color-mix(in srgb, var(--gold) 22%, transparent);
-  color: var(--gold-bright, var(--gold));
-}
-
-.help-btn--primary:hover:not(:disabled) {
-  border-color: var(--gold-bright, var(--gold));
-  background: color-mix(in srgb, var(--gold) 32%, transparent);
 }
 
 /* ====== 明亮主题适配 ====== */
@@ -623,13 +539,11 @@
   border-color: rgba(71, 134, 138, 0.28);
 }
 
-:root[data-theme="light"] .help-card-tip,
-:root[data-theme="light"] .help-prompt-body {
+:root[data-theme="light"] .help-card-tip {
   background: rgba(246, 240, 226, 0.8);
 }
 
-:root[data-theme="light"] .help-jump-btn,
-:root[data-theme="light"] .help-btn--primary {
+:root[data-theme="light"] .help-jump-btn {
   background: rgba(163, 128, 43, 0.18);
   border-color: rgba(143, 111, 38, 0.6);
   color: #5c4308;
@@ -720,10 +634,6 @@
 @media (max-width: 600px) {
   .help-hover-inline {
     display: none;
-  }
-
-  .help-prompt-footer {
-    justify-content: stretch;
   }
 
   .help-btn {

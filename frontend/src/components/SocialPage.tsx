@@ -1,3 +1,4 @@
+import { featureLevel, unlock } from '../game/featureGuide'
 import { ZongmenPage } from './ZongmenPage'
 import { DongfuPage } from './DongfuPage'
 import { GuidePage } from './GuidePage'
@@ -35,7 +36,7 @@ import { resolvePlayerActorId } from '../game/avatarStore'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DropdownSelect } from './DropdownSelect'
-import { ActionLoadoutGroup, useActionLoadoutGroup } from './ActionLoadoutSelect'
+import { ActionLoadoutGroup, showActionLoadout, useActionLoadoutGroup } from './ActionLoadoutSelect'
 import { Icon } from './Icon'
 import { FloatingPopover, FloatingTooltip, type FloatingPlacement } from './FloatingPopover'
 import { isImeComposingKeyEvent, Modal } from './Modal'
@@ -155,6 +156,7 @@ const PartyProfileFields = memo(function PartyProfileFields({
       }))
       .filter(map => map.nodes.length > 0)
   ), [consciousnessLevel, currentWorldNodeId, maps, value.nodeId])
+  const level = useGameStore(featureLevel)
   const isDungeon = value.activityKind === PartyActivityKind.Dungeon
   // 区域选项：不限 + 全部地图区域。
   const regionOptions = useMemo(() => [
@@ -235,7 +237,13 @@ const PartyProfileFields = memo(function PartyProfileFields({
         <DropdownSelect
           label={t('social.field.activity')}
           onSelect={id => handleActivityChange(id as PartyActivityKindType)}
-          options={ACTIVITY_OPTIONS.map(kind => ({ id: kind, label: t(`social.activity.${kind}`) }))}
+          options={ACTIVITY_OPTIONS.filter(kind => {
+            if (kind === value.activityKind) return true
+            if (kind === PartyActivityKind.Dungeon) return level >= unlock.dungeon
+            if (kind === PartyActivityKind.Enhancement) return level >= unlock.enhancement
+            if (kind === PartyActivityKind.Talisman || kind === PartyActivityKind.Formation) return level >= unlock.consumables
+            return true
+          }).map(kind => ({ id: kind, label: t(`social.activity.${kind}`) }))}
           value={value.activityKind}
         />
       </div>
@@ -311,7 +319,7 @@ const PartyProfileFields = memo(function PartyProfileFields({
           </div>
         </>
       )}
-      {value.activityKind === PartyActivityKind.Combat && (
+      {value.activityKind === PartyActivityKind.Combat && (level >= unlock.duel || (value.difficulty ?? 0) > 0) && (
         <div className="party-field">
           <span>{t('social.field.difficulty')}</span>
           <DropdownSelect
@@ -853,6 +861,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
   const [bringYuanshen, setBringYuanshen] = useState(false)
   const readyParty = useSocialStore(state => state.readyParty)
   const unreadyParty = useSocialStore(state => state.unreadyParty)
+  const level = useGameStore(featureLevel)
   const setPartyPvp = useSocialStore(state => state.setPartyPvp)
   const setPartyAssist = useSocialStore(state => state.setPartyAssist)
   const requestPlayerCard = useSocialStore(state => state.requestPlayerCard)
@@ -1010,7 +1019,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
                 </label>
               </>
             )}
-            {party.activityKind === 'combat' && (
+            {party.activityKind === 'combat' && (level >= unlock.duel || party.pvpEnabled || (party.difficulty ?? 0) > 0) && (
               <>
                 <label className="party-difficulty-select" title={t('social.field.difficulty')}>
                   <span className="party-difficulty-label">{t('social.field.difficulty')}</span>
@@ -1098,7 +1107,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
               onChange={e => setBringYuanshen(e.target.checked)} />
             {t('insight.unit.party')}{!canBring && ` · ${t(unitBusy ? 'insight.unit.busy' : together ? 'insight.unit.full' : 'insight.unit.away')}`}
           </label>}
-          {!sessionActive && !selfMember?.ready && <ActionLoadoutGroup loadout={loadout}
+          {!sessionActive && !selfMember?.ready && showActionLoadout(level, loadout) && <ActionLoadoutGroup loadout={loadout}
             disabled={readyPending || !preparationGeneration} />}
         </div>
         {isDungeonParty && !hasPayingMember && (

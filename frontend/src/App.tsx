@@ -12,7 +12,7 @@ import { PlayerCardModal } from './components/PlayerCardModal'
 import { ItemCodexModal } from './components/ItemCodexModal'
 import { AwakenResultModal } from './components/AwakenResultModal'
 import { RealmMilestoneModal } from './components/RealmMilestoneModal'
-import { HelpPromptModal } from './components/HelpPromptModal'
+import { craftVisible, featureLevel, levelGoal, mapVisible, socialVisible, tabVisible, unlock } from './game/featureGuide'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { PartyLoadoutLock, useCombatLoadoutLocked } from './components/PartyLoadoutLock'
 import { AbilityGridPicker } from './components/AbilityGridPicker'
@@ -49,7 +49,7 @@ import { WorldMapPanel } from './components/WorldMapPanel'
 import { ConnectingPage, ConnectionErrorPage } from './components/ConnectingPage'
 import { RightSidebar } from './components/RightSidebar'
 import { previewSustainedSlots, resolvePresetCandidateEquipment } from './game/loadoutPresets'
-import { ActionLoadoutGroup, resolveActionLoadoutScope, useActionLoadoutGroup } from './components/ActionLoadoutSelect'
+import { ActionLoadoutGroup, showActionLoadout, resolveActionLoadoutScope, useActionLoadoutGroup } from './components/ActionLoadoutSelect'
 import { TaijiToggle } from './components/TaijiToggle'
 import { TopbarActionsMenu } from './components/TopbarActionsMenu'
 import { TopbarCommunityLinks } from './components/TopbarCommunityLinks'
@@ -662,6 +662,7 @@ const EMPTY_QUEUE_CENTER_DUNGEONS: readonly { dungeonId: string; nodeId: string 
  * 顶部行动队列总控中心组件（展示当前行动、后续队列预览、循环开关与展开下拉抽屉）
  */
 const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
+  const level = useGameStore(featureLevel)
   const t = useT()
   const queue = useGameStore(state => state.queue)
   const [open, setOpen] = useState(false)
@@ -769,7 +770,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
 
       <div className="qc-controls">
         <YuanshenButton Card={ActionCard} Detail={ActionModal} />
-        <div className="qc-toggles">
+        {(level >= unlock.consumables || queue.loopEnabled || queue.autoTravelEnabled) && <div className="qc-toggles">
           <FloatingTooltip displayContents placement="bottom" title={t('app.queue.loopTip')} tone="gold">
             <label className="loop-toggle">
               <input
@@ -794,7 +795,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
               <span className="loop-toggle-text">{t('app.queue.autoTravel')}</span>
             </label>
           </FloatingTooltip>
-        </div>
+        </div>}
         <button
           aria-expanded={open}
           className="qc-expand"
@@ -1130,6 +1131,7 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
   const name = useGameStore(state => state.name)
   const zongmenPrefix = useZongmenStore(state => state.residence?.prefix)
   const experience = useGameStore(state => state.stats.experience)
+  const level = useGameStore(featureLevel)
   const realmLevel = useGameStore(state => state.stats.realmLevel)
   const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
   const connection = useGameStore(state => state.connection)
@@ -1182,7 +1184,12 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
           </div>
           <FloatingTooltip
             placement="bottom"
-            title={<LifetimeSpiritTooltipContent />}
+            title={<>
+              <LifetimeSpiritTooltipContent />
+              {level < unlock.dungeon && <div className="guide-preview">{t('app.guide.next', {
+                level: level + 1, name: t(`app.guide.${levelGoal(level + 1).key}.title`),
+              })}</div>}
+            </>}
             tone="qi"
           >
             <div className="realm-progress">
@@ -1196,7 +1203,7 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
       <TopbarActionsMenu>
         {expanded => (
           <>
-            <TiliBadge active={expanded} variant="topbar" />
+            {level >= unlock.dungeon && <TiliBadge active={expanded} variant="topbar" />}
             <TopbarCommunityLinks />
             <FloatingTooltip placement="bottom" title={t('app.settings.idleModeEnterBtn')} tone="gold">
               <button
@@ -1288,6 +1295,7 @@ const SidebarTabGroup = memo(function SidebarTabGroup({
   return (
     <div className="nav-group">
       <button
+        data-unlock={icon === 'market' ? "2 8" : "9"}
         aria-expanded={expanded}
         className={`nav-item nav-item--collapsible${isActive ? ' active' : ''}`}
         onClick={() => {
@@ -1346,6 +1354,8 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
   const activeTab = useUiStore(state => state.activeTab)
   const setActiveTab = useUiStore(state => state.setActiveTab)
   const activateMobileNavGroup = useUiStore(state => state.activateMobileNavGroup)
+  const level = useGameStore(featureLevel)
+  const otherTabs = SIDEBAR_OTHER_TABS.filter(tab => tabVisible(level, tab))
   const marketNavExpanded = useUiStore(state => state.marketNavExpanded)
   const setMarketNavExpanded = useUiStore(state => state.setMarketNavExpanded)
   const socialSubTab = useUiStore(state => state.socialSubTab)
@@ -1403,7 +1413,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
             <span className="nav-label">{t('app.nav.insight')}</span>
           </span>
         </button>
-        <SidebarTabGroup
+        {level >= unlock.market && <SidebarTabGroup
           activeTab={activeTab}
           expanded={marketNavExpanded}
           groupRedDot={marketNpcOfferCount > 0}
@@ -1416,8 +1426,8 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
           onSelectTab={setActiveTab}
           onToggleExpanded={() => setMarketNavExpanded(expanded => !expanded)}
           tabRedDot={tab => tab === 'market' && marketNpcOfferCount > 0}
-          tabs={SIDEBAR_MARKET_TABS}
-        />
+          tabs={SIDEBAR_MARKET_TABS.filter(tab => tabVisible(level, tab))}
+        />}
         <button
           className={`nav-item${activeTab === 'exploration' ? ' active' : ''}`}
           onClick={() => setActiveTab('exploration')}
@@ -1432,6 +1442,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
         {/* 技艺（可展开/折叠二级菜单：炼丹、炼器、符箓、阵法、强化） */}
         <div className="nav-group">
           <button
+            data-unlock="4 5"
             className={`nav-item nav-item--collapsible${activeTab === 'crafting' ? ' active' : ''}`}
             onClick={() => {
               if (activeTab !== 'crafting') {
@@ -1460,7 +1471,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
           </button>
           {craftingNavExpanded && (
             <div className="nav-sub-menu">
-              {CRAFTING_NAV_MODES.map(mode => {
+              {CRAFTING_NAV_MODES.filter(mode => craftVisible(level, mode.id)).map(mode => {
                 const state = techniqueStates[mode.id]
                 const floatingTone = CRAFTING_FLOATING_TONE_MAP[mode.tone] ?? 'gold'
                 const techniqueAsideCards = [
@@ -1532,6 +1543,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
 
         <button
           className={`nav-item${activeTab === 'map' ? ' active' : ''}`}
+          data-unlock="11 12"
           data-tour="nav-map"
           onClick={() => setActiveTab('map')}
           type="button"
@@ -1551,8 +1563,9 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
             <span className="nav-label">{t('app.nav.combat')}</span>
           </span>
         </button>
-        <div className="nav-group">
+        {level >= unlock.social && <div className="nav-group">
           <button className={`nav-item nav-item--collapsible${activeTab === 'social' ? ' active' : ''}`}
+            data-unlock="3 6 10"
             aria-expanded={socialNavExpanded}
             onClick={() => {
               if (activeTab !== 'social') { setActiveTab('social'); setSocialNavExpanded(true) }
@@ -1566,7 +1579,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
             <span className={`nav-chevron${socialNavExpanded ? ' is-expanded' : ''}`} aria-hidden="true">›</span>
           </button>
           {socialNavExpanded && <div className="nav-sub-menu">
-            {SOCIAL_NAV_TABS.map(({ id: tab }) =>
+            {SOCIAL_NAV_TABS.filter(tab => socialVisible(level, tab.id)).map(({ id: tab }) =>
               <button className={`nav-sub-item${activeTab === 'social' && socialSubTab === tab ? ' active' : ''}`}
                 key={tab} onClick={() => { setActiveTab('social'); setSocialSubTab(tab) }} type="button">
                 <span className="nav-label">{t(`social.sub.${tab}`)}</span>
@@ -1575,7 +1588,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
                 )}
               </button>)}
           </div>}
-        </div>
+        </div>}
         <SidebarTabGroup
           activeTab={activeTab}
           expanded={otherNavExpanded}
@@ -1583,13 +1596,15 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
           icon="more"
           label={t('app.nav.other')}
           onActivateGroup={() => {
-            setActiveTab(SIDEBAR_OTHER_TABS[0])
-            setOtherNavExpanded(true)
+            if (level >= unlock.social) {
+              setActiveTab(otherTabs[0])
+              setOtherNavExpanded(true)
+            } else setOtherNavExpanded(expanded => !expanded)
           }}
           onSelectTab={setActiveTab}
           onToggleExpanded={() => setOtherNavExpanded(expanded => !expanded)}
           tabRedDot={tab => tab === 'checkin' && checkinCanClaim}
-          tabs={SIDEBAR_OTHER_TABS}
+          tabs={otherTabs}
         />
       </nav>
       <div className="sidebar-footer">
@@ -1693,9 +1708,12 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
   const techLevelsSig = useGameStoreWhenVisible(hidden, state => selectTechniqueLevelsSignature(state.combat?.techniqueExperiences, TECHNIQUE_IDS))
   const techLevels = useMemo(() => parseTechniqueLevelsSignature(techLevelsSig ?? ''), [techLevelsSig])
   const craftingMode = useUiStore(state => state.craftingMode)
+  const level = useGameStore(featureLevel)
+  const showAutoUse = useGameStore(state => featureLevel(state) >= unlock.consumables ||
+    state.queue.autoUseSlots[craftingMode].some(slot => !!slot.itemId))
   const alchemySubTab = useUiStore(state => state.alchemySubTab)
   const setAlchemySubTab = useUiStore(state => state.setAlchemySubTab)
-  const forgingSubTab = useUiStore(state => state.forgingSubTab)
+  const selectedForgeTab = useUiStore(state => state.forgingSubTab)
   const setForgingSubTab = useUiStore(state => state.setForgingSubTab)
   const enhancementSubTab = useUiStore(state => state.enhancementSubTab)
   const setEnhancementSubTab = useUiStore(state => state.setEnhancementSubTab)
@@ -1723,6 +1741,63 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const encounters = useGameStoreWhenVisible(hidden, state => state.encounters)
+
+  // 配方准入与分类共用同一次计算，空的进阶页签不占位。
+  const forgeGroups = useMemo(() => {
+    const result = new Map<ForgingSubTab, ActionDefinition[]>()
+    if (craftingMode !== 'forging') return result
+    const pool = availableActions.filter(a => {
+      if (a.technique !== 'forging' && !a.id.startsWith('forge.') && !a.id.startsWith('craft.refine-')) return false
+      if (a.id === 'forge.zongmen-lingpai' && level < unlock.residence) return false
+      return isActionUnlocked(a, resolveActionLevel(a, itemCatalog, equipmentCatalog, encounters),
+        realmLevel, a.technique ? techLevels[a.technique] ?? 0 : 0)
+    })
+    const inGroup = (forgingSubTab: ForgingSubTab) => {
+      if (forgingSubTab === 'refining') {
+        // 精炼：百炼铁、桃木晶、赤铜精、灵松晶等锻造灵材精炼
+        return pool.filter(a =>
+          a.id === 'forge.zongmen-lingpai' ||
+          a.id === 'craft.refine-iron' ||
+          a.id === 'craft.refine-peach-wood-crystal' ||
+          a.id === 'craft.refine-copper' ||
+          a.id === 'craft.refine-spirit-pine-crystal' ||
+          a.id.startsWith('craft.refine-') ||
+          (a.id.startsWith('craft.') && !a.id.startsWith('craft.extract-'))
+        )
+      } else if (forgingSubTab === 'fabao') {
+        // 法宝配方：forge.fabao-* 产出物为法宝材料，不占装备槽位，需独立分组展示
+        return pool.filter(a => a.id.startsWith('forge.fabao-'))
+      } else if (forgingSubTab === 'technique') {
+        // 技艺工具配方：任一产出物在装备目录中命中 tool-* 专属槽位即归入本组
+        return pool.filter(a => (a.yields ?? []).some(yieldEntry =>
+          yieldEntry.kind === 'item'
+          && yieldEntry.id !== null
+          && yieldEntry.id !== undefined
+          && (equipmentSlotMap[yieldEntry.id]?.startsWith('tool-') ?? false)
+        ))
+      } else {
+        return pool.filter(a => {
+          for (const yieldEntry of a.yields ?? []) {
+            if (yieldEntry.kind !== 'item' || !yieldEntry.id) continue
+            const slot = equipmentSlotMap[yieldEntry.id]
+            if (slot === forgingSubTab) return true
+          }
+          if (forgingSubTab === 'weapon' && (a.id.includes('sword') || a.id.includes('blade') || a.id.includes('staff') || a.id.includes('zither'))) return true
+          if (forgingSubTab === 'head' && (a.id.includes('scarf') || a.id.includes('helmet') || a.id.includes('crown'))) return true
+          if (forgingSubTab === 'armor' && (a.id.includes('armor') || a.id.includes('robe') || a.id.includes('shirt'))) return true
+          if (forgingSubTab === 'legs' && (a.id.includes('pants') || a.id.includes('greaves') || a.id.includes('skirt'))) return true
+          if (forgingSubTab === 'trinket' && (a.id.includes('pendant') || a.id.includes('talisman') || a.id.includes('ring'))) return true
+          return false
+        })
+      }
+    }
+    for (const { id } of FORGING_SUB_TABS) {
+      const recipes = inGroup(id)
+      if (level === Infinity || recipes.length || id === 'refining' || id === 'weapon') result.set(id, recipes)
+    }
+    return result
+  }, [availableActions, craftingMode, equipmentSlotMap, itemCatalog, equipmentCatalog, encounters, realmLevel, techLevels, level])
+  const forgingSubTab = forgeGroups.has(selectedForgeTab) ? selectedForgeTab : 'refining'
 
   // 当前模式与当前子选项卡下的行动列表过滤与等级升序排列
   const filteredActions = useMemo(() => {
@@ -1759,45 +1834,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
         list = pool.filter(a => !isExtraction(a) && !isCombatPill(a))
       }
     } else if (craftingMode === 'forging') {
-      // 炼器：精炼、武器、头部、衣服、腿部、饰品、奇物、法宝、工具（严格限定 technique === 'forging'）
-      const pool = availableActions.filter(a => a.technique === 'forging' || a.id.startsWith('forge.') || a.id.startsWith('craft.refine-'))
-      if (forgingSubTab === 'refining') {
-        // 精炼：百炼铁、桃木晶、赤铜精、灵松晶等锻造灵材精炼
-        list = pool.filter(a =>
-          a.id === 'forge.zongmen-lingpai' ||
-          a.id === 'craft.refine-iron' ||
-          a.id === 'craft.refine-peach-wood-crystal' ||
-          a.id === 'craft.refine-copper' ||
-          a.id === 'craft.refine-spirit-pine-crystal' ||
-          a.id.startsWith('craft.refine-') ||
-          (a.id.startsWith('craft.') && !a.id.startsWith('craft.extract-'))
-        )
-      } else if (forgingSubTab === 'fabao') {
-        // 法宝配方：forge.fabao-* 产出物为法宝材料，不占装备槽位，需独立分组展示
-        list = pool.filter(a => a.id.startsWith('forge.fabao-'))
-      } else if (forgingSubTab === 'technique') {
-        // 技艺工具配方：任一产出物在装备目录中命中 tool-* 专属槽位即归入本组
-        list = pool.filter(a => (a.yields ?? []).some(yieldEntry =>
-          yieldEntry.kind === 'item'
-          && yieldEntry.id !== null
-          && yieldEntry.id !== undefined
-          && (equipmentSlotMap[yieldEntry.id]?.startsWith('tool-') ?? false)
-        ))
-      } else {
-        list = pool.filter(a => {
-          for (const yieldEntry of a.yields ?? []) {
-            if (yieldEntry.kind !== 'item' || !yieldEntry.id) continue
-            const slot = equipmentSlotMap[yieldEntry.id]
-            if (slot === forgingSubTab) return true
-          }
-          if (forgingSubTab === 'weapon' && (a.id.includes('sword') || a.id.includes('blade') || a.id.includes('staff') || a.id.includes('zither'))) return true
-          if (forgingSubTab === 'head' && (a.id.includes('scarf') || a.id.includes('helmet') || a.id.includes('crown'))) return true
-          if (forgingSubTab === 'armor' && (a.id.includes('armor') || a.id.includes('robe') || a.id.includes('shirt'))) return true
-          if (forgingSubTab === 'legs' && (a.id.includes('pants') || a.id.includes('greaves') || a.id.includes('skirt'))) return true
-          if (forgingSubTab === 'trinket' && (a.id.includes('pendant') || a.id.includes('talisman') || a.id.includes('ring'))) return true
-          return false
-        })
-      }
+      list = forgeGroups.get(forgingSubTab) ?? []
     }
 
     // 预计算候选行动真实等级，同时按图鉴解锁规则过滤：未解锁配方（等级 > 当前境界等级 且 等级 > 对应技艺等级）在制造面板彻底隐藏
@@ -1806,7 +1843,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
     for (const action of list) {
       const level = resolveActionLevel(action, itemCatalog, equipmentCatalog, encounters)
       const techLevel = action.technique ? (techLevels[action.technique] ?? 0) : 0
-      if (isActionUnlocked(action, level, realmLevel, techLevel)) {
+      if (craftingMode === 'forging' || isActionUnlocked(action, level, realmLevel, techLevel)) {
         actionLevelMap[action.id] = level
         unlockedList.push(action)
       }
@@ -1818,7 +1855,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
       if (levelA !== levelB) return levelA - levelB
       return a.id.localeCompare(b.id)
     })
-  }, [availableActions, craftingMode, alchemySubTab, forgingSubTab, equipmentSlotMap, itemCatalog, equipmentCatalog, encounters, realmLevel, techLevels])
+  }, [availableActions, craftingMode, alchemySubTab, forgingSubTab, forgeGroups, itemCatalog, equipmentCatalog, encounters, realmLevel, techLevels])
 
   return (
     <section className="panel skill-page crafting-page" hidden={hidden}>
@@ -1861,7 +1898,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
         )}
         {craftingMode === 'forging' && (
           <div className="crafting-sub-tabs" role="tablist">
-            {FORGING_SUB_TABS.map(tab => (
+            {FORGING_SUB_TABS.filter(tab => forgeGroups.has(tab.id)).map(tab => (
               <button
                 aria-selected={forgingSubTab === tab.id}
                 key={tab.id}
@@ -1887,7 +1924,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
               {filteredActions.length === 0 && <p className="location-action-empty">{t('app.crafting.empty')}</p>}
             </div>
           )}
-          <AutoUse bar={craftingMode} hidden={hidden} />
+          {showAutoUse && <AutoUse bar={craftingMode} hidden={hidden} />}
           {/* 技艺模式切换条由底部导航「技艺」组的子行承载（竖屏），页面内不再重复渲染 */}
           {selectedAction && <ActionModal action={selectedAction} onClose={closeModal} />}
         </>
@@ -1987,6 +2024,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   const consumableTriggers = useGameStoreWhenVisible(hidden, state => isCombat ? state.combat?.consumableTriggers : undefined)
   const combatAbilitySlots = useGameStoreWhenVisible(hidden, state => isCombat ? state.combat?.abilitySlots : undefined)
   const [picker, setPicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
+  const showConditions = useGameStore(featureLevel) >= unlock.loadout
   const [editingTriggerItemId, setEditingTriggerItemId] = useState<string | null>(null)
   useEffect(() => {
     if (hidden || locked) {
@@ -2125,7 +2163,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
                 item={selectedItem}
                 sustainedPoints={sustainedPoints}
                 queuePaused={queuePaused}
-                onCondition={!locked && isCombat && selectedItem ? () => setEditingTriggerItemId(selectedItem.itemId) : undefined}
+                onCondition={showConditions && !locked && isCombat && selectedItem ? () => setEditingTriggerItemId(selectedItem.itemId) : undefined}
                 remainingDurationSeconds={slot.remainingDurationSeconds}
                 totalDurationSeconds={selectedDefinition?.durationSeconds}
                 onClick={event => {
@@ -2157,7 +2195,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
               if (picker) dismissFloatingHint(picker.anchor)
               setPicker(null)
             }}
-            onEditCondition={isCombat && pickerSlot?.itemId ? () => setEditingTriggerItemId(pickerSlot.itemId) : undefined}
+            onEditCondition={showConditions && isCombat && pickerSlot?.itemId ? () => setEditingTriggerItemId(pickerSlot.itemId) : undefined}
             onSelect={itemId => {
               if (picker === null) return
               if (isCombat && itemId && itemId !== pickerSlot?.itemId && allSlots.some(s => s.itemId === itemId)) {
@@ -2465,6 +2503,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshe
   const actionTechniqueExp = useGameStore(state =>
     actionTechnique ? (state.combat?.techniqueExperiences?.[actionTechnique] ?? 0) : 0,
   )
+  const level = useGameStore(featureLevel)
   const [pvpEnabled, setPvpEnabled] = useState(false)
   const loadout = useActionLoadoutGroup(resolveActionLoadoutScope(action), startsImmediately, pvpEnabled)
   const { combatEquipment, barAutoUseSlots } = useActionPreviewLoadout(
@@ -2824,7 +2863,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshe
               </dd>
             </div>
 
-            <div>
+            {(level >= unlock.enhancement || isPending) && <div>
               <dt>{t('app.action.insights')}</dt>
               <dd>
                 {!hasInsights && !isPending && !yieldPreview.suppressInsights && <span className="action-detail-empty">{t('app.action.none')}</span>}
@@ -2889,7 +2928,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshe
                   </FloatingTooltip>
                 )}
               </dd>
-            </div>
+            </div>}
 
             <div>
               <dt>{t('app.action.duration')}</dt>
@@ -2917,7 +2956,7 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshe
                 ))}
               </dd>
             </div>
-            {isDrawQi && (
+            {isDrawQi && level >= unlock.market && (
               <div>
                 <dt>{t('app.action.spiritStoneInject')}</dt>
                 <dd>
@@ -2982,10 +3021,10 @@ const ActionModal = memo(function ActionModal({ action, nodeId, onClose, yuanshe
         </dl>
       )}
 
-      {!yuanshen && <ActionLoadoutGroup loadout={loadout} />}
+      {!yuanshen && showActionLoadout(level, loadout) && <ActionLoadoutGroup loadout={loadout} />}
       {startsImmediately && <CombatEcologyPanel action={action} difficulty={difficulty} nodeId={targetNodeId} />}
 
-      {startsImmediately && (
+      {startsImmediately && level >= unlock.duel && (
         <section className="duel-option" aria-label={t('app.action.duel.title')}>
           <div className="duel-option-controls">
             {!yuanshen && <FloatingPopover
@@ -3274,6 +3313,7 @@ function parseCombatAbilityLevelsKey(levelsKey: string): Map<string, number> {
 
 const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: { hidden?: boolean } = {}): React.JSX.Element | null {
   const t = useT()
+  const showConditions = useGameStore(featureLevel) >= unlock.loadout
   const [editingTrigger, setEditingTrigger] = useState<{ kind: 'ability' | 'item'; id: string } | null>(null)
   const [pickerTarget, setPickerTarget] = useState<CombatPickerTarget | null>(null)
   const [hoveredAbilityId, setHoveredAbilityId] = useState<string | null>(null)
@@ -3383,6 +3423,8 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       && itemAmount(inventory, item.itemId) > 0,
     )
   }, [combatAutoUseSlots, hasFufaTianming, inventory, itemCatalog, pickerOpen])
+  const showConsumables = useGameStore(state => featureLevel(state) >= unlock.consumables ||
+    state.queue.autoUseSlots.combat.some(slot => !!slot.itemId))
   if (!hasCombat || !abilitySlots) return null
 
   // 装配变更统一经 sendLoadoutReplace 发送：内部完成槽位类别互斥与等级归一化。
@@ -3448,10 +3490,10 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       {!hidden && <FabaoPanel locked={locked} />}
       {!hidden && <PartyLoadoutLock />}
       <div className="combat-slot-tray">
-        <div className="combat-slot-row combat-slot-row--consumables">
+        {showConsumables && <div className="combat-slot-row combat-slot-row--consumables">
           <AutoUseSlotGroup bar="combat" locked={locked} className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.consumablesGroup')} labelHint={t('app.combatPanel.consumablesGroupHint')} slotGroup="potion" />
           <AutoUseSlotGroup bar="combat" locked={locked} className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.generalGroup')} labelHint={t('app.combatPanel.generalGroupHint')} slotGroup="general" />
-        </div>
+        </div>}
 
         <section className="slot-group combat-slot-section combat-slot-section--abilities" aria-label={t('app.combatPanel.abilitiesAria')}>
           <span className="slot-group-label">{t('app.combatPanel.abilitiesGroup')}</span>
@@ -3526,7 +3568,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                         </button>
                       </ItemTooltipTarget>
                     </ItemActionMenuPopover>
-                    {!locked && (
+                    {showConditions && !locked && (
                       <button
                         aria-label={t('app.combatPanel.editTriggersAria', { name: talismanName, count: triggerCount })}
                         className={`item-slot-inline-action item-slot-inline-action--condition${triggerCount > 0 ? ' has-triggers' : ''}`}
@@ -3611,7 +3653,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                   as="div"
                   asideCards={slotAsideCards}
                   className={`combat-slot-card${pickerTarget?.index === index ? ' is-picking' : ''}`}
-                  condition={!locked && ability ? {
+                  condition={showConditions && !locked && ability ? {
                     ariaLabel: t('app.combatPanel.editTriggersAria', { name: ability.name, count: triggerCount }),
                     hasTriggers: triggerCount > 0,
                     label: t('app.combatPanel.triggerConditionBtn', { count: triggerCount > 0 ? triggerCount : '' }),
@@ -3651,7 +3693,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
         levelFor={abilityLevelFor}
         onClose={() => setPickerTarget(null)}
         onEditCondition={
-          currentPickerAbility
+          !showConditions ? undefined : currentPickerAbility
             ? () => setEditingTrigger({ kind: 'ability', id: currentPickerAbility.abilityId })
             : currentPickerItem
               ? () => setEditingTrigger({ kind: 'item', id: currentPickerItem.itemId })
@@ -3711,6 +3753,8 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
   const dungeons = useGameStoreWhenVisible(hidden, state => state.dungeons)
   const worldNodeId = useGameStoreWhenVisible(hidden, state => state.world.nodeId)
   const worldAnchorNodeId = useGameStoreWhenVisible(hidden, state => state.world.anchorNodeId ?? null)
+  const showAutoUse = useGameStore(state => featureLevel(state) >= unlock.consumables ||
+    state.queue.autoUseSlots.exploration.some(slot => !!slot.itemId))
   const worldLingtianPools = useGameStoreWhenVisible(hidden, state => state.world.lingtianPools)
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
@@ -3718,6 +3762,7 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
   const worldLocationName = useGameStoreWhenVisible(hidden, state => state.world.locationName) ?? ''
   const expTechLevelsSig = useGameStoreWhenVisible(hidden, state => selectTechniqueLevelsSignature(state.combat?.techniqueExperiences, TECHNIQUE_IDS))
   const expTechLevels = useMemo(() => parseTechniqueLevelsSignature(expTechLevelsSig ?? ''), [expTechLevelsSig])
+  const level = useGameStore(featureLevel)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats.realmLevel)
   const consciousness = useGameStoreWhenVisible(hidden, state => resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0))
   const [selectedAction, setSelectedAction] = useState<ActionDefinition | null>(null)
@@ -3762,9 +3807,10 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
     !action.hiddenFromCatalog
       && action.executionKind !== 'travel'
       && action.executionKind !== 'tribulation'
+      && (level >= unlock.dungeon || action.executionKind !== 'dungeon')
       && (action.type === 'exploration' || action.type === 'combat' || action.type === 'cultivation')
       && (isActionAvailableAtNode(action, viewingNodeId) || (!awayFromCurrentNode && lingtianPoolByAction.has(action.id)))
-  )), [actions, viewingNodeId, awayFromCurrentNode, lingtianPoolByAction])
+  )), [actions, viewingNodeId, awayFromCurrentNode, lingtianPoolByAction, level])
 
   // 分组顺序：常驻（cultivation）→ 技艺组（technique 归属，随技艺等级）→ 历练（无技艺探索）→ 讨伐（combat）→ 追忆副本（dungeon）
   const groups = useMemo(() => {
@@ -3857,7 +3903,7 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
             )
           )}
         </div>
-        <TiliBadge active={!hidden} variant="panel" />
+        {level >= unlock.dungeon && <TiliBadge active={!hidden} variant="panel" />}
       </header>
       {hasBeenVisible && (
         <>
@@ -3885,7 +3931,7 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
             ))}
             {visibleActions.length === 0 && <p className="location-action-empty">{t('app.action.locationActionEmpty')}</p>}
           </div>
-          <AutoUse bar="exploration" hidden={hidden} />
+          {showAutoUse && <AutoUse bar="exploration" hidden={hidden} />}
           {selectedAction && selectedAction.executionKind === 'dungeon' ? (
             <DungeonModal dungeon={selectedDungeon} onClose={closeModal} open={selectedDungeon !== null} />
           ) : (
@@ -3912,6 +3958,7 @@ const MAP_TABS: ReadonlyArray<{ id: MapSubTab; labelKey: 'tabMap' | 'tabMonsters
  */
 const MapPage = memo(function MapPage({ hidden }: { hidden: boolean }): React.JSX.Element {
   const t = useT()
+  const level = useGameStore(featureLevel)
   const activeSubTab = useUiStore(state => state.mapSubTab)
   const setActiveSubTab = useUiStore(state => state.setMapSubTab)
   // 地图本体首次可见才挂载：避免应用启动即构建全图索引、挂视口观测并在后台补丁中重渲染。
@@ -3923,7 +3970,7 @@ const MapPage = memo(function MapPage({ hidden }: { hidden: boolean }): React.JS
     <section className="panel expedition-page" hidden={hidden}>
       <header className="panel-header expedition-header">
         <nav aria-label={t('app.combatPanel.tabsAria')} className="expedition-tabs" role="tablist">
-          {MAP_TABS.map(tab => (
+          {MAP_TABS.filter(tab => mapVisible(level, tab.id)).map(tab => (
             <button
               aria-selected={activeSubTab === tab.id}
               className={activeSubTab === tab.id ? 'active' : ''}
@@ -3952,6 +3999,7 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
   // 只延迟首次查看：后续切回其它页签不卸载战场，保留详情、动画与观察目标生命周期。
   if (!hidden && !hasBeenVisible) setHasBeenVisible(true)
   const [selectedAction, setSelectedAction] = useState<ActionDefinition | null>(null)
+  const showReports = useGameStore(s => featureLevel(s) >= unlock.duel || !!s.duel?.reports.length)
   const [reportOpen, setReportOpen] = useState(false)
   const [portraitExpanded, setPortraitExpanded] = useState(false)
   const closeModal = useCallback(() => setSelectedAction(null), [])
@@ -3992,13 +4040,13 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
         <h2>{t('app.nav.combat')}</h2>
         <div className="combat-detail-header-actions">
           {!compactCombatRateBar && <CombatHeaderRateBar hidden={hidden} />}
-          <button
+          {showReports && <button
             className="ghost-button battle-report-open"
             onClick={() => setReportOpen(true)}
             type="button"
           >
             {t('combat.report.title')}
-          </button>
+          </button>}
         </div>
         <button
           aria-expanded={expanded}
@@ -4073,9 +4121,14 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
 
 
 /** 同一组只有一个快捷落点；菜单经 Portal 展开，不改变占位。 */
+const mobileUnlocks: Partial<Record<MobileNavGroupId, string>> = {
+  market: '2 8', more: '3 6 9 10', craft: '4 5', bag: '7', explore: '11 12',
+}
+
 export const BottomNav = memo(function BottomNav({ onMenuOpenChange }: { onMenuOpenChange?: (open: boolean) => void }): React.JSX.Element {
   const t = useT()
   const activeTab = useUiStore(s => s.activeTab)
+  const level = useGameStore(featureLevel)
   const memory = useUiStore(s => s.mobileNavMemory)
   const crafting = useUiStore(s => s.craftingMode)
   const social = useUiStore(s => s.socialSubTab)
@@ -4116,26 +4169,26 @@ export const BottomNav = memo(function BottomNav({ onMenuOpenChange }: { onMenuO
       </button>
     )
     return <div className="mobile-nav-flyout" role="group" aria-label={t(`app.nav.${group.labelKey}`)}>
-      {group.id === 'more' && <>
+      {group.id === 'more' && level >= unlock.social && <>
         <strong>{t('app.nav.social')}</strong>
-        {SOCIAL_NAV_TABS.map(({ id, icon }) => item(id, icon, t(`social.sub.${id}`), memory.more === 'social' && id === social,
+        {SOCIAL_NAV_TABS.filter(tab => socialVisible(level, tab.id)).map(({ id, icon }) => item(id, icon, t(`social.sub.${id}`), memory.more === 'social' && id === social,
           () => { ui.setSocialSubTab(id); ui.selectMobileTab('social'); onMenuOpenChange?.(false) }, id === 'party' ? invited : id === 'guide' ? questions : 0))}
         <strong>{t('app.nav.other')}</strong>
       </>}
-      {group.subNav === 'crafting' ? CRAFTING_NAV_MODES.map(m => (
+      {group.subNav === 'crafting' ? CRAFTING_NAV_MODES.filter(m => craftVisible(level, m.id)).map(m => (
         <button type="button" key={m.id} aria-pressed={m.id === crafting} onClick={() => {
           ui.setCraftingMode(m.id); ui.setActiveTab('crafting'); setOpen(null); onMenuOpenChange?.(false)
         }}>
           <StatGlyph glyph={m.id} tone={m.tone} size={18} /><span>{t(`app.crafting.${m.id}`)}</span>
           <small className={`pill-tone--${m.tone}`}>{tech[m.id]}</small>{m.id === crafting && <b aria-hidden="true">✓</b>}
         </button>
-      )) : group.tabs.filter(tab => tab !== 'social').map(tab => item(tab, TAB_ICON[tab], t(`app.nav.${tab}`), memory[group.id] === tab,
+      )) : group.tabs.filter(tab => tab !== 'social' && tabVisible(level, tab)).map(tab => item(tab, TAB_ICON[tab], t(`app.nav.${tab}`), memory[group.id] === tab,
         () => { ui.selectMobileTab(tab); onMenuOpenChange?.(false) }, tab === 'market' ? offers : tab === 'checkin' ? checkin : 0))}
     </div>
   }
   return <nav className="bottom-nav" ref={navRef} aria-label={t('app.nav.mobileNavAria')}>
     <div className="bottom-nav-row">
-      {MOBILE_NAV_GROUPS.map(group => {
+      {MOBILE_NAV_GROUPS.filter(group => group.id !== 'market' || level >= unlock.market).map(group => {
         const tab = memory[group.id]
         const label = tab === 'crafting' ? t(`app.crafting.${crafting}`) : tab === 'social' ? t(`social.sub.${social}`) : t(`app.nav.${tab}`)
         const icon = tab === 'crafting' ? mode.icon : tab === 'social' ? fellow.icon : TAB_ICON[tab]
@@ -4159,9 +4212,9 @@ export const BottomNav = memo(function BottomNav({ onMenuOpenChange }: { onMenuO
                 content={() => menu(group)}>
                 <svg width="16" height="8" viewBox="0 0 16 8" aria-hidden="true"><path d="M2 7L8 2L14 7" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
               </FloatingPopover> : <span className="bottom-nav-expand-spacer" aria-hidden="true" />}
-          <button className={`bottom-nav-main${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} type="button"
+          <button data-unlock={mobileUnlocks[group.id]} className={`bottom-nav-main${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} type="button"
             aria-label={label} onClick={() => { setOpen(null); useUiStore.getState().activateMobileNavGroup(group.id) }}>
-            <span className="bottom-glyph"><Icon name={icon} size={18} />{badge(group.id === 'more' ? invited + questions + checkin : group.id === 'market' ? offers : 0)}</span>
+            <span className="bottom-glyph"><Icon name={icon} size={18} />{badge(group.id === 'more' ? (level >= unlock.social ? invited + questions : 0) + checkin : group.id === 'market' ? offers : 0)}</span>
             <span className="bottom-caption">{label}</span>
           </button>
         </div>
@@ -4198,6 +4251,23 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
   const hasReceivedSnapshot = useGameStore(state => state.hasReceivedSnapshot)
   const disconnectReason = useGameStore(state => state.disconnectReason)
   const zongmenPlayerId = useGameStore(state => state.playerId)
+  const level = useGameStore(featureLevel)
+  // 旧设备落点可能属于另一角色，换号或关闭「显示全部」时同步纠正已收起的子项。
+  useLayoutEffect(() => {
+    if (!hasReceivedSnapshot) return
+    const ui = useUiStore.getState()
+    const memory = ui.mobileNavMemory
+    const more = tabVisible(level, memory.more) ? memory.more : 'help'
+    const market = tabVisible(level, memory.market) ? memory.market : 'market'
+    if (more !== memory.more || market !== memory.market) {
+      useUiStore.setState({ mobileNavMemory: { ...memory, more, market } })
+    }
+    if (!craftVisible(level, ui.craftingMode)) ui.setCraftingMode('alchemy')
+    if (!socialVisible(level, ui.socialSubTab) && ui.socialSubTab !== 'party') useUiStore.setState({ socialSubTab: 'party' })
+    if (!mapVisible(level, ui.mapSubTab)) ui.setMapSubTab('map')
+    if (level < unlock.loadout && ui.rightColumnTab === 'loadout') ui.setRightColumnTab('inventory')
+    if (!tabVisible(level, ui.activeTab)) ui.setActiveTab('exploration')
+  }, [hasReceivedSnapshot, zongmenPlayerId, level])
   const viewingZongmen = useUiStore(state => state.activeTab === 'social' && state.socialSubTab === 'zongmen')
   useArenaTitles(connection === 'online' && hasReceivedSnapshot)
   const idleModeOpen = useUiStore(state => state.idleModeOpen)
@@ -4383,8 +4453,7 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
         <PlayerCardModal />
         <ItemCodexModal />
         <AwakenResultModal />
-        <RealmMilestoneModal key={`realm:${zongmenPlayerId}`} hidden={showIdleOverlay} />
-        <HelpPromptModal />
+        <RealmMilestoneModal key={`realm:${zongmenPlayerId}`} hidden={showIdleOverlay} mobile={mobileLayout} />
         <SessionNoticeModal />
         {helpModalOpen && (
           <Suspense fallback={null}>
@@ -4424,6 +4493,7 @@ export default function App({ catalogReady, catalogError, retryCatalog }: {
     <>
       {content}
       <SessionPrompts
+        key={`prompts:${zongmenPlayerId}`}
         ready={catalogReady && hasReceivedSnapshot && connection !== 'offline' && !tabBlocked && !!currentAccount && !idleModeOpen}
         online={connection === 'online'}
         playerId={zongmenPlayerId || currentAccount?.playerId || ''}

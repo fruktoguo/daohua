@@ -1,3 +1,4 @@
+import { featureLevel, unlock } from '../game/featureGuide'
 import { useCallback, useState, type ReactNode } from 'react'
 import { buildItemChatMarkup } from '../game/chatMarkup'
 import { shareToChat } from '../game/chatShare'
@@ -83,6 +84,7 @@ export function ItemActionMenuPopover({
   const renderMenuContent = useCallback(() => {
     const t = getT()
     const store = useGameStore.getState()
+    const level = featureLevel(store)
     const itemDef = definition ?? findItemInCatalog(store.items, itemId)
     const eqDef = equipmentDefinition ?? findEquipmentInCatalog(store.equipment, itemId)
     const baseName = resolveAssetName(t, itemId, itemDef?.name, eqDef?.name)
@@ -113,12 +115,12 @@ export function ItemActionMenuPopover({
     return (
       <FloatingMenuGroup title={title}>
         {leadingItems}
-        <FloatingMenuItem
+        {level >= unlock.social && <FloatingMenuItem
           label={t('common.itemMenu.codex')}
           onClick={handleOpenCodex}
           tone="gold"
-        />
-        {tradable && !hideTrade && (
+        />}
+        {level >= unlock.market && tradable && !hideTrade && (
           <FloatingMenuItem
             label={t('app.inventoryPanel.trade')}
             onClick={handleTrade}

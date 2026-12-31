@@ -1,3 +1,4 @@
+import { featureLevel, unlock } from '../game/featureGuide'
 import '../styles/mascot.css'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FloatingPopover, FloatingTooltip } from './FloatingPopover'
@@ -345,6 +346,14 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
 
   /** 将一条高价值播报事件送入气泡堆栈并同步张嘴朗读（收起态暂存到青玉浮标未读池）。 */
   const emitReaction = useCallback((reaction: MascotEventReaction) => {
+    // 升境说明统一由破境指引展示，保留庆祝动作，不再堆叠祝贺气泡或浮标未读。
+    if (reaction.kind === 'realm_breakthrough') {
+      if (!collapsedRef.current) {
+        animatorRef.current?.triggerTemporaryExpression(reaction.expression, reaction.expressionDurationSec)
+        if (reaction.motion) animatorRef.current?.playMotion(reaction.motion)
+      }
+      return
+    }
     if (collapsedRef.current) {
       const pool = pendingCollapsedReactionsRef.current
       pool.push(reaction)
@@ -676,12 +685,12 @@ export const MascotWidget = memo(function MascotWidget(): React.JSX.Element | nu
         headQueueName: headEntry?.actionName ?? '',
         mailPendingCount: (ms.summary.unreadCount ?? 0) + (ms.summary.claimableCount ?? 0),
         mailForceRedDot: Boolean(ms.summary.forceRedDot),
-        npcOfferBadgeCount: market.npcOfferBadgeCount,
+        npcOfferBadgeCount: featureLevel(gs) >= unlock.market ? market.npcOfferBadgeCount : 0,
         partyInvitationId: social.partyInvitation?.partyId ?? null,
         partyInviterName: social.partyInvitation?.inviterName ?? '',
         incomingFriendRequestIds: incomingIds,
         incomingFriendRequestNames: incomingNames,
-        forumUnreadCount: forum.unreadQuestionCount,
+        forumUnreadCount: featureLevel(gs) >= unlock.social ? forum.unreadQuestionCount : 0,
         inventory: gs.inventory,
         itemsCatalog: gs.items,
         equipmentCatalog: gs.equipment,

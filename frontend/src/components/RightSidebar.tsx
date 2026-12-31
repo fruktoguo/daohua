@@ -1,5 +1,6 @@
+import { discoveryOf, featureLevel, unlock, type Discovery } from '../game/featureGuide'
 import { fabaoKey } from '../game/fabaoAssets'
-import { memo, useEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { availableInventoryGroups, getOccupiedEquipmentCounts, prepareInventoryGroups } from '../game/ids'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
@@ -77,6 +78,7 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
       {playerId && pendingAwakening && (
         <AwakeningSettlementButton className="option-toggle-btn" playerId={playerId} requestId={pendingAwakening} />
       )}
+      <InventoryGuide key={playerId} playerId={playerId} groups={groups} />
       <StagedLootSection className="inventory-staged-loot" variant="card" />
       {groups.map(group => (
         <section className="inventory-group" key={group.key}>
@@ -142,6 +144,7 @@ const TABS: readonly TabConfig[] = [
  */
 export const RightSidebar = memo(function RightSidebar({ className = '' }: { className?: string }): React.JSX.Element {
   const t = useT()
+  const level = useGameStore(featureLevel)
   const rightColumnTab = useUiStore(state => state.rightColumnTab)
   const setRightColumnTab = useUiStore(state => state.setRightColumnTab)
   const locked = useCombatLoadoutLocked()
@@ -150,10 +153,11 @@ export const RightSidebar = memo(function RightSidebar({ className = '' }: { cla
     <section className={`panel right-sidebar-panel ${className}`.trim()}>
       <header className="right-sidebar-header">
         <div aria-label={t('app.rightTab.tabAria')} className="right-sidebar-nav" role="tablist">
-          {TABS.map(tab => {
+          {TABS.filter(tab => tab.id !== 'loadout' || level >= unlock.loadout).map(tab => {
             const isActive = rightColumnTab === tab.id
             return (
               <button
+                data-unlock={tab.id === 'loadout' ? '7' : undefined}
                 aria-selected={isActive}
                 className={`right-sidebar-tab-btn ${isActive ? 'is-active' : ''}`}
                 key={tab.id}
@@ -178,3 +182,36 @@ export const RightSidebar = memo(function RightSidebar({ className = '' }: { cla
     </section>
   )
 })
+
+/** 在物品所在的储物袋中提示，避免引导七环结束后又连续弹窗。 */
+function InventoryGuide({ playerId, groups }: { playerId: string; groups: ReturnType<typeof availableInventoryGroups> }) {
+  const t = useT()
+  const enabled = useGameStore(s => featureLevel(s) < unlock.dungeon)
+  const guiding = useUiStore(s => s.tutorialOverlayActive)
+  const key = `daohua.discoveries.${playerId}`
+  const [seen, setSeen] = useState(() => {
+    try { return new Set<string>(localStorage.getItem(key)?.split(',') ?? []) }
+    catch { return new Set<string>() }
+  })
+  if (!enabled || guiding || seen.size >= 4) return null
+  let tip: Discovery | undefined
+  for (const group of groups) {
+    for (const { item, definition } of group.entries) {
+      const kind = discoveryOf({ itemId: item.itemId, amount: item.amount, subCategory: definition?.subCategory ?? item.subCategory })
+      if (kind && !seen.has(kind)) { tip = kind; break }
+    }
+    if (tip) break
+  }
+  if (!tip) return null
+  const dismiss = (kind: Discovery) => {
+    const next = new Set(seen).add(kind)
+    setSeen(next)
+    try { localStorage.setItem(key, [...next].join(',')) }
+    catch { /* 浏览器禁用存储时仅本次打开有效。 */ }
+  }
+  const current = tip
+  return <div className="guide-discovery">
+    <span>{t(`app.guide.discovery.${current}`)}</span>
+    <button type="button" className="ghost-button" onClick={() => dismiss(current)}>{t('app.guide.discovery.dismiss')}</button>
+  </div>
+}

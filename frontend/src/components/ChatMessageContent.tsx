@@ -1,3 +1,4 @@
+import { featureLevel, unlock } from '../game/featureGuide'
 import { isFabao } from '../game/fabaoAssets'
 import { memo, useMemo } from 'react'
 import { ENHANCE_MAX_LEVEL } from '../game/combatConstants'
@@ -29,13 +30,15 @@ import { UnitNumber } from './UnitNumber'
 /** 单条订单超链接胶囊 (ChatOrderReference) */
 const ChatOrderReference = memo(function ChatOrderReference({
   order,
-  interactive = true,
+  interactive: allowAction = true,
 }: {
   order: Extract<ChatMarkupSegment, { type: 'order' }>
   /** 输入框预览态设为 false，保留悬停详情但禁用点击跳转 */
   interactive?: boolean
 }): React.JSX.Element {
   const t = useT()
+  const level = useGameStore(featureLevel)
+  const interactive = allowAction && level >= unlock.market
   const definition = useGameStore((state) => findItemInCatalog(state.items, order.itemId))
   const equipmentDef = useGameStore((state) => findEquipmentInCatalog(state.equipment, order.itemId))
   const isEquip = Boolean(equipmentDef) || isFabao(order.itemId) || (!definition && order.itemId.startsWith('equipment.'))

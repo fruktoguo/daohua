@@ -1,3 +1,4 @@
+import { featureLevel, unlock } from '../game/featureGuide'
 import '../styles/item-codex-modal.css'
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { resolveActionFoundationCost } from '../game/actionCalculations'
@@ -82,6 +83,7 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
   const goBackItemCodex = useUiStore(state => state.goBackItemCodex)
   const closeItemCodex = useUiStore(state => state.closeItemCodex)
 
+  const level = useGameStore(featureLevel)
   const itemId = target.itemId
   const enhancementLevel = target.enhancementLevel ?? 0
 
@@ -295,7 +297,7 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                 {t('common.itemCodex.back')}
               </button>
             )}
-            {tradable && (
+            {level >= unlock.market && tradable && (
               <button
                 className="item-codex-action-btn item-codex-action-btn--jade"
                 onClick={handleGoMarket}

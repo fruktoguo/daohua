@@ -106,8 +106,10 @@
 
 ## 4.1 主导航结构（桌面侧边栏 & 竖屏底部两级导航）
 
+- **分级展示**：双端入口、按钮、设置 → 引导中的显示全部功能和帮助跳转共用 [featureGuide.ts](../../frontend/src/game/featureGuide.ts) 规则，主入口见 [App.tsx](../../frontend/src/App.tsx)。具体境界与展示范围见总纲 §22.8。
+
 - **桌面端（横屏）左侧栏 (`Sidebar`)**：一级导航与可折叠二级分组（`.nav-group` + `.nav-sub-menu`）并行——直达入口（内视/历练/地图/详情）、折叠分组（坊市[坊市/商店]、技艺[炼丹/炼器/符箓/阵法/秘法]、同道[队伍/对弈/宗门/攻略/邀请]、其他[图鉴/数值表/签到/排行榜/更新日志/帮助]），底部 `.sidebar-footer` 吸底保留「记录 / 设置」。「坊市」与「其他」折叠状态常驻 `useUiStore`（`marketNavExpanded`、`otherNavExpanded`），展开切换与子项渲染共用可折叠分组样式。
-- **竖屏底部导航与全局聊天**：`BottomNav` 保留 7 个稳定一级分组；主按钮直达各组本地记忆子页，独立展开按钮打开纵向悬浮列表，列表选择后切换并自动收起，不再常驻二级栏。快捷页签与技艺模式保存在本地。`MobileChatBubble` 作为全局浮动通讯入口展示未读数，点击打开约 80dvh 的抽屉并复用完整 `GameLogPanel`（含综合、世界、附近、系统、战斗、好友、宗门、队伍），关闭回到原页面；未读仍由 `logUnreadStore` 的面板可见语义清除。
+- **竖屏底部导航与全局聊天**：`BottomNav` 按可见范围排列最多 7 个一级分组；主按钮直达各组本地记忆子页，独立展开按钮打开纵向悬浮列表，列表选择后切换并自动收起，不再常驻二级栏。快捷页签与技艺模式保存在本地。`MobileChatBubble` 作为全局浮动通讯入口展示未读数，点击打开约 80dvh 的抽屉并复用完整 `GameLogPanel`（含综合、世界、附近、系统、战斗、好友、宗门、队伍），关闭回到原页面；未读仍由 `logUnreadStore` 的面板可见语义清除。
 - **分组真源**：`frontend/src/mobileNav.ts`（`MOBILE_NAV_GROUPS` / `MOBILE_NAV_GROUP_DEFS` / `GROUP_OF_TAB` / `TAB_ICON`）。新增页签必须同时登记 `GROUP_OF_TAB`，否则 `satisfies Record<TabId, …>` 编译失败——这是竖屏可达性的编译期兜底。
 - **组件**：`BottomNav`（`frontend/src/App.tsx`）负责渲染与点击编排，`CraftingModeTabs` 与 `SocialSubTabs` 分别承载技艺与同道通用二级子行；点击语义与落点记忆规则见 [总纲 §13.1.2](../../docs/design/总纲/13-前端UI设计系统与修仙交互规范.md)。
 - **顶栏右上角工具收拢菜单 (`TopbarActionsMenu`)**：顶栏右上角唯一常驻方向指示开关（横屏默认指左、竖屏默认指下，展开后反向旋转 180°），横竖屏初始均收起；点击后横屏向左横向展开、竖屏/窄屏（`orientation: portrait` / `≤960px`）向下纵向展开修仙浮动托盘，全量呈现体力胶囊、社区外链（QQ 群 / GitHub / APK）、仙门传书邮件与太极深浅色主题切换开关；收起态自动将邮件红点上提至展开开关角标，点击外部、按 `Esc` 或唤起邮件弹窗时自动收起。源码 [`frontend/src/components/TopbarActionsMenu.tsx`](../../frontend/src/components/TopbarActionsMenu.tsx)，样式 `.topbar-actions` / `.topbar-actions-toggle` / `.topbar-actions-drawer`（[`styles.css`](../../frontend/src/styles.css) 与 [`theme.css`](../../frontend/src/styles/theme.css)）。
@@ -225,7 +227,7 @@
   - **通用全屏居中遮罩弹窗**（基于 React Portal 顶层挂载、Focus 焦点锁定陷阱、ESC 键响应、三种标准尺寸 `small`/`medium`/`large`） -> `Modal`
   - 新手引导回退时收拢非目标弹窗，复用 `Modal` 的 `requestModalClose`，仅响应允许关闭的弹窗 -> `frontend/src/components/Modal.tsx`
   - **开天门阵盘与独立规则说明叠层弹窗**（横屏左右双栏 / 竖屏 `orientation: portrait` 顶部「天门 / 加成」双页签切换；横竖屏均提供「说明」按钮弹出独立 `HeavenGateGuideModal`，首次打开当前浏览器自动叠层弹出并保持底层聚焦「天门」，文内 `逆命丹` 走 `RichTemplateText` 图标与悬浮详情，Esc/关闭仅退顶层，记忆状态由 `heavenGateGuide.ts` `localStorage` 持久化） -> `HeavenGateModal`, `HeavenGateGuideModal`
-  - **每日签到独立高密度弹窗**（归属「其他/更多 → 签到」，复用 `Modal`、`ItemTile`/`ItemTooltipTarget`/`ItemIcon`；横屏双栏展示功德·绑定赏赐与持仓/领奖回执、今日气运与本周气运道劫签文、连续与累计签到、本周 7 日条与本月统计，竖屏单栏自适应；每日首次在线与在线跨 UTC+8 零点自动弹出且避让新手引导与公告弹窗） -> `CheckinModal`
+  - **每日签到独立高密度弹窗**（归属「其他/更多 → 签到」，复用 `Modal`、`ItemTile`/`ItemTooltipTarget`/`ItemIcon`；横屏双栏展示功德·绑定赏赐与持仓/领奖回执、今日气运与本周气运道劫签文、连续与累计签到、本周 7 日条与本月统计，竖屏单栏自适应；首次引导会话只提示红点，其余会话每日首次在线与在线跨 UTC+8 零点自动弹出，避让引导与公告弹窗） -> `CheckinModal`
   - **二次确认 / 高危操作对话框**（重置、遗忘功法、摧毁物品、批量购买等，带取消/确认与高危危险样式） -> `ConfirmDialog`
   - **单人和组队战斗装配编辑锁**：战斗详情、装备／功法、特质与储物袋的配装入口共用 `PartyLoadoutLock` 和 `useCombatLoadoutLocked`，解锁复用 `ConfirmDialog`。源码 [`PartyLoadoutLock.tsx`](../../frontend/src/components/PartyLoadoutLock.tsx)，布局见 [`styles.css`](../../frontend/src/styles.css)。
   - **讨伐分场配装**：个人讨伐和组队就绪的普通、妖王、斗法选择共用 [`ActionLoadoutGroup`](../../frontend/src/components/ActionLoadoutSelect.tsx)，布局见 [`styles.css`](../../frontend/src/styles.css)。
@@ -747,15 +749,15 @@
   - [`frontend/src/game/mailStore.ts`](../../frontend/src/game/mailStore.ts)
 - **样式文件**：[`frontend/src/styles/mail.css`](../../frontend/src/styles/mail.css)（外层零滚动锁定、显式 SVG 尺寸防撑爆、深浅双主题 `[data-theme="light"]`、横屏/矮横屏与竖屏全响应式规则），物品格焦点锚点见 [`frontend/src/styles/selection-grid.css`](../../frontend/src/styles/selection-grid.css)
 
-## 43. 修行指南独立弹窗与新手引导收尾提示 (`HelpModal` / `HelpPromptModal`)
+## 43. 修行指南与升级指引 (`HelpModal` / `RealmMilestoneModal`)
 
 - **适用场景**：
-  - 点击「其他 → 帮助」（竖屏「更多 → 帮助」）或引导收尾弹窗「前往帮助」后，独立挂载全局大尺寸弹窗展示五章十四节高密度分点教程（不替换底层浏览视图，桌面端固定顶栏与左目录、右正文独立滚动；`<= 960px` 章节目录置顶为横向切换条、下方正文独立滚动）；
+  - 点击「其他 → 帮助」（竖屏「更多 → 帮助」）后，独立挂载全局大尺寸弹窗展示五章十四节高密度分点教程（不替换底层浏览视图，桌面端固定顶栏与左目录、右正文独立滚动；`<= 960px` 章节目录置顶为横向切换条、下方正文独立滚动）；
   - 支持关键词实时检索、`RichTemplateText` 实体词条悬浮/点击直达大地图（点击后自动收起弹窗）与各节一键直达对应玩法页签；
-  - 新手引导完成或确认跳过后自动弹出 `HelpPromptModal` 提示入口，并与更新日志公告弹窗自动互斥避让。
+  - 首个引导会话不自动弹出帮助、更新公告与签到。真实升境后按序弹出简短操作指引，关口说明并入同一张卡。首次物品提示在储物袋内展示。
 - **组件与数据源码**：
   - [`frontend/src/components/HelpModal.tsx`](../../frontend/src/components/HelpModal.tsx)
-  - [`frontend/src/components/HelpPromptModal.tsx`](../../frontend/src/components/HelpPromptModal.tsx)
+  - [`frontend/src/components/RealmMilestoneModal.tsx`](../../frontend/src/components/RealmMilestoneModal.tsx)
   - [`frontend/src/data/helpGuide.ts`](../../frontend/src/data/helpGuide.ts)
 - **样式文件**：[`frontend/src/styles/help.css`](../../frontend/src/styles/help.css)（严格采用 `--text-*` 阶梯字号 Token，包含 `.help-modal.modal-shell` 外层零滚动锁定、`.help-content` 独立滚动容器、高密度分点卡片、内聚 `[data-theme="light"]` 明亮主题覆盖与 `<= 960px` 顶部横向目录响应式断点）
 

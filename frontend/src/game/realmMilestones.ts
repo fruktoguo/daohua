@@ -26,3 +26,13 @@ export function crossedMilestones(before?: number, after?: number): RealmMilesto
   if (before == null || after == null || after <= before) return []
   return milestones.filter(({ level }) => before < level && level <= after)
 }
+
+/** 普通层与关口共用一个队列，关口在同一张卡内展示专属指引。 */
+export function crossedGuides(before?: number, after?: number) {
+  if (before == null || after == null || after <= before) return []
+  const special = crossedMilestones(before, after)
+  return Array.from({ length: after - before }, (_, index) => {
+    const level = before + index + 1
+    return { level, tips: special.find(m => m.level === level)?.tips ?? [] }
+  })
+}

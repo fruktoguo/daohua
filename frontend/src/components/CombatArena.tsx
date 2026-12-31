@@ -1,3 +1,4 @@
+import { featureLevel, unlock } from '../game/featureGuide'
 import { PoJingBanner } from './PoJingBanner'
 import { SummonStrip } from './FabaoPanel'
 import type { BuffEffectChannel } from '../game/buffChannels'
@@ -2746,6 +2747,7 @@ export const CombatArena = memo(function CombatArena({
   const [statsOpen, setStatsOpen] = useState(false)
   const closeStats = useCallback(() => setStatsOpen(false), [])
   const unreadyParty = useSocialStore(state => state.unreadyParty)
+  const showSimulator = useGameStore(featureLevel) >= unlock.analysis
   const setSimulatorOpen = useUiStore(state => state.setSimulatorOpen)
   // 单位属性缓存：敌方/镜像属性为定义级静态值、盟友属性为开打冻结面板，服务端仅在 UnitInspect 登记后一次性交付；
   // 按身份缓存使重复点开即显，送达的新值由下方 effect 静默覆盖，key 为 enemy:{enemyId} / duel:{对手名} / ally:{playerId}:{memberIndex}。
@@ -3573,13 +3575,13 @@ export const CombatArena = memo(function CombatArena({
               {t('combat.stats.title')}
             </button>
           )}
-          <button
+          {showSimulator && <button
             className="ghost-button combat-simulator-open"
             onClick={() => setSimulatorOpen(true)}
             type="button"
           >
             {t('combat.simulator.topbarBtn')}
-          </button>
+          </button>}
         </div>
 
         {current && isCombat && (

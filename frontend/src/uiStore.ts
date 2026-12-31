@@ -251,10 +251,6 @@ interface UiStore {
   setMailOpen: (open: boolean) => void
   /** 切换仙门传书弹窗开合状态 */
   toggleMailOpen: () => void
-  /** 新手引导完成或跳过后的「帮助」引导提示弹窗状态 */
-  helpPromptOpen: boolean
-  /** 设置「帮助」引导提示弹窗状态 */
-  setHelpPromptOpen: (open: boolean) => void
   /** 「帮助」修行指南独立弹窗开启状态 */
   helpModalOpen: boolean
   /** 设置「帮助」修行指南独立弹窗开启状态 */
@@ -279,12 +275,10 @@ interface UiStore {
   tutorialOverlayActive: boolean
   /** 同步新手引导浮层当前可见状态 */
   setTutorialOverlayActive: (active: boolean) => void
-  /** 外部（设置页）确认跳过引导递增序号，供 TutorialOverlay 同步拉起帮助提示弹窗 */
+  /** 外部（设置页）确认跳过引导递增序号，供 TutorialOverlay 收起当前引导 */
   tutorialExternalSkipSeq: number
   /** 通知前端触发了外部引导跳过 */
   notifyTutorialExternalSkip: () => void
-  /** 关闭引导结束提示弹窗并唤起「帮助」独立教程弹窗 */
-  navigateToHelp: () => void
   /** 从帮助条目一键跳转到对应游戏页面与子页签 */
   executeHelpJump: (target: HelpJumpTarget | { tab: 'alchemy' }) => void
 }
@@ -322,7 +316,6 @@ const CLOSED_NAVIGATION_OVERLAYS = {
   mobileChatOpen: false,
   mailOpen: false,
   helpModalOpen: false,
-  helpPromptOpen: false,
   auctionModalOpen: false,
   checkinModalOpen: false,
   itemCodexTarget: null,
@@ -549,8 +542,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   mailOpen: false,
   setMailOpen: mailOpen => set({ mailOpen }),
   toggleMailOpen: () => set(state => ({ mailOpen: !state.mailOpen })),
-  helpPromptOpen: false,
-  setHelpPromptOpen: helpPromptOpen => set({ helpPromptOpen }),
   helpModalOpen: false,
   setHelpModalOpen: helpModalOpen => set({ helpModalOpen }),
   auctionModalOpen: false,
@@ -574,10 +565,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setTutorialOverlayActive: tutorialOverlayActive => set({ tutorialOverlayActive }),
   tutorialExternalSkipSeq: 0,
   notifyTutorialExternalSkip: () => set(state => ({ tutorialExternalSkipSeq: state.tutorialExternalSkipSeq + 1 })),
-  navigateToHelp: () => set({
-    helpPromptOpen: false,
-    helpModalOpen: true,
-  }),
   executeHelpJump: target => set(state => {
     const baseMemory = { ...state.mobileNavMemory, [mobileNavGroupIdOf(target.tab)]: target.tab }
     if (target.tab === 'crafting' || target.tab === 'alchemy') {

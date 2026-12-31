@@ -76,11 +76,6 @@ test('帮助指南：五章十四节结构、全量 i18n 词条覆盖与富文�
     'app.help.searchResultSummary',
     'app.help.chapterNavAria',
     'app.help.tipLabel',
-    'app.help.prompt.kicker',
-    'app.help.prompt.title',
-    'app.help.prompt.body',
-    'app.help.prompt.dismiss',
-    'app.help.prompt.goHelp',
   ]) {
     requireZhValue(extraKey)
   }
@@ -225,11 +220,10 @@ test('界面状态：帮助独立弹窗、跳转收起、深层子页签定位�
   assert.equal(store.getState().helpModalOpen, false)
   assert.equal(store.getState().activeTab, 'insight')
 
-  // 引导结束弹窗点「前往帮助」关闭提示弹窗并打开帮助独立弹窗
-  store.getState().setHelpPromptOpen(true)
-  assert.equal(store.getState().helpPromptOpen, true)
-  store.getState().navigateToHelp()
-  assert.equal(store.getState().helpPromptOpen, false)
+  // 收尾不再自动弹帮助；主动打开后仍可直达对应子页。
+  const tutorial = fs.readFileSync(new URL('../tutorial/TutorialOverlay.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(tutorial, /setHelpPromptOpen|setHelpModalOpen/)
+  store.getState().setActiveTab('help')
   assert.equal(store.getState().helpModalOpen, true)
   assert.equal(store.getState().activeTab, 'insight')
 
