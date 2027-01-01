@@ -1253,6 +1253,9 @@ internal static partial class ActionExecutionRules
         PlayerLoadoutState? loadoutOverride = null)
     {
         blockedReason = "材料不足，行动受阻。";
+        // 元神不能强化或自行换装。开轮与结算都按本体此刻的穿戴、强化队列扣除占用，不复制开窗快照。
+        if (player is EcsPlayerActionContext { World.IsYuanshen: true } unit)
+            player = unit.WalletPeer!.Player;
         var effectiveLoadout = loadoutOverride ?? player.Loadout;
         foreach (var input in definition.Inputs)
         {

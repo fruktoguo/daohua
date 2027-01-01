@@ -69,8 +69,10 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 execution.Changed = true;
             }
         }
-        if (TryStart(player, action, definition, gameData, assets, at, deltas, ref events, commitHandoff: false, execution: execution))
-            return true;
+        var result = CheckStart(player, action, definition, gameData, assets, at, deltas, ref events, commitHandoff: false, execution);
+        // 插队成功后原预约已不是队首；赶路缺位时保留整个队列，不能按普通阻断出队或轮转。
+        if (result == StartResult.WaitingForTravelSlot) return false;
+        if (result != StartResult.Blocked) return true;
         if (player.Actions.Count <= 1) return false;
         if (!player.Settings.LoopEnabled)
         {
@@ -80,11 +82,22 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         player.RotateActionToTail(action.Id);
         return true;
     }
-    /// <summary>按窗口工作钱包与尚未提交的材料增量检查地点和库存，再建账并激活队首。</summary>
+
+    private enum StartResult { Started, Blocked, QueueChanged, WaitingForTravelSlot }
+
+    /// <summary>只有本次准入的原行动可以直接执行；其余情况交回管线重读队首。</summary>
     internal static bool TryStart(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
-        bool commitHandoff = true, EcsActionExecutionComponent? execution = null)
+        EcsActionExecutionComponent? execution = null)
+        => CheckStart(player, action, definition, gameData, assets, at, deltas, ref events, commitHandoff: true, execution)
+            == StartResult.Started;
+
+    /// <summary>按窗口工作钱包与尚未提交的材料增量检查地点和库存，再建账并激活队首。</summary>
+    private static StartResult CheckStart(IPlayerResourceContext player, IPlayerActionState action,
+        ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
+        DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
+        bool commitHandoff, EcsActionExecutionComponent? execution)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.action.start");
         var effectiveNodeId = player.World.EffectiveWorldNodeId;
@@ -215,7 +228,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                         events.Add(new SimulationEvent(at, "action.completed", definition.Name, definition.Id));
                         player.RemoveAction(action.Id, incrementVersion: false,
                             endedAtUnixSeconds: at.ToUnixTimeMilliseconds() / 1000d);
-                        return false;
+                        return StartResult.QueueChanged;
                     }
                     availableHere = true;
                     hasInputs = false;
@@ -241,8 +254,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         {
             // 地点不符且其他前置全部满足、自动移动开启：插队赶路至指定开始地点替代 Blocked；灵田存量耗尽时留原地等待恢复不擅自赶路。
             if (!availableHere && !lingtianDepleted && nonLocationReady
-                && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events, availableHere: false))
-                return false;
+                && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events, availableHere: false) is { } travel)
+                return travel;
             // 已是停泊状态的行动每轮复核准入：仍不满足时静默维持，不重复刷阻塞事件。
             if (action.Status != ActionQueueStatus.Blocked)
             {
@@ -255,7 +268,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 events ??= new();
                 events.Add(new SimulationEvent(at, "action.blocked", blockedReason, definition.Id));
             }
-            return false;
+            return StartResult.Blocked;
         }
         // 自动移动开启且任务指定了与当前节点不同的开始地点：在不打断进行中轮次的前提下，
         // 优先自动赶往指定地点执行；若锚点不可达/不可用则平稳回落原地执行，不落入 Blocked。
@@ -265,8 +278,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             && !string.IsNullOrWhiteSpace(specifiedAnchor)
             && (player.World.EdgeId is not null || !string.Equals(effectiveNodeId, specifiedAnchor, StringComparison.Ordinal))
             && IsReadyForRelocation(action, definition)
-            && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events, availableHere: true))
-            return false;
+            && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events, availableHere: true) is { } relocation)
+            return relocation;
         // 讨伐跟随驻留地点：准入通过但远征遭遇不属于此地时，就地按新地点重锚续跑。
         if (definition.ExecutionKind == ActionExecutionKind.CombatEncounter && gameData is not null)
             CombatActionRules.ReanchorExpeditionIfMoved(player, action, definition, gameData);
@@ -285,7 +298,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         }
         player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
         action.Status = ActionQueueStatus.Running;
-        return true;
+        return StartResult.Started;
     }
 
     private static PlayerLoadoutState PreviewAssetLoadout(PlayerLoadoutPresetConfig config)
@@ -586,14 +599,25 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
     /// <summary>
     /// 自动移动准入修正：开轮地点不符或与指定开始地点不同时，按入队锚点节点插队一条 world.travel 至队首，
     /// 抵达锚点后原行动按挂起恢复语义续跑。仅在 AutoTravelEnabled 开启、锚点在允许节点集内、
-    /// 隐藏节点满足神识感知且世界图可达时生效；否则返回 false。
+    /// 隐藏节点满足神识感知且世界图可达时生效；不适用时返回 null，按原地点规则裁决。
     /// </summary>
-    private static bool TryEnqueueAutoTravel(IPlayerResourceContext player, IPlayerActionState action,
+    private static StartResult? TryEnqueueAutoTravel(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, DateTimeOffset at,
         ref SimulationEventTail? events, bool availableHere)
     {
         if (!TryPlanAutoTravel(player, action, definition, gameData, out var anchor, out var anchorNode, out var plan))
-            return false;
+            return null;
+        // 自动插队不能挤掉满队中的任何预约，也不能让装载补算反复抛出手动入队的容量错误。
+        if (player.Actions.Count >= PlayerAggregate.MaxActionQueueLength)
+        {
+            if (action.Status != ActionQueueStatus.Blocked)
+            {
+                action.Status = ActionQueueStatus.Blocked;
+                events ??= new();
+                events.Add(new SimulationEvent(at, "action.blocked", "行动队列已满，请腾出一个位置以自动赶路。", definition.Id));
+            }
+            return StartResult.WaitingForTravelSlot;
+        }
         var travelId = new ActionId("world.travel");
         // 模拟内新实例须在节点与主服重演一致；用独立用途前缀，不消费随机流。
         var idInput = FormattableString.Invariant($"auto-travel:{action.Id:D}:{at.UtcTicks}:{anchor}");
@@ -604,11 +628,12 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             gameData!.Actions,
             new TravelActionState(anchor, plan.TotalTravelSeconds, plan.EdgeIds, plan.Segments),
             incrementVersion: false, actionInstanceId: instanceId);
+        if (action.Status == ActionQueueStatus.Blocked) action.Status = ActionQueueStatus.Pending;
         events ??= new();
         var message = availableHere
             ? $"自动前往指定地点 {anchorNode.Name}。"
             : $"当前位置无法执行，自动前往 {anchorNode.Name}。";
         events.Add(new SimulationEvent(at, "action.auto-travel", message, definition.Id));
-        return true;
+        return StartResult.QueueChanged;
     }
 }

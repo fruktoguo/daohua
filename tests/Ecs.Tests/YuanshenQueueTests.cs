@@ -78,6 +78,120 @@ public sealed class YuanshenQueueTests
         Assert.Equal(1, result.State.Actions.Count + result.State.World.Yuanshen!.Actions.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task YuanshenForging_RespectsOwnerEnhancementLockAtAdmissionAndSettlement(bool forgeTogether)
+    {
+        var player = Seed(67);
+        var sword = new AssetKey(new ItemId("equipment.qingfeng-sword"));
+        var output = new AssetKey(new ItemId("equipment.pogang-sword"));
+        var forge = new ActionIntent(new ActionId("forge.pogang-sword"));
+        // 单队列开工就缺一把；双队列各自能开工，但首份结算后剩下的两把中仍有一把锁定。
+        if (forgeTogether) player.Enqueue(forge, Start, _data.Actions);
+        else player.SetQueuePaused(true);
+        var enhance = new ActionIntent(new ActionId(EnhancementRules.ActionId), TargetItemId: sword.ItemId.Value);
+        var enhancement = forgeTogether
+            ? player.Enqueue(enhance, Start, _data.Actions)
+            : player.EnqueuePriority(enhance, Start, _data.Actions);
+        using var runtime = new EcsGameRuntime(_data, Start);
+        var id = runtime.CreatePlayer(player.ExportState(),
+        [
+            new AssetBalance(player.PlayerId, sword, forgeTogether ? 4 : 2, 0),
+            new AssetBalance(player.PlayerId, new AssetKey(new ItemId("item.refined-copper")), 14, 0),
+            new AssetBalance(player.PlayerId, new AssetKey(new ItemId("item.beast-fang")), 2, 0)
+        ]);
+        runtime.MutateYuanshen(id, unit => unit.EnqueuePriority(forge, Start, _data.Actions));
+        // 两条优先队首均已 Running，只有本体的强化锁使元神需要立即复核缺料。
+        if (!forgeTogether) Assert.Equal(Start, runtime.NextAdvanceBoundary(id));
+        await runtime.RunPlayerOnceAsync(id, Start.AddSeconds(1));
+        var first = Assert.Single(runtime.ExportSnapshot(id).State.World.Yuanshen!.Actions);
+        Assert.Equal(forgeTogether ? ActionQueueStatus.Running : ActionQueueStatus.Blocked, first.Status);
+        Assert.Equal(forgeTogether ? 1d : 0d, first.ProgressSeconds);
+        await runtime.RunPlayerOnceAsync(id, Start.AddSeconds(20));
+        var result = runtime.ExportSnapshot(id);
+        Assert.Equal(2, result.Assets.GetValueOrDefault(sword));
+        Assert.Equal(forgeTogether ? 1 : 0, result.Assets.GetValueOrDefault(output));
+        Assert.Equal(ActionQueueStatus.Blocked, Assert.Single(result.State.World.Yuanshen!.Actions).Status);
+
+        runtime.MutatePlayer(id, owner => owner.RemoveAction(enhancement.Id));
+        await runtime.RunPlayerOnceAsync(id, Start.AddSeconds(40));
+        var unlocked = runtime.ExportSnapshot(id);
+        Assert.Empty(unlocked.State.World.Yuanshen!.Actions);
+        Assert.Equal(forgeTogether ? 2 : 1, unlocked.Assets.GetValueOrDefault(output));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedYield_WakesBlockedCraftingAtProductionTimeRegardlessOfRequestSplit(bool yuanshenMines)
+    {
+        var player = Seed(67);
+        player.TravelTo("node.rock-beach", 35, 92);
+        var mine = new ActionIntent(new ActionId("explore.mine-dark-iron"));
+        var forge = new ActionIntent(new ActionId("craft.refine-iron"));
+        var ore = new AssetKey(new ItemId("item.dark-iron"));
+        var output = new AssetKey(new ItemId("item.refined-iron"));
+        player.Enqueue(yuanshenMines ? forge : mine, Start, _data.Actions);
+        using var seed = new EcsGameRuntime(_data, Start);
+        var id = seed.CreatePlayer(player.ExportState());
+        seed.MutateYuanshen(id, unit => unit.Enqueue(yuanshenMines ? mine : forge, Start, _data.Actions));
+        var state = seed.ExportSnapshot(id).State;
+
+        async Task<EcsPlayerSnapshot> Run(int end, bool split)
+        {
+            using var runtime = new EcsGameRuntime(_data, Start);
+            runtime.CreatePlayer(state, [new AssetBalance(player.PlayerId, ore, 2, 0)]);
+            if (split)
+            {
+                await runtime.RunPlayerOnceAsync(id, Start.AddSeconds(6));
+                var ready = runtime.ExportSnapshot(id);
+                // 请求恰在补料时收尾也应恢复准入，但不能预支进度和材料。
+                var head = Assert.Single(yuanshenMines ? ready.State.Actions : ready.State.World.Yuanshen!.Actions);
+                Assert.Equal(ActionQueueStatus.Running, head.Status);
+                Assert.Equal(0, head.ProgressSeconds);
+                Assert.Equal(3, ready.Assets.GetValueOrDefault(ore));
+            }
+            await runtime.RunPlayerOnceAsync(id, Start.AddSeconds(end));
+            return runtime.ExportSnapshot(id);
+        }
+
+        // 第 6 秒才凑齐第三块矿，不能把第 5 秒回复边界到产出之间的等待计入制造。
+        var partial = await Run(15, false);
+        var queue = yuanshenMines ? partial.State.Actions : partial.State.World.Yuanshen!.Actions;
+        Assert.Equal(9, Assert.Single(queue).ProgressSeconds, 6);
+        var split = await Run(17, true);
+        var whole = await Run(17, false);
+        Assert.Equal(1, split.Assets.GetValueOrDefault(output));
+        Assert.Equal(split.Assets.GetValueOrDefault(output), whole.Assets.GetValueOrDefault(output));
+        Assert.Equal(0, whole.Assets.GetValueOrDefault(ore));
+        Assert.Equal(split.State.Progression.CompletedActions, whole.State.Progression.CompletedActions);
+        Assert.Empty(whole.State.Actions);
+        Assert.Empty(whole.State.World.Yuanshen!.Actions);
+    }
+
+    [Fact]
+    public async Task SharedYield_WakesMatchingRecipeBehindBlockedLoopHead()
+    {
+        var player = Seed(67);
+        player.TravelTo("node.rock-beach", 35, 92);
+        player.Enqueue(new ActionIntent(new ActionId("explore.mine-dark-iron")), Start, _data.Actions);
+        using var runtime = new EcsGameRuntime(_data, Start);
+        var ore = new AssetKey(new ItemId("item.dark-iron"));
+        var id = runtime.CreatePlayer(player.ExportState(), [new AssetBalance(player.PlayerId, ore, 2, 0)]);
+        runtime.MutateYuanshen(id, unit =>
+        {
+            unit.SetLoopEnabled(true);
+            unit.Enqueue(new ActionIntent(new ActionId("forge.pogang-sword")), Start, _data.Actions);
+            unit.Enqueue(new ActionIntent(new ActionId("craft.refine-iron")), Start, _data.Actions);
+        });
+        await runtime.RunPlayerOnceAsync(id, Start.AddSeconds(15));
+        var queue = runtime.ExportSnapshot(id).State.World.Yuanshen!.Actions;
+        Assert.Equal(2, queue.Count);
+        Assert.Equal("craft.refine-iron", queue[0].Intent.ActionId.Value);
+        Assert.Equal(9, queue[0].ProgressSeconds, 6);
+    }
+
     private static StoredSection Stored(SectionWrite write) => new(write.PlayerId, write.SectionKind,
         write.StateVersion, write.SchemaVersion, write.Codec, write.Payload.ToArray(), write.RawBytes, write.Checksum, write.UpdatedAt);
 

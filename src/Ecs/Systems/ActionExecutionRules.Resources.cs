@@ -380,16 +380,28 @@ internal static partial class ActionExecutionRules
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.resource.regen");
         var resources = player.Resources;
         var before = resources.RegenCarrySeconds;
-        resources.RegenCarrySeconds += stepSeconds;
-        var phase = player.Actions.Count == 0 ? null : player.Actions[0].Expedition?.Phase;
+        var elapsed = before + stepSeconds;
+        var cycleComplete = elapsed >= 5 - 1d / TimeSpan.TicksPerSecond;
+        resources.RegenCarrySeconds = cycleComplete ? 0 : elapsed;
+        var head = player.Actions.Count == 0 ? null : player.Actions[0];
+        var phase = head?.Expedition?.Phase;
+        // 非战斗行动或仍待回复时，余量须随增量检查点写回（含归零），否则重载会错过下一跳。
+        // 只标分段，不把时钟移动当作实际回血；满资源且空闲时仍保持零写。
+        if (phase is null && resources.RegenCarrySeconds != before
+            && ((head is { Status: ActionQueueStatus.Running } && !player.Settings.QueuePaused)
+                || (resources.Hitpoints > 0 && resources.Hitpoints < resources.MaxHitpoints)
+                || resources.Manapoints < resources.MaxManapoints
+                || resources.JindanMana < FabaoRules.MaxJindanMana(player, resources.MaxManapoints)
+                || double.IsFinite(FabaoResources.NextChargeIn(player, gameData))))
+            player.MarkDirty(PlayerSectionKind.Combat);
         // 战内逐秒和五秒边界由战斗时钟消费，真实斗法则读取回放帧，禁止同一份储灵重复结算。
         // 搜寻窗末可能已排定零秒首招，此时战斗还没消费过任何周期。
         var entering = phase == CombatExpeditionPhase.Combat && player.Actions[0].Expedition is
             { BattleElapsedSeconds: <= 1e-12, EntryPreCombatManapoints: not null };
         var ownsMana = entering || phase is not (CombatExpeditionPhase.Combat or CombatExpeditionPhase.Duel);
-        var second = Math.Floor(resources.RegenCarrySeconds + 1e-9) > Math.Floor(before + 1e-9);
-        if (resources.RegenCarrySeconds < 5 - 1d / TimeSpan.TicksPerSecond)
+        if (!cycleComplete)
         {
+            var second = Math.Floor(elapsed + 1e-9) > Math.Floor(before + 1e-9);
             if (!second || !ownsMana || resources.Hitpoints <= 0) return false;
             using var scope = CombatActionRules.EnterLoadout(player, gameData);
             var member = FabaoResources.Member(player);
@@ -406,7 +418,6 @@ internal static partial class ActionExecutionRules
             player.MarkDirty(PlayerSectionKind.Combat);
             return true;
         }
-        player.Resources.RegenCarrySeconds = 0;
         using var loadout = CombatActionRules.EnterLoadout(player, gameData);
         var participationSpec = player.Actions.Count > 0 ? player.Actions[0].Participation?.Spec : null;
         var participant = participationSpec is not null

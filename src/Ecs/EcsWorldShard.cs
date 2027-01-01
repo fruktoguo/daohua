@@ -430,6 +430,12 @@ internal sealed partial class EcsWorldShard : IAsyncDisposable, IDisposable
             entity.GetComponent<PlayerCombatComponent>()?.Encounter, balances);
         if (actor.World.Yuanshen is not { Actions.Count: > 0 }) return next;
         var unit = PlayerAggregate.Restore(YuanshenRules.Project(ExportStateCore(entity)));
+        // 元神投影只有自己的队列，开轮前的只读预判也要计入本体强化锁，不能等整轮后才推送受阻。
+        if (!unit.Settings.QueuePaused
+            && unit.Actions is [{ Status: ActionQueueStatus.Running, ProgressSeconds: <= 0, Participation: null } head, ..]
+            && GameData.Actions.Get(head.Intent.ActionId) is { ExecutionKind: ActionExecutionKind.Timed, Inputs.Count: > 0 } recipe
+            && !Systems.ActionExecutionRules.HasAvailableRecipeInputsFromBalances(actor, recipe, GameData, balances, out _))
+            return actor.LastSimulatedAt;
         var other = SimulationSchedule.NextVisibleBoundaryUtc(unit, GameData, assetBalances: balances);
         return next is null || other < next ? other : next;
     }

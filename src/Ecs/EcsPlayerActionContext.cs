@@ -47,6 +47,9 @@ public sealed class EcsPlayerActionContext(YuoEntity entity) : IPlayerResourceCo
     private PlayerIdentityComponent Identity => _bindings.Identity;
     private PlayerActionQueueComponent Queue => _bindings.Queue;
 
+    /// <summary>同一请求内共享钱包的另一条队列；仅读取实时占用和通知产出，随执行工作区解绑。</summary>
+    internal EcsActionExecutionComponent? WalletPeer { get; set; }
+
     /// <summary>玩家标识。</summary>
     public PlayerId PlayerId => new(Identity.PlayerId);
     /// <summary>玩家道号（战斗统计/战报展示用）。</summary>

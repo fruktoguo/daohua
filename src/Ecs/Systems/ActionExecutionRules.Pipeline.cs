@@ -3,6 +3,7 @@ using DaoHua.Ecs;
 using DaoHua.Ecs.Combat;
 using Domain.Common;
 using Domain.Combat;
+using Domain.Economy;
 using Domain.GameData;
 using Domain.Player;
 using Domain.Simulation;
@@ -268,10 +269,47 @@ internal static partial class ActionExecutionRules
     {
         if (!e.RoundDue || e.PreparedAction is not { } action || e.Definition is not { } definition) return;
         e.TimedCompletionWork.Dispatch(e, new(action, definition));
-        e.PublishSharedAssets();
+        var published = e.PublishSharedAssets();
+        if (published.Count > 0 && e.Player.WalletPeer is { Waiting: true } peer)
+            WakeWaitingRecipe(peer, e.Cursor, published);
         e.RoundDue = false;
         e.PreparedAction = null;
         e.Definition = null;
+    }
+
+    // 另一条队列补料时只结束已过去的等待；剩余预算仍由原窗口和队首准入 Tag 处理。
+    private static void WakeWaitingRecipe(EcsActionExecutionComponent e, DateTimeOffset at, IReadOnlyList<AssetDelta> published)
+    {
+        if (e.Player.Settings.QueuePaused
+            || e.Queue.Actions is not [{ Status: ActionQueueStatus.Blocked, Participation: null } head, ..]) return;
+        // 循环队列全员受阻时，已轮转到尾部的配方也能因补料恢复，但仍须由队首按原顺序轮转。
+        var count = e.Player.Settings.LoopEnabled ? e.Queue.Actions.Count : 1;
+        for (var i = 0; i < count; i++)
+        {
+            var recipe = e.Catalog.Actions.Get(e.Queue.Actions[i].Intent.ActionId);
+            if (recipe.ExecutionKind != ActionExecutionKind.Timed || !ReceivesInput(recipe, published)) continue;
+            var closing = at == e.WindowEnd;
+            var waited = closing ? e.RemainingSeconds : (at - e.Cursor).TotalSeconds;
+            if (waited > 0 && AdvanceIdleSkillResources(e.Player, waited)) e.Core.IdleSkillChanged = true;
+            e.RemainingSeconds -= waited;
+            e.Cursor = at;
+            e.Waiting = false;
+            // 恰好收窗时已无下一次准备帧；只复核停泊队首，不预支下轮进度或消耗品。
+            if (closing && i == 0 && ActionAdmissionSystem.Dispatch(e, head, recipe)) CountTransition(e);
+            return;
+        }
+
+        static bool ReceivesInput(ActionDefinition recipe, IReadOnlyList<AssetDelta> deltas)
+        {
+            for (var i = 0; i < deltas.Count; i++)
+            {
+                var delta = deltas[i];
+                if (delta.QuantityDelta <= 0 || delta.Asset.Variant.Length != 0) continue;
+                if (recipe.Inputs.ContainsKey(delta.Asset.ItemId)
+                    || recipe.FoundationCostRatio > 0 && delta.Asset.ItemId.Value == TechniqueCatalog.GanwuItemId) return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>移动只在当前资源窗口或到达边界结算，保留跨路段运算顺序。</summary>

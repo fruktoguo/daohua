@@ -24,12 +24,11 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal GameDataCatalog Catalog = null!;
     internal EcsPlayerActionContext Player = null!;
     internal AssetWallet WorkingWallet = null!;
-    internal bool SharesWallet;
 
     // 同一时刻第二条队列必须看见前一轮的实耗，而不是等到五秒回复窗口关闭。
-    internal void PublishSharedAssets()
+    internal IReadOnlyList<AssetDelta> PublishSharedAssets()
     {
-        if (!SharesWallet || Core.Deltas is not { Count: > 0 }) return;
+        if (Player.WalletPeer is null || Core.Deltas is not { Count: > 0 }) return [];
         var deltas = Core.ToAssetDeltas(Player.PlayerId);
         for (var i = 0; i < deltas.Count; i++)
         {
@@ -38,6 +37,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
             Request.AddAsset(delta);
         }
         Core.Deltas = null;
+        return deltas;
     }
     internal ActionMutationBatch Request = null!;
     internal SimulationEngine.StateVersionCommitSession Versions = null!;
@@ -117,10 +117,10 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     /// <param name="initialBalances">本次请求开始时冻结的余额，与回滚检查点共用不可变的余额行。</param>
     /// <param name="duelAdvance">斗法推进选项；null 表示无撮合环境。</param>
     /// <param name="allowOfflineDuelMatching">调用方同批处理斗法撮合；单人装载补算不设置。</param>
-    /// <param name="sharedWallet">元神使用本体的工作钱包，逐轮共享实耗。</param>
+    /// <param name="walletOwner">元神使用本体的工作钱包及实时装备占用，逐轮共享实耗。</param>
     internal static EcsActionExecutionComponent Attach(
         YuoEntity entity, GameDataCatalog catalog, DateTimeOffset target, AssetBalance[] initialBalances,
-        DuelAdvanceOptions? duelAdvance = null, bool allowOfflineDuelMatching = false, AssetWallet? sharedWallet = null)
+        DuelAdvanceOptions? duelAdvance = null, bool allowOfflineDuelMatching = false, EcsActionExecutionComponent? walletOwner = null)
     {
         var component = entity.GetOrAddComponent<EcsActionExecutionComponent>();
         if (component.Queue is not null && !component.Committed)
@@ -132,12 +132,11 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         // 分片只能回收已成功返回的请求。装配前先验证检查点，避免异常留下占用队列的工作态。
         var dirtyMarkSum = EcsActionSession.SumDirtyMarks(entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
         var (incomeCapBoundary, offlineLimit) = ActionExecutionRules.ResolveIncomeCap(player, from);
-        var working = sharedWallet ?? new AssetWallet(player.PlayerId);
-        if (sharedWallet is null) working.Restore(initialBalances);
+        var working = walletOwner?.WorkingWallet ?? new AssetWallet(player.PlayerId);
+        if (walletOwner is null) working.Restore(initialBalances);
         component.Catalog = catalog;
         component.Player = player;
         component.WorkingWallet = working;
-        component.SharesWallet = sharedWallet is not null;
         component.Request = new();
         component.Versions = new();
         component.Core = new();
@@ -171,13 +170,20 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.InitialDirtyMarkSum = component.WindowDirtyMarkFloor = dirtyMarkSum;
         component.WindowPlanChanged = false;
         component.Queue = queue;
+        if (walletOwner is not null)
+        {
+            player.WalletPeer = walletOwner;
+            walletOwner.Player.WalletPeer = component;
+        }
         return component;
     }
 
     /// <summary>请求完成后的工作态摘除：实体保留组件壳但字段复位，下一请求 Attach 复用。</summary>
     public void Detach()
     {
+        if (Detached) return;
         Detached = true;
+        Player.WalletPeer = null;
         Queue = null!;
         Catalog = null!;
         Player = null!;
@@ -388,7 +394,7 @@ public static class EcsActionSession
             throw new InvalidOperationException("行动请求尚未完整到达提交边界。");
         FlushCombatState(e);
         var deltas = e.Request.ToAssetDeltas(e.Player.PlayerId, sortByItem: false);
-        if (e.SharesWallet)
+        if (e.Player.WalletPeer is not null)
         {
             var inventory = e.Entity.GetComponent<PlayerInventoryComponent>()!.Items;
             inventory.Clear();
