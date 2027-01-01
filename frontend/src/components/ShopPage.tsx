@@ -7,6 +7,7 @@ import type { ItemDefinition, ShopOffer, ShopState } from '../game/types'
 import { useT } from '../i18n'
 import { fetchShopState, resolveApiErrorMessage } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
+import { createRequestId } from '../network/protocol'
 import { getSessionGeneration } from '../network/sessionState'
 import { FloatingMenuItem } from './FloatingPopover'
 import { ItemActionMenuPopover } from './ItemActionMenu'
@@ -20,8 +21,48 @@ const NORMAL_MERIT_ITEM_ID = 'item.gongde'
 
 /** 单次购买件数硬上限：与服务端 ShopPurchaseRules.MaxQuantityPerPurchase 对齐 */
 const MAX_PURCHASE_QUANTITY = 999
-/** 购买成功后等待钱包增量回流的兜底重拉间隔（毫秒）：余额未变化时仍能在该窗口后对账限购进度 */
-const PURCHASE_FALLBACK_REFRESH_MS = 2_500
+
+type PurchaseResult = { ok: boolean; code?: string } | null
+// 重开弹窗或返回商店时共享在途结果。未确认的请求号另存于本标签页，刷新后仍可幂等重试。
+const purchases = new Map<string, { requestId: string; inFlight?: Promise<PurchaseResult> }>()
+
+function purchaseOffer(playerId: string, offerId: string, quantity: number): Promise<PurchaseResult> {
+  const key = `daohua:shop-buy:${playerId}:${offerId}:${quantity}`
+  const previous = purchases.get(key)
+  if (previous?.inFlight) return previous.inFlight
+
+  let retryId = previous?.requestId
+  if (!retryId) {
+    try {
+      const saved = window.sessionStorage.getItem(key)
+      if (saved && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(saved)) retryId = saved
+    } catch { /* 禁用浏览器存储时仍由本页记录未决请求。 */ }
+  }
+  const requestId = retryId ?? createRequestId()
+  const inFlight = new Promise<PurchaseResult>(resolve => {
+    const sent = gameClient.sendCommand('shop.buy', { offerId, quantity }, 0, (ok, code) => resolve({ ok, code }), requestId)
+    if (!sent) {
+      resolve(null)
+      return
+    }
+    try { window.sessionStorage.setItem(key, requestId) } catch { /* 本页仍可重试。 */ }
+  }).then(result => {
+    // 超时、断线和处理异常都不能证明事务未提交；重试未发出也不能丢失原请求号。
+    const uncertain = result === null
+      ? !!retryId
+      : !result.ok && (!result.code || result.code === 'MESSAGE_FAILED' || result.code === 'SESSION_CLOSED'
+        || (retryId && (result.code === 'HANDSHAKE_REQUIRED' || result.code === 'INVALID_SEQUENCE')))
+    if (uncertain) {
+      purchases.set(key, { requestId })
+    } else {
+      purchases.delete(key)
+      try { window.sessionStorage.removeItem(key) } catch { /* 浏览器存储不可用。 */ }
+    }
+    return result
+  })
+  purchases.set(key, { requestId, inFlight })
+  return inFlight
+}
 
 interface ShopItemSlotProps {
   /** 商品定义与当日限购进度 */
@@ -182,10 +223,10 @@ const ShopBuyModal = memo(function ShopBuyModal({
   const maxQuota = limited ? remaining : MAX_PURCHASE_QUANTITY
   const maxAffordable = Math.floor(totalMerit / Math.max(1, offer.unitPrice))
   const buyableQuantity = Math.max(1, Math.min(maxQuota, maxAffordable))
-  const effectiveQuantity = Math.max(1, Math.min(quantity, buyableQuantity))
-  const totalPrice = offer.unitPrice * effectiveQuantity
+  // 余额或配额变化只能阻止提交，不能把原本的重试自动改成另一笔购买。
+  const totalPrice = offer.unitPrice * quantity
   const insufficient = totalPrice > totalMerit
-  const disabled = pending || soldOut || insufficient || maxAffordable < 1
+  const disabled = pending || insufficient || soldOut || quantity > maxQuota
 
   return (
     <Modal dismissible={!pending} labelledBy={titleId} onClose={onClose} open={open} size="small">
@@ -232,7 +273,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
             <span className="shop-modal-row-val">{formatNumber(offer.unitPrice)} {t('shop.meritUnit')}</span>
           </div>
 
-          {maxQuota <= 1 ? null : (
+          {maxQuota <= 1 && quantity === 1 ? null : (
             <div className="shop-modal-row">
               <span className="shop-modal-row-label">{t('shop.quantity')}</span>
               <QuantitySelector
@@ -243,7 +284,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
                 maxShortcut
                 onChange={setQuantity}
                 presets={(limited ? [1, 2, 3] : [1, 5, 10]).filter(p => p <= buyableQuantity)}
-                value={effectiveQuantity}
+                value={quantity}
               />
             </div>
           )}
@@ -273,7 +314,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
           <button
             className="shop-modal-confirm-btn"
             disabled={disabled}
-            onClick={() => onConfirm(offer, effectiveQuantity)}
+            onClick={() => onConfirm(offer, quantity)}
             type="button"
           >
             {pending ? t('shop.buying') : soldOut ? t('shop.soldOut') : insufficient ? t('shop.insufficient') : t('shop.confirmBuy')}
@@ -299,18 +340,10 @@ export const ShopPage = memo(function ShopPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [activeOffer, setActiveOffer] = useState<ShopOffer | null>(null)
   const [pendingOfferId, setPendingOfferId] = useState<string | null>(null)
-  const pendingRef = useRef<string | null>(null)
+  const pendingRef = useRef<Promise<PurchaseResult> | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
-  const fallbackTimerRef = useRef<number | null>(null)
   const loadSeqRef = useRef(0)
   const lastPlayerIdRef = useRef(playerId)
-
-  const clearFallbackTimer = useCallback(() => {
-    if (fallbackTimerRef.current !== null) {
-      window.clearTimeout(fallbackTimerRef.current)
-      fallbackTimerRef.current = null
-    }
-  }, [])
 
   const boundMerit = useGameStore(state =>
     state.inventory.find(item => item.itemId === BOUND_MERIT_ITEM_ID && !item.variant)?.amount ?? 0,
@@ -360,8 +393,6 @@ export const ShopPage = memo(function ShopPage(): React.JSX.Element {
   useEffect(() => {
     if (lastPlayerIdRef.current !== playerId) {
       lastPlayerIdRef.current = playerId
-      clearFallbackTimer()
-      pendingRef.current = null
       setState(null)
       setActiveOffer(null)
       setPendingOfferId(null)
@@ -369,64 +400,27 @@ export const ShopPage = memo(function ShopPage(): React.JSX.Element {
     }
     void load()
     return () => {
+      pendingRef.current = null
       controllerRef.current?.abort()
-      clearFallbackTimer()
     }
-  }, [clearFallbackTimer, load, playerId])
+  }, [load, playerId])
 
-  // 购买已发出后，功德余额变动落地即视为服务端已提交，立即重拉限购进度并关闭弹窗；
-  // 失败（余额不足等）不会改变余额，由兜底定时器清理等待态并再对账一次。
-  useEffect(() => {
-    const settledOfferId = pendingRef.current
-    if (settledOfferId === null) return
-    clearFallbackTimer()
+  const handleBuy = useCallback(async (offer: ShopOffer, quantity: number) => {
+    if (!playerId || pendingRef.current) return
+    const generation = getSessionGeneration()
+    const request = purchaseOffer(playerId, offer.offerId, quantity)
+    pendingRef.current = request
+    setPendingOfferId(offer.offerId)
+
+    // 仅当前发送尝试的回调能解除等待；钱包推送和货架刷新都不是这笔购买的回执。
+    const result = await request
+    if (pendingRef.current !== request) return
     pendingRef.current = null
     setPendingOfferId(null)
-    setActiveOffer(prev => (prev?.offerId === settledOfferId ? null : prev))
+    if (!result || generation !== getSessionGeneration()) return
+    if (result.ok) setActiveOffer(prev => prev?.offerId === offer.offerId ? null : prev)
     void load()
-  }, [clearFallbackTimer, totalMerit, load])
-
-  const handleBuy = useCallback((offer: ShopOffer, quantity: number) => {
-    if (pendingRef.current !== null) return
-    const targetOfferId = offer.offerId
-    let settledSync = false
-    const sent = gameClient.sendCommand(
-      'shop.buy',
-      { offerId: targetOfferId, quantity },
-      0,
-      (ok) => {
-        settledSync = true
-        clearFallbackTimer()
-        if (pendingRef.current === targetOfferId) {
-          pendingRef.current = null
-          setPendingOfferId(null)
-        }
-        if (ok) {
-          setActiveOffer(prev => (prev?.offerId === targetOfferId ? null : prev))
-          void load()
-        }
-      },
-    )
-    if (!sent) {
-      clearFallbackTimer()
-      if (pendingRef.current === targetOfferId) {
-        pendingRef.current = null
-        setPendingOfferId(null)
-      }
-      return
-    }
-    if (settledSync) return
-    pendingRef.current = targetOfferId
-    setPendingOfferId(targetOfferId)
-    clearFallbackTimer()
-    fallbackTimerRef.current = window.setTimeout(() => {
-      fallbackTimerRef.current = null
-      if (pendingRef.current !== targetOfferId) return
-      pendingRef.current = null
-      setPendingOfferId(null)
-      void load()
-    }, PURCHASE_FALLBACK_REFRESH_MS)
-  }, [clearFallbackTimer, load])
+  }, [load, playerId])
 
   const offers = state?.offers ?? []
 

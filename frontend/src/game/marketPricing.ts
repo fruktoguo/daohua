@@ -80,6 +80,17 @@ export function resolveMarketOrderDefaultPrice({
   return Math.max(minimumPrice, normalizeMarketPrice(initialPrice ?? bookDefault, vendorPrice, side === 'buy'))
 }
 
+/** 未完成定价时只预览目标等级的参考价，不把新底价写回上一等级的报价。 */
+export function previewMarketModalPrice(
+  quote: { price: number; pricedLevel: number },
+  level: number,
+  minimumPrice: number,
+  referenceDefault: number,
+): { price: number; ready: boolean } {
+  const ready = quote.pricedLevel === level
+  return { price: Math.max(minimumPrice, ready ? quote.price : referenceDefault), ready }
+}
+
 /** 弹窗盘口对账后的单价更新决策参数 */
 export interface MarketModalBookPriceParams extends Omit<MarketOrderDefaultPriceParams, 'initialPrice'> {
   /** 弹窗当前展示的单价 */

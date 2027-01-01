@@ -1,5 +1,5 @@
 import { fabaoKey } from '../../game/fabaoAssets'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { QuantitySelector } from '../QuantitySelector'
 import { formatNumber } from '../../game/format'
 import { calculateEquipmentSellPrice, getItemReferencePrice, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveProtectionUnitPrice } from '../../game/ids'
@@ -12,7 +12,7 @@ import { getSessionGeneration } from '../../network/sessionState'
 import { ItemTile, ItemTooltipTarget } from '../ItemDisplay'
 import { Modal } from '../Modal'
 import { getMarketPriceIncrement, isEquipmentInstrument, normalizeMarketPrice, resolveMarketInstrumentMetadata, type MarketInstrument } from './MarketOrderForm'
-import { resolveMarketModalPriceAfterBook, resolveMarketOrderDefaultPrice } from '../../game/marketPricing'
+import { previewMarketModalPrice, resolveMarketModalPriceAfterBook, resolveMarketOrderDefaultPrice } from '../../game/marketPricing'
 import { useMountedTimeout } from '../../hooks/useMountedTimeout'
 
 /** 挂单单价上限：防止 ×2 步进无限放大导致总价显示失真（服务端仅要求有限正数）。 */
@@ -97,22 +97,18 @@ export const MarketOrderModal = memo(function MarketOrderModal({
   const setNotice = useGameStore(state => state.setNotice)
   const isEquipment = instrument !== null && isEquipmentInstrument(instrument)
   const [level, setLevel] = useState<number>(enhancementLevel)
-  // 记录最近一次已完成定价（初始打开、切等级应用默认价或用户手动调价）的强化等级，
-  // 防止同等级后续行情轮询或参考价刷新把用户正在编辑的单价打回默认价。
-  const pricedLevelRef = useRef<number>(enhancementLevel)
 
   // 当外部传入的 enhancementLevel 或弹窗重新展开时同步状态
   useEffect(() => {
-    if (open) {
-      setLevel(enhancementLevel)
-      pricedLevelRef.current = enhancementLevel
-    }
+    if (open) setLevel(enhancementLevel)
   }, [enhancementLevel, open])
 
-  // 标的当前盘口深度状态（支持在弹窗内切换强化等级后拉取新等级盘口）
-  const [activeBook, setActiveBook] = useState<MarketBook | null>(() => {
-    return book && book.enhancementLevel === enhancementLevel ? book : null
-  })
+  // 切级的首帧就排除旧盘口，避免快捷填价或「最大」仍取自另一等级。
+  const instrumentId = instrument?.itemId ?? null
+  const [fetched, setFetched] = useState<{ itemId: string; level: number; book: MarketBook | null } | null>(null)
+  const hostBook = book && book.itemId === instrumentId && book.enhancementLevel === level ? book : null
+  const fetchedCurrent = fetched && fetched.itemId === instrumentId && fetched.level === level ? fetched : null
+  const activeBook = hostBook ?? fetchedCurrent?.book ?? null
 
   // 标的各强化等级背包持存列表（用于在表单头提供一键点选芯片）
   const heldLevels = useMemo(() => {
@@ -195,124 +191,56 @@ export const MarketOrderModal = memo(function MarketOrderModal({
   // 单价为步进按钮维护的整数，任何路径写入前都先落到 tick 网格并夹在 [minimumPrice, MARKET_ORDER_MAX_PRICE]。
   // 初值按打开瞬间的盘口最优价惰性初始化一次；之后行情轮询刷新不得重置用户输入（保持焦点与草稿稳定）。
   // 快捷入口锁定价（initialPrice）按方向归一化：买入向上取整、卖出向下取整，保证落价能立即撮合对手档。
-  const [price, setPrice] = useState<number>(() => resolveMarketOrderDefaultPrice({
-    side,
-    bestAsk: book?.asks[0]?.price,
-    bestBid: book?.bids[0]?.price,
-    referenceDefault,
-    vendorPrice,
-    minimumPrice,
-    initialPrice,
+  const [quote, setQuote] = useState(() => ({
+    pricedLevel: enhancementLevel,
+    price: resolveMarketOrderDefaultPrice({
+      side,
+      bestAsk: hostBook?.asks[0]?.price,
+      bestBid: hostBook?.bids[0]?.price,
+      referenceDefault,
+      vendorPrice,
+      minimumPrice,
+      initialPrice,
+    }),
   }))
+  const { price, ready: priceReady } = previewMarketModalPrice(quote, level, minimumPrice, referenceDefault)
   const [quantity, setQuantity] = useState(1)
 
-  // 异步盘口回调通过 ref 读取最新定价参数，避免无关的 book 轮询或 marketStats 刷新触发重拉与重置单价。
-  const pricingContextRef = useRef({
-    book,
-    minimumPrice,
-    referenceDefault,
-    side,
-    vendorPrice,
-  })
-  pricingContextRef.current = {
-    book,
-    minimumPrice,
-    referenceDefault,
-    side,
-    vendorPrice,
-  }
-  const instrumentId = instrument?.itemId ?? null
-
-  // 同步宿主实时轮询的同等级盘口深度（仅更新盘口档位，绝不重置用户输入单价）。
+  // 只补拉宿主没有的盘口；回包只登记其所属等级，不直接改写当前单价。
   useEffect(() => {
-    if (!open || !instrumentId || !book) return
-    if (book.itemId === instrumentId && book.enhancementLevel === level) {
-      setActiveBook(book)
-    }
-  }, [book, instrumentId, level, open])
-
-  // 标的或强化等级变化时对账当前等级深度簿：
-  // - 宿主已有同等级盘口（例如从 +10 切回初始 +0）时直接复用并按需一次性重置默认价；
-  // - 否则先清空旧等级盘口并异步拉取新等级深度簿，返回后仅在当前等级尚未定价时写入默认价。
-  // 非装备标的也会在宿主盘口尚未落地时自取一次，避免买入侧「最大」拿不到卖档深度而退化为全额排队。
-  useEffect(() => {
-    if (!open || !instrumentId) return
-
-    const applyDefaultPriceOnce = (targetBook: MarketBook | null) => {
-      if (pricedLevelRef.current === level) return
-      const ctx = pricingContextRef.current
-      const targetPricedLevel = pricedLevelRef.current
-      pricedLevelRef.current = level
-      setPrice(current => resolveMarketModalPriceAfterBook({
-        currentPrice: current,
-        pricedLevel: targetPricedLevel,
-        targetLevel: level,
-        side: ctx.side,
-        bestAsk: targetBook?.asks[0]?.price,
-        bestBid: targetBook?.bids[0]?.price,
-        referenceDefault: ctx.referenceDefault,
-        vendorPrice: ctx.vendorPrice,
-        minimumPrice: ctx.minimumPrice,
-      }).price)
-    }
-
-    const currentBook = pricingContextRef.current.book
-    if (currentBook && currentBook.itemId === instrumentId && currentBook.enhancementLevel === level) {
-      setActiveBook(currentBook)
-      applyDefaultPriceOnce(currentBook)
-      return
-    }
-
-    setActiveBook(null)
-    let cancelled = false
+    setFetched(null)
+    if (!open || !instrumentId || hostBook) return
     const sessionGen = getSessionGeneration()
     const controller = new AbortController()
-    fetchMarketBook(instrumentId, level, MODAL_BOOK_DEPTH, controller.signal).then(b => {
-      if (cancelled || sessionGen !== getSessionGeneration()) return
-      if (b) setActiveBook(b)
-      applyDefaultPriceOnce(b ?? null)
-    }).catch(() => {
-      if (cancelled || sessionGen !== getSessionGeneration()) return
-      applyDefaultPriceOnce(null)
-    })
-    return () => {
-      cancelled = true
-      controller.abort()
+    const finish = (result: MarketBook | null) => {
+      if (controller.signal.aborted || sessionGen !== getSessionGeneration()) return
+      const matches = result?.itemId === instrumentId && result.enhancementLevel === level
+      setFetched({ itemId: instrumentId, level, book: matches ? result : null })
     }
-  }, [instrumentId, level, open, side])
-
-  // 挂单数量会在下方随买卖方向、可售库存与可承受灵石上限统一钳位
-  // 强化等级切换导致回收底价变动时，确保当前挂单价格不低于新底价
-  useEffect(() => {
-    setPrice(prev => Math.max(minimumPrice, prev))
-  }, [minimumPrice])
-
+    fetchMarketBook(instrumentId, level, MODAL_BOOK_DEPTH, controller.signal).then(finish, () => finish(null))
+    return () => controller.abort()
+  }, [hostBook, instrumentId, level, open])
 
   const bestAsk = activeBook?.asks[0]?.price
   const bestBid = activeBook?.bids[0]?.price
-  /** 步进调价：−/+ 按当前价位 tick 步长走一档，÷2/×2 折半翻倍后归一化到价格网格。 */
-  const adjustPrice = useCallback((action: 'half' | 'decrease' | 'increase' | 'double') => {
-    // 玩家在异步盘口返回前主动调价即视为接管当前等级定价，防止迟到的盘口响应覆盖手动单价。
-    pricedLevelRef.current = level
-    setPrice(current => {
-      switch (action) {
-        case 'double':
-          return Math.min(MARKET_ORDER_MAX_PRICE, normalizeMarketPrice(current * 2, vendorPrice, true))
-        case 'half':
-          return Math.max(minimumPrice, normalizeMarketPrice(current / 2, vendorPrice, false))
-        case 'increase':
-          return Math.min(MARKET_ORDER_MAX_PRICE, normalizeMarketPrice(current + getMarketPriceIncrement(current), vendorPrice, true))
-        case 'decrease': {
-          const step = getMarketPriceIncrement(Math.max(minimumPrice, current - 1))
-          return Math.max(minimumPrice, normalizeMarketPrice(current - step, vendorPrice, false))
-        }
-      }
+  // 仅在目标等级盘口已返回（失败时用该级参考价）且尚未手调时初始化一次。
+  useEffect(() => {
+    if (!open || priceReady || (!activeBook && !fetchedCurrent)) return
+    setQuote(current => {
+      const next = resolveMarketModalPriceAfterBook({
+        currentPrice: current.price,
+        pricedLevel: current.pricedLevel,
+        targetLevel: level,
+        side, bestAsk, bestBid, minimumPrice, referenceDefault, vendorPrice,
+      })
+      return next.changed ? next : current
     })
-  }, [level, minimumPrice, vendorPrice])
+  }, [activeBook, bestAsk, bestBid, fetchedCurrent, level, minimumPrice, open, priceReady, referenceDefault, side, vendorPrice])
 
-  const applyPricePreset = useCallback((preset: number) => {
-    pricedLevelRef.current = level
-    setPrice(Math.min(MARKET_ORDER_MAX_PRICE, Math.max(minimumPrice, normalizeMarketPrice(preset, vendorPrice, true))))
+  // 手调基于当前展示的价格，同时接管该等级定价，迟到的盘口不得再改价。
+  const applyPricePreset = useCallback((preset: number, roundUp = true) => {
+    const next = Math.min(MARKET_ORDER_MAX_PRICE, Math.max(minimumPrice, normalizeMarketPrice(preset, vendorPrice, roundUp)))
+    setQuote({ price: next, pricedLevel: level })
   }, [level, minimumPrice, vendorPrice])
 
   // 余额与库存只约束提交和快捷填量，调价或快照刷新不能替玩家修改订单。
@@ -354,7 +282,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
 
   const submitOrder = useCallback((event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!instrument) return
+    if (!instrument || !priceReady) return
 
     // 同一标的至多一笔活动挂单：已有挂单时先引导去「我的订单」撤销，不再发送注定被拒的指令。
     if (blockingOrder) {
@@ -401,7 +329,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
       onClose()
       mountedTimeout(onPlaced, 120)
     }
-  }, [availableAmount, blockingOrder, invalidQuantity, totalPrice, quantity, equippedCount, instrument, isEquipment, level, mountedTimeout, onClose, onPlaced, price, setNotice, side, spiritAmount, vendorPrice])
+  }, [availableAmount, blockingOrder, invalidQuantity, totalPrice, quantity, equippedCount, instrument, isEquipment, level, mountedTimeout, onClose, onPlaced, price, priceReady, setNotice, side, spiritAmount, vendorPrice])
 
   if (!open || !instrument) return null
 
@@ -539,14 +467,14 @@ export const MarketOrderModal = memo(function MarketOrderModal({
                 aria-label={t('market.priceStepHalveAria')}
                 className="market-order-price-step-btn"
                 disabled={price <= minimumPrice}
-                onClick={() => adjustPrice('half')}
+                onClick={() => applyPricePreset(price / 2, false)}
                 type="button"
               >÷2</button>
               <button
                 aria-label={t('market.priceStepDecreaseAria')}
                 className="market-order-price-step-btn"
                 disabled={price <= minimumPrice}
-                onClick={() => adjustPrice('decrease')}
+                onClick={() => applyPricePreset(price - getMarketPriceIncrement(Math.max(minimumPrice, price - 1)), false)}
                 type="button"
               >−</button>
             </div>
@@ -559,14 +487,14 @@ export const MarketOrderModal = memo(function MarketOrderModal({
                 aria-label={t('market.priceStepIncreaseAria')}
                 className="market-order-price-step-btn"
                 disabled={price >= MARKET_ORDER_MAX_PRICE}
-                onClick={() => adjustPrice('increase')}
+                onClick={() => applyPricePreset(price + getMarketPriceIncrement(price))}
                 type="button"
               >+</button>
               <button
                 aria-label={t('market.priceStepDoubleAria')}
                 className="market-order-price-step-btn"
                 disabled={price >= MARKET_ORDER_MAX_PRICE}
-                onClick={() => adjustPrice('double')}
+                onClick={() => applyPricePreset(price * 2)}
                 type="button"
               >×2</button>
             </div>
@@ -583,7 +511,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
             compact={false}
             leadingPresets={[1]}
             max={Math.max(1, quantityLimit)}
-            maxShortcut
+            maxShortcut={priceReady && activeBook !== null}
             maxShortcutValue={maxShortcutValue}
             onChange={setQuantity}
             preserveInput
@@ -661,6 +589,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
             className={`market-order-btn-submit market-order-btn-submit--${side}`}
             disabled={
               connection !== 'online' ||
+              !priceReady ||
               blockingOrder !== null ||
               invalidQuantity ||
               (side === 'sell' && (availableAmount <= 0 || quantity > availableAmount)) ||
@@ -668,7 +597,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
             }
             type="submit"
           >
-            {side === 'sell' ? t('market.confirmSell') : t('market.confirmBuy')}
+            {!priceReady ? t('market.syncing') : side === 'sell' ? t('market.confirmSell') : t('market.confirmBuy')}
           </button>
         </div>
       </form>

@@ -51,6 +51,22 @@ test('marketPricing: normalizeMarketPrice 严格遵循系统回收底价与价�
   assert.equal(normalizeMarketPrice(2120, 2002, false), 2100)
 })
 
+test('坊市挂单：跨级等待只预览本级价格，快速往返不污染原级报价，手调后迟到的盘口不覆盖', async () => {
+  const { previewMarketModalPrice, resolveMarketModalPriceAfterBook } = await import('./marketPricing.ts')
+  const base = Object.freeze({ pricedLevel: 0, price: 5_200 })
+  const waiting = previewMarketModalPrice(base, 10, 46_000, 48_000)
+  assert.deepEqual(waiting, { ready: false, price: 48_000 })
+  assert.deepEqual(previewMarketModalPrice(base, 0, 5_200, 5_800), { ready: true, price: 5_200 })
+
+  const edited = { pricedLevel: 10, price: waiting.price + 1_000 }
+  const late = resolveMarketModalPriceAfterBook({
+    currentPrice: edited.price, pricedLevel: edited.pricedLevel, targetLevel: 10,
+    side: 'buy', bestBid: 50_000, referenceDefault: 48_000, minimumPrice: 46_000, vendorPrice: 45_911,
+  })
+  assert.deepEqual(previewMarketModalPrice(late, 10, 46_000, 48_000), { ready: true, price: 49_000 })
+  assert.deepEqual(previewMarketModalPrice(late, 0, 5_200, 5_800), { ready: false, price: 5_800 })
+})
+
 test('marketPricing: 切换强化等级仅初始化一次默认价，后续盘口轮询与参考价变动不得回退用户单价', async () => {
   const { resolveMarketModalPriceAfterBook, resolveMarketOrderDefaultPrice } = await import('./marketPricing.ts')
 
