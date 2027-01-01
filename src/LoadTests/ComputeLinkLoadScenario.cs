@@ -91,7 +91,8 @@ internal static class ComputeLinkLoadScenario
 
             var apiPort = FreePort();
             var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-            var server = SpawnServer(serverDll, apiPort, connectionString, token, logDir);
+            var opsToken = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
+            var server = SpawnServer(serverDll, apiPort, connectionString, token, opsToken, logDir);
             spawned.Add(server);
             Log($"主服已拉起 api=:{apiPort}，等待健康就绪…");
             await WaitHttpOkAsync($"http://127.0.0.1:{apiPort}/healthz", StartupBudget, cancellationToken);
@@ -101,8 +102,14 @@ internal static class ComputeLinkLoadScenario
                 spawned.Add(SpawnNode(nodeDll, apiPort, token, $"lt-node-{index}", logDir));
             }
             Log($"{options.ComputeNodes} 个计算节点已拉起，等待注册…");
-            var opsBase = $"http://127.0.0.1:{apiPort}/ops";
-            var registered = await WaitNodeCountAsync(opsBase, options.ComputeNodes, NodeRegisterBudget, cancellationToken);
+            // 运维只读接口也要求认证。仅与本轮隔离主服共享，不复用节点令牌或向代理、重定向地址转发。
+            using var ops = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
+            {
+                BaseAddress = new Uri($"http://127.0.0.1:{apiPort}/ops/"),
+                Timeout = TimeSpan.FromSeconds(3)
+            };
+            ops.DefaultRequestHeaders.Add("X-Ops-Token", opsToken);
+            var registered = await WaitNodeCountAsync(ops, options.ComputeNodes, NodeRegisterBudget, cancellationToken);
             if (!registered)
             {
                 warnings.Add("运维面板节点数未在预算内达到预期，继续执行（节点注册计数可能滞后可观测）。");
@@ -140,7 +147,7 @@ internal static class ComputeLinkLoadScenario
             Log($"种子完成：模板 {templatePlayerId:D} → 克隆 {runPlayerIds.Length} 个冷挂机玩家。");
 
             var result = await MeasureAsync(
-                dataSource, opsBase, spawned, runPlayerIds, options, cancellationToken);
+                dataSource, ops, spawned, runPlayerIds, options, cancellationToken);
             // cleanup 会删除本轮任务；先保存最小脱敏证据，避免后续资源采样失败抹掉唯一诊断。
             result.DeadJobs = await QueryDeadJobsAsync(dataSource, runPlayerIds, cancellationToken);
             if (result.DeadJobs.Count > 0)
@@ -154,6 +161,11 @@ internal static class ComputeLinkLoadScenario
             }
             result.JobsEnqueued = result.Waves.Values.Sum();
             errors += result.Errors + (result.JobsDead > 0 ? 1 : 0);
+            if (options.CapacityGate && result.JobsSucceeded > 0 && result.BytesSent == 0)
+            {
+                errors++;
+                warnings.Add("冷挂机已有任务回写，但未取得计算节点发送字节证据。");
+            }
             if (options.CapacityGate && result.FirstJobAt is { } first && result.LastTerminalAt is { } last
                 && (last - first).TotalMilliseconds > CapacityTargetScenario.ColdComputeBudgetMilliseconds)
             {
@@ -358,7 +370,7 @@ internal static class ComputeLinkLoadScenario
 
     /// <summary>拉起真实主服：compute 派发链全配（短轮询/短租约/短扫描间隔），运维面板开在本机随机端口。</summary>
     private static SpawnedProcess SpawnServer(
-        string serverDll, int apiPort, string connectionString, string token, string logDir)
+        string serverDll, int apiPort, string connectionString, string token, string opsToken, string logDir)
     {
         var psi = IsolatedRuntimeStartInfo(serverDll);
         psi.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{apiPort}";
@@ -383,6 +395,7 @@ internal static class ComputeLinkLoadScenario
         psi.Environment["OfflineIdle__ScanBatchSize"] = "2000";
         psi.Environment["OfflineIdle__BatchIntervalMinutes"] = "60";
         psi.Environment["Ops__Enabled"] = "true";
+        psi.Environment["Ops__Token"] = opsToken;
         psi.Environment["Logging__LogLevel__Default"] = "Information";
         psi.Environment["Logging__LogLevel__Microsoft.AspNetCore"] = "Warning";
         return SpawnedProcess.Start(psi, "server", logDir);
@@ -435,13 +448,13 @@ internal static class ComputeLinkLoadScenario
 
     /// <summary>经运维面板 /ops/api/compute 观察在线节点数；面板不可达时按 false 返回不阻塞。</summary>
     private static async Task<bool> WaitNodeCountAsync(
-        string opsBase, int expected, TimeSpan budget, CancellationToken cancellationToken)
+        HttpClient ops, int expected, TimeSpan budget, CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow + budget;
         while (DateTimeOffset.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var count = await TryReadNodeCountAsync(opsBase, cancellationToken);
+            var count = await TryReadNodeCountAsync(ops, cancellationToken);
             if (count >= expected) return true;
             await Task.Delay(RejoinPollInterval, cancellationToken);
         }
@@ -449,13 +462,11 @@ internal static class ComputeLinkLoadScenario
     }
 
     /// <summary>读取运维面板节点数；不可达或面板未装配返回 -1。</summary>
-    private static async Task<int> TryReadNodeCountAsync(string opsBase, CancellationToken cancellationToken)
+    private static async Task<int> TryReadNodeCountAsync(HttpClient ops, CancellationToken cancellationToken)
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            using var document = JsonDocument.Parse(
-                await http.GetByteArrayAsync($"{opsBase}/api/compute", cancellationToken));
+            using var document = JsonDocument.Parse(await ops.GetByteArrayAsync("api/compute", cancellationToken));
             return document.RootElement.TryGetProperty("totals", out var totals)
                 && totals.TryGetProperty("nodeCount", out var count)
                 ? count.GetInt32()
@@ -602,7 +613,7 @@ internal static class ComputeLinkLoadScenario
     /// </summary>
     private static async Task<ScenarioResult> MeasureAsync(
         NpgsqlDataSource source,
-        string opsBase,
+        HttpClient ops,
         List<SpawnedProcess> spawned,
         Guid[] playerIds,
         LoadTestOptions options,
@@ -665,7 +676,7 @@ internal static class ComputeLinkLoadScenario
                 var killDue = leased > 0 || (waveEnqueued > 0 && applied + discarded + dead >= waveEnqueued / 2.0);
                 if (!killDone && killDue)
                 {
-                    killed = await PickKillTargetAsync(spawned, opsBase, cancellationToken);
+                    killed = await PickKillTargetAsync(spawned, ops, cancellationToken);
                     killedLeased = await QueryJobIdsAsync(source, playerIds, "leased", cancellationToken);
                     killedAt = DateTimeOffset.UtcNow;
                     Log($"观测到在飞/过半，杀掉节点 {killed.Name}（pid={killed.Process.Id}）测断线改派；在飞 {killedLeased.Length} 任务…");
@@ -693,7 +704,7 @@ internal static class ComputeLinkLoadScenario
                         var restarted = RespawnNode(killed);
                         spawned.Add(restarted);
                         var rejoinStart = DateTimeOffset.UtcNow;
-                        var back = await WaitNodeCountAsync(opsBase, options.ComputeNodes, TimeSpan.FromSeconds(30), cancellationToken);
+                        var back = await WaitNodeCountAsync(ops, options.ComputeNodes, TimeSpan.FromSeconds(30), cancellationToken);
                         rejoinMs = back ? (DateTimeOffset.UtcNow - rejoinStart).TotalMilliseconds : -1;
                         if (!back) result.Warnings.Add("被杀节点重启后未在 30s 内重新注册。");
                         killed = null;
@@ -731,7 +742,7 @@ internal static class ComputeLinkLoadScenario
         result.RejoinMs = rejoinMs;
         result.FirstJobAt = firstJobAt;
         result.LastTerminalAt = lastTerminalAt;
-        result.BytesSent = await TryReadBytesSentAsync(opsBase, cancellationToken);
+        result.BytesSent = await TryReadBytesSentAsync(ops, cancellationToken);
         if (result.ReassignMs is null && options.NodeKill && options.ComputeNodes >= 2)
             result.Warnings.Add("断线改派未完成测量（在飞任务未全部终态或无在飞任务）。");
         return result;
@@ -886,13 +897,11 @@ internal static class ComputeLinkLoadScenario
     }
 
     /// <summary>从运维面板累计节点发送字节（测量吞吐的链路侧口径）；不可达返回 0。</summary>
-    private static async Task<long> TryReadBytesSentAsync(string opsBase, CancellationToken cancellationToken)
+    private static async Task<long> TryReadBytesSentAsync(HttpClient ops, CancellationToken cancellationToken)
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            using var document = JsonDocument.Parse(
-                await http.GetByteArrayAsync($"{opsBase}/api/compute", cancellationToken));
+            using var document = JsonDocument.Parse(await ops.GetByteArrayAsync("api/compute", cancellationToken));
             long total = 0;
             foreach (var node in document.RootElement.GetProperty("nodes").EnumerateArray())
                 if (node.TryGetProperty("bytesSent", out var bytes)) total += bytes.GetInt64();
@@ -955,14 +964,12 @@ internal static class ComputeLinkLoadScenario
     /// 面板不可达时退化杀最后拉起的节点。主服进程（spawned[0]）永不入选。
     /// </summary>
     private static async Task<SpawnedProcess> PickKillTargetAsync(
-        List<SpawnedProcess> spawned, string opsBase, CancellationToken cancellationToken)
+        List<SpawnedProcess> spawned, HttpClient ops, CancellationToken cancellationToken)
     {
         var nodes = spawned.Skip(1).ToArray();
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            using var document = JsonDocument.Parse(
-                await http.GetByteArrayAsync($"{opsBase}/api/compute", cancellationToken));
+            using var document = JsonDocument.Parse(await ops.GetByteArrayAsync("api/compute", cancellationToken));
             var busiest = nodes
                 .Select(spawn =>
                 {

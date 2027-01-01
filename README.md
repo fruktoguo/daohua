@@ -87,9 +87,11 @@ Storage__EnableSchemaBootstrap=true \
 dotnet run --project src/Server/Server.csproj
 ```
 
-默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v112**，八分段载荷标签为 **v76**，客户端最低读者为 **v76**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
+默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v113**，八分段载荷标签为 **v77**，客户端最低读者为 **v76**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
 
 玩家快照 `stats` 新增 `jindanHasStarted`（是否已开过金丹渡劫）和 `jindanFailureStacks`（金丹各道途共享的累计失败层数）。
+
+本地旧档先按版本链迁移。`scripts/reset-outdated-players.sh` 即使收到交互确认 `RESET`，也会在目标角色涉及活动组队会话（含冻结名册）、未领组队结算，或作为队长仍有名单外队员时中止。请先收尾、领取或转让队长；重置不删除历史组队会话和收件箱。
 
 启动正式前端：
 
@@ -162,7 +164,11 @@ scripts/verify.sh --frontend   # 仅前端面
 
 ```bash
 scripts/capacity-target.sh --link-regression
+```
+
 `scripts/capacity-target.sh --link-regression` 仅在本机运行，创建随机回环端口的独立 tmpfs PostgreSQL，不接受外部数据库、代理或已有服务地址，结束只回收本次容器。它验证 5000 账号存储、100/500 并发认证业务收发，以及 2000 名一小时冷挂机玩家经计算节点回写的整条链路；报告绑定本轮 Server/ComputeNode 产物 SHA-256。任一目标未通过即非零退出；估算不替代实测。固定 `2c4g/40g` 目标另行验收，本地链路绿灯不代表生产硬件达标。
+
+`compute-link` 场景为本轮隔离主服单独生成运维凭据，仅在本机回环读取节点数、在飞批次与发送字节，不使用外部运维配置。综合容量回归若已成功回写任务却没有节点发送字节证据，判定失败。
 
 压测工具支持的场景：`capacity-target`（容量综合门禁）、`websocket`（真实 WS 连接与协议握手）、`http-read`（只读 HTTP 端点）、`compute`（本地冷挂机补算）、`postgres`（PostgreSQL/WAL 真实探测）。各场景参数语义以 `src/LoadTests/LoadTestOptions.cs` 为准。
 
