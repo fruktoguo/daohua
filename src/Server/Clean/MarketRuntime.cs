@@ -40,6 +40,8 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
     private Task? _renewTask;
     private long _fenceToken;
     private volatile bool _ready;
+    // 仅在写门内交接。首笔未确认挂单即关闭接单，重建前不会再有第二笔。
+    private Guid[]? _walletsToRefreshOnRecovery;
     /// <summary>监管循环唤醒信号：置位后下一次等待立即返回，随即被 CompareExchange 换新。</summary>
     private TaskCompletionSource _supervisorSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _placementCount;
@@ -71,7 +73,7 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
     }
 
     /// <summary>
-    /// 市场结算把资产计入某玩家余额时触发（成交双方/撤单与到期退款属主/结算领取人）。
+    /// 市场结算入账或未确认的挂单在分片重建后需要核对余额时触发，不代表成交凭证。
     /// 订阅者（玩家运行时）据此标记在线玩家的缓存钱包失效：余额由下一次玩家门内操作重读，
     /// 经推进推送以新版本差量送达客户端；订阅者回调必须在不抛异常、不阻塞市场写门闩的前提下完成。
     /// </summary>
@@ -547,8 +549,7 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
             }
             catch
             {
-                // 事务未成交：回放撤销日志把盘口还原到变更前状态，保证瞬态重试读到干净簿；
-                // 若异常属于非瞬态，外层分类器会再降级并触发重获重建。
+                // 撤销的是本地预演，不推断数据库已回滚；结果未确认时外层关闭接单并重建。
                 lock (_booksGate) book.Undo(journal);
                 throw;
             }
@@ -573,6 +574,8 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
         {
             // 非预期失败（含租约 fence 失效、账本约束违例）：内存盘口与账本可能已分叉，
             // 降级 fail-closed 并唤醒监管循环重获写权；已降级时静默透出，不重复告警。
+            if (exception is MarketPlacementUnconfirmedException unknown)
+                _walletsToRefreshOnRecovery = unknown.Players;
             if (_ready)
             {
                 EnterRecovery();
@@ -1037,6 +1040,12 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
                 _fenceToken = fence;
                 // 与启动顺序一致：先结算恢复期间到期的订单，再放行写请求。
                 await ExpireOrdersCoreAsync(DateTimeOffset.UtcNow, cancellationToken);
+                // 重获同一租约行意味着原事务已结束；过早重读可能读到提交前余额并清掉失效标记。
+                if (_walletsToRefreshOnRecovery is { } players)
+                {
+                    NotifyWalletsCredited(players);
+                    _walletsToRefreshOnRecovery = null;
+                }
                 _ready = true;
             }
             finally { _gate.Release(); }

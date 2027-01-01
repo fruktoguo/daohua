@@ -328,6 +328,7 @@ public sealed partial class PostgresMarketRepository(
         try
         {
             await PlayerCommitGates.AcquireAllAsync(stripes, cancellationToken);
+            MarketCommitResult? pendingCommit = null;
             try
             {
                 await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -406,9 +407,37 @@ public sealed partial class PostgresMarketRepository(
                 }
                 await RefreshItemStatsBookAsync(connection, transaction, order.AssetId, order.Variant, dayKey, weekKey, cancellationToken);
 
+                pendingCommit = new MarketCommitResult(order.OrderId, true, false, tradeIds);
                 await transaction.CommitAsync(cancellationToken);
                 logger.LogDebug("市场挂单提交 orderId={OrderId} fills={FillCount}", order.OrderId, fills.Count);
-                return new MarketCommitResult(order.OrderId, true, false, tradeIds);
+                return pendingCommit;
+            }
+            catch (NpgsqlException lostReply) when (pendingCommit is not null && lostReply is not PostgresException)
+            {
+                // 40001 等明确拒绝仍由外层整笔重试。新单 COMMIT 失联则先释放原连接，持写门核实，
+                // 不能撤销盘口再重放：全成单重放没有本次成交明细，也无法通知对手钱包。
+                try
+                {
+                    using var confirmation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    var token = confirmation.Token;
+                    await using var connection = await dataSource.OpenConnectionAsync(token);
+                    await using var check = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token);
+                    // 原事务持有同一租约行锁。等它结束并核对 fence 后，逐笔比对原订单和成交事实，不补写。
+                    await EnsureLeaseAsync(connection, check, order.PartitionId, fenceToken, token);
+                    await EnsureExistingOrderMatchesAsync(connection, check, order, token);
+                    foreach (var fill in fills)
+                        if (!await TradeExistsAsync(connection, check, fill, token))
+                            throw new InvalidOperationException("未查到本次挂单的成交记录。");
+                    await check.RollbackAsync(token);
+                }
+                catch (Exception verificationError)
+                {
+                    // 核实失败不属于可安全重试的事务冲突，交由市场既有降级与租约重建路径处理。
+                    throw new MarketPlacementUnconfirmedException(PlacementPlayerIds(order, fills).ToArray(),
+                        new AggregateException(lostReply, verificationError));
+                }
+                logger.LogWarning(lostReply, "市场挂单提交回包丢失，已核实本次成交 orderId={OrderId}", order.OrderId);
+                return pendingCommit;
             }
             finally
             {
@@ -1342,3 +1371,10 @@ public sealed record MarketExpiryOrder(Guid OrderId, Guid OwnerPlayerId);
 /// <param name="fenceToken">调用方持有但已失效的 fence。</param>
 public sealed class MarketLeaseLostException(int partitionId, long fenceToken)
     : InvalidOperationException($"市场分片租约已失效 partition={partitionId} fence={fenceToken}");
+
+/// <summary>原挂单可能已经改变钱包，分片重获写权后必须让所有相关玩家重读余额。</summary>
+internal sealed class MarketPlacementUnconfirmedException(Guid[] players, Exception cause)
+    : InvalidOperationException("未能确认本次挂单结果，请稍后核对。", cause)
+{
+    public Guid[] Players { get; } = players;
+}

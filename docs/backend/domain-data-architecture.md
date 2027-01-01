@@ -116,7 +116,7 @@ public readonly record struct IdempotencyKey(string Value) : IIdentifier;
 │ 1. 玩家命令通道校验请求 ──► MarketRuntime（该分片唯一写者）              │
 │ 2. 单个 PostgreSQL Serializable 事务内：                               │
 │      校验 partition_leases fence ──► 冻结资产 ──► 落订单/成交/流水     │
-│ 3. 同步提交后返回结果；失败整体回滚，无补偿分支                         │
+│ 3. 确认提交后返回结果；明确回滚才按事务冲突策略重试，不做资产补偿       │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -127,6 +127,7 @@ public readonly record struct IdempotencyKey(string Value) : IIdentifier;
 - 每个 `partition_id` 只有一个逻辑写者；租约通过 `market.partition_leases` 行与 `fence_token` 管理，续租失败或 fence 不匹配立即拒绝写入。
 - 市场事务使用 Serializable 隔离、分片租约行锁与 fence 校验；订单、冻结、余额和流水在同一事务原子提交。订单 `version` 是修订记录，不是独立的 CAS 比较入口。
 - 订单簿是内存投影；重启时由活跃订单与未完成冻结重建。
+- 新挂单 `COMMIT` 期间连接中断或超时，不能视为已回滚。保留分区与玩家写门，换连接锁定原租约行，核实 fence、订单和每笔成交事实；全部匹配才沿本次成交通知双方并更新盘口。无法核实则暂停分片写入；重获租约并重建盘口后、恢复接单前，标记该单涉及的在线钱包失效，由玩家门内重读，不补记成交或伪造成功回执。数据库明确拒绝的序列化冲突仍整笔重试。
 - **同一玩家同一标的至多一笔活动挂单**（含同向多单、买卖双向共存）：`OrderBook.Place` 在写入前经属主索引校验，命中即以 `DomainErrorCode.OwnerOrderExists` 拒绝；撤单/成交/到期把订单移出索引后立即可换向重挂。约束作用域是单本订单簿，因此基础件（`variant=""`）与各 `"+N"` 强化簿互不挤占，跨 `itemId` 无限制。运维系统身份同样受约束，`OpsMarketActions` 每品种下单前先撤销同标的活动系统单以实现原位替换。
 - 装备强化等级以 `"+N"` 变体开独立订单簿（基础簿变体为空串），钱包按 `(itemId, variant)` 行冻结互不挤占；`GET /api/v1/market/variants` 返回各变体簿卖一/买一价摘要，属分片局部视图（`_books` 仅含本进程分片品种）；`market.place` 服务端校验 `"+N"` 仅限装备且等级 ≤20（`EnhancementRules.MaxLevel`），`"+0"`/`"+03"` 等非规范写法归一到规范键。
 
