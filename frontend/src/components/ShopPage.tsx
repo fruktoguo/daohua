@@ -226,7 +226,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
   // 余额或配额变化只能阻止提交，不能把原本的重试自动改成另一笔购买。
   const totalPrice = offer.unitPrice * quantity
   const insufficient = totalPrice > totalMerit
-  const disabled = pending || insufficient || soldOut || quantity > maxQuota
+  const disabled = pending || insufficient || soldOut || quantity < 1 || quantity > maxQuota
 
   return (
     <Modal dismissible={!pending} labelledBy={titleId} onClose={onClose} open={open} size="small">
@@ -284,6 +284,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
                 maxShortcut
                 onChange={setQuantity}
                 presets={(limited ? [1, 2, 3] : [1, 5, 10]).filter(p => p <= buyableQuantity)}
+                preserveInput
                 value={quantity}
               />
             </div>
