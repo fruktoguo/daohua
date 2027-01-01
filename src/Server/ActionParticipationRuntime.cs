@@ -616,15 +616,20 @@ public sealed partial class ActionParticipationRuntime(
                     endReason = invalidationReason;
                     _logger.LogWarning("会话 {SessionId} 条件失效，按最后确定检查点 {CheckpointAt} 收尾：{Reason}。", sessionId, target, endReason);
                 }
-                else
+            }
+
+            // 看门狗已逐出成员，显式超时仍须按冻结名册裁切；主动散场沿用请求时刻。
+            var offlinePhase = document.InventoryMode == ActionParticipationInventoryMode.Offline;
+            if (endReason is null || (offlinePhase && requestedEndReason == "member-offline-timeout"))
+            {
+                // 回线只改变下一段的库存来源，不能把握手中的成员从旧离线段排除。
+                var online = presence.SnapshotOnlinePlayerIds().ToHashSet();
+                if (!offlinePhase) online.UnionWith(_connectingMembers.Keys);
+                if (await store.GetOfflineExpiryAsync(sessionId, _offlineLimit, online, cancellationToken) is { } expiry && expiry <= target)
                 {
-                    var online = presence.SnapshotOnlinePlayerIds().ToHashSet();
-                    online.UnionWith(_connectingMembers.Keys);
-                    if (await store.GetOfflineExpiryAsync(sessionId, _offlineLimit, online, cancellationToken) is { } expiry && expiry <= target)
-                    {
-                        target = AtSimulationPrecision(expiry);
-                        endReason = "member-offline-timeout";
-                    }
+                    // 强制彻底离线会回拨锚点，此时只收尾，不倒退已提交的检查点。
+                    target = offlinePhase && expiry < previous.LastSimulatedAt ? previous.LastSimulatedAt : AtSimulationPrecision(expiry);
+                    endReason = "member-offline-timeout";
                 }
             }
             if (peerForfeit is not null && document.DuelPlaybacks?.FirstOrDefault()?.DuelId != peerForfeit)
