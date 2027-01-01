@@ -227,6 +227,43 @@ public sealed class PersistenceGovernanceRuntimeTests
         Assert.True(economy.Requests[^1].PersistLedger);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlineAuditCancellation_DoesNotOrphanAttachedPlayer(bool auditTimeout)
+    {
+        var player = Guid.NewGuid();
+        var clock = new TestSimulationClock(Epoch);
+        var catalog = LoadIsolatedCatalog();
+        var sections = new MultiPlayerSections();
+        sections.Seed(CreateOfflineBundle(player, "断线道友", catalog.Fingerprint, skipTutorial: true));
+        var assets = new MultiPlayerAssets();
+        using var request = new CancellationTokenSource();
+        var audit = new RecordingLifecycleAuditStore
+        {
+            OnOnline = token =>
+            {
+                request.Cancel();
+                token.ThrowIfCancellationRequested();
+                if (auditTimeout) throw new OperationCanceledException(token);
+            }
+        };
+        using var ecs = new EcsGameRuntime(catalog, Epoch);
+        await using var adapter = new EcsPlayerRuntimeAdapter(
+            ecs, sections, assets, new RecordingEconomy(sections, assets), catalog,
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock, lifecycleAudit: audit);
+
+        var attached = await adapter.AttachConnectionAsync(player, request.Token);
+        Assert.True(request.IsCancellationRequested);
+        Assert.Equal(PresenceState.Online, attached.State.Presence);
+        Assert.Equal(auditTimeout ? 0 : 1, audit.Events.Count(e => e.EventType == "player.online"));
+        var grace = new DisconnectGraceRegistry(new OnlinePresenceRegistry(), adapter, clock,
+            CreateOptions(600) with { OfflineGrace = TimeSpan.Zero }, NullLogger<DisconnectGraceRegistry>.Instance);
+        await grace.ScheduleAsync(player, clock.UtcNow);
+        Assert.Null(adapter.TryGetLoaded(player));
+        Assert.Single(audit.Events, e => e.EventType == "player.offline");
+    }
+
     [Fact]
     public async Task PlayerLifecycleAudit_EmitsOnlineForReconnectAndBrandNewPlayer_WithoutDuplicateOnReattach_AndOfflineOnUnload()
     {
@@ -1512,10 +1549,12 @@ public sealed class PersistenceGovernanceRuntimeTests
     {
         public sealed record AuditRecord(string EventType, Guid PlayerId, Guid AccountId, string DisplayName, string? NodeId, DateTimeOffset OccurredAt);
         public List<AuditRecord> Events { get; } = [];
+        public Action<CancellationToken>? OnOnline { get; init; }
 
         public ValueTask RecordOnlineAsync(Guid playerId, Guid accountId, string displayName, string? nodeId,
             DateTimeOffset occurredAt, CancellationToken cancellationToken = default)
         {
+            OnOnline?.Invoke(cancellationToken);
             Events.Add(new AuditRecord("player.online", playerId, accountId, displayName, nodeId, occurredAt));
             return ValueTask.CompletedTask;
         }

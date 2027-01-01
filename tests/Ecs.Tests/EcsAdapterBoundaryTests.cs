@@ -1569,7 +1569,9 @@ public sealed class EcsAdapterBoundaryTests
         public List<EconomyTransactionRequest> Attempts { get; } = [];
         public ValueTask<EconomyTransactionResult?> FindCommittedAsync(EconomyTransactionRequest request, CancellationToken cancellationToken = default)
         {
-            if (FailConfirmation) throw new IOException("注入结局核验不可达。");
+            // 故障发生在该键提交、回包丢失之后，不应提前打断首次变更前的查重。
+            if (FailConfirmation && _committed.ContainsKey(request.IdempotencyKey))
+                throw new IOException("注入结局核验不可达。");
             EconomyTransactionResult? committed = _committed.TryGetValue(request.IdempotencyKey, out var result)
                 ? result with { AlreadyCommitted = true }
                 : null;

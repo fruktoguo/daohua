@@ -4,7 +4,7 @@ namespace Server.Clean;
 /// 只清理可重建或超期运行/流水记录，确保热库体积在高负载 2c4g/40g 上保持严格有界：
 /// - 瞬时幂等防重表 <c>economy.transient_idempotency</c> 保留 2 小时；
 /// - 非白名单历史 <c>economy.transactions</c> 无延迟分批排空；
-/// - 5 类白名单账本与日志（坊市/商店功德/登入上下线审计/PVP 斗法/邮件与跨玩家社交）统一热表保留 30 天（期满删除，依赖定期备份留档）；
+/// - 5 类白名单账本与日志（坊市及拍卖/商店功德/登入上下线审计/PVP 斗法/邮件与跨玩家社交）统一热表保留 30 天（期满删除，依赖定期备份留档）；
 /// - 余额表、活跃挂单与未投递 outbox 永不删除；
 /// - 每 5 分钟触发一轮，单轮最多连续执行 8 个短事务批次以快速追平历史积压。
 /// </summary>
@@ -14,6 +14,21 @@ public sealed class PostgresRetentionRepository(
     ILogger<PostgresRetentionRepository> logger)
 {
     private const int MaxPassesPerCycle = 8;
+    // 立即清理与到期清理必须互补，避免新增交易类型只登记一侧。
+    private const string LedgerWhitelistSql = """
+        t.transaction_type IN (
+            'market', 'auction.list', 'auction.bid', 'auction.settle',
+            'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim',
+            'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement',
+            'guide.reward', 'forum.question_reward', 'forum.merit_tip', 'privacy.inspect', 'system-grant')
+        OR t.transaction_type LIKE 'market.%'
+        OR t.transaction_type LIKE 'invitation.%'
+        OR t.transaction_type LIKE 'zongmen.%'
+        OR t.transaction_type LIKE 'dongfu.%'
+        OR t.transaction_type LIKE 'lingtian.%'
+        OR t.transaction_type LIKE 'ops.%'
+        """;
+
     private readonly LogThrottle _badReplacementLog = new(TimeSpan.FromMinutes(1));
 
     private enum CleanupStepKind
@@ -183,39 +198,23 @@ public sealed class PostgresRetentionRepository(
                 """),
 
             // 2. 非白名单历史流水（单人模拟/战斗掉落/养成消耗/participation.settlement 等）立即排空，级联删除 economy.transaction_lines。
-            new(CleanupStepKind.NonWhitelistTransactions, now, largeBatch, """
+            new(CleanupStepKind.NonWhitelistTransactions, now, largeBatch, $"""
                 SELECT t.transaction_id
                 FROM economy.transactions t
                 WHERE t.created_at <= $1
-                  AND NOT (
-                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'forum.question_reward', 'forum.merit_tip', 'privacy.inspect', 'system-grant')
-                      OR t.transaction_type LIKE 'market.%'
-                      OR t.transaction_type LIKE 'invitation.%'
-                      OR t.transaction_type LIKE 'zongmen.%'
-                      OR t.transaction_type LIKE 'dongfu.%'
-                      OR t.transaction_type LIKE 'lingtian.%'
-                      OR t.transaction_type LIKE 'ops.%'
-                  )
+                  AND NOT ({LedgerWhitelistSql})
                   AND NOT EXISTS (SELECT 1 FROM social.party_session_inbox i WHERE i.consumed_transaction_id = t.transaction_id)
                 ORDER BY t.created_at
                 LIMIT $2
                 """, "DELETE FROM economy.transactions t USING ({0}) doomed WHERE t.transaction_id = doomed.transaction_id",
                 TriggeredBy: CleanupStepKind.ParticipationInboxes),
 
-            // 3. 白名单不可变账本（坊市/商店功德/邮件与跨玩家社交消耗品交互）统一热表保留 30 天。
-            new(CleanupStepKind.WhitelistTransactions, ledgerBefore, largeBatch, """
+            // 3. 白名单不可变账本（坊市及拍卖/商店功德/邮件与跨玩家社交消耗品交互）统一热表保留 30 天。
+            new(CleanupStepKind.WhitelistTransactions, ledgerBefore, largeBatch, $"""
                 SELECT t.transaction_id
                 FROM economy.transactions t
                 WHERE t.created_at < $1
-                  AND (
-                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'forum.question_reward', 'forum.merit_tip', 'privacy.inspect', 'system-grant')
-                      OR t.transaction_type LIKE 'market.%'
-                      OR t.transaction_type LIKE 'invitation.%'
-                      OR t.transaction_type LIKE 'zongmen.%'
-                      OR t.transaction_type LIKE 'dongfu.%'
-                      OR t.transaction_type LIKE 'lingtian.%'
-                      OR t.transaction_type LIKE 'ops.%'
-                  )
+                  AND ({LedgerWhitelistSql})
                   AND NOT EXISTS (SELECT 1 FROM social.party_session_inbox i WHERE i.consumed_transaction_id = t.transaction_id)
                 ORDER BY t.created_at
                 LIMIT $2

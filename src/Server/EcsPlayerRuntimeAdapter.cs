@@ -558,6 +558,23 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     return new PlayerCommandResult(true, "IDEMPOTENT_REPLAY", SuccessNotice(command), before);
                 }
             }
+            // 回执先于短键过期。持玩家门、尚未推演时识别历史消费，保留当前未刷盘的分段和回执。
+            // 不能在提交后按 AlreadyCommitted 回滚：本次提交丢失回包再核实成功也会返回同一标志。
+            var transientKey = command switch
+            {
+                "ability.learn" => $"ability-learn:{playerId:D}:{requestId:D}",
+                "item.use" => $"item-use:{playerId:D}:{requestId:D}",
+                "progression.heaven_gate" => $"heaven-gate:{playerId:D}:{requestId:D}",
+                "progression.genji" => $"genji-zhuji-pill:{playerId:D}:{requestId:D}",
+                "tutorial.skip" => $"tutorial-skip:{playerId:D}:{requestId:D}",
+                _ => null
+            };
+            if (transientKey is not null)
+            {
+                var lookup = new EconomyTransactionRequest(requestId, transientKey, command, playerId, [], PersistLedger: false);
+                if (await economy.FindCommittedAsync(lookup, cancellationToken).ConfigureAwait(false) is { Applied: true })
+                    return new PlayerCommandResult(true, "IDEMPOTENT_REPLAY", SuccessNotice(command), before);
+            }
             EconomyTransactionRequest? awakeningTransaction = null;
             IReadOnlyList<string>? awakeningPool = null;
             if (awakeningRequest is not null || choiceAwakeningRequest is not null)
@@ -1305,7 +1322,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         {
                             await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
                                 new EconomyTransactionRequest(
-                                    requestId, $"ability-learn:{playerId:D}:{requestId:D}", command, playerId,
+                                    requestId, transientKey!, command, playerId,
                                     [new Server.Clean.AssetDelta(playerId, itemId, string.Empty, -learnQuantity)], DateTimeOffset.UtcNow,
                                     JsonSerializer.SerializeToUtf8Bytes(new { abilityId = abilityId.Value, quantity = learnQuantity }),
                                     PersistLedger: false),
@@ -1468,7 +1485,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             {
                                 await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
                                     new EconomyTransactionRequest(
-                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        requestId, transientKey!, command, playerId,
                                         [new Server.Clean.AssetDelta(playerId, TechniqueCatalog.GanwuItemId, string.Empty, -useQuantityDouble)],
                                         DateTimeOffset.UtcNow,
                                         JsonSerializer.SerializeToUtf8Bytes(new { itemId = TechniqueCatalog.GanwuItemId, quantity = useQuantityDouble, foundationGain }),
@@ -1546,7 +1563,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             {
                                 await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
                                     new EconomyTransactionRequest(
-                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        requestId, transientKey!, command, playerId,
                                         deltas, DateTimeOffset.UtcNow,
                                         JsonSerializer.SerializeToUtf8Bytes(new { itemId = bagKey.Value, quantity = useQuantity }),
                                         PersistLedger: false),
@@ -1650,7 +1667,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             {
                                 await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
                                     new EconomyTransactionRequest(
-                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        requestId, transientKey!, command, playerId,
                                         [new Server.Clean.AssetDelta(playerId, GenjiRules.ZhujiPillItemId, string.Empty, -useQuantity)],
                                         DateTimeOffset.UtcNow,
                                         JsonSerializer.SerializeToUtf8Bytes(new { itemId = GenjiRules.ZhujiPillItemId, quantity = useQuantity, foundationGain }),
@@ -1713,7 +1730,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             {
                                 await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
                                     new EconomyTransactionRequest(
-                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        requestId, transientKey!, command, playerId,
                                         [new Server.Clean.AssetDelta(playerId, HeavenGateRules.SuilingPillItemId, string.Empty, -1)],
                                         DateTimeOffset.UtcNow,
                                         JsonSerializer.SerializeToUtf8Bytes(new
@@ -1938,7 +1955,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             {
                                 await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
                                     new EconomyTransactionRequest(
-                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        requestId, transientKey!, command, playerId,
                                         [new Server.Clean.AssetDelta(playerId, MingshiRules.ItemId, string.Empty, -1)],
                                         mingshiNow,
                                         JsonSerializer.SerializeToUtf8Bytes(new { itemId = MingshiRules.ItemId, mode = "teleport", slotIndex, targetNodeId = targetNode.Id }),
@@ -2139,7 +2156,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 try
                                 {
                                     await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                                        new EconomyTransactionRequest(requestId, $"heaven-gate:{playerId:D}:{requestId:D}", command,
+                                        new EconomyTransactionRequest(requestId, transientKey!, command,
                                             playerId,
                                             [new Server.Clean.AssetDelta(playerId, HeavenGateRules.ReverseFatePillItemId, string.Empty, -1)],
                                             DateTimeOffset.UtcNow,
@@ -2268,7 +2285,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         try
                         {
                             await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                                new EconomyTransactionRequest(requestId, $"genji-zhuji-pill:{playerId:D}:{requestId:D}", command,
+                                new EconomyTransactionRequest(requestId, transientKey!, command,
                                     playerId,
                                     [new Server.Clean.AssetDelta(playerId, GenjiRules.ZhujiPillItemId, string.Empty, -(double)requiredPills)],
                                     DateTimeOffset.UtcNow,
@@ -3356,7 +3373,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         });
                         var skipSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
                         await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                            new EconomyTransactionRequest(requestId, $"tutorial-skip:{playerId:D}:{requestId:D}", command, playerId,
+                            new EconomyTransactionRequest(requestId, transientKey!, command, playerId,
                                 skipGrants.Select(pair => new Server.Clean.AssetDelta(playerId, pair.Key.Value, string.Empty, pair.Value)).ToArray(),
                                 DateTimeOffset.UtcNow, JsonSerializer.SerializeToUtf8Bytes(new { granted = skipGrants.Count }),
                                 PersistLedger: false),
@@ -5882,7 +5899,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         "queue.configure" or "queue.move" or "queue.set_anchor" or "queue.clear" or "queue.auto_use.configure" or
         "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "progression.jindan.choose" or "progression.jindan.condense" or "progression.jindan.select" or "progression.jindan.tribulation" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
-        "item.discard" or "item.sell" or "trait.set" or TraitAwakeningCatalog.Command or TraitAwakeningCatalog.ChoiceCommand or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
+        "item.discard" or "item.sell" or "shop.buy" or "trait.set" or TraitAwakeningCatalog.Command or TraitAwakeningCatalog.ChoiceCommand or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
 
     private async ValueTask<bool> ReloadWalletAfterMarketCommitAsync(Guid playerId)
     {
@@ -6294,11 +6311,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             var accountId = snapshot.State.AccountId.Value;
             var nodeId = snapshot.State.World.NodeId;
             if (isOnline)
-                await lifecycleAudit.RecordOnlineAsync(playerId, accountId, snapshot.DisplayName, nodeId, occurredAt, cancellationToken).ConfigureAwait(false);
+            {
+                // Online 已生效，必须让握手接收收尾责任；此时断开请求只应取消后续网络操作。
+                using var auditDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await lifecycleAudit.RecordOnlineAsync(playerId, accountId, snapshot.DisplayName, nodeId, occurredAt, auditDeadline.Token).ConfigureAwait(false);
+            }
             else
                 await lifecycleAudit.RecordOfflineAsync(playerId, accountId, snapshot.DisplayName, nodeId, occurredAt, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (isOnline || exception is not OperationCanceledException)
         {
             _logger.LogWarning(exception, "玩家上下线白名单审计落库失败 player={PlayerId} isOnline={IsOnline}", playerId, isOnline);
         }

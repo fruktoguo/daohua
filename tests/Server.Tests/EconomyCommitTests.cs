@@ -1,3 +1,7 @@
+using System.Text.Json;
+using Domain.Common;
+using Domain.GameData;
+using Domain.Player;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
@@ -254,7 +258,7 @@ public sealed class EconomyCommitTests
         var mailTx = Guid.NewGuid();
         var doudizhuTx = Guid.NewGuid();
 
-        // 1. 写入非白名单事务（item.sell / simulation.reward）与白名单事务（market / shop.buy / mail.claim / doudizhu.settlement）
+        // 1. 写入非白名单事务（item.sell / simulation.reward）与坊市、商店、邮件、牌桌、拍卖白名单事务。
         await repository.CommitAsync(new EconomyTransactionRequest(shortTx1, $"sell:{shortTx1:D}", "item.sell", player,
             [new(player, "currency.spirit-stone", "", 10)], OccurredAt: now));
         await repository.CommitAsync(new EconomyTransactionRequest(shortTx2, $"sim:{shortTx2:D}", "simulation.reward", player,
@@ -267,6 +271,21 @@ public sealed class EconomyCommitTests
             [new(player, "currency.spirit-stone", "", 50)], OccurredAt: now));
         await repository.CommitAsync(new EconomyTransactionRequest(doudizhuTx, $"ddz:{doudizhuTx:D}", "doudizhu.settlement", player,
             [new(player, "currency.spirit-stone", "", 30)], OccurredAt: now));
+        var retained = new List<Guid> { marketTx, shopTx, mailTx, doudizhuTx };
+        foreach (var type in new[] { "auction.list", "auction.bid", "auction.settle" })
+        {
+            var id = Guid.NewGuid();
+            await repository.CommitAsync(new EconomyTransactionRequest(id, $"{type}:{id:D}", type, player,
+                [new(player, "currency.spirit-stone", "", 1)], OccurredAt: now));
+            retained.Add(id);
+        }
+
+        async Task AssertLedgerAsync(long expected)
+        {
+            var ids = retained.ToArray();
+            Assert.Equal(expected, await Scalar(source, "SELECT count(*) FROM economy.transactions WHERE transaction_id = ANY($1)", ids));
+            Assert.Equal(expected, await Scalar(source, "SELECT count(*) FROM economy.transaction_lines WHERE transaction_id = ANY($1)", ids));
+        }
 
         // 2. 写入上下线审计（验证 accountId=Guid.Empty 时自动关联真实 account_id）与 PVP 斗法日志（验证幂等写入）
         var lifecycleRepo = new PostgresPlayerLifecycleAuditRepository(source);
@@ -332,7 +351,7 @@ public sealed class EconomyCommitTests
         await retention.PruneAsync(now.AddMinutes(5), CancellationToken.None);
         Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM economy.transactions WHERE transaction_id IN ($1,$2)", shortTx1, shortTx2));
         Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM economy.transaction_lines WHERE transaction_id IN ($1,$2)", shortTx1, shortTx2));
-        Assert.Equal(4L, await Scalar(source, "SELECT count(*) FROM economy.transactions WHERE transaction_id IN ($1,$2,$3,$4)", marketTx, shopTx, mailTx, doudizhuTx));
+        await AssertLedgerAsync(retained.Count);
         Assert.Equal(1L, await Scalar(source, "SELECT count(*) FROM game.duel_logs WHERE duel_id=$1", duelId));
         Assert.Equal(2L, await Scalar(source, "SELECT count(*) FROM identity.audit_events WHERE actor_id=$1 AND event_type IN ('player.online','player.offline')", player));
         Assert.Equal(1L, await Scalar(source, "SELECT count(*) FROM market.trades WHERE trade_id=$1", tradeId));
@@ -343,7 +362,7 @@ public sealed class EconomyCommitTests
         // 5. 第 29 天（未满 30 天）：全部白名单与关联记录依然完整保留
         await retention.PruneAsync(now.AddDays(29), CancellationToken.None);
         Assert.Equal("[1,2]", await arena.ReplayAsync(duelId, CancellationToken.None));
-        Assert.Equal(4L, await Scalar(source, "SELECT count(*) FROM economy.transactions WHERE transaction_id IN ($1,$2,$3,$4)", marketTx, shopTx, mailTx, doudizhuTx));
+        await AssertLedgerAsync(retained.Count);
         Assert.Equal(1L, await Scalar(source, "SELECT count(*) FROM game.duel_logs WHERE duel_id=$1", duelId));
         Assert.Equal(1L, await Scalar(source, "SELECT count(*) FROM market.trades WHERE trade_id=$1", tradeId));
 
@@ -351,8 +370,7 @@ public sealed class EconomyCommitTests
         await retention.PruneAsync(now.AddDays(31), CancellationToken.None);
         Assert.Null(await arena.ReplayAsync(duelId, CancellationToken.None));
         Assert.Equal("{\"rank\":1}", (await arena.LoadAsync(CancellationToken.None))[duelId]);
-        Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM economy.transactions WHERE transaction_id IN ($1,$2,$3,$4)", marketTx, shopTx, mailTx, doudizhuTx));
-        Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM economy.transaction_lines WHERE transaction_id IN ($1,$2,$3,$4)", marketTx, shopTx, mailTx, doudizhuTx));
+        await AssertLedgerAsync(0);
         Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM game.duel_logs WHERE duel_id=$1", duelId));
         Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM identity.audit_events WHERE actor_id=$1 AND event_type IN ('player.online','player.offline')", player));
         Assert.Equal(0L, await Scalar(source, "SELECT count(*) FROM market.trades WHERE trade_id=$1", tradeId));
@@ -410,6 +428,121 @@ public sealed class EconomyCommitTests
         Assert.True(pruned.TransientIdempotency >= 1);
         Assert.Equal(0L, await Scalar(source,
             "SELECT count(*) FROM economy.transient_idempotency WHERE player_id=$1 AND idempotency_key=$2", player, key));
+    }
+
+    [Fact]
+    public async Task ShopReceiptSurvivesUnloadAndRejectsChangedPayloadBeforeBalanceCheck()
+    {
+        var (source, repository, player) = await ArrangeAsync();
+        await using var ownedSource = source;
+        await Sql(source, """
+            INSERT INTO economy.player_asset_balances VALUES
+                ($1,'item.gongde-bound','',60,1,now()), ($1,'item.gongde','',40,1,now())
+            """, player);
+        await using var runtime = await CreateRuntimeAsync(source, repository, player);
+        var id = Guid.NewGuid();
+        var order = new { offerId = "shop.awakening-stone.daily-100", quantity = 1 };
+        var payload = JsonSerializer.SerializeToElement(order);
+        var first = await runtime.ExecuteAsync(player, "shop.buy", payload, 0, id);
+        Assert.True(first.Success, first.Message);
+        await runtime.RemoveAsync(player, flush: true, offlineSince: null);
+
+        var replay = await runtime.ExecuteAsync(player, "shop.buy", payload, 0, id);
+        await runtime.RemoveAsync(player, flush: true, offlineSince: null);
+        var changed = await runtime.ExecuteAsync(player, "shop.buy", JsonSerializer.SerializeToElement(order with { quantity = 2 }), 0, id);
+        Assert.Equal(("IDEMPOTENT_REPLAY", "REQUEST_ID_CONFLICT"), (replay.Code, changed.Code));
+        Assert.True(replay.Success, replay.Message);
+        Assert.False(changed.Success);
+        Assert.Equal(0d, replay.Snapshot.Assets.Where(a => a.AssetId is "item.gongde-bound" or "item.gongde").Sum(a => a.Quantity));
+        Assert.Equal(1d, Assert.Single(replay.Snapshot.Assets, a => a.AssetId == "item.awakening-stone").Quantity);
+        Assert.Equal(1L, await Scalar(source, "SELECT sum(quantity)::bigint FROM economy.shop_daily_purchases WHERE player_id=$1", player));
+    }
+
+    [Theory]
+    [InlineData("item.use", GenjiRules.ZhujiPillItemId)]
+    [InlineData("ability.learn", "item.tome.heavy-slash")]
+    public async Task ExpiredReceiptReplayKeepsGrowthAndUnflushedSettings(string command, string itemId)
+    {
+        var (source, repository, player) = await ArrangeAsync();
+        await using var ownedSource = source;
+        await Sql(source, "INSERT INTO economy.player_asset_balances VALUES ($1,$2,'',2,1,now())", player, itemId);
+        await using var runtime = await CreateRuntimeAsync(source, repository, player);
+        var id = Guid.NewGuid();
+        var payload = JsonSerializer.SerializeToElement(new { itemId, quantity = 1 });
+        var first = await runtime.ExecuteAsync(player, command, payload, 0, id);
+        Assert.True(first.Success, first.Message);
+        await runtime.RemoveAsync(player, flush: true, offlineSince: null);
+        await Sql(source, """
+            UPDATE platform.command_receipts SET created_at = now() - interval '40 minutes', expires_at = now() - interval '10 minutes'
+            WHERE player_id=$1 AND request_id=$2
+            """, player, id);
+        // 模拟另一条命令留下尚未刷盘的设置。旧请求既不能发放第二份成长，也不能确认这些脏段。
+        var dirty = await runtime.MutateOwnedAsync(player, aggregate =>
+        {
+            aggregate.Settings.NotificationsEnabled = !aggregate.Settings.NotificationsEnabled;
+            aggregate.Touch(PlayerSectionKind.Settings);
+        });
+        var replay = await runtime.ExecuteAsync(player, command, payload, 0, id);
+        await runtime.RemoveAsync(player, flush: true, offlineSince: null);
+        var reloaded = await runtime.LoadAsync(player);
+        foreach (var snapshot in new[] { reloaded, replay.Snapshot })
+        {
+            Assert.Equal(first.Snapshot.State.Progression.Foundation, snapshot.State.Progression.Foundation);
+            Assert.Equal(first.Snapshot.State.Loadout.AbilityExperiences?.GetValueOrDefault("ability.heavy-slash") ?? 0d,
+                snapshot.State.Loadout.AbilityExperiences?.GetValueOrDefault("ability.heavy-slash") ?? 0d);
+            Assert.Equal(1d, Assert.Single(snapshot.Assets, a => a.AssetId == itemId).Quantity);
+            Assert.Equal(dirty.State.Settings.NotificationsEnabled, snapshot.State.Settings.NotificationsEnabled);
+        }
+        Assert.True(replay.Success, replay.Message);
+        Assert.Equal("IDEMPOTENT_REPLAY", replay.Code);
+        Assert.Equal(dirty.StateVersion, replay.Snapshot.StateVersion);
+    }
+
+    [Fact]
+    public async Task ConfirmingThisItemUseAfterLostCommitReplyKeepsItsGrowth()
+    {
+        var (source, repository, player) = await ArrangeAsync();
+        await using var ownedSource = source;
+        await Sql(source, "INSERT INTO economy.player_asset_balances VALUES ($1,$2,'',2,1,now())", player, GenjiRules.ZhujiPillItemId);
+        var store = new LostItemUseReply(repository);
+        await using var runtime = await CreateRuntimeAsync(source, store, player);
+        var before = await runtime.LoadAsync(player);
+        var result = await runtime.ExecuteAsync(player, "item.use",
+            JsonSerializer.SerializeToElement(new { itemId = GenjiRules.ZhujiPillItemId }), 0, Guid.NewGuid());
+        Assert.True(store.ReplyLost);
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(before.State.Progression.Foundation + GenjiRules.ZhujiPillFoundationGrant, result.Snapshot.State.Progression.Foundation);
+        Assert.Equal(1d, Assert.Single(result.Snapshot.Assets, a => a.AssetId == GenjiRules.ZhujiPillItemId).Quantity);
+        await runtime.RemoveAsync(player, flush: true, offlineSince: null);
+        Assert.Equal(result.Snapshot.State.Progression.Foundation, (await runtime.LoadAsync(player)).State.Progression.Foundation);
+    }
+
+    private sealed class LostItemUseReply(PostgresEconomyRepository repository) : IEconomyTransactionStore
+    {
+        public bool ReplyLost { get; private set; }
+
+        public async ValueTask<EconomyTransactionResult> CommitAsync(EconomyTransactionRequest request, CancellationToken cancellationToken = default)
+        {
+            var committed = await repository.CommitAsync(request, cancellationToken);
+            if (request.TransactionType != "item.use") return committed;
+            ReplyLost = true;
+            throw new EconomyCommitOutcomeUnknownException(request.TransactionId, new IOException("模拟服药事务已提交后回包丢失"));
+        }
+
+        public ValueTask<EconomyTransactionResult?> FindCommittedAsync(EconomyTransactionRequest request, CancellationToken cancellationToken = default)
+            => repository.FindCommittedAsync(request, cancellationToken);
+    }
+
+    private static async Task<EcsPlayerRuntimeAdapter> CreateRuntimeAsync(NpgsqlDataSource source, IEconomyTransactionStore economy, Guid player)
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var sections = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var aggregate = PlayerAggregate.Create(new PlayerId(player), new AccountId(player), player.ToString("N"), now, catalog.Fingerprint);
+        await sections.EnqueueSectionsAsync(SectionCodec.EncodeAggregateFull(aggregate.ExportState(), now));
+        return new EcsPlayerRuntimeAdapter(new EcsGameRuntime(catalog, now), sections, new PostgresAssetRepository(source),
+            economy, catalog, NullLogger<EcsPlayerRuntimeAdapter>.Instance, TestSimulationClock.Fixed(now),
+            commandReceipts: new PostgresCommandReceiptRepository(source));
     }
 
     private static async Task<(NpgsqlDataSource Source, PostgresEconomyRepository Repository, Guid Player)> ArrangeAsync()
