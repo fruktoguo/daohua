@@ -264,7 +264,24 @@ else
   SKIP_BACKUP_GATE=$(( 1 - PLAN_NEED_BACKUP ))
 fi
 
-# 仅在需要容器镜像构建时检查 Docker，仅在需要更新 odin 时探测 odin SSH，仅在登录级烟测时校验 SMOKE_PASSWORD
+# 分级完成后先校验登录烟测输入，不能等到备份、镜像推送或停写后才发现缺项。
+if [[ "$PLAN_DEPLOY_STRATEGY" == "container" && "$EFFECTIVE_SMOKE_LEVEL" =~ ^(1|full|public)$ ]]; then
+  if [[ ! "${SMOKE_MODULE_DECLARATION:-}" =~ [^[:space:]] ]]; then
+    printf '错误: 完整镜像登录烟测 (%s) 必须提供 SMOKE_MODULE_DECLARATION。\n' "$EFFECTIVE_SMOKE_LEVEL" >&2
+    exit 1
+  fi
+  if [[ -z "${SMOKE_COOKIE:-}" && -z "${SMOKE_SESSION_TOKEN:-}" ]]; then
+    if [[ -z "${SMOKE_PASSWORD:-}" ]]; then
+      printf '错误: 登录级烟测 (%s) 必须设置 SMOKE_PASSWORD（可在 .env.release.local 配置），或显式指定 --smoke-level light。\n' "$EFFECTIVE_SMOKE_LEVEL" >&2
+      exit 1
+    fi
+    if [[ "${SMOKE_PASSWORD}" =~ ^(DaohuaSmoke#|change-me|replace-me|password|secret|verify-) ]]; then
+      printf '错误: SMOKE_PASSWORD 仍使用已废弃口令或占位符，请轮换后再发布。\n' >&2
+      exit 1
+    fi
+  fi
+fi
+
 if [[ "$PLAN_DEPLOY_STRATEGY" == "container" ]]; then
   command -v docker >/dev/null 2>&1 || { printf '错误: 容器发布缺少 docker 命令。\n' >&2; exit 1; }
   docker info >/dev/null 2>&1 || { printf '错误: Docker 守护进程未启动。\n' >&2; exit 1; }
@@ -277,19 +294,6 @@ if [[ "$SKIP_ODIN" != "1" ]]; then
   else
     printf '失败！无法免密连接 %s（如需仅更新主服请显式传入 --skip-odin）。\n' "$ODIN_HOST" >&2
     exit 1
-  fi
-fi
-
-if [[ "$PLAN_DEPLOY_STRATEGY" == "container" && ( "$EFFECTIVE_SMOKE_LEVEL" == "full" || "$EFFECTIVE_SMOKE_LEVEL" == "public" ) ]]; then
-  if [[ -z "${SMOKE_COOKIE:-}" && -z "${SMOKE_SESSION_TOKEN:-}" ]]; then
-    if [[ -z "${SMOKE_PASSWORD:-}" ]]; then
-      printf '错误: 登录级烟测 (%s) 必须设置 SMOKE_PASSWORD（可在 .env.release.local 配置），或显式指定 --smoke-level light。\n' "$EFFECTIVE_SMOKE_LEVEL" >&2
-      exit 1
-    fi
-    if [[ "${SMOKE_PASSWORD}" =~ ^(DaohuaSmoke#|change-me|replace-me|password|secret|verify-) ]]; then
-      printf '错误: SMOKE_PASSWORD 仍使用已废弃口令或占位符，请轮换后再发布。\n' >&2
-      exit 1
-    fi
   fi
 fi
 

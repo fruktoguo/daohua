@@ -494,9 +494,12 @@ public sealed record AssemblyProvenance(
     public static AssemblyProvenance Read(BenchVariant variant, string artifact, string repoRoot)
     {
         var errors = new List<string>();
-        var coreDirectory = Path.Combine(repoRoot, variant.YuoCoreDirectory, "src");
-        var sourceSha = Directory.Exists(coreDirectory) ? GitSha(Path.GetDirectoryName(coreDirectory)!) : "missing";
-        if (!string.Equals(sourceSha, variant.ExpectedYuoCoreSha, StringComparison.Ordinal)) errors.Add($"YuoCore 源码 SHA 不符：{sourceSha}");
+        // bench-service.sh 在构建前独立检查 CORE_SHA；产物溯源按主仓已提交的 gitlink 验证实际检出。
+        var expectedSha = GitSha(repoRoot, $"HEAD:{variant.YuoCoreDirectory}");
+        var coreDirectory = Path.Combine(repoRoot, variant.YuoCoreDirectory);
+        var sourceSha = Directory.Exists(Path.Combine(coreDirectory, "src")) ? GitSha(coreDirectory, "HEAD") : null;
+        if (expectedSha is null) errors.Add("无法读取主仓 HEAD 中的 YuoCore gitlink。");
+        else if (sourceSha != expectedSha) errors.Add($"YuoCore 源码 SHA 不符：期望 {expectedSha}，实际 {sourceSha ?? "缺失"}");
         var assemblies = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var name in new[] { "YuoCore.Abstractions", "YuoCore.Ecs", "YuoCore.Runtime", "Domain", "DaoHua.Ecs", "DaoHua.Server.Clean", "Server", "Protocol" })
         {
@@ -507,16 +510,22 @@ public sealed record AssemblyProvenance(
         }
         foreach (var required in new[] { "Server", "Domain", "DaoHua.Ecs", "DaoHua.Server.Clean", "YuoCore.Ecs" })
             if (!assemblies.ContainsKey(required)) errors.Add($"发布目录缺少 {required}.dll");
-        return new(variant.Name, sourceSha, assemblies, errors.Count == 0, errors);
+        return new(variant.Name, sourceSha ?? "missing", assemblies, errors.Count == 0, errors);
     }
 
-    private static string GitSha(string directory)
+    private static string? GitSha(string directory, string revision)
     {
-        var info = new ProcessStartInfo("git", $"-C \"{directory}\" rev-parse HEAD") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var info = new ProcessStartInfo("git")
+        {
+            WorkingDirectory = directory,
+            ArgumentList = { "rev-parse", "--verify", "--quiet", revision },
+            RedirectStandardOutput = true,
+            UseShellExecute = false
+        };
         using var process = Process.Start(info) ?? throw new InvalidOperationException("无法启动 git。");
         var output = process.StandardOutput.ReadToEnd().Trim();
         process.WaitForExit();
-        return output;
+        return process.ExitCode == 0 && output.Length > 0 ? output : null;
     }
 }
 
@@ -526,11 +535,11 @@ public static class BenchJson
     public static JsonSerializerOptions Indented { get; } = new(Options) { WriteIndented = true };
 }
 
-public sealed record BenchVariant(string Name, int Port, string Database, string ArtifactDirectory, string YuoCoreDirectory, string ExpectedYuoCoreSha)
+public sealed record BenchVariant(string Name, int Port, string Database, string ArtifactDirectory, string YuoCoreDirectory)
 {
     public static BenchVariant Parse(string name) => name.ToLowerInvariant() switch
     {
-        "ecs" => new("ecs", 5130, "daohua_bench_ecs", "artifacts/runtime/ecs", "vendor/YuoCore", "cf8edcaa14962b9c349ce5cd1dfcef75743db3ae"),
+        "ecs" => new("ecs", 5130, "daohua_bench_ecs", "artifacts/runtime/ecs", "vendor/YuoCore"),
         _ => throw new ArgumentException($"未知 variant：{name}（仅支持 ecs）")
     };
 }

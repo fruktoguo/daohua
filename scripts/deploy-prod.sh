@@ -38,7 +38,7 @@ if [[ -z "$EXPECTED_SCHEMA_VERSION" || -z "$EXPECTED_SECTION_VERSION" ]]; then
   exit 1
 fi
 EXPECTED_APP_VERSION="v$(cd "$ROOT_DIR" && node -p "try{require('./version.json').version}catch{''}" 2>/dev/null || true)"
-# 正式只接收完整镜像，声明如有需要从受控环境显式提供，不扫描私有仓库。
+# 正式只接收完整镜像；此开关只控制反向握手检查，正常登录仍需显式提供声明。
 SMOKE_EXPECT_PRIVATE="${SMOKE_EXPECT_PRIVATE:-1}"
 
 REMOTE_HOST="${SSH_HOST:-yuohira}"
@@ -129,9 +129,15 @@ if [[ ! "$IMAGE" =~ @sha256:[a-f0-9]{64}$ || ! "$COMPUTE_IMAGE" =~ @sha256:[a-f0
   printf '生产发布要求 Server/ComputeNode 均使用完整 @sha256 digest。\n' >&2
   exit 1
 fi
-if [[ "$NEED_SMOKE_AUTH" == "1" ]] && [[ -z "${SMOKE_COOKIE:-}" && -z "${SMOKE_SESSION_TOKEN:-}" && ( -z "${SMOKE_ACCOUNT:-}" || -z "${SMOKE_PASSWORD:-}" ) ]]; then
-  printf '启用登录级烟测 (%s) 时必须显式提供 SMOKE_COOKIE、SMOKE_SESSION_TOKEN，或 SMOKE_ACCOUNT+SMOKE_PASSWORD；否则使用 --smoke-level light 或 --skip-smoke。\n' "$SMOKE_LEVEL" >&2
-  exit 1
+if [[ "$NEED_SMOKE_AUTH" == "1" ]]; then
+  if [[ ! "${SMOKE_MODULE_DECLARATION:-}" =~ [^[:space:]] ]]; then
+    printf '错误: 完整镜像登录烟测 (%s) 必须提供 SMOKE_MODULE_DECLARATION。\n' "$SMOKE_LEVEL" >&2
+    exit 1
+  fi
+  if [[ -z "${SMOKE_COOKIE:-}" && -z "${SMOKE_SESSION_TOKEN:-}" && ( -z "${SMOKE_ACCOUNT:-}" || -z "${SMOKE_PASSWORD:-}" ) ]]; then
+    printf '启用登录级烟测 (%s) 时必须显式提供 SMOKE_COOKIE、SMOKE_SESSION_TOKEN，或 SMOKE_ACCOUNT+SMOKE_PASSWORD；否则使用 --smoke-level light 或 --skip-smoke。\n' "$SMOKE_LEVEL" >&2
+    exit 1
+  fi
 fi
 
 
@@ -173,10 +179,7 @@ if [[ "$NEED_SMOKE_AUTH" == "1" ]]; then
       printf 'SMOKE_REGISTER=1\n' >> "$SMOKE_ENV_FILE"
     fi
   fi
-  printf 'SMOKE_EXPECT_PRIVATE=%q\n' "${SMOKE_EXPECT_PRIVATE:-0}" >> "$SMOKE_ENV_FILE"
-  if [[ -n "${SMOKE_MODULE_DECLARATION:-}" ]]; then
-    printf 'SMOKE_MODULE_DECLARATION=%q\n' "$SMOKE_MODULE_DECLARATION" >> "$SMOKE_ENV_FILE"
-  fi
+  printf 'SMOKE_EXPECT_PRIVATE=%q\nSMOKE_MODULE_DECLARATION=%q\n' "$SMOKE_EXPECT_PRIVATE" "$SMOKE_MODULE_DECLARATION" >> "$SMOKE_ENV_FILE"
   SMOKE_ENV_FILE_UPLOAD="$SMOKE_ENV_FILE"
   if command -v cygpath >/dev/null 2>&1; then
     SMOKE_ENV_FILE_UPLOAD="$(cygpath -m "$SMOKE_ENV_FILE")"

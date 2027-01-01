@@ -57,7 +57,7 @@ API 使用 `daohua_session` HttpOnly Cookie 认证，服务端从会话声明取
 
 宗门状态通过鉴权 `GET /api/v1/zongmen` 读取，写入复用 `zongmen.*` 玩家命令；私密节点建筑仅对本宗成员开放。schema v49 新增组织表并启用 `sect` 传音，完整备份/恢复须同时保留组织、节点建筑、聊天和经济流水；驻地角色由主服执行离宗时刻裁决与离线补算，详见[宗门设计](../design/总纲/25-宗门与专属驻地.md)。
 
-完整客户端装配环境执行验证时，由操作者将已安装客户端的模块声明传入 `DAOHUA_LOADTEST_MODULE_DECLARATION`（容量压测）或 `SMOKE_MODULE_DECLARATION`（烟测）；开源环境可留空。验证客户端携带自身 User-Agent，仍经过正常鉴权与接入校验。
+完整客户端装配环境执行验证时，由操作者将已安装客户端的模块声明传入 `DAOHUA_LOADTEST_MODULE_DECLARATION`（容量压测）或 `SMOKE_MODULE_DECLARATION`（烟测）；开源环境单独验证可留空。正式容器发布只接收完整镜像：`release-prod.sh` 和 `deploy-prod.sh` 在 `full` / `public` 登录烟测下均会在发布写操作前检查声明非空；`SMOKE_EXPECT_PRIVATE=0` 仅跳过反向握手检查，不能替代正常登录的声明。`light`、`none` 和纯前端热更不要求该声明。验证客户端携带自身 User-Agent，仍经过正常鉴权与接入校验。
 
 目标主机按 `2c4g/40g` 设计：5000+ 账号、100+ 持续连接、500+ 峰值收发和 2000+ 冷挂机补算。容量门禁见 `scripts/capacity-target.sh` 与 `src/LoadTests`。
 
@@ -201,7 +201,9 @@ ssh yuohira 'curl -fsS http://127.0.0.1:15128/readyz'
 
 热备默认仅备份任务可读。若启用 Caddy 或 rsync 异地读取，在受控部署前配置已存在的专用 `BACKUP_READER_GROUP`，核对备份根与 Caddy 路径一致、现有 ACL，以及运行中的读取进程实际持有该组。受管理目录与归档分别使用 `0750`、`0640`；不对其他用户开放。脚本不自动创建组、调整成员或重启 Caddy；`reload` 不刷新进程组身份。迁移前快照另存且不对异地读取端开放。
 
-验证入口为 `/opt/daohua/verify-backup.sh`：它会校验最新 custom dump 与物理备份 `backup_manifest`（`pg_verifybackup`）。追加 `VERIFY_BACKUP_ISOLATED_RESTORE=1` 时启动隔离恢复实例并检查 ready 与最小业务 SQL；否则仅能报告格式与 manifest 校验通过。逻辑备份超过 3 小时、物理基线超过 36 小时即不通过新鲜度门禁；没有连续 WAL 时，物理基线可验证或恢复，但不宣称支持任意时间点恢复。隔离实例使用 `DB_BOOTSTRAP_USER`/`DB_BOOTSTRAP_PASSWORD`，库名与运行中数据库的 `POSTGRES_DB` 一致；恢复载荷挂载于 `/var/lib/postgresql/data` 时必须显式指定同路径的 `PGDATA`，不允许 PostgreSQL 18 默认新建 `18/docker` 空库冒充恢复。以下按时间点的演练命令仅适用于已具备连续 WAL 的独立归档：
+验证入口为 `/opt/daohua/verify-backup.sh`：默认检查最新逻辑与物理备份的新鲜度、SHA-256 和逻辑备份的 `pg_restore --list`，不解压物理基线。设置 `VERIFY_BASE_BACKUP=1` 追加解压和 `pg_verifybackup`；设置 `VERIFY_BACKUP_ISOLATED_RESTORE=1` 则强制执行上述物理校验（即使 `VERIFY_BASE_BACKUP=0`），再启动隔离恢复实例并检查 ready 与最小业务 SQL，任一步失败均拒绝放行。
+
+逻辑备份超过 3 小时、物理基线超过 36 小时即不通过新鲜度门禁；没有连续 WAL 时，物理基线可验证或恢复，但不宣称支持任意时间点恢复。隔离实例使用 `DB_BOOTSTRAP_USER`/`DB_BOOTSTRAP_PASSWORD`，库名与运行中数据库的 `POSTGRES_DB` 一致；恢复载荷挂载于 `/var/lib/postgresql/data` 时必须显式指定同路径的 `PGDATA`，不允许 PostgreSQL 18 默认新建 `18/docker` 空库冒充恢复。以下按时间点的演练命令仅适用于已具备连续 WAL 的独立归档：
 
 ```bash
 sudo /opt/daohua/pitr-restore.sh \
