@@ -67,7 +67,7 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
   const modalOpen = useModalLayerOpen()
   const inputRef = useRef<ChatRichInputHandle>(null)
   const [uploading, setUploading] = useState(false)
-  const [sending, setSending] = useState(false)
+  const sending = useSyncExternalStore(chatService.subscribe, () => chatService.isSending(key, generation))
   const disabled = hint !== undefined
   useLayoutEffect(() => chatService.keepVisible(channel, scope), [channel, scope])
   useEffect(() => {
@@ -112,8 +112,9 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
 
   const submit = async (): Promise<void> => {
     const body = draft.body.trim()
-    if (!isCurrentSession() || body.length === 0 || sending || uploading) return
-    setSending(true)
+    if (!isCurrentSession() || body.length === 0 || uploading) return
+    const finishSend = chatService.beginSend(key, generation)
+    if (!finishSend) return
     try {
       const prepared = await chatStickerService.prepareDraftStickersForSend(body)
       if (!isCurrentSession()) return
@@ -148,7 +149,7 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
         setPickerOpen(false)
       }
     } finally {
-      if (isCurrentSession()) setSending(false)
+      finishSend()
     }
   }
   if (disabled) return <p className="chat-composer-hint">{hint}</p>

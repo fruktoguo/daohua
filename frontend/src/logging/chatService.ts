@@ -97,6 +97,7 @@ class ChatService {
   }
   private conversations = new Map<string, ChatMessage[]>()
   private visibleConversation: string | null = null
+  private readonly sending = new Map<string, number>()
   private channelScopes = new Map<string, string>()
   private friendScopes = new Map<string, string>()
   private seen = new Set<string>()
@@ -137,6 +138,22 @@ class ChatService {
     this.visibleConversation = key
     return () => {
       if (this.visibleConversation === key) this.visibleConversation = null
+    }
+  }
+
+  /** 输入框可能因切页而重挂，贴图准备和等待回执期间仍由原会话占用发送状态。 */
+  isSending(key: string, generation: number): boolean {
+    return this.sending.get(key) === generation
+  }
+
+  beginSend(key: string, generation: number): (() => void) | null {
+    if (this.isSending(key, generation)) return null
+    this.sending.set(key, generation)
+    this.notify()
+    return () => {
+      if (!this.isSending(key, generation)) return
+      this.sending.delete(key)
+      this.notify()
     }
   }
 
@@ -209,6 +226,7 @@ class ChatService {
   private clear(playerId: string | null): void {
     this.conversations = new Map()
     this.visibleConversation = null
+    this.sending.clear()
     this.channelScopes = new Map()
     this.friendScopes = new Map()
     this.seen.clear()
