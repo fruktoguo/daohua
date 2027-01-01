@@ -1283,7 +1283,11 @@ public sealed partial class ParticipationAdapterIntegrationTests
     public Task CancelledConnectionCannotReleaseAnotherPlayersLoadSlot()
         => ExerciseInitialLoadAsync(cancelWhileQueued: true);
 
-    private static async Task ExerciseInitialLoadAsync(bool cancelWhileQueued)
+    [Fact]
+    public Task LastQueuedConnectionCancellationInheritsDisconnectOfAttachedPredecessor()
+        => ExerciseInitialLoadAsync(cancelWhileQueued: true, withPredecessor: true);
+
+    private static async Task ExerciseInitialLoadAsync(bool cancelWhileQueued, bool withPredecessor = false)
     {
         await using var fixture = await Fixture.CreateAsync(startSession: false);
         var player = fixture.Players[0];
@@ -1309,14 +1313,30 @@ public sealed partial class ParticipationAdapterIntegrationTests
         using var socket = new HandshakeTestSocket();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var token = timeout.Token;
-        var context = new DefaultHttpContext
+        DefaultHttpContext ConnectionContext(HandshakeTestSocket client, CancellationToken cancellation)
         {
-            RequestServices = services,
-            RequestAborted = token,
-            User = new(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, player.ToString("D")), new("player_id", player.ToString("D"))], "test"))
-        };
-        context.Request.Headers.UserAgent = "DaoHua.TestClient/1.0";
-        context.Features.Set<IHttpWebSocketFeature>(socket);
+            var context = new DefaultHttpContext
+            {
+                RequestServices = services,
+                RequestAborted = cancellation,
+                User = new(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, player.ToString("D")), new("player_id", player.ToString("D"))], "test"))
+            };
+            context.Request.Headers.UserAgent = "DaoHua.TestClient/1.0";
+            context.Features.Set<IHttpWebSocketFeature>(client);
+            return context;
+        }
+        using var first = new HandshakeTestSocket();
+        using var disconnect = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task? predecessor = null;
+        var expired = new List<Guid>();
+        services.GetRequiredService<DisconnectGraceRegistry>().Expired += id => { expired.Add(id); return ValueTask.CompletedTask; };
+        if (withPredecessor)
+        {
+            predecessor = WebSocketEndpoint.HandleAsync(ConnectionContext(first, disconnect.Token));
+            first.Send(WireMessageType.Hello, Guid.NewGuid(), 1, new HelloRequest("test", DeviceId: Guid.NewGuid().ToString("D")));
+            await first.ReadUntilAsync(WireMessageType.Snapshot, token);
+            await first.ReadUntilAsync(WireMessageType.SocialState, token);
+        }
         await using var connection = await fixture.Source.OpenConnectionAsync(token);
         await using var blocked = await connection.BeginTransactionAsync(token);
         await using (var hold = new NpgsqlCommand("LOCK TABLE social.friendships IN ACCESS EXCLUSIVE MODE", connection, blocked))
@@ -1325,11 +1345,20 @@ public sealed partial class ParticipationAdapterIntegrationTests
         var slots = sessions.RuntimeLoadGate;
         var count = slots.CurrentCount;
         for (var i = 0; i < count; i++) await slots.WaitAsync(token);
-        var endpoint = WebSocketEndpoint.HandleAsync(context);
+        var endpoint = WebSocketEndpoint.HandleAsync(ConnectionContext(socket, token));
         try
         {
             socket.Send(WireMessageType.Hello, Guid.NewGuid(), 1, new HelloRequest("test", DeviceId: Guid.NewGuid().ToString("D")));
             await socket.ReadUntilAsync(WireMessageType.HelloAck, token);
+            var detachedAt = fixture.Clock.UtcNow;
+            if (predecessor is not null)
+            {
+                await blocked.RollbackAsync(token);
+                await disconnect.CancelAsync();
+                await predecessor.WaitAsync(token);
+                Assert.Empty(expired);
+                fixture.Clock.AdvanceTo(detachedAt.AddSeconds(3));
+            }
             var session = Assert.Single(sessions.SnapshotSessions(player));
             Assert.False(session.RuntimeAttached);
             Assert.True(session.HandshakeSnapshotPending);
@@ -1340,6 +1369,14 @@ public sealed partial class ParticipationAdapterIntegrationTests
                 Assert.False(session.RuntimeAttached);
                 Assert.Empty(sessions.SnapshotSessions(player));
                 Assert.Equal(0, slots.CurrentCount);
+                if (withPredecessor)
+                {
+                    Assert.Equal(player, Assert.Single(expired));
+                    Assert.Equal(detachedAt, session.PriorDisconnectAt);
+                    Assert.False(fixture.Presence.IsOnline(player));
+                    Assert.Null(fixture.Adapter.TryGetLoaded(player));
+                }
+                else Assert.Empty(expired);
                 return;
             }
             slots.Release();

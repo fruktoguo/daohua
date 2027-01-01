@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json;
 using Domain.Persistence;
 using Domain.Player;
+using Domain.World;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -463,6 +464,26 @@ public sealed class ParticipationPersistenceTests
         Assert.Equal("member-node-changed", await fixture.Store.GetInvalidationReasonAsync(fixture.SessionId));
         await new PostgresSocialRepository(fixture.Source).DisbandPartyAsync(fixture.PartyId);
         Assert.Equal("party-disbanded", await fixture.Store.GetInvalidationReasonAsync(fixture.SessionId));
+    }
+
+    /// <summary>队长和队员可在同锚点的宗门、洞府和公共节点间切换，最新世界分段决定是否迁地。</summary>
+    [Fact]
+    public async Task PersistentOrganizationQueryUsesResidenceAnchorsForSavedAndPendingWorlds()
+    {
+        await using var fixture = await Fixture.CreateAsync(2);
+        var sections = new PostgresSectionRepository(fixture.Source, NullLogger<PostgresSectionRepository>.Instance);
+        var leader = fixture.Players[0];
+        var member = fixture.Players[1];
+        var zongmen = new PlayerWorldStateDocument(ZongmenRules.ResidenceNodeId(Guid.NewGuid()), 0, 0, 0, AnchorNodeId: "node.test");
+        var dongfu = new PlayerWorldStateDocument(DongfuRules.ResidenceNodeId(member), 0, 0, 0, AnchorNodeId: "node.other");
+        await sections.SaveSectionsAsync([SectionCodec.Encode(leader, PlayerSectionKinds.World, 2, zongmen, fixture.StartedAt)], []);
+        Assert.Null(await fixture.Store.GetInvalidationReasonAsync(fixture.SessionId));
+
+        await sections.SaveSectionsAsync([SectionCodec.Encode(member, PlayerSectionKinds.World, 2, dongfu, fixture.StartedAt)], []);
+        Assert.Equal("member-node-changed", await fixture.Store.GetInvalidationReasonAsync(fixture.SessionId));
+        await sections.EnqueueSectionsAsync([SectionCodec.Encode(member, PlayerSectionKinds.World, 3,
+            dongfu with { AnchorNodeId = "node.test" }, fixture.StartedAt)]);
+        Assert.Null(await fixture.Store.GetInvalidationReasonAsync(fixture.SessionId));
     }
 
     /// <summary>下一检查点与低频终局清理只回收已消费载荷，未消费份额及经济审计事实始终保留。</summary>

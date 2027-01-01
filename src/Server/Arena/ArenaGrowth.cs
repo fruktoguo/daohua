@@ -22,7 +22,7 @@ internal sealed record ArenaGrowth(
             state.Loadout.AbilityExperiences, state.Loadout.TechniqueExperiences, state.World.EffectiveNodeBuildingEffects);
     }
 
-    /// <summary>以空装配恢复独立角色，使已穿戴装备也必须重新通过保存时的境界和技艺门槛。</summary>
+    /// <summary>清空装配以重验境界和技艺门槛；保留当前释放条件，供预设按条目覆盖。</summary>
     public PlayerAggregate CreateMirror(PlayerAggregateState state) => PlayerAggregate.Restore(state with
     {
         Progression = new(RealmLevel, Experience, 0, CombatExperience: CombatExperience,
@@ -31,6 +31,7 @@ internal sealed record ArenaGrowth(
         World = state.World with { NodeBuildingNodeId = state.World.NodeId, NodeBuildingEffects = BuildingEffects },
         LearnedAbilities = LearnedAbilities.Select(id => new AbilityId(id)).ToArray(),
         Loadout = new(CoreAttributes, [], [], AbilityExperiences, TechniqueExperiences,
+            AbilityTriggers: state.Loadout.AbilityTriggers, ConsumableTriggers: state.Loadout.ConsumableTriggers,
             EquipmentStatOrder: state.Loadout.EquipmentStatOrder),
         EquippedInstances = [], EquippedItemIds = [], Actions = [], Buffs = [],
         Duel = new(0, 0, null, [], null, []),

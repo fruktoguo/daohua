@@ -79,6 +79,42 @@ public sealed class ArenaGrowthTests
         Assert.Equal(before, JsonSerializer.Serialize(live, PersistenceJson.Options));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NamedPreset_InheritsCurrentTriggersUnlessExplicitlyOverridden(bool overrideSkill)
+    {
+        var start = BaseState();
+        var id = Guid.NewGuid();
+        var current = JsonSerializer.SerializeToElement(new { dependency = "self", condition = "current-hp", comparator = "less-than", value = 87 });
+        var selected = JsonSerializer.SerializeToElement(new { dependency = "self", condition = "current-hp", comparator = "less-than", value = 42 });
+        var config = PlayerLoadoutPresets.Empty with
+        {
+            AbilitySlots = [null, Skill],
+            AutoUseSlots = [new(AutoUseBar.Combat, 0, AutoUseSlotState.SlotGroupGeneral, Potion, 1, true)],
+            AbilityTriggers = overrideSkill ? new Dictionary<string, JsonElement[]> { [Skill] = [selected] } : null,
+            ConsumableTriggers = overrideSkill ? null : new Dictionary<string, JsonElement[]> { [Potion] = [] }
+        };
+        var live = start with
+        {
+            Loadout = start.Loadout with
+            {
+                AbilityTriggers = new Dictionary<string, JsonElement[]> { [Skill] = [current] },
+                ConsumableTriggers = new Dictionary<string, JsonElement[]> { [Potion] = [current] },
+                Presets = [new(id, "出战", config)]
+            }
+        };
+        var before = JsonSerializer.Serialize(live, PersistenceJson.Options);
+        var mirror = ArenaBattles.Freeze(live, id.ToString(), [], Data);
+        var skill = Assert.Single(mirror.Unit.Skills);
+        Assert.True(JsonElement.DeepEquals(overrideSkill ? selected : current, Assert.Single(skill.Triggers)));
+        Assert.NotNull(mirror.Unit.ConsumableTriggers);
+        var potionTriggers = mirror.Unit.ConsumableTriggers[Potion];
+        if (overrideSkill) Assert.True(JsonElement.DeepEquals(current, Assert.Single(potionTriggers)));
+        else Assert.Empty(potionTriggers);
+        Assert.Equal(before, JsonSerializer.Serialize(live, PersistenceJson.Options));
+    }
+
     [Fact]
     public void PresetFabao_UsesLiveInventoryAndFreshMirrorResources()
     {

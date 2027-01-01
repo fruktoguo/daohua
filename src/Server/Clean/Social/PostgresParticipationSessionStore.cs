@@ -133,7 +133,7 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
             {
                 return "member-world-corrupted";
             }
-            var node = world.EdgeId is null ? world.NodeId : null;
+            var node = world.EdgeId is null ? world.EffectiveWorldNodeId : null;
             if (configuredNode is null && playerId == leaderId && node != targetNode) return "target-node-changed";
             if (node != targetNode) return "member-node-changed";
         }

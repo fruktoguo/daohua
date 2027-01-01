@@ -93,7 +93,7 @@ public sealed class WebSocketSession(
     public bool IsBot { get; } = isBot;
     /// <summary>账号创建时刻（UTC），供全服群发历史角色门槛无库判定。</summary>
     public DateTimeOffset AccountCreatedAt { get; } = accountCreatedAt;
-    /// <summary>握手中途失败时恢复已取消的原断线宽限；只有成功接管后才丢弃原锚点。</summary>
+    /// <summary>待恢复的原宽限或已接管连接的实际断线锚点，开放模式下由最后释放的连接负责收尾。</summary>
     internal DateTimeOffset? PriorDisconnectAt { get; set; }
     /// <summary>本连接是否已完成运行时装载（AttachConnectionAsync）；未装载前闪断且无原断线锚点时不挂幽灵宽限。</summary>
     internal bool RuntimeAttached { get; set; }
@@ -967,11 +967,12 @@ public static class WebSocketEndpoint
             linked.Cancel();
             if (initialViews is not null) await initialViews;
             // 仅已成功通过准入的会话才释放登记位；准入拒绝前即终止的连接不误调 Release 截断错误帧。
+            if (session.RuntimeAttached) session.PriorDisconnectAt = simulationClock.UtcNow;
             var owned = session.Admitted && admission.Release(session);
             // 断线宽限（总纲18 §14.3）：到期才注销存在感并按断线时刻落盘，由玩家运行时裁决是否留驻；
             // 宽限为 0 则立即收尾。被顶替的旧会话不做任何拆除，由新会话接管同一实体。
-            if (owned && !session.SkipDisconnectGrace && (session.RuntimeAttached || session.PriorDisconnectAt is not null))
-                await grace.ScheduleAsync(playerId, session.PriorDisconnectAt ?? simulationClock.UtcNow);
+            if (owned && !session.SkipDisconnectGrace && session.PriorDisconnectAt is { } disconnectedAt)
+                await grace.ScheduleAsync(playerId, disconnectedAt);
             // 兜底关闭：主流程未发出关闭帧时（如发送循环异常）仍尝试按 CloseHint 收尾。
             if (session.CloseHint is { } closeHint && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {

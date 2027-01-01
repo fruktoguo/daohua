@@ -65,18 +65,25 @@ public interface IHelloAdmissionHook
 public sealed class OpenHelloAdmissionHook(SessionRegistry sessions) : IHelloAdmissionHook
 {
     private readonly object _gate = new();
-    private readonly Dictionary<Guid, List<WebSocketSession>> _coexisting = new();
+    private sealed class Connections
+    {
+        public readonly List<WebSocketSession> Sessions = [];
+        public DateTimeOffset? DisconnectAt;
+    }
+
+    private readonly Dictionary<Guid, Connections> _coexisting = new();
 
     /// <inheritdoc />
     public HelloAdmissionVerdict Admit(WebSocketSession session, string? deviceKey, string? moduleDeclaration, AccountAbuse.AccountRiskPolicy policy)
     {
         lock (_gate)
         {
-            if (!_coexisting.TryGetValue(session.PlayerId, out var list))
+            if (!_coexisting.TryGetValue(session.PlayerId, out var group))
             {
-                list = [];
-                _coexisting[session.PlayerId] = list;
+                group = new();
+                _coexisting[session.PlayerId] = group;
             }
+            var list = group.Sessions;
             if (!list.Any(item => ReferenceEquals(item, session)))
                 list.Add(session);
             sessions.TrackSession(session);
@@ -93,13 +100,18 @@ public sealed class OpenHelloAdmissionHook(SessionRegistry sessions) : IHelloAdm
         {
             sessions.UntrackSession(session);
             var removedFromRegistry = sessions.Remove(session.PlayerId, session);
-            if (!_coexisting.TryGetValue(session.PlayerId, out var list))
+            if (!_coexisting.TryGetValue(session.PlayerId, out var group))
                 return removedFromRegistry;
 
+            var list = group.Sessions;
             list.RemoveAll(item => ReferenceEquals(item, session));
+            // 其余连接可能都在等装载名额。只在释放时合并锚点，不跨线程改写仍在握手的会话。
+            if (session.PriorDisconnectAt is { } at && (group.DisconnectAt is null || at > group.DisconnectAt))
+                group.DisconnectAt = at;
             if (list.Count == 0)
             {
                 _coexisting.Remove(session.PlayerId);
+                session.PriorDisconnectAt = group.DisconnectAt;
                 return true;
             }
 
