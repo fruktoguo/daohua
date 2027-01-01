@@ -56,8 +56,8 @@ interface GameStore {
   sequenceId: number
   /** 角色创建时间戳（Unix 秒） */
   createdAtUnixSeconds: number
-  /** 改名冷却倒计时（秒） */
-  renameCooldownSeconds: number
+  /** 改名冷却截止时刻（服务端 Unix 秒），不随设置页卸载或普通增量重置。 */
+  renameCooldownUntilUnixSeconds: number
   /** 角色视觉形象配置 */
   visual: PlayerSnapshot['visual']
   /** 权威快照/增量版本号（单调递增，用于丢弃乱序旧包） */
@@ -689,6 +689,11 @@ function projectCatalog(state: GameStore, catalog: GameCatalog | null, previous:
   return patch
 }
 
+/** 解码后的剩余秒数以该帧的服务端时刻为基准，必须在合入状态时还原截止时间。 */
+function renameCooldownUntil({ serverTimeUnixSeconds, renameCooldownSeconds }: PlayerSnapshot | PlayerPatch): number {
+  return renameCooldownSeconds ? serverTimeUnixSeconds + renameCooldownSeconds : 0
+}
+
 /** 游戏核心全局 Zustand 状态机 */
 export const useGameStore = create<GameStore>((set, get) => ({
   playerId: initial.playerId,
@@ -696,7 +701,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   account: initial.name,
   sequenceId: 0,
   createdAtUnixSeconds: initial.serverTimeUnixSeconds,
-  renameCooldownSeconds: 0,
+  renameCooldownUntilUnixSeconds: 0,
   visual: initial.visual,
   version: initial.version,
   serverTimeUnixSeconds: initial.serverTimeUnixSeconds,
@@ -814,7 +819,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       account: snapshot.account ?? snapshot.name,
       sequenceId: snapshot.sequenceId ?? 0,
       createdAtUnixSeconds: snapshot.createdAtUnixSeconds ?? snapshot.serverTimeUnixSeconds,
-      renameCooldownSeconds: snapshot.renameCooldownSeconds ?? 0,
+      renameCooldownUntilUnixSeconds: renameCooldownUntil(snapshot),
       hasReceivedSnapshot: true,
       ...(isFirstSnapshot || !isSamePlayer ? {
         showAllFeatures: readShowAll(snapshot.playerId),
@@ -909,7 +914,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       account: patch.account ?? state.account,
       sequenceId: patch.sequenceId ?? state.sequenceId,
       createdAtUnixSeconds: patch.createdAtUnixSeconds ?? state.createdAtUnixSeconds,
-      renameCooldownSeconds: patch.renameCooldownSeconds ?? state.renameCooldownSeconds,
+      renameCooldownUntilUnixSeconds: patch.renameCooldownSeconds === undefined
+        ? state.renameCooldownUntilUnixSeconds : renameCooldownUntil(patch),
       visual: patch.visual ?? state.visual,
       version: patch.version,
       serverTimeUnixSeconds: nextServerTimeSec,
@@ -949,7 +955,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       account: state.account,
       sequenceId: state.sequenceId,
       createdAtUnixSeconds: state.createdAtUnixSeconds,
-      renameCooldownSeconds: state.renameCooldownSeconds,
+      renameCooldownSeconds: Math.max(0, state.renameCooldownUntilUnixSeconds - state.serverTimeUnixSeconds),
       visual: state.visual,
       version: state.version,
       serverTimeUnixSeconds: state.serverTimeUnixSeconds,
@@ -989,7 +995,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     account: initial.name,
     sequenceId: 0,
     createdAtUnixSeconds: initial.serverTimeUnixSeconds,
-    renameCooldownSeconds: 0,
+    renameCooldownUntilUnixSeconds: 0,
     visual: initial.visual,
     version: 0,
     serverTimeUnixSeconds: initial.serverTimeUnixSeconds,

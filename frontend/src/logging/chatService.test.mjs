@@ -91,6 +91,29 @@ test('chatService：每个会话只保留最近 100 条', () => {
   assert.equal(world[99].body, '第 129 条')
 })
 
+test('满缓存时打开久未联系的好友，历史回放和后续其他会话来信都不挤掉当前页', () => {
+  chatService.reset()
+  chatService.activate('me')
+  const receive = i => chatService.appendMessage(message(`n${i}`, 'friend', `f${i}:me`, '新消息', 1000 + i))
+  for (let i = 0; i < 24; i++) receive(i)
+  const leave = chatService.keepVisible('friend', 'me:old')
+  try {
+    chatService.applyHistory({
+      channel: 'friend', scopeKey: 'me:old', targetPlayerId: 'old',
+      messages: [message('old', 'friend', 'me:old', '旧消息', 1)],
+    })
+    for (let i = 24; i < 50; i++) receive(i)
+    const snapshot = chatService.getSnapshot()
+    assert.equal(snapshot.conversations.size, 24)
+    assert.equal(selectFriendMessages(snapshot, 'old')[0]?.body, '旧消息')
+    assert.equal(selectFriendMessages(snapshot, 'f49')[0]?.body, '新消息')
+  } finally {
+    leave()
+  }
+  receive(50)
+  assert.deepEqual(selectFriendMessages(chatService.getSnapshot(), 'old'), [])
+})
+
 test('历史与实时点赞乱序时，分别保留最新总数和本人状态，不新增消息或未读', () => {
   chatService.reset()
   chatService.activate('me')

@@ -221,6 +221,7 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
   }
 
   const handleShare = () => {
+    closeItemCodex()
     shareToChat(buildItemChatMarkup(itemId, enhancementLevel))
   }
 

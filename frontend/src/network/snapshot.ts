@@ -1874,35 +1874,6 @@ function equalTraitProgressArray(left: readonly TraitProgress[] | undefined, rig
   return true
 }
 
-function equalTriggerRecords(
-  left: Record<string, CombatTrigger[]> | undefined,
-  right: Record<string, CombatTrigger[]> | undefined,
-): boolean {
-  if (left === right) return true
-  if (!left || !right) return false
-  const leftKeys = Object.keys(left)
-  const rightKeys = Object.keys(right)
-  if (leftKeys.length !== rightKeys.length) return false
-  for (const key of leftKeys) {
-    const a = left[key]
-    const b = right[key]
-    if (!b || a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) {
-      if (
-        a[i].dependency !== b[i].dependency
-        || a[i].condition !== b[i].condition
-        || a[i].comparator !== b[i].comparator
-        || a[i].value !== b[i].value
-        || (a[i].buffId ?? null) !== (b[i].buffId ?? null)
-        || (a[i].abilityId ?? null) !== (b[i].abilityId ?? null)
-      ) {
-        return false
-      }
-    }
-  }
-  return true
-}
-
 function equalNumberRecords(
   left: Record<string, number> | undefined,
   right: Record<string, number> | undefined,
@@ -2038,6 +2009,7 @@ export async function decodePlayerSnapshotDeltaDto(
     const loadout = requiredObject(sections.get('loadout'), 'loadout')
     const order = mapEquipmentStatOrder(loadout.equipmentStatOrder)
     if (!equalStringArray(order, current.equipmentStatOrder)) patch.equipmentStatOrder = order
+    // 两类触发条件统一由 Store 的 normalizeCombat 判等复用，避免在解码时丢掉仅连接符变化的规则。
     const nextCombat = mapLoadout(loadout)
     const prevCombat = current.combat
     if (prevCombat) {
@@ -2067,12 +2039,6 @@ export async function decodePlayerSnapshotDeltaDto(
         && equalStringArray(prevCombat.learnedAbilityIds, nextCombat.learnedAbilityIds)
       ) {
         nextCombat.learnedAbilityIds = prevCombat.learnedAbilityIds
-      }
-      if (equalTriggerRecords(prevCombat.abilityTriggers, nextCombat.abilityTriggers)) {
-        nextCombat.abilityTriggers = prevCombat.abilityTriggers
-      }
-      if (equalTriggerRecords(prevCombat.consumableTriggers, nextCombat.consumableTriggers)) {
-        nextCombat.consumableTriggers = prevCombat.consumableTriggers
       }
       if (equalNumberRecords(prevCombat.techniqueExperiences, nextCombat.techniqueExperiences)) {
         nextCombat.techniqueExperiences = prevCombat.techniqueExperiences

@@ -96,6 +96,7 @@ class ChatService {
     channelScopes: new Map(), friendScopes: new Map(), receivedCount: 0,
   }
   private conversations = new Map<string, ChatMessage[]>()
+  private visibleConversation: string | null = null
   private channelScopes = new Map<string, string>()
   private friendScopes = new Map<string, string>()
   private seen = new Set<string>()
@@ -128,6 +129,15 @@ class ChatService {
   reset(): void {
     if (this.snapshot.playerId === null && this.conversations.size === 0) return
     this.clear(null)
+  }
+
+  /** 全屏和抽屉共用一个会话面板。历史再久，也不能在阅读时被其他频道的来信挤掉。 */
+  keepVisible(channel: ChatChannel, scope: string): () => void {
+    const key = conversationKey(channel, scope)
+    this.visibleConversation = key
+    return () => {
+      if (this.visibleConversation === key) this.visibleConversation = null
+    }
   }
 
   /** 追加一条实时广播消息 */
@@ -180,10 +190,9 @@ class ChatService {
       return message
     }).sort(compareMessage).slice(-MESSAGES_PER_CONVERSATION)
     for (const message of messages) this.seen.add(message.id)
-    this.conversations.set(key, messages)
+    this.cacheConversation(key, messages)
     if (dto.channel === 'friend' && dto.targetPlayerId) this.friendScopes.set(dto.targetPlayerId, dto.scopeKey)
     else this.channelScopes.set(dto.channel, dto.scopeKey)
-    this.trimConversations()
     this.publish(messages.length)
   }
 
@@ -199,6 +208,7 @@ class ChatService {
 
   private clear(playerId: string | null): void {
     this.conversations = new Map()
+    this.visibleConversation = null
     this.channelScopes = new Map()
     this.friendScopes = new Map()
     this.seen.clear()
@@ -217,7 +227,7 @@ class ChatService {
     const key = conversationKey(message.channel, message.scopeKey)
     const previous = this.conversations.get(key)
     if (previous === undefined) {
-      this.conversations.set(key, [message])
+      this.cacheConversation(key, [message])
     } else {
       const list = previous.slice()
       const last = list[list.length - 1]
@@ -229,25 +239,21 @@ class ChatService {
         list.push(message)
       }
       if (list.length > MESSAGES_PER_CONVERSATION) list.splice(0, list.length - MESSAGES_PER_CONVERSATION)
-      this.conversations.set(key, list)
+      this.cacheConversation(key, list)
     }
-    this.trimConversations()
     this.publish(received)
   }
 
-  /** 会话数超上限时淘汰最近消息最旧的会话。 */
-  private trimConversations(): void {
+  /** 用回放或来信的先后顺序淘汰，不能拿历史消息的发送时间当作最后访问时间。 */
+  private cacheConversation(key: string, messages: ChatMessage[]): void {
+    this.conversations.delete(key)
+    this.conversations.set(key, messages)
     if (this.conversations.size <= MAX_CONVERSATIONS) return
-    let oldestKey: string | null = null
-    let oldestTime = Number.POSITIVE_INFINITY
-    for (const [key, messages] of this.conversations) {
-      const latest = messages[messages.length - 1]?.sentAtMs ?? 0
-      if (latest < oldestTime) {
-        oldestTime = latest
-        oldestKey = key
-      }
+    for (const oldest of this.conversations.keys()) {
+      if (oldest === this.visibleConversation) continue
+      this.conversations.delete(oldest)
+      break
     }
-    if (oldestKey !== null) this.conversations.delete(oldestKey)
   }
 
   private publish(received: number): void {

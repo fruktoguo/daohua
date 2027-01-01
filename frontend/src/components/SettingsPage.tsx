@@ -92,6 +92,13 @@ function formatDateTime(unixSeconds: number, fallbackText: string): string {
   return `${y}-${m}-${d} ${hh}:${mm}:${ss}`
 }
 
+/** 切回设置页时，从最近一次服务端时钟采样继续计时。 */
+function readRenameCooldown(): number {
+  const { renameCooldownUntilUnixSeconds, serverTimeUnixMilliseconds, lastSyncPerformanceTime } = useGameStore.getState()
+  const serverNow = serverTimeUnixMilliseconds + Math.max(0, performance.now() - lastSyncPerformanceTime)
+  return Math.max(0, Math.ceil((renameCooldownUntilUnixSeconds * 1000 - serverNow) / 1000))
+}
+
 /** 格式化改名冷却时间文案（时/分/秒） */
 function formatCooldown(seconds: number, t: (key: string, params?: Record<string, string | number>) => string): string {
   if (seconds <= 0) return ''
@@ -213,7 +220,7 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
   const account = useGameStore(state => state.account)
   const sequenceId = useGameStore(state => state.sequenceId)
   const createdAtUnixSeconds = useGameStore(state => state.createdAtUnixSeconds)
-  const renameCooldownSeconds = useGameStore(state => state.renameCooldownSeconds)
+  const renameCooldownUntil = useGameStore(state => state.renameCooldownUntilUnixSeconds)
 
   const locale = useI18nStore(state => state.locale)
   const setLocale = useI18nStore(state => state.setLocale)
@@ -249,22 +256,18 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
   const [pendingUnlockAvatar, setPendingUnlockAvatar] = useState<AvatarOption | null>(null)
 
   const totalMerit = boundMerit + normalMerit
-  const [remainingCooldown, setRemainingCooldown] = useState(renameCooldownSeconds)
-  const cooldownDeadlineMsRef = useRef<number>(
-    renameCooldownSeconds > 0 ? Date.now() + renameCooldownSeconds * 1000 : 0,
-  )
+  const [remainingCooldown, setRemainingCooldown] = useState(readRenameCooldown)
 
   useEffect(() => {
-    cooldownDeadlineMsRef.current = renameCooldownSeconds > 0 ? Date.now() + renameCooldownSeconds * 1000 : 0
-    setRemainingCooldown(renameCooldownSeconds)
-  }, [renameCooldownSeconds])
+    setRemainingCooldown(readRenameCooldown())
+  }, [renameCooldownUntil])
 
   const hasRenameCooldown = remainingCooldown > 0
   useEffect(() => {
     if (!hasRenameCooldown) return undefined
     let timer: number | null = null
     const syncRemaining = (): number => {
-      const next = Math.max(0, Math.ceil((cooldownDeadlineMsRef.current - Date.now()) / 1000))
+      const next = readRenameCooldown()
       setRemainingCooldown(next)
       if (next <= 0 && timer !== null) {
         window.clearInterval(timer)

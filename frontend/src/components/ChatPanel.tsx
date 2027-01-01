@@ -3,6 +3,7 @@ import { useZongmenStore } from '../game/zongmenStore'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { useGameStore } from '../game/gameStore'
+import { resolveMessageDestination } from '../game/chatShare'
 import { useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
 import {
@@ -25,6 +26,7 @@ import {
   type ChatDraftNode,
 } from '../logging/chatDraftStore'
 import { ChatQuote } from './ChatQuote'
+import { useModalLayerOpen } from './Modal'
 import { ChatRichInput, type ChatRichInputHandle } from './ChatRichInput'
 import { FloatingPopover } from './FloatingPopover'
 import { PresenceBadge } from './PresenceBadge'
@@ -61,15 +63,20 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
   const shouldFocus = useChatDraftStore(state => state.focusKey === key)
   const setDraftNodes = (nodes: readonly ChatDraftNode[]): void => useChatDraftStore.getState().setNodes(key, nodes)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const modalOpen = useModalLayerOpen()
   const inputRef = useRef<ChatRichInputHandle>(null)
   const [uploading, setUploading] = useState(false)
   const [sending, setSending] = useState(false)
   const disabled = hint !== undefined
-  useLayoutEffect(() => {
+  useLayoutEffect(() => chatService.keepVisible(channel, scope), [channel, scope])
+  useEffect(() => {
     if (!shouldFocus || !inputRef.current || uploading || sending) return
+    // 等来源弹窗归还焦点；移动端传音抽屉本身就是对话框。
+    if (modalOpen && !formRef.current?.closest('[role="dialog"]')) return
     useChatDraftStore.getState().consumeFocus(key)
     inputRef.current.focusToEnd()
-  }, [key, shouldFocus, disabled, uploading, sending])
+  }, [key, shouldFocus, disabled, uploading, sending, modalOpen])
   const handleInsertToken = (raw: string): void => {
     if (!isCurrentSession()) return
     const input = inputRef.current
@@ -127,6 +134,11 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
         useGameStore.getState().setNotice(t('combat.chat.tooLong'))
         return
       }
+      // 贴图探活或重传期间可能已经换队、换宗门或离开原节点，不能把旧草稿投给新会话。
+      if (!resolveMessageDestination({ channel, scopeKey: scope })) {
+        useGameStore.getState().setNotice(t('combat.chat.messageUnavailable'))
+        return
+      }
       const sent = await new Promise<boolean>(resolve => {
         if (!gameClient.sendChat(channel, prepared.body, targetPlayerId, draft.quote?.messageId, resolve)) resolve(false)
       })
@@ -146,6 +158,7 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
   return (
     <form
       className="chat-composer"
+      ref={formRef}
       onSubmit={event => {
         event.preventDefault()
         void submit()

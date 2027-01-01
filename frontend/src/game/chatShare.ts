@@ -35,7 +35,7 @@ function resolveDestination(group: LogGroupId, friendId = useSocialStore.getStat
 }
 
 /** 从原会话反查私聊对象，不使用当前活动好友，以免综合页复读或回复串线。 */
-export function resolveMessageDestination(message: ChatMessage) {
+export function resolveMessageDestination(message: Pick<ChatMessage, 'channel' | 'scopeKey'>) {
   const playerId = useGameStore.getState().playerId
   const friendId = message.channel !== 'friend' || !playerId ? undefined
     : message.scopeKey.split(':').find(id => id !== playerId.toLowerCase())
