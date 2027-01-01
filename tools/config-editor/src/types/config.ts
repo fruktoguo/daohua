@@ -26,7 +26,8 @@ export interface ActionYieldModifiers {
 
 /** 行动单条声明式收益。kind 决定结算资源，per 决定按秒还是按轮发放；item/buff 收益必须另带 id（buff 还需 name），缺 amount 视为 0。 */
 export interface ActionYieldConfig {
-  kind: string; // qi | mana | hitpoints | experience | item | buff
+  kind: string; // mana | hitpoints | experience | rootexp | item | buff
+  aspect?: string; // kind=rootexp 时必填的六维归属
   per: string; // second | repeat
   amount?: number;
   id?: string; // kind=item 时为 itemId；kind=buff 时为 buffId

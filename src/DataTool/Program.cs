@@ -738,7 +738,19 @@ static void ValidateReferences(string directory)
             }
             foreach (var yieldEntry in Elements(Property(action, "yields")))
             {
-                if (string.Equals(Text(yieldEntry, "kind"), "item", StringComparison.Ordinal))
+                var kind = Text(yieldEntry, "kind").ToLowerInvariant();
+                var per = Text(yieldEntry, "per").ToLowerInvariant();
+                Require(kind is "mana" or "hitpoints" or "experience" or "item" or "buff" or "rootexp",
+                    $"{Rel(directory, file)} 行动 {id} 的收益类型 kind 无效：{kind}。");
+                Require(per is "second" or "repeat",
+                    $"{Rel(directory, file)} 行动 {id} 的收益结算频率 per 无效：{per}。");
+                if (kind == "rootexp")
+                {
+                    var aspect = Text(yieldEntry, "aspect").ToLowerInvariant();
+                    Require(aspect is "stamina" or "meridians" or "attack" or "bone" or "agility" or "consciousness",
+                        $"{Rel(directory, file)} 行动 {id} 的六维收益归属维度 aspect 无效：{aspect}。");
+                }
+                if (kind == "item")
                 {
                     var yieldItemId = Text(yieldEntry, "id");
                     Require(items.Contains(yieldItemId) || equipments.Contains(yieldItemId),

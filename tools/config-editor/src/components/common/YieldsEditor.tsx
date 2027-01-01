@@ -5,7 +5,7 @@
 // ==============================================================================
 
 import type { ActionYieldConfig, ActionYieldModifiers } from '../../types/config';
-import { ACTION_YIELD_KINDS, ACTION_YIELD_PERS } from '../../types/enums';
+import { ACTION_YIELD_KINDS, ACTION_YIELD_PERS, ROOT_ATTRIBUTES } from '../../types/enums';
 import { EnumSelect } from './EnumSelect';
 import { NumberInput } from './NumberInput';
 import { ReferenceSelect } from './ReferenceSelect';
@@ -19,7 +19,7 @@ interface YieldsEditorProps {
   className?: string;
 }
 
-/** 行动声明式收益列表编辑器：按 kind（item/buff）条件渲染附加字段；buff 收益的 modifiers 子块支持一键清空（patch 传 null）。空列表回传 undefined 清空字段。 */
+/** 行动声明式收益列表编辑器：按 kind（item/buff/rootexp）条件渲染附加字段；buff 收益的 modifiers 子块支持一键清空（patch 传 null）。空列表回传 undefined 清空字段。 */
 export function YieldsEditor({
   label,
   description,
@@ -93,15 +93,15 @@ export function YieldsEditor({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <EnumSelect
                 label="收益类型 (Kind)"
-                value={y.kind}
+                value={y.kind?.toLowerCase()}
                 options={ACTION_YIELD_KINDS}
-                onChange={v => handleUpdate(idx, { kind: v || 'item' })}
+                onChange={v => handleUpdate(idx, { kind: v || 'item', aspect: undefined })}
                 allowClear={false}
               />
 
               <EnumSelect
                 label="结算频率 (Per)"
-                value={y.per}
+                value={y.per?.toLowerCase()}
                 options={ACTION_YIELD_PERS}
                 onChange={v => handleUpdate(idx, { per: v || 'repeat' })}
                 allowClear={false}
@@ -115,7 +115,17 @@ export function YieldsEditor({
               />
             </div>
 
-            {y.kind === 'item' && (
+            {y.kind?.toLowerCase() === 'rootexp' && (
+              <EnumSelect
+                label="归属维度 (Aspect)"
+                value={y.aspect?.toLowerCase()}
+                options={ROOT_ATTRIBUTES}
+                clearLabel="请选择归属维度"
+                onChange={aspect => handleUpdate(idx, { aspect })}
+              />
+            )}
+
+            {y.kind?.toLowerCase() === 'item' && (
               <ReferenceSelect
                 kind="item"
                 label="产出物品 (Id)"
@@ -126,7 +136,7 @@ export function YieldsEditor({
               />
             )}
 
-            {y.kind === 'buff' && (
+            {y.kind?.toLowerCase() === 'buff' && (
               <div className="flex flex-col gap-3 pt-1 border-t border-zinc-800/60">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="flex flex-col gap-1.5">

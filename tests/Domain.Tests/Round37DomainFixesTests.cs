@@ -54,7 +54,7 @@ public sealed class Round37DomainFixesTests
     }
 
     /// <summary>
-    /// 验证 <c>DataTool</c> 离线校验器拦截非布尔 <c>isDiscardable</c>、负数 <c>foundationCostRatio</c> 以及感悟双通道共存。
+    /// 验证 <c>DataTool</c> 离线校验器拦截物品与行动字段错误、感悟双通道共存及领域无法读取的收益。
     /// </summary>
     [Fact]
     public void DataTool_RejectsNonBooleanIsDiscardableNegativeFoundationRatioAndDualGanwuChannel()
@@ -107,6 +107,20 @@ public sealed class Round37DomainFixesTests
             var r3 = RunDataTool(dataToolDll, tempRoot);
             Assert.Equal(1, r3.ExitCode);
             Assert.Contains("双通道互斥", r3.Stderr);
+
+            // 4) 编辑器和手写配置都不能提交领域无法解析的收益。
+            foreach (var (entry, field) in new[]
+            {
+                ("""{"kind":"qi","per":"repeat"}""", "kind"),
+                ("""{"kind":"experience","per":"hour"}""", "per"),
+                ("""{"kind":"rootexp","per":"second"}""", "aspect")
+            })
+            {
+                File.WriteAllText(badActionPath, $$"""[{"id":"alchemy.r37-yield","name":"无效收益","type":"alchemy","technique":"alchemy","durationSeconds":5,"inputs":{},"yields":[{{entry}}]}]""");
+                var result = RunDataTool(dataToolDll, tempRoot);
+                Assert.Equal(1, result.ExitCode);
+                Assert.Contains(field, result.Stderr);
+            }
         }
         finally
         {

@@ -132,3 +132,23 @@ test('首个新分类可创建默认文件，连续保存使用最新版本', as
   await storage.save({ 'actions.json': rows }, first.revisions);
   assert.deepEqual(JSON.parse(await read('actions/default.json')), rows);
 });
+
+test('收益必须可被领域加载：错误收益阻断整批保存，六维归属明确后才可落盘', async t => {
+  const { storage, read } = await project(t);
+  const { revisions } = await storage.load();
+  const save = entry => storage.save({
+    'manifest.json': { schemaVersion: 1, contentVersion: 'v2' },
+    'actions.json': [{ id: '修炼', yields: [entry] }]
+  }, revisions);
+  for (const entry of [
+    { kind: 'qi', per: 'repeat' }, { kind: 'experience', per: 'hour' },
+    { kind: 'rootexp', per: 'second' }, { kind: 'rootexp', per: 'repeat', aspect: '未知' },
+    { kind: 'item', per: 'repeat', id: '' }
+  ]) {
+    await assert.rejects(save(entry), { status: 400, message: /修炼 收益 #1/ });
+  }
+  assert.deepEqual((await storage.load()).revisions, revisions);
+  const valid = { kind: 'RootExp', per: 'second', aspect: 'stamina', amount: 1 };
+  await save(valid);
+  assert.deepEqual(JSON.parse(await read('actions/default.json'))[0].yields, [valid]);
+});

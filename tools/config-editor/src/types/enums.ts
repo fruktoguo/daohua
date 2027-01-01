@@ -409,7 +409,6 @@ export const MONSTER_MODIFIER_KEYS: { key: string; label: string; unit?: string 
 // 13e. 行动收益类型与结算频率 —— ParseYields 词汇表
 /** 行动收益类型词表：与引擎 ParseYields 消费集一致，决定单条收益结算的资源种类。 */
 export const ACTION_YIELD_KINDS: EnumOption[] = [
-  { value: 'qi', label: '修为灵气 (Qi)', en: 'Qi', badgeColor: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' },
   { value: 'mana', label: '灵力 (Mana)', en: 'Mana', badgeColor: 'bg-blue-500/10 text-blue-300 border-blue-500/20' },
   { value: 'hitpoints', label: '气血 (Hitpoints)', en: 'Hitpoints', badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
   { value: 'experience', label: '经验 (Experience)', en: 'Experience', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
@@ -423,6 +422,22 @@ export const ACTION_YIELD_PERS: EnumOption[] = [
   { value: 'second', label: '每秒结算 (PerSecond)', en: 'PerSecond' },
   { value: 'repeat', label: '每轮结算 (PerRepeat)', en: 'PerRepeat' }
 ];
+
+/** 表单与磁盘写入共用选择器词表；与 GameDataCatalog.ParseYields 一样忽略大小写。 */
+export function actionYieldError(entry: unknown): string | undefined {
+  if (!entry || typeof entry !== 'object') return '收益必须是对象';
+  const { kind, per, aspect, id } = entry as Record<string, unknown>;
+  const matches = (options: EnumOption[], value: unknown) =>
+    typeof value === 'string' && options.some(option => option.value === value.toLowerCase());
+  if (!matches(ACTION_YIELD_KINDS, kind)) return '收益类型 (kind) 无效';
+  if (!matches(ACTION_YIELD_PERS, per)) return '结算频率 (per) 无效';
+  if (typeof kind === 'string' && kind.toLowerCase() === 'rootexp' && !matches(ROOT_ATTRIBUTES, aspect)) {
+    return '六维根基经验必须选择归属维度 (aspect)';
+  }
+  if (typeof kind === 'string' && kind.toLowerCase() === 'item' && (typeof id !== 'string' || !id.trim())) {
+    return '道具收益必须选择产出物品 (id)';
+  }
+}
 
 // 13f. 节点可建模板 —— NodeBuildings.ResolveBuildableIds / DataTool 校验词汇表
 /** 节点可建模板词表：buildableTemplate 的合法值，与 buildableList 自定义列表二选一。 */

@@ -25,7 +25,7 @@ import {
   type ConfigRevisions
 } from '../api/client';
 import { prepareChanges, remainingChanges } from './editSession';
-import { MONSTER_MODIFIER_KEYS } from '../types/enums';
+import { actionYieldError, MONSTER_MODIFIER_KEYS } from '../types/enums';
 
 /** 跨表引用索引：每张表提供 O(1) 的 id→完整配置 Map 与供下拉搜索的轻量条目列表；nodes 索引跨地图聚合并附 mapId/mapName 归属。全部由 configs 派生，随编辑实时重建。 */
 export interface GlobalLookups {
@@ -407,14 +407,16 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
           });
         }
         if (act.yields) {
-          for (const y of act.yields) {
-            if (y.kind === 'item' && y.id && !lookups.items.has(y.id) && !lookups.equipment.has(y.id)) {
+          for (const [index, y] of act.yields.entries()) {
+            const error = actionYieldError(y) ?? (y.kind.toLowerCase() === 'item' && y.id && !lookups.items.has(y.id) && !lookups.equipment.has(y.id)
+              ? `产出的物品/装备 [${y.id}] 不存在于 items.json 或 equipment.json` : undefined);
+            if (error) {
               errors.push({
-                id: `act-${act.id}-yield-${y.id}`,
+                id: `act-${act.id}-yield-${index}`,
                 sourceFile: 'actions.json',
                 itemId: act.id,
                 field: 'yields',
-                message: `行动 [${act.name}] 产出的物品/装备 [${y.id}] 不存在于 items.json 或 equipment.json`,
+                message: `行动 [${act.name}] 收益 #${index + 1}：${error}`,
                 severity: 'error'
               });
             }

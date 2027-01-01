@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { CONFIG_FILE_LIST } from './src/types/config.ts';
+import { actionYieldError } from './src/types/enums.ts';
 
 const editable = new Set<string>(CONFIG_FILE_LIST.map(file => file.name));
 const references = new Set(['buildings.json', 'dungeons.json']);
@@ -177,6 +178,13 @@ async function planChanges(dir: string, snapshot: Snapshot, files: JsonObject): 
     const groups: Record<string, JsonObject[]> = Object.create(null);
     for (const item of data) {
       const { _sourceFile, ...row } = item;
+      if (name === 'actions.json' && row.yields != null) {
+        if (!Array.isArray(row.yields)) throw new ApiValidationError(400, `行动 ${row.id} 的收益必须是数组`);
+        for (const [index, entry] of row.yields.entries()) {
+          const error = actionYieldError(entry);
+          if (error) throw new ApiValidationError(400, `行动 ${row.id} 收益 #${index + 1}：${error}`);
+        }
+      }
       const rel = _sourceFile === undefined ? defaultFile : _sourceFile;
       if (typeof rel !== 'string' || tableName(rel) !== name || (!snapshot.has(rel) && rel !== defaultFile)) {
         throw new ApiValidationError(400, `${name} 中存在无效来源文件`);
