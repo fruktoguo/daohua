@@ -1,4 +1,9 @@
+using Domain.Common;
+using Domain.GameData;
+using Domain.Persistence;
 using Domain.Player;
+using Domain.World;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Server.Clean;
 using Xunit;
@@ -281,6 +286,74 @@ public sealed class ComputeJobRepositoryTests
         Assert.Equal(now.AddHours(-3), Assert.Single(candidates, c => c.PlayerId == eligible).OfflineSince, TimeSpan.FromSeconds(5));
         Assert.Equal(now.AddHours(-2), Assert.Single(candidates, c => c.PlayerId == eligible).LastSimulatedAt, TimeSpan.FromSeconds(5));
         Assert.DoesNotContain(picked, id => seeded.Contains(id) && id != eligible && id != terminal);
+    }
+
+    /// <summary>一轮只取一人：最早的灵田预约不能一直挡住次位，且同一离线期撤销预约后应重新入选。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ColdScanSkipsUnchangedLingtianQueueAndRechecksRemoval(bool pending)
+    {
+        var (source, jobs) = await OpenRepositoryAsync();
+        var sections = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var options = new ServerOptions("cold-scan-test", source.ConnectionString, 256, TimeSpan.FromSeconds(1),
+            TimeSpan.FromMinutes(1), 128, TimeSpan.FromSeconds(1), TimeSpan.FromDays(1), 65536, 64, 1, 0, false)
+            { ColdCatchUpBatchSize = 1 };
+        using var worker = new ColdCatchUpWorker(jobs, sections, source, options, NullLogger<ColdCatchUpWorker>.Instance);
+        var catalog = GameDataCatalog.LoadEmbedded();
+        // 集成库由多项测试共用，两个自建角色的提交头排在已有数据之前。
+        var oldest = (DateTime)(await ScalarAsync(source, "SELECT LEAST(now(), min(last_simulated_at)) FROM game.player_state_heads"))!;
+        var start = DateTimeOffset.FromUnixTimeSeconds(new DateTimeOffset(oldest).ToUnixTimeSeconds()).AddDays(-3);
+        async Task<PlayerAggregate> SeedAsync(DateTimeOffset at)
+        {
+            var id = await SeedPlayerAsync(source);
+            await SqlAsync(source, "UPDATE identity.players SET created_at = $2 WHERE player_id = $1", id, at);
+            var player = PlayerAggregate.Create(new PlayerId(id), new AccountId(id), id.ToString(), at, catalog.Fingerprint);
+            player.SkipTutorial();
+            player.TravelTo("node.yunxi-village");
+            player.Enqueue(new(new ActionId("cultivation.draw-qi"), 1), at, catalog.Actions);
+            player.SetPresence(PresenceState.Offline, at);
+            return player;
+        }
+
+        var first = await SeedAsync(start);
+        var second = await SeedAsync(start.AddHours(1));
+        first.World.LingtianPoolAnchorNodeId = first.World.NodeId;
+        first.World.LingtianPools = [new PlayerLingtianPoolState("explore.mine-dark-iron", "item.dark-iron",
+            DongfuRules.ResidenceNodeId(first.PlayerId.Value), 2, 10_000, 0, start.ToUnixTimeSeconds(), null, 0, 0, 0, 0)];
+        var mining = first.Enqueue(new(new ActionId("explore.mine-dark-iron"), 1), start, catalog.Actions);
+        await sections.SaveSectionsAsync(SectionCodec.EncodeAggregate(first, start), []);
+        await sections.SaveSectionsAsync(SectionCodec.EncodeAggregate(second, start.AddHours(1)), []);
+
+        var firstId = first.PlayerId.Value;
+        var secondId = second.PlayerId.Value;
+        try
+        {
+            Assert.Equal(firstId, Assert.Single(await jobs.ScanColdPlayersAsync(options.OfflineBatchInterval, 1)).PlayerId);
+            // 月卡尾段仍仅按离线锚点跳过，不要求调用方提供存档版本。
+            Assert.Equal(secondId, Assert.Single(await jobs.ScanColdPlayersAsync(options.OfflineBatchInterval, 1,
+                deferredOfflineAnchors: [new(firstId, start)])).PlayerId);
+            await worker.ScanOnceAsync(default);
+            Assert.Equal(0L, await CountRowsAsync(source, firstId));
+            Assert.Equal(0L, await CountRowsAsync(source, secondId));
+            await worker.ScanOnceAsync(default);
+            Assert.Equal(0L, await CountRowsAsync(source, firstId));
+            Assert.Equal(1L, await CountRowsAsync(source, secondId));
+
+            // 不改变离线锚点；尚在 durable 队列里的新行动分段也须立即解除旧排除。
+            Assert.True(first.RemoveAction(mining.Id));
+            var writes = SectionCodec.EncodeAggregate(first, start);
+            if (pending) await sections.EnqueueSectionsAsync(writes);
+            else await sections.SaveSectionsAsync(writes, []);
+            await worker.ScanOnceAsync(default);
+            Assert.Equal(1L, await CountRowsAsync(source, firstId));
+        }
+        finally
+        {
+            // 仅收起自建角色的待处理项，避免影响共用库中后续领取与积压计数。
+            await SqlAsync(source, "UPDATE platform.compute_jobs SET status='succeeded' WHERE player_id IN ($1, $2)", firstId, secondId);
+            if (pending) await SqlAsync(source, "DELETE FROM platform.section_flush_queue WHERE player_id = $1", firstId);
+        }
     }
 
     /// <summary>

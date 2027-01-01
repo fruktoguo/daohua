@@ -35,6 +35,9 @@ public sealed class ColdCatchUpWorker(
     /// 在数据库扫描前按 (player_id, offline_since) 过滤，防止每 15s 空转占满扫描窗口；玩家重连再离线后锚点变化自动解除。
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTimeOffset> _deferredMonthlyCardTailAnchors = new();
+    /// <summary>灵田预约可在同一离线期变更，只跳过已核实的存档版本。按发现时间保留四天，旧锚点也能让出下一轮名额。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,
+        (DateTimeOffset OfflineSince, long StateVersion, DateTimeOffset ExpiresAt)> _deferredLingtian = new();
     /// <summary>持有咨询锁的专用连接：锁是会话级状态，必须让这条连接活到进程退出才自动释放。</summary>
     private NpgsqlConnection? _lockConnection;
     /// <summary>本实例当前是否为生产 leader；仅用于持锁状态切换时打一条日志。</summary>
@@ -71,27 +74,7 @@ public sealed class ColdCatchUpWorker(
                         }
                     }
                     if (await TryHoldProducerLockAsync(stoppingToken))
-                    {
-                        var deferredSnapshot = _deferredMonthlyCardTailAnchors.Count > 0
-                            ? _deferredMonthlyCardTailAnchors.ToArray()
-                            : null;
-                        var candidates = await jobs.ScanColdPlayersAsync(
-                            options.OfflineBatchInterval,
-                            options.ColdCatchUpBatchSize,
-                            stoppingToken,
-                            deferredSnapshot);
-                        var enqueued = 0;
-                        // 有界并行入队：仓储无共享状态（每次调用自开连接）、日志节流器为 CAS 实现，
-                        // 并行仅放大数据库往返并发度，语义与串行逐个入队一致。
-                        await Parallel.ForEachAsync(candidates,
-                            new ParallelOptions { MaxDegreeOfParallelism = EnqueueParallelism, CancellationToken = stoppingToken },
-                            async (candidate, token) =>
-                            {
-                                if (await TryEnqueueAsync(candidate, token)) Interlocked.Increment(ref enqueued);
-                            });
-                        if (enqueued > 0)
-                            logger.LogInformation("冷挂机入队 {Enqueued}/{Candidates} 个玩家。", enqueued, candidates.Count);
-                    }
+                        await ScanOnceAsync(stoppingToken);
                     if (!await HostedLoopSupport.DelayQuietlyAsync(options.ColdCatchUpInterval, stoppingToken)) break;
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -156,6 +139,33 @@ public sealed class ColdCatchUpWorker(
         return true;
     }
 
+    /// <summary>由持有生产锁的实例扫描一批候选，并按冻结的玩家状态复核入队资格。</summary>
+    internal async ValueTask ScanOnceAsync(CancellationToken cancellationToken)
+    {
+        var deferredSnapshot = _deferredMonthlyCardTailAnchors.Count > 0
+            ? _deferredMonthlyCardTailAnchors.ToArray()
+            : null;
+        var now = DateTimeOffset.UtcNow;
+        var lingtian = new List<(Guid PlayerId, DateTimeOffset OfflineSince, long StateVersion)>(_deferredLingtian.Count);
+        foreach (var (id, entry) in _deferredLingtian)
+        {
+            if (entry.ExpiresAt <= now) _deferredLingtian.TryRemove(id, out _);
+            else lingtian.Add((id, entry.OfflineSince, entry.StateVersion));
+        }
+        var candidates = await jobs.ScanColdPlayersAsync(
+            options.OfflineBatchInterval, options.ColdCatchUpBatchSize, cancellationToken, deferredSnapshot, lingtian);
+        var enqueued = 0;
+        // 各候选独立建连接，所有并行任务完成后才会开始下一轮扫描。
+        await Parallel.ForEachAsync(candidates,
+            new ParallelOptions { MaxDegreeOfParallelism = EnqueueParallelism, CancellationToken = cancellationToken },
+            async (candidate, token) =>
+            {
+                if (await TryEnqueueAsync(candidate, token)) Interlocked.Increment(ref enqueued);
+            });
+        if (enqueued > 0)
+            logger.LogInformation("冷挂机入队 {Enqueued}/{Candidates} 个玩家。", enqueued, candidates.Count);
+    }
+
     private async ValueTask<bool> TryEnqueueAsync(ColdPlayerCandidate candidate, CancellationToken cancellationToken)
     {
         var nowCheck = DateTimeOffset.UtcNow;
@@ -167,6 +177,7 @@ public sealed class ColdCatchUpWorker(
             // 存档与余额必须来自同一 RepeatableRead 快照；不完整状态直接跳过。
             if (frozen is null || frozen.Bundle.Head.StateVersion <= 0) return false;
             var bundle = frozen.Bundle;
+            _deferredLingtian.TryRemove(candidate.PlayerId, out _);
             // 驻地资格或正在/排队使用灵田共享存量池的采集依赖主服权威状态；无数据库访问权的计算节点不能裁决该边界。
             // 驻地及灵田采集离线收益留给主服装载通道，先对账再按相同引擎补算。
             if (bundle.Sections.TryGetValue(PlayerSectionKinds.World, out var worldSection))
@@ -180,7 +191,10 @@ public sealed class ColdCatchUpWorker(
                     var poolActions = new HashSet<string>(worldDoc.LingtianPools.Select(p => p.ActionId), StringComparer.Ordinal);
                     var queueDoc = SectionCodec.Decode<IReadOnlyList<QueuedActionState>>(queueSection);
                     if (queueDoc.Any(a => poolActions.Contains(a.Intent.ActionId.Value)))
+                    {
+                        _deferredLingtian[candidate.PlayerId] = (candidate.OfflineSince, bundle.Head.StateVersion, nowCheck.AddDays(4));
                         return false;
+                    }
                 }
             }
 

@@ -563,22 +563,27 @@ public sealed class PostgresComputeJobRepository(NpgsqlDataSource dataSource)
     /// 批目标 = min(now, offline_since + 48h)：欠债推进只补到边界，不再越过。
     /// 欠债判定两侧统一压到毫秒：提交头 last_simulated_at 由节点毫秒时钟写回，
     /// 与微秒精度边界差 &lt;1ms 属已结清，否则终末批玩家会被幻影欠债永久占住扫描窗口。
+    /// 月卡尾段按离线锚点排除；灵田还需匹配含待刷盘写入的有效版本，行动变更后立即恢复复核。
     /// </summary>
     public async ValueTask<IReadOnlyList<ColdPlayerCandidate>> ScanColdPlayersAsync(
         TimeSpan batchInterval,
         int maxRows,
         CancellationToken cancellationToken = default,
-        IReadOnlyCollection<KeyValuePair<Guid, DateTimeOffset>>? deferredOfflineAnchors = null)
+        IReadOnlyCollection<KeyValuePair<Guid, DateTimeOffset>>? deferredOfflineAnchors = null,
+        IReadOnlyCollection<(Guid PlayerId, DateTimeOffset OfflineSince, long StateVersion)>? deferredLingtian = null)
     {
         if (maxRows <= 0) return [];
         var now = DateTimeOffset.UtcNow;
         var result = new List<ColdPlayerCandidate>(maxRows);
-        var hasDeferred = deferredOfflineAnchors is { Count: > 0 };
+        var hasDeferred = deferredOfflineAnchors is { Count: > 0 } || deferredLingtian is { Count: > 0 };
         var deferredExcludeSql = hasDeferred
             ? """
               AND NOT EXISTS (
-                  SELECT 1 FROM unnest($4::uuid[], $5::timestamptz[]) AS def(pid, off_since)
-                  WHERE def.pid = p.player_id AND def.off_since = p.offline_since)
+                  SELECT 1 FROM unnest($4::uuid[], $5::timestamptz[], $6::bigint[]) AS def(pid, off_since, version)
+                  WHERE def.pid = p.player_id AND def.off_since = p.offline_since
+                    AND (def.version = 0 OR def.version = GREATEST(h.state_version, (
+                        SELECT MAX(q.state_version) FROM platform.section_flush_queue q
+                        WHERE q.player_id = def.pid AND q.status = 'pending'))))
               """
             : string.Empty;
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -630,16 +635,24 @@ public sealed class PostgresComputeJobRepository(NpgsqlDataSource dataSource)
         command.Parameters.Add(new NpgsqlParameter { Value = maxRows });
         if (hasDeferred)
         {
-            var pairs = deferredOfflineAnchors!.ToArray();
+            // 月卡尾段无需比较版本，0 不与已建档候选的正版本重合。
+            var pairs = (deferredOfflineAnchors ?? [])
+                .Select(p => (PlayerId: p.Key, OfflineSince: p.Value, StateVersion: 0L))
+                .Concat(deferredLingtian ?? []).ToArray();
             command.Parameters.Add(new NpgsqlParameter
             {
                 NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid,
-                Value = pairs.Select(p => p.Key).ToArray()
+                Value = pairs.Select(p => p.PlayerId).ToArray()
             });
             command.Parameters.Add(new NpgsqlParameter
             {
                 NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.TimestampTz,
-                Value = pairs.Select(p => p.Value).ToArray()
+                Value = pairs.Select(p => p.OfflineSince).ToArray()
+            });
+            command.Parameters.Add(new NpgsqlParameter
+            {
+                NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Bigint,
+                Value = pairs.Select(p => p.StateVersion).ToArray()
             });
         }
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
