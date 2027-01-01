@@ -951,6 +951,14 @@ public sealed class PostgresSectionRepository(
                     }
                     transaction = await connection.BeginTransactionAsync(cancellationToken);
                     var (head, items) = await LockAndReadClaimsAsync(connection, transaction, group, queueIds, leaseToken, cancellationToken);
+                    if (head is null && items.Length < PlayerSectionKinds.All.Count
+                        && await DeferOutOfOrderFirstFlushAsync(connection, transaction, items[0], queueIds, cancellationToken))
+                    {
+                        // 主动归还不是刷盘失败，也不能让排空循环把等待中的行当作有效进展。
+                        await transaction.CommitAsync(cancellationToken);
+                        claimedRows -= queueIds.Length;
+                        continue;
+                    }
                     await ApplyLockedBatchAsync(connection, transaction, items, queueIds, head, now, cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
                     applied += queueIds.Length;
@@ -1547,6 +1555,36 @@ public sealed class PostgresSectionRepository(
         if (!kindsMatch)
             throw new InvalidOperationException("刷盘队列认领行发生变更。");
         return (head, items);
+    }
+
+    /// <summary>
+    /// 首次建头前，正式分段不保存指纹与模拟时钟。缺段各取最高待刷版本，先落其中最低一档，
+    /// 让最后补齐的分段仍能提供最高版本的元数据。同版可分批累计，旧行不会阻塞彼此的胜者。
+    /// </summary>
+    private static async ValueTask<bool> DeferOutOfOrderFirstFlushAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction,
+        FlushQueueItem first, long[] queueIds, CancellationToken cancellationToken)
+    {
+        // 持有身份锁与本组认领锁；其余行只读，不等被跳过的锁。退回队尾，让未认领的缺段先行。
+        await using var defer = new NpgsqlCommand("""
+            UPDATE platform.section_flush_queue
+            SET lease_until = NULL, lease_token = NULL, updated_at = now()
+            WHERE queue_id = ANY($1) AND lease_token = $2
+              AND $4 <> (
+                  SELECT min(latest) FROM (
+                      SELECT max(q.state_version) AS latest FROM platform.section_flush_queue q
+                      WHERE q.player_id = $3 AND q.status = 'pending'
+                        AND NOT EXISTS (
+                            SELECT 1 FROM game.player_state_sections s
+                            WHERE s.player_id = q.player_id AND s.section_kind = q.section_kind)
+                      GROUP BY q.section_kind
+                  ) missing)
+            """, connection, transaction);
+        defer.Parameters.AddWithValue(queueIds);
+        defer.Parameters.AddWithValue(first.LeaseToken);
+        defer.Parameters.AddWithValue(first.PlayerId);
+        defer.Parameters.AddWithValue(first.StateVersion);
+        return await defer.ExecuteNonQueryAsync(cancellationToken) > 0;
     }
 
     private static async Task ApplyLockedBatchAsync(

@@ -94,4 +94,47 @@ expect 1 '显式离线' "${reset_check[@]}"
 [[ "$(psql_scalar 'SELECT max(version) FROM platform.schema_version')" == 33 ]]
 [[ "$(psql_scalar 'SELECT schema_version FROM game.player_state_heads')" == 6 ]]
 [[ "$(psql_scalar "SELECT count(*) FROM pg_roles WHERE rolname='daohua_api'")" == 0 ]]
-printf '通过：空库、残缺库、回环限制、版本漂移、分叉断链、手工迁移、预演无写入与部分成交检测。\n'
+
+# 只提取确认后事务中的组队检查，不模拟输入 RESET，也不执行任何重置语句。
+guard="$(sed -n '/^DO .*party_guard/,/^END .*party_guard/p' scripts/reset-outdated-players.sh | sed 's/\\[$]/$/g')"
+[[ -n "$guard" ]]
+if grep -Eiq 'DELETE FROM social\.party_session(s|_inbox)\b' scripts/reset-outdated-players.sh; then
+  printf '本地重置不得删除组队会话和收件箱。\n' >&2
+  exit 1
+fi
+check_party_guard() {
+  run_psql <<SQL
+BEGIN;
+CREATE TEMP TABLE _stale_players AS SELECT player_id FROM game.player_state_heads;
+$guard
+ROLLBACK;
+SQL
+}
+run_psql <<'SQL'
+CREATE SCHEMA social;
+CREATE TABLE social.parties(party_id uuid, leader_id uuid);
+CREATE TABLE social.party_members(party_id uuid, player_id uuid);
+CREATE TABLE social.party_sessions(session_id text, party_id uuid, spec jsonb, ended_at timestamptz);
+CREATE TABLE social.party_session_inbox(session_id text, player_id uuid, consumed_at timestamptz);
+INSERT INTO social.parties VALUES (gen_random_uuid(), gen_random_uuid());
+INSERT INTO social.party_members SELECT party_id, leader_id FROM social.parties;
+INSERT INTO social.party_sessions SELECT 's', party_id, '{"members":[]}', NULL FROM social.parties;
+INSERT INTO social.party_session_inbox SELECT 's', leader_id, NULL FROM social.parties;
+SQL
+check_party_guard  # 无关队伍不阻断。
+run_psql -c 'INSERT INTO social.party_members SELECT party_id, player_id FROM social.parties CROSS JOIN game.player_state_heads'
+expect 3 '进行中的组队会话' check_party_guard
+run_psql -c 'UPDATE social.party_sessions SET ended_at=now()'
+expect 3 '未领取的组队结算' check_party_guard
+run_psql -c 'UPDATE social.party_session_inbox SET consumed_at=now()'
+check_party_guard
+run_psql -c 'UPDATE social.parties SET leader_id=(SELECT player_id FROM game.player_state_heads)'
+expect 3 '重置名单外成员' check_party_guard
+run_psql <<'SQL'
+UPDATE social.party_sessions SET party_id=gen_random_uuid(), ended_at=NULL,
+    spec=jsonb_build_object('members', jsonb_build_array(jsonb_build_object('playerId', h.player_id)))
+FROM game.player_state_heads h;
+UPDATE social.parties SET leader_id=(SELECT player_id FROM social.party_session_inbox);
+SQL
+expect 3 '进行中的组队会话' check_party_guard  # 仅靠已解散队伍的冻结名册识别。
+printf '通过：空库、残缺库、回环限制、版本漂移、分叉断链、手工迁移、预演无写入、部分成交与组队重置保护。\n'

@@ -16,7 +16,8 @@
 #      版本迁移文件里内嵌 UPDATE schema_version 标签推进）；
 #   4. 迁移成功则完成；仍有不可迁移的漂移时，必须经控制台交互确认
 #      （输入 RESET）才执行玩家游戏域数据重置，拒绝或无 TTY 一律中止；
-#   5. 重置保留 identity.players/accounts 身份行，玩家下次连接自动走新角色初始化。
+#   5. 涉及进行中组队会话、未领取结算或解散含名单外成员的队伍时中止；
+#      重置保留身份行和历史组队结算，玩家下次连接自动走新角色初始化。
 #
 # 退出码:
 #   0 = 无漂移 / 迁移成功 / 预演成功 / 操作者确认后已重置；
@@ -103,7 +104,8 @@ run_psql <<SQL
 BEGIN;
 -- 操作者确认期间可能有别的开发进程写入。校验名单后保持锁直到整笔清理提交。
 LOCK TABLE platform.schema_version, game.player_state_heads, game.player_state_sections,
-    platform.section_flush_queue IN SHARE ROW EXCLUSIVE MODE;
+    platform.section_flush_queue, social.parties, social.party_members,
+    social.party_sessions, social.party_session_inbox IN SHARE ROW EXCLUSIVE MODE;
 CREATE TEMP TABLE _stale_players ON COMMIT DROP AS
 SELECT player_id, max(schema_version) AS latest FROM ($STALE_TABLES) s GROUP BY player_id;
 
@@ -124,6 +126,32 @@ BEGIN
         RAISE EXCEPTION '目标玩家存在进行中的斗地主活跃牌局（status = 0），请先等待牌局结算后再执行重置';
     END IF;
 END \$\$;
+
+DO \$party_guard\$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM social.parties p JOIN social.party_members m USING (party_id)
+        WHERE p.leader_id IN (SELECT player_id FROM _stale_players)
+          AND m.player_id NOT IN (SELECT player_id FROM _stale_players)
+    ) THEN
+        RAISE EXCEPTION '队中有重置名单外成员，请先转让队长再执行重置';
+    END IF;
+    -- 离队、解散后仍可能存在冻结名册与个人待领结算，不能只检查当前队伍。
+    IF EXISTS (
+        SELECT 1 FROM social.party_sessions s
+        LEFT JOIN social.party_session_inbox i ON i.session_id = s.session_id AND i.consumed_at IS NULL
+        WHERE (s.ended_at IS NULL OR i.session_id IS NOT NULL)
+          AND (s.party_id IN (SELECT party_id FROM social.party_members WHERE player_id IN (SELECT player_id FROM _stale_players))
+            OR s.party_id IN (SELECT party_id FROM social.parties WHERE leader_id IN (SELECT player_id FROM _stale_players))
+            OR i.player_id IN (SELECT player_id FROM _stale_players)
+            OR EXISTS (
+                SELECT 1 FROM jsonb_array_elements(s.spec -> 'members') member
+                JOIN _stale_players p ON p.player_id = (member ->> 'playerId')::uuid
+            ))
+    ) THEN
+        RAISE EXCEPTION '涉及进行中的组队会话或未领取的组队结算，请先收尾并领取后再执行重置';
+    END IF;
+END \$party_guard\$;
 
 DELETE FROM market.trades t WHERE t.buyer_id IN (SELECT player_id FROM _stale_players)
    OR t.seller_id IN (SELECT player_id FROM _stale_players)
@@ -148,18 +176,8 @@ DELETE FROM social.party_invitations WHERE invitee_id IN (SELECT player_id FROM 
    OR inviter_id IN (SELECT player_id FROM _stale_players)
    OR party_id IN (SELECT party_id FROM social.parties WHERE leader_id IN (SELECT player_id FROM _stale_players));
 DELETE FROM social.party_seekers WHERE player_id IN (SELECT player_id FROM _stale_players);
-DELETE FROM social.party_session_inbox
- WHERE player_id IN (SELECT player_id FROM _stale_players)
-    OR session_id IN (
-        SELECT session_id FROM social.party_sessions
-         WHERE party_id IN (SELECT party_id FROM social.party_members WHERE player_id IN (SELECT player_id FROM _stale_players))
-            OR party_id IN (SELECT party_id FROM social.parties WHERE leader_id IN (SELECT player_id FROM _stale_players))
-    );
-DELETE FROM social.party_sessions
- WHERE party_id IN (SELECT party_id FROM social.party_members WHERE player_id IN (SELECT player_id FROM _stale_players))
-    OR party_id IN (SELECT party_id FROM social.parties WHERE leader_id IN (SELECT player_id FROM _stale_players));
-DELETE FROM social.party_members WHERE player_id IN (SELECT player_id FROM _stale_players)
-   OR party_id IN (SELECT party_id FROM social.parties WHERE leader_id IN (SELECT player_id FROM _stale_players));
+-- 会话与收件箱独立于队伍生命周期，不能按队伍删除其他成员的结算证据。
+DELETE FROM social.party_members WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM social.parties WHERE leader_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM social.friendships WHERE player_id IN (SELECT player_id FROM _stale_players)
    OR friend_id IN (SELECT player_id FROM _stale_players);

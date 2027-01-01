@@ -126,6 +126,113 @@ public sealed class PersistenceResilienceV59Tests
         Assert.Equal(0L, await ScalarAsync(source, "SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1", held));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SectionClaims_FirstHeadKeepsLatestMetadataWhenAnOlderDistinctSectionIsLocked(bool newerBuffs)
+    {
+        var cs = PostgresTestSchema.RequireConnectionString("首次建档跨批保留高版本提交头元数据");
+        await using var source = NpgsqlDataSource.Create(cs);
+        await PostgresTestSchema.EnsureAsync(source);
+        var repository = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var id = await SeedPlayerAsync(source);
+        var at = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var queuedAt = new DateTimeOffset(2001, 1, 4, 0, 0, 0, TimeSpan.Zero);
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(new PlayerId(id), new AccountId(id), id.ToString("N"), at, catalog.Fingerprint);
+        await repository.EnqueueSectionsAsync(SectionCodec.EncodeAggregateFull(player.ExportState(), queuedAt));
+        player.GrantFoundation(10);
+        var latest = player.ExportState() with { LastSimulatedAt = at.AddSeconds(5) };
+        await repository.EnqueueSectionsAsync(SectionCodec.EncodeAggregate(latest,
+            newerBuffs ? [PlayerSectionKind.Progression, PlayerSectionKind.Buffs] : [PlayerSectionKind.Progression],
+            queuedAt.AddSeconds(1)));
+
+        // 跳过全部 buffs，随后单独认领旧 buffs。缺段只剩旧版或另有新版时，都要保住最新元数据。
+        await using var connection = await source.OpenConnectionAsync();
+        await using var hold = await connection.BeginTransactionAsync();
+        Assert.Equal(newerBuffs ? 2L : 1L, await ScalarAsync(connection, hold, """
+            SELECT count(*) FROM (SELECT queue_id FROM platform.section_flush_queue
+                WHERE player_id=$1 AND section_kind='buffs' FOR UPDATE) locked
+            """, id));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var first = await repository.FlushPendingAsync(8, TimeSpan.FromMinutes(1), timeout.Token);
+        Assert.Equal(0, first.Failed);
+        Assert.Equal(newerBuffs ? 7L : 6L, await ScalarAsync(source, "SELECT count(*) FROM game.player_state_sections WHERE player_id=$1", id));
+        Assert.Equal(1L, await ScalarAsync(source, """
+            SELECT count(*) FROM platform.section_flush_queue
+            WHERE player_id=$1 AND state_version=$2 AND status='pending'
+              AND lease_token IS NULL AND attempts=0
+            """, id, latest.StateVersion));
+        var partial = await repository.LoadAsync(id, timeout.Token);
+        await hold.CommitAsync(timeout.Token);
+        await repository.FlushPendingAsync(1, TimeSpan.FromMinutes(1), timeout.Token);
+        Assert.Null(await ScalarAsync(source, "SELECT last_error FROM platform.section_flush_queue WHERE player_id=$1 AND attempts>0", id));
+        await repository.FlushPendingAsync(8192, TimeSpan.FromMinutes(1), timeout.Token);
+        Assert.Equal(0L, await ScalarAsync(source, "SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1", id));
+        foreach (var bundle in new[] { partial, await repository.LoadAsync(id, timeout.Token) })
+        {
+            Assert.NotNull(bundle);
+            var restored = SectionCodec.DecodeAggregate(bundle);
+            Assert.Equal(latest.StateVersion, restored.StateVersion);
+            Assert.Equal(latest.GameDataFingerprint, restored.GameDataFingerprint);
+            Assert.Equal(latest.LastSimulatedAt, restored.LastSimulatedAt);
+            Assert.Equal(latest.Progression.Foundation, restored.Progression.Foundation);
+        }
+    }
+
+    [Fact]
+    public async Task SectionClaims_FirstHeadWithTwoDistinctIncrementalVersionsDoesNotWaitOnSupersededRows()
+    {
+        var cs = PostgresTestSchema.RequireConnectionString("首次建档不同增量版本不能互相等待");
+        await using var source = NpgsqlDataSource.Create(cs);
+        await PostgresTestSchema.EnsureAsync(source);
+        var repository = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var id = await SeedPlayerAsync(source);
+        var at = new DateTimeOffset(2001, 1, 6, 0, 0, 0, TimeSpan.Zero);
+        var player = PlayerAggregate.Create(new PlayerId(id), new AccountId(id), id.ToString("N"), at, GameDataCatalog.LoadEmbedded().Fingerprint);
+        var writes = SectionCodec.EncodeAggregateFull(player.ExportState(), at).ToDictionary(w => w.SectionKind);
+        var progression = writes[PlayerSectionKinds.Progression];
+        var settings = writes[PlayerSectionKinds.Settings];
+        await repository.EnqueueSectionsAsync(writes.Values.Except([progression, settings]).ToArray());
+        await repository.FlushPendingAsync(6, TimeSpan.FromMinutes(1));
+        Assert.Equal(6L, await ScalarAsync(source, "SELECT count(*) FROM game.player_state_sections WHERE player_id=$1", id));
+        // 两组胜者各自带一份 v1 旧行；只按“是否存在更低的其他待刷段”判断会整批互等。
+        await repository.EnqueueSectionsAsync([progression, settings]);
+        await repository.EnqueueSectionsAsync([
+            progression with { StateVersion = 2 },
+            settings with { StateVersion = 3 }
+        ]);
+
+        await repository.FlushPendingAsync(8192, TimeSpan.FromMinutes(1));
+        Assert.Equal(3L, await ScalarAsync(source, "SELECT state_version FROM game.player_state_heads WHERE player_id=$1", id));
+        Assert.Equal(0L, await ScalarAsync(source, "SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1", id));
+    }
+
+    [Fact]
+    public async Task SectionClaims_SmallBatchesBuildFirstHeadAndAcceptLaterUpdates()
+    {
+        var cs = PostgresTestSchema.RequireConnectionString("同版本小批次首次建档与后续增量");
+        await using var source = NpgsqlDataSource.Create(cs);
+        await PostgresTestSchema.EnsureAsync(source);
+        var repository = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var id = await SeedPlayerAsync(source);
+        var at = new DateTimeOffset(2001, 1, 5, 0, 0, 0, TimeSpan.Zero);
+        var player = PlayerAggregate.Create(new PlayerId(id), new AccountId(id), id.ToString("N"), at, GameDataCatalog.LoadEmbedded().Fingerprint);
+        await repository.EnqueueSectionsAsync(SectionCodec.EncodeAggregateFull(player.ExportState(), at));
+        for (var i = 0; i < PlayerSectionKinds.All.Count; i++)
+        {
+            var batch = await repository.FlushPendingAsync(1, TimeSpan.FromMinutes(1));
+            Assert.Equal((1, 1, 0), (batch.Claimed, batch.Applied, batch.Failed));
+        }
+        Assert.Equal(1L, await ScalarAsync(source, "SELECT state_version FROM game.player_state_heads WHERE player_id=$1", id));
+        player.GrantFoundation(10);
+        var latest = player.ExportState();
+        await repository.EnqueueSectionsAsync(SectionCodec.EncodeAggregate(latest, [PlayerSectionKind.Progression], at.AddMinutes(1)));
+        await repository.FlushPendingAsync(1, TimeSpan.FromMinutes(1));
+        Assert.Equal(latest.StateVersion, await ScalarAsync(source, "SELECT state_version FROM game.player_state_heads WHERE player_id=$1", id));
+        Assert.Equal(0L, await ScalarAsync(source, "SELECT count(*) FROM platform.section_flush_queue WHERE player_id=$1", id));
+    }
+
     [Fact]
     public async Task SectionClaims_KeepNewestQueueIdAtHighestVersionAndRejectAnOlderBatch()
     {
