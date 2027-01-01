@@ -48,6 +48,7 @@ public sealed class WebSocketSession(
     private long _outboundSequence;
     private int _reliableWaiters;
     private long _lastPushedStateVersion;
+    private long _lastWalletCapture;
     private DateTimeOffset _lastPushedSimulatedAt;
     internal FabaoDto? LastPushedFabao { get; private set; }
     internal string? LastPushedDisplayName { get; private set; }
@@ -503,12 +504,14 @@ public sealed class WebSocketSession(
     /// 可丢弃帧被丢弃时不得调用，基线保持在上次已送达内容，下一次增量重新携带缺失分段。
     /// </summary>
     public void CommitPushBaseline(IReadOnlyDictionary<string, string> sectionChecksums, IReadOnlyList<AssetBalanceDto> assets,
-        long stateVersion = 0, DateTimeOffset lastSimulatedAt = default, FabaoDto? fabao = null, string? displayName = null)
+        long stateVersion = 0, DateTimeOffset lastSimulatedAt = default, FabaoDto? fabao = null, string? displayName = null,
+        long walletCapture = 0)
     {
         lock (OutboundSync)
         {
             _lastPushedSectionChecksums = sectionChecksums;
             _lastPushedAssets = assets;
+            _lastWalletCapture = stateVersion == _lastPushedStateVersion ? Math.Max(walletCapture, _lastWalletCapture) : walletCapture;
             _lastPushedStateVersion = stateVersion;
             _lastPushedSimulatedAt = lastSimulatedAt;
             LastPushedFabao = fabao ?? LastPushedFabao;
@@ -518,6 +521,19 @@ public sealed class WebSocketSession(
 
     internal bool IsOlderThanPushBaseline(long stateVersion) => stateVersion < _lastPushedStateVersion;
     internal long LastPushedStateVersion => _lastPushedStateVersion;
+
+    // 同版签到等钱包热刷可能先于到站通知入队。只在乱序时沿用已送达的余额；
+    // 世界、队列和回执仍取原快照，也不提前投递驻留态中尚未入队的变化。
+    internal PlayerRuntimeSnapshot PreserveDeliveredWallet(PlayerRuntimeSnapshot snapshot)
+    {
+        if (snapshot.StateVersion != _lastPushedStateVersion || snapshot.WalletCapture >= _lastWalletCapture || _lastPushedAssets is null)
+            return snapshot;
+        return snapshot with
+        {
+            Assets = _lastPushedAssets.Select(row =>
+                new AssetBalanceRecord(PlayerId, row.AssetId, row.Variant ?? string.Empty, row.Quantity, row.Version)).ToArray()
+        };
+    }
 
     // 同版本仍可能更新钱包、内视或储灵。模拟时钟单独推进也必须交付给浏览器。
     internal bool IsDuplicateDelta(PlayerSnapshotDeltaDto delta) =>
@@ -534,14 +550,14 @@ public sealed class WebSocketSession(
     /// 握手全量快照已入队（基线已提交）前禁止实时增量推送：装载期模拟推进改走丢帧重投通道。
     public bool HandshakeSnapshotPending => _handshakeSnapshotPending;
     /// <summary>入队全量快照后提交基线；首帧同时解除握手期间的增量抑制。</summary>
-    public void CommitFullSnapshot(PlayerSnapshotDto snapshot)
+    public void CommitFullSnapshot(PlayerSnapshotDto snapshot, long walletCapture = 0)
     {
         var checksums = new Dictionary<string, string>(snapshot.Sections.Count, StringComparer.Ordinal);
         foreach (var section in snapshot.Sections) checksums[section.Section] = section.Checksum;
         lock (OutboundSync)
         {
             CommitPushBaseline(checksums, snapshot.Assets, snapshot.StateVersion, snapshot.LastSimulatedAt,
-                snapshot.Fabao, snapshot.DisplayName);
+                snapshot.Fabao, snapshot.DisplayName, walletCapture);
             _handshakeSnapshotPending = false;
         }
     }
@@ -852,12 +868,13 @@ public static class WebSocketEndpoint
                 if (!session.DeltaResyncPending || session.HandshakeSnapshotPending || !session.CanQueueDroppable()) return;
                 var snapshot = runtime.TryGetLoaded(session.PlayerId);
                 if (snapshot is null || session.IsOlderThanPushBaseline(snapshot.StateVersion)) return;
+                snapshot = session.PreserveDeliveredWallet(snapshot);
                 var inspect = session.PendingInspectedUnit;
                 var attributesProjected = false;
                 var full = ProtocolSnapshotMapper.ToSnapshot(snapshot, gameData.Fingerprint, gameData,
                     inspect, () => attributesProjected = true);
                 if (!session.TryWriteDroppable(EncodeJson(WireMessageType.Snapshot, Guid.NewGuid(), session.NextOutboundSequence(), full))) return;
-                session.CommitFullSnapshot(full);
+                session.CommitFullSnapshot(full, snapshot.WalletCapture);
                 if (attributesProjected) session.MarkInspectedAttributesDelivered(inspect);
                 session.CompleteDeltaResync();
             }
@@ -1045,6 +1062,7 @@ public static class WebSocketEndpoint
                 return false;
             }
             var lastBaselineVersion = session.LastPushedStateVersion;
+            snapshot = session.PreserveDeliveredWallet(snapshot);
             var (previousSections, previousAssets) = session.ReadPushBaseline();
             var effectiveTouched = session.DeltaResyncPending ? null : touchedSections;
             // 按需属性为一次性交付：仅「登记后尚未送达」期间投影；本帧实际写入属性且入队成功才解除武装，
@@ -1056,21 +1074,19 @@ public static class WebSocketEndpoint
                 previousSections, previousAssets,
                 out var nextSections, out var nextAssets,
                 pendingInspect, () => attributesProjected = true, session.LastPushedFabao, session.LastPushedDisplayName);
-            if (!session.DeltaResyncPending && session.IsDuplicateDelta(delta))
+            // 投影完全相同的帧已由基线代表，仍要记住较新的采集顺序；真正丢帧时不前移。
+            if (session.DeltaResyncPending || !session.IsDuplicateDelta(delta))
             {
-                if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
-                return true;
-            }
-            var packet = EncodeJson(WireMessageType.SnapshotDelta, Guid.NewGuid(), session.NextOutboundSequence(), delta);
-            // 可丢弃帧入队成功才前移基线并原子更新丢帧重投标记；被丢弃时标记重投，消除锁外竞态覆盖。
-            if (!session.TryWriteDroppable(packet))
-            {
-                session.MarkDeltaDropped();
-                return false;
+                var packet = EncodeJson(WireMessageType.SnapshotDelta, Guid.NewGuid(), session.NextOutboundSequence(), delta);
+                if (!session.TryWriteDroppable(packet))
+                {
+                    session.MarkDeltaDropped();
+                    return false;
+                }
             }
             if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
             session.CommitPushBaseline(nextSections, nextAssets, delta.StateVersion, delta.LastSimulatedAt,
-                delta.Fabao, delta.DisplayName);
+                delta.Fabao, delta.DisplayName, snapshot.WalletCapture);
             if (session.DeltaResyncPending && snapshot.StateVersion > lastBaselineVersion)
                 session.CompleteDeltaResync();
             return true;
@@ -1308,12 +1324,12 @@ public static class WebSocketEndpoint
                         var inspectAttributesProjected = false;
                         var initialSnapshot = ProtocolSnapshotMapper.ToSnapshot(initial, gameData.Fingerprint, gameData,
                             handshakeInspect, () => inspectAttributesProjected = true);
-                        await session.SendReliableAsync((initialSnapshot, inspectAttributesProjected, handshakeInspect),
+                        await session.SendReliableAsync((initialSnapshot, inspectAttributesProjected, handshakeInspect, initial.WalletCapture),
                             static (target, data) =>
                             {
                                 if (!target.TrySend(EncodeJson(WireMessageType.Snapshot, Guid.NewGuid(), target.NextOutboundSequence(), data.initialSnapshot))) return;
                                 if (data.inspectAttributesProjected) target.MarkInspectedAttributesDelivered(data.handshakeInspect);
-                                target.CommitFullSnapshot(data.initialSnapshot);
+                                target.CommitFullSnapshot(data.initialSnapshot, data.WalletCapture);
                             }, cancellationToken);
                         session.ReplayLogs(runtime.GetRecentLogEvents, initial: true);
                         // 只有权威装载与首份快照决定何时开始收指令；其余视图由同一会话的后台任务补齐。
@@ -1762,7 +1778,7 @@ public static class WebSocketEndpoint
     internal static void EnqueueCommandResult(WebSocketSession session, string requestId, Guid envelopeRequestId,
         PlayerCommandResult result, Domain.GameData.GameDataCatalog gameData)
     {
-        var snapshot = result.Snapshot;
+        var snapshot = session.PreserveDeliveredWallet(result.Snapshot);
         var pendingInspect = session.PendingInspectedUnit;
         var attributesProjected = false;
         var data = result.Data is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(result.Data, ProtocolJson.Options);
@@ -1781,7 +1797,7 @@ public static class WebSocketEndpoint
             if (Enqueue(CommandResultSnapshotForms.Delta, session.IsDuplicateDelta(delta) ? null : delta))
             {
                 session.CommitPushBaseline(nextSections, nextAssets, delta.StateVersion, delta.LastSimulatedAt,
-                    delta.Fabao, delta.DisplayName);
+                    delta.Fabao, delta.DisplayName, snapshot.WalletCapture);
                 if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
             }
             return;
@@ -1789,7 +1805,7 @@ public static class WebSocketEndpoint
         var full = ProtocolSnapshotMapper.ToSnapshot(snapshot, gameData.Fingerprint, gameData,
             pendingInspect, () => attributesProjected = true);
         if (!Enqueue(CommandResultSnapshotForms.Snapshot, full)) return;
-        session.CommitFullSnapshot(full);
+        session.CommitFullSnapshot(full, snapshot.WalletCapture);
         session.CompleteDeltaResync();
         if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
 

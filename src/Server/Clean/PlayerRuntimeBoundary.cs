@@ -148,7 +148,12 @@ public sealed record PlayerRuntimeSnapshot(
     int QueuedActionCount,
     IReadOnlyList<AssetBalanceRecord> Assets,
     IReadOnlySet<PlayerSectionKind>? TouchedSections = null,
-    bool? WireAttributesChanged = null);
+    bool? WireAttributesChanged = null)
+{
+    // 钱包在玩家门内随快照采集，离开门后的异步投递顺序不可靠。仅进程内比较，with 投影保留原采集序。
+    private static long _nextWalletCapture;
+    internal long WalletCapture { get; } = Interlocked.Increment(ref _nextWalletCapture);
+}
 
 /// <summary>跨宿主共用的命令回执载荷。</summary>
 public sealed record PlayerCommandResult(

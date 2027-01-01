@@ -20,6 +20,7 @@ using Protocol;
 using Server.Clean;
 using Server.Clean.AccountAbuse;
 using Server.Clean.Admission;
+using Server.Clean.Checkin;
 using Server.Clean.Social;
 using Xunit;
 
@@ -1287,19 +1288,176 @@ public sealed partial class ParticipationAdapterIntegrationTests
     public Task LastQueuedConnectionCancellationInheritsDisconnectOfAttachedPredecessor()
         => ExerciseInitialLoadAsync(cancelWhileQueued: true, withPredecessor: true);
 
-    private static async Task ExerciseInitialLoadAsync(bool cancelWhileQueued, bool withPredecessor = false)
+    /// <summary>到站通知在节点仲裁处挂起时，签到可先入账；迟到的世界段及命令回执均不得撤销同版余额。</summary>
+    [Theory]
+    [InlineData(false, 0d)]
+    [InlineData(true, 13d)]
+    public async Task DelayedArrivalPreservesSameVersionWallet(bool arriveByCommand, double initial)
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var player = Guid.NewGuid();
+        await fixture.SeedPersonalPlayerAsync(player);
+        if (initial > 0)
+        {
+            await fixture.SqlAsync("""
+                INSERT INTO economy.player_asset_balances(player_id, asset_id, variant, quantity, version, updated_at)
+                VALUES ($1, $2, '', $3, 1, now())
+                """, player, Domain.Economy.DailyCheckinRules.RewardItemId, initial);
+            await fixture.Adapter.ReloadWalletAndNotifyAsync(player);
+        }
+        var clear = await fixture.Adapter.ExecuteAsync(player, "queue.clear",
+            JsonSerializer.SerializeToElement(new { }), 0, Guid.NewGuid());
+        Assert.True(clear.Success, clear.Message);
+        var graph = fixture.Catalog.WorldGraph;
+        var targetNodeId = graph.Nodes.First(n => n.Id != "node.yunxi-village"
+            && graph.PlanFromPosition(null, 0, "node.yunxi-village", n.Id).TotalTravelSeconds > 0).Id;
+        var duration = graph.PlanFromPosition(null, 0, "node.yunxi-village", targetNodeId).TotalTravelSeconds;
+        var travel = await fixture.Adapter.ExecuteAsync(player, "world.travel",
+            JsonSerializer.SerializeToElement(new { targetNodeId }), 0, Guid.NewGuid());
+        Assert.True(travel.Success, travel.Message);
+
+        var sessions = new SessionRegistry();
+        await using var services = await CreateHandshakeServicesAsync(fixture, sessions);
+        using var socket = new HandshakeTestSocket();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async ValueTask HoldArrival(Guid id)
+        {
+            if (id != player || fixture.Presence.GetNodeId(id) != targetNodeId) return;
+            entered.TrySetResult();
+            await resume.Task.WaitAsync(token);
+        }
+        async Task<PlayerSnapshotDeltaDto> ReadDeltaAsync()
+        {
+            var frame = await socket.ReadUntilAsync(WireMessageType.SnapshotDelta, token);
+            Assert.True(WireEnvelopeCodec.TryDeserializeJson<PlayerSnapshotDeltaDto>(frame, out var delta));
+            return delta!;
+        }
+        var endpoint = WebSocketEndpoint.HandleAsync(ConnectionContext(services, player, socket, token));
+        Task advancing = Task.CompletedTask;
+        try
+        {
+            socket.Send(WireMessageType.Hello, Guid.NewGuid(), 1, new HelloRequest("test", DeviceId: Guid.NewGuid().ToString("D")));
+            await socket.ReadUntilAsync(WireMessageType.Snapshot, token);
+            await socket.ReadUntilAsync(WireMessageType.SocialState, token);
+            var session = Assert.Single(sessions.SnapshotSessions(player));
+            fixture.Presence.NodeChanged += HoldArrival;
+            fixture.Clock.AdvanceTo(fixture.Clock.UtcNow.AddSeconds(duration + 1));
+            var request = Guid.NewGuid();
+            if (arriveByCommand)
+                socket.Send(WireMessageType.Command, request, 2, new CommandEnvelopeDto(request.ToString("D"),
+                    "queue.configure", JsonSerializer.SerializeToElement(new { paused = true }), 0));
+            else
+                advancing = fixture.Adapter.AdvanceAllAsync(fixture.Clock.UtcNow, token).AsTask();
+            await entered.Task.WaitAsync(token);
+
+            var arrived = fixture.Adapter.TryGetLoaded(player)!;
+            Assert.Equal(targetNodeId, arrived.State.World.NodeId);
+            Assert.Empty(arrived.State.Actions);
+            var checkin = new CheckinRuntime(new PostgresCheckinRepository(fixture.Source, fixture.Runtime),
+                fixture.Adapter, fixture.Clock, sessions);
+            var claim = await checkin.ClaimAsync(player, token);
+            Assert.True(claim.Claimed);
+            var paid = fixture.Adapter.TryGetLoaded(player)!;
+            Assert.Equal(arrived.StateVersion, paid.StateVersion);
+            var total = initial + claim.RewardMerit;
+            double? Balance(IReadOnlyList<AssetBalanceDto>? rows)
+                => rows?.SingleOrDefault(row => row.AssetId == claim.RewardItemId)?.Quantity;
+            var wallet = await ReadDeltaAsync();
+            Assert.Equal(paid.StateVersion, wallet.StateVersion);
+            Assert.Equal(total, Balance(wallet.ChangedAssets));
+            Assert.DoesNotContain(wallet.ChangedSections, s => s.Section == PlayerSectionKinds.World);
+
+            resume.TrySetResult();
+            await advancing.WaitAsync(token);
+            var arrival = await ReadDeltaAsync();
+            Assert.Equal(paid.StateVersion, arrival.StateVersion);
+            var world = Assert.Single(arrival.ChangedSections, s => s.Section == PlayerSectionKinds.World);
+            Assert.Equal(targetNodeId, ((JsonElement)world.Data).GetProperty("nodeId").GetString());
+            Assert.Contains(arrival.ChangedSections, s => s.Section == PlayerSectionKinds.ActionQueue);
+            if (arriveByCommand)
+            {
+                var frame = await socket.ReadUntilAsync(WireMessageType.CommandResult, token);
+                Assert.Equal(request, frame.RequestId);
+                Assert.True(WireEnvelopeCodec.TryDeserializeJson<CommandResultDto>(frame, out var receipt));
+                Assert.True(receipt!.Succeeded);
+                Assert.Null(receipt.Snapshot);
+            }
+            var (sections, assets) = session.ReadPushBaseline();
+            Assert.Equal(world.Checksum, sections![PlayerSectionKinds.World]);
+            var rows = await new PostgresAssetRepository(fixture.Source).LoadBalancesAsync(player, token);
+            Assert.Equal(total, Assert.Single(rows, a => a.AssetId == claim.RewardItemId).Quantity);
+            Assert.Equal(total, Assert.Single(fixture.Adapter.TryGetLoaded(player)!.Assets, a => a.AssetId == claim.RewardItemId).Quantity);
+
+            // 下一次只切换队列设置，不能再补一笔已送达的签到余额。
+            var next = await fixture.Adapter.ExecuteAsync(player, "queue.configure",
+                JsonSerializer.SerializeToElement(new { paused = !arriveByCommand }), 0, Guid.NewGuid(), token);
+            Assert.True(next.Success, next.Message);
+            var followUp = await ReadDeltaAsync();
+            Assert.True(followUp.StateVersion > paid.StateVersion);
+            Assert.Contains(followUp.ChangedSections, s => s.Section == PlayerSectionKinds.Settings);
+            Assert.DoesNotContain(followUp.ChangedSections, s => s.Section == PlayerSectionKinds.World);
+            Assert.Null(Balance(arrival.ChangedAssets));
+            Assert.Equal(total, Balance(assets));
+            Assert.Null(Balance(followUp.ChangedAssets));
+        }
+        finally
+        {
+            fixture.Presence.NodeChanged -= HoldArrival;
+            resume.TrySetResult();
+            await timeout.CancelAsync();
+            await endpoint.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [Fact]
+    public async Task EarlyReceiptPreservesSameVersionWalletAfterMarketInvalidation()
     {
         await using var fixture = await Fixture.CreateAsync(startSession: false);
         var player = fixture.Players[0];
+        var before = fixture.Adapter.TryGetLoaded(player)!;
+        var session = new WebSocketSession(player, 4);
+        session.CommitFullSnapshot(ProtocolSnapshotMapper.ToSnapshot(before, fixture.Catalog.Fingerprint, fixture.Catalog));
+        await fixture.SqlAsync("""
+            INSERT INTO economy.player_asset_balances(player_id, asset_id, variant, quantity, version, updated_at)
+            VALUES ($1, 'currency.spirit-stone', '', 23, 1, now())
+            """, player);
+        fixture.Adapter.NotifyMarketWalletCredited(player);
+        var id = Guid.NewGuid();
+        var result = await fixture.Adapter.ExecuteAsync(player, "queue.configure", JsonSerializer.SerializeToElement(new { }), 0, id);
+        Assert.Equal("INVALID_PAYLOAD", result.Code);
+        Assert.Equal(before.StateVersion, result.Snapshot.StateVersion);
+        lock (session.OutboundSync)
+            WebSocketEndpoint.EnqueueCommandResult(session, id.ToString("D"), id, result, fixture.Catalog);
+        Assert.True(session.Outbound.TryRead(out var frame));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<CommandResultDto>(WireEnvelopeCodec.Decode(frame), out var receipt));
+        var credit = Assert.Single(receipt!.Snapshot!.Value.GetProperty("changedAssets").EnumerateArray());
+        Assert.Equal("currency.spirit-stone", credit.GetProperty("assetId").GetString());
+        Assert.Equal(23d, credit.GetProperty("quantity").GetDouble());
+
+        // 丢帧后走全量回执也不能带回更早采集的空钱包。此时驻留快照尚未替换。
+        session.MarkDeltaDropped();
+        var late = Guid.NewGuid();
+        lock (session.OutboundSync)
+            WebSocketEndpoint.EnqueueCommandResult(session, late.ToString("D"), late, result with { Snapshot = before }, fixture.Catalog);
+        Assert.True(session.Outbound.TryRead(out var full));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<CommandResultDto>(WireEnvelopeCodec.Decode(full), out var delayed));
+        Assert.Equal(CommandResultSnapshotForms.Snapshot, delayed!.SnapshotForm);
+        Assert.Equal(23d, Assert.Single(delayed.Snapshot!.Value.GetProperty("assets").EnumerateArray()).GetProperty("quantity").GetDouble());
+    }
+
+    private static async Task<ServiceProvider> CreateHandshakeServicesAsync(Fixture fixture, SessionRegistry sessions)
+    {
         var social = await fixture.CreateSocialRuntimeAsync();
         var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Storage:ConnectionString"] = "Host=unused;Database=unused",
             ["OfflineIdle:GraceSeconds"] = "0"
         }).Build());
-        var sessions = new SessionRegistry();
         var chat = new ChatRuntime(new PostgresChatRepository(fixture.Source), fixture.Social, fixture.Presence);
-        await using var services = new ServiceCollection().AddLogging()
+        return new ServiceCollection().AddLogging()
             .AddSingleton(options).AddSingleton(fixture.Catalog).AddSingleton(sessions)
             .AddSingleton<IHelloAdmissionHook>(new OpenHelloAdmissionHook(sessions))
             .AddSingleton<ILoginAdmission, OpenLoginAdmission>()
@@ -1310,21 +1468,31 @@ public sealed partial class ParticipationAdapterIntegrationTests
             .AddSingleton(new PostgresAccountRiskRepository(fixture.Source, new AccountRiskPolicyRegistry(), new AccountRiskHasher("ws-login-tests")))
             .AddSingleton(new AccountRiskRequestContext(new EphemeralDataProtectionProvider()))
             .BuildServiceProvider();
+    }
+
+    private static DefaultHttpContext ConnectionContext(IServiceProvider services, Guid player,
+        HandshakeTestSocket client, CancellationToken cancellation)
+    {
+        var context = new DefaultHttpContext
+        {
+            RequestServices = services,
+            RequestAborted = cancellation,
+            User = new(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, player.ToString("D")), new("player_id", player.ToString("D"))], "test"))
+        };
+        context.Request.Headers.UserAgent = "DaoHua.TestClient/1.0";
+        context.Features.Set<IHttpWebSocketFeature>(client);
+        return context;
+    }
+
+    private static async Task ExerciseInitialLoadAsync(bool cancelWhileQueued, bool withPredecessor = false)
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var player = fixture.Players[0];
+        var sessions = new SessionRegistry();
+        await using var services = await CreateHandshakeServicesAsync(fixture, sessions);
         using var socket = new HandshakeTestSocket();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var token = timeout.Token;
-        DefaultHttpContext ConnectionContext(HandshakeTestSocket client, CancellationToken cancellation)
-        {
-            var context = new DefaultHttpContext
-            {
-                RequestServices = services,
-                RequestAborted = cancellation,
-                User = new(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, player.ToString("D")), new("player_id", player.ToString("D"))], "test"))
-            };
-            context.Request.Headers.UserAgent = "DaoHua.TestClient/1.0";
-            context.Features.Set<IHttpWebSocketFeature>(client);
-            return context;
-        }
         using var first = new HandshakeTestSocket();
         using var disconnect = CancellationTokenSource.CreateLinkedTokenSource(token);
         Task? predecessor = null;
@@ -1332,7 +1500,7 @@ public sealed partial class ParticipationAdapterIntegrationTests
         services.GetRequiredService<DisconnectGraceRegistry>().Expired += id => { expired.Add(id); return ValueTask.CompletedTask; };
         if (withPredecessor)
         {
-            predecessor = WebSocketEndpoint.HandleAsync(ConnectionContext(first, disconnect.Token));
+            predecessor = WebSocketEndpoint.HandleAsync(ConnectionContext(services, player, first, disconnect.Token));
             first.Send(WireMessageType.Hello, Guid.NewGuid(), 1, new HelloRequest("test", DeviceId: Guid.NewGuid().ToString("D")));
             await first.ReadUntilAsync(WireMessageType.Snapshot, token);
             await first.ReadUntilAsync(WireMessageType.SocialState, token);
@@ -1345,7 +1513,7 @@ public sealed partial class ParticipationAdapterIntegrationTests
         var slots = sessions.RuntimeLoadGate;
         var count = slots.CurrentCount;
         for (var i = 0; i < count; i++) await slots.WaitAsync(token);
-        var endpoint = WebSocketEndpoint.HandleAsync(ConnectionContext(socket, token));
+        var endpoint = WebSocketEndpoint.HandleAsync(ConnectionContext(services, player, socket, token));
         try
         {
             socket.Send(WireMessageType.Hello, Guid.NewGuid(), 1, new HelloRequest("test", DeviceId: Guid.NewGuid().ToString("D")));

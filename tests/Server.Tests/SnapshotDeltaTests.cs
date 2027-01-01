@@ -166,6 +166,27 @@ public sealed class SnapshotDeltaTests
     }
 
     [Fact]
+    public void WalletReturningToBaselineBeforeDelayedCredit_DoesNotRedisplaySpentBalance()
+    {
+        var catalog = GameDataCatalog.BuiltIn;
+        var initial = Snapshot(catalog);
+        var session = new WebSocketSession(initial.PlayerId, 4);
+        session.CommitFullSnapshot(ProtocolSnapshotMapper.ToSnapshot(initial, catalog.Fingerprint, catalog), initial.WalletCapture);
+        PlayerRuntimeSnapshot Capture(double amount) => new(initial.PlayerId, initial.AccountId, initial.DisplayName,
+            initial.StateVersion, initial.LastSimulatedAt, initial.State, 0,
+            amount == 0 ? [] : [new(initial.PlayerId, "a", "", amount, 1)]);
+
+        var credit = Capture(5);
+        var spent = Capture(0);
+        // 结清帧与已送达的空钱包一样，不发包；比它更早的入账帧也不能再显示 5。
+        Assert.True(WebSocketEndpoint.TryPushDelta(session, spent, catalog, null));
+        Assert.True(WebSocketEndpoint.TryPushDelta(session, credit, catalog, null));
+        Assert.Equal(0, session.Outbound.Count);
+        Assert.True(WebSocketEndpoint.TryPushDelta(session, Capture(3), catalog, null));
+        Assert.Equal(3, Assert.Single(session.ReadPushBaseline().Assets!).Quantity);
+    }
+
+    [Fact]
     public void WalletDelta_TracksVersionsAndVariantsWithoutMutatingTheEnqueuedBaseline()
     {
         var catalog = GameDataCatalog.BuiltIn;
