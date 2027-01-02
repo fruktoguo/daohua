@@ -27,8 +27,10 @@ public static class EnhancementRules
     /// <summary>保护材料意图槽键：AuxItemId 指定每轮消耗的保护材料 ID（装备配表 enhanceProtectionItems 列表内任一材料，或未配置时同装备无强化基础件）。</summary>
     /// <summary>强化灵石货币 ID；每次强化消耗 t×10。</summary>
     public const string SpiritStoneItemId = "currency.spirit-stone";
-    /// <summary>目标等级意图参数键：当前强化等级达到该值后行动提前完成出队。</summary>
+    /// <summary>目标等级意图参数键：达到该值即完成当前一件。</summary>
     public const string TargetLevelParameter = "targetLevel";
+    /// <summary>目标成品件数；与逐轮消耗的尝试次数分开。</summary>
+    public const string BatchCountParameter = "batchCount";
     /// <summary>起始强化等级意图参数键：多变体共存时指定强化的起始等级。</summary>
     public const string InitialLevelParameter = "initialLevel";
     /// <summary>起护等级意图参数键：当前等级达到该阈值时才开始消耗材料进行掉级保护（失败仅回落一级），最低为 2。</summary>
@@ -107,6 +109,32 @@ public static class EnhancementRules
     public static int CurrentLevel(PlayerLoadoutState loadout, ItemId itemId,
         IReadOnlyDictionary<AssetKey, double> holdings)
         => CurrentLevel(loadout, itemId, holdings, MaxLevel, null);
+
+    public static double BatchCount(ActionIntent intent)
+        => intent.Parameters?.GetValueOrDefault(BatchCountParameter, 1d) ?? 1d;
+
+    public static int TargetLevel(ActionIntent intent)
+        => intent.Parameters?.TryGetValue(TargetLevelParameter, out var target) == true
+            && double.IsFinite(target) && target > 0
+            ? (int)Math.Min(MaxLevel, Math.Floor(target))
+            : MaxLevel;
+
+    internal static void ValidateBatch(ActionIntent intent)
+    {
+        if (intent.Parameters is not { } parameters || !parameters.TryGetValue(BatchCountParameter, out var count)) return;
+        if (count is < 1 or > 1_000_000 || count != Math.Floor(count))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "批量强化件数须为 1 至 1000000 的整数。");
+        if (count == 1) return;
+        var initial = parameters.GetValueOrDefault(InitialLevelParameter);
+        var target = parameters.GetValueOrDefault(TargetLevelParameter, (double)MaxLevel);
+        if (initial < 0 || initial != Math.Floor(initial) || initial >= target
+            || target > MaxLevel || target != Math.Floor(target))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "批量强化的起始等级必须低于目标等级，最高 +20。");
+    }
+
+    /// <summary>批次只取指定变体，不能改拿其他等级，或把已有成品当作本批完成。</summary>
+    internal static int? BatchInitialLevel(ActionIntent intent)
+        => BatchCount(intent) > 1 ? InitialLevel(intent) ?? 0 : null;
 
     /// <summary>法宝指定的是唯一资产变体；非法等级不能当作未指定而自动挑选其他法宝。</summary>
     internal static int? InitialLevel(ActionIntent intent)
@@ -369,7 +397,6 @@ public static class EnhancementRules
         double spiritStoneMultiplier = 1.0, PlayerId playerId = default)
     {
         check = Check.Blocked;
-        reason = "强化材料不足，行动受阻。";
         if (intent.TargetItemId is not { } targetText)
         {
             reason = "强化目标装备无效。";
@@ -403,13 +430,8 @@ public static class EnhancementRules
             }
             protectionItemId = auxId;
         }
-        // 意图目标等级：缺省按上限处理；当前等级已达标时行动提前完成出队。
-        var targetCap = MaxLevel;
-        if (intent.Parameters is not null
-            && intent.Parameters.TryGetValue(TargetLevelParameter, out var targetParameter)
-            && double.IsFinite(targetParameter) && targetParameter > 0)
-            targetCap = Math.Min(MaxLevel, (int)Math.Floor(targetParameter));
-
+        var targetCap = TargetLevel(intent);
+        currentTrackedLevel ??= BatchInitialLevel(intent);
         int current;
         if (currentTrackedLevel is { } tracked)
         {
@@ -460,7 +482,10 @@ public static class EnhancementRules
         var target = current + 1;
         var spiritStoneCost = SpiritStoneCostFor(target) * Math.Max(0d, spiritStoneMultiplier);
         if (holdings.GetValueOrDefault(new AssetKey(new ItemId(SpiritStoneItemId))) < spiritStoneCost)
+        {
+            reason = "灵石不足，强化受阻。";
             return null;
+        }
         var protectLevel = 0;
         if (intent.Parameters is not null
             && intent.Parameters.TryGetValue(ProtectFromLevelParameter, out var protectParameter)

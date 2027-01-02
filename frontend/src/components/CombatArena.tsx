@@ -1858,8 +1858,8 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
       icon: targetItemId ? itemYieldIcon(targetItemId) : <StatGlyph glyph="enhancement" size={30} />,
       tone: meta?.tone ?? 'gold',
       perRound: 1,
-      total: isInfinite ? null : 1,
-      unit: t('combat.life.unitItem'),
+      total: queueParameters?.batchCount ?? 1,
+      unit: t('app.enhancement.batchUnit'),
     })
 
     // 强化经验按「下一级 (current + 1)」对应基础耗时 (5 + nextLevel) 结算，避免 +N 目标虚高预览；缺省时按 +1 起步。
@@ -1882,7 +1882,8 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
       icon: <StatGlyph glyph="consciousness" size={30} />,
       tone: 'crimson',
       perRound: yields.consciousnessExp,
-      total: isInfinite ? null : yields.consciousnessExp * repeats,
+      // 每轮等级和消耗都会变，不能把本轮收益乘以整批尝试上限。
+      total: null,
       unit: t('combat.life.unitPoint'),
     })
     outputs.push({
@@ -1891,7 +1892,7 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
       icon: <StatGlyph glyph="enhancement" size={30} />,
       tone: 'gold',
       perRound: yields.techniqueExp,
-      total: isInfinite ? null : yields.techniqueExp * repeats,
+      total: null,
       unit: t('combat.life.unitPoint'),
     })
     outputs.push({
@@ -1900,7 +1901,7 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
       icon: <StatGlyph glyph="foundation" size={30} />,
       tone: 'purple',
       perRound: yields.foundationGain,
-      total: isInfinite ? null : yields.foundationGain * repeats,
+      total: null,
       unit: t('combat.life.unitPoint'),
     })
     if (yields.ganwuGain > 0) {
@@ -1912,7 +1913,7 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
         icon: itemYieldIcon(GANWU_ITEM_ID),
         tone: ganwuMeta?.tone ?? 'gold',
         perRound: yields.ganwuGain,
-        total: isInfinite ? null : yields.ganwuGain * repeats,
+        total: null,
         unit: t('combat.life.unitItem'),
       })
     }
@@ -2013,7 +2014,7 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
             ? <Icon name={queueEntry.type} size={30} />
             : <StatGlyph glyph="bio-cultivation" size={30} />)}
           <span className="arena-life-count-badge">
-            {isInfinite
+            {isInfinite && !isEnhancement
               ? '∞'
               : primary === null
                 ? '—'
@@ -2032,7 +2033,7 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
             <div className="arena-life-target-total">
               <span>{t('combat.life.plannedTotal')}</span>
               <strong className="tone-bright">
-                {isInfinite
+                {isInfinite && !isEnhancement
                   ? '∞'
                   : primary.total !== null
                     ? `${formatNumber(primary.total)} ${primary.unit}`
@@ -2041,7 +2042,9 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
             </div>
           )}
           <div className="arena-life-subinfo">
-            <span>{primary ? t('combat.life.perBatch', { n: `${formatNumber(primary.perRound)} ${primary.unit}` }) : ''}</span>
+            <span>{isEnhancement && primary
+              ? t('app.enhancement.batchProgress', { progress: `${queueEntry?.enhancementCompletedItems ?? 0}/${primary.total}` })
+              : primary ? t('combat.life.perBatch', { n: `${formatNumber(primary.perRound)} ${primary.unit}` }) : ''}</span>
             <span>{isInfinite ? t('combat.life.infiniteRounds') : t('combat.life.remainingRounds', { n: formatNumber(remainingRepeats) })}</span>
           </div>
         </div>
@@ -2110,7 +2113,9 @@ const ArenaLifeGoalCard = memo(function ArenaLifeGoalCard({
                     metadata={inMeta}
                   >
                     <ItemIcon itemId={inId} />
-                    {t('combat.life.inputChip', { name: inName, n: formatNumber(inAmt), total: isInfinite ? '∞' : formatNumber(inAmt * repeats) })}
+                    {isEnhancement
+                      ? `${inName} ×${formatNumber(inAmt)}`
+                      : t('combat.life.inputChip', { name: inName, n: formatNumber(inAmt), total: isInfinite ? '∞' : formatNumber(inAmt * repeats) })}
                   </ItemTooltipTarget>
                 )
               })}

@@ -76,18 +76,10 @@ public static class TimedActionDurationRules
         int? targetLevel = null;
         if (definition.Kind == ActionKind.Enhancement && !SecretArtRules.IsSecretArtAction(definition.Id.Value))
         {
-            var holdings = EnhancementEffectiveBalances(assets, deltas);
-            var targetCap = EnhancementRules.MaxLevel;
-            var preferredLevel = EnhancementRules.InitialLevel(action.Intent);
-            if (action.Intent.Parameters is not null)
-            {
-                if (action.Intent.Parameters.TryGetValue(EnhancementRules.TargetLevelParameter, out var targetParam)
-                    && double.IsFinite(targetParam) && targetParam > 0)
-                    targetCap = Math.Min(EnhancementRules.MaxLevel, (int)Math.Floor(targetParam));
-            }
-            var current = action.EnhancementCurrentLevel
+            var current = action.EnhancementCurrentLevel ?? EnhancementRules.BatchInitialLevel(action.Intent)
                 ?? (action.Intent.TargetItemId is { } targetText
-                    ? EnhancementRules.CurrentLevel(player.Loadout, new ItemId(targetText), holdings, targetCap, preferredLevel, player.Actions, action.Id, player.PlayerId)
+                    ? EnhancementRules.CurrentLevel(player.Loadout, new ItemId(targetText), EnhancementEffectiveBalances(assets, deltas),
+                        EnhancementRules.TargetLevel(action.Intent), EnhancementRules.InitialLevel(action.Intent), player.Actions, action.Id, player.PlayerId)
                     : -1);
             targetLevel = current >= 0 ? current + 1 : null;
         }

@@ -15,6 +15,7 @@ import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import {
   autoUseBarFor,
   autoUseBarLabel,
+  enhancementBatchProgress,
   findActionInCatalog,
   findEquipmentInCatalog,
   findItemInCatalog,
@@ -121,7 +122,8 @@ function formatEntryDisplayName(
     if (entry.difficulty > 0) {
       base = `${base} [T${entry.difficulty}]`
     }
-    return base
+    const batch = enhancementBatchProgress(entry)
+    return batch ? `${base} ${batch}` : base
   }
 
   const t = getT()
@@ -155,7 +157,8 @@ function formatEntryDisplayName(
     const tgtPart = entry.targetLevel != null && entry.targetLevel > 0
       ? ` -> +${Math.floor(entry.targetLevel)}`
       : ''
-    display = `${display} · ${targetName}${curPart}${tgtPart}`
+    const batch = enhancementBatchProgress(entry)
+    display = `${display} · ${targetName}${curPart}${tgtPart}${batch ? ` ${batch}` : ''}`
   }
   if (entry.difficulty > 0) {
     display = `${display} [${difficultyLabel(entry.difficulty)}]`

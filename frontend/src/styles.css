@@ -6941,8 +6941,13 @@ input[type="checkbox"] {
 
 .enhancement-layout .setting-row {
   flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 6px 0;
+  gap: 6px 8px;
+  padding: 5px 0;
+}
+
+.enhancement-layout .setting-row .quantity-selector button {
+  width: 32px;
+  min-width: 32px;
 }
 
 .enhancement-layout .settings-group-title {

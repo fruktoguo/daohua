@@ -30,7 +30,7 @@ import {
 import { useEnhancementStats } from '../game/enhancementRecordStore'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { useUiStore } from '../uiStore'
-import { findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveCatalogItemLevel, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
+import { enhancementBatchProgress, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveCatalogItemLevel, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '../game/types'
 import { useT, type TFunction } from '../i18n'
 import { gameClient } from '../network/gameClient'
@@ -130,7 +130,7 @@ function TermHint({ hint, term }: { hint: string; term: string }): React.JSX.Ele
  * 装备强化页面 (EnhancementPage)
  *
  * 目标选择（背包 +N 变体与已装备槽位归并）→ 强化至目标等级 → 护符勾选 →
- * 循环轮次，右侧实时镜像服务端公式预览：费用、成功率、成败产物、技艺经验与
+ * 目标件数与整批尝试次数，右侧实时镜像服务端公式预览：费用、成功率、成败产物、技艺经验与
  * 单轮耗时。成功率/耗时仅为前端预览镜像，权威结算以服务端为准。
  */
 const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidden = false }: { hidden?: boolean }): React.JSX.Element {
@@ -153,7 +153,11 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const buildingEnhancementSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
   const activeEnhanceEntryId = useGameStoreWhenVisible(
     hidden,
-    state => state.queue?.entries?.find(e => e.actionId === ENHANCE_ACTION_ID)?.entryId ?? null,
+    state => state.queue.entries.find(e => e.actionId === ENHANCE_ACTION_ID)?.entryId,
+  )
+  const batchProgress = useGameStoreWhenVisible(
+    hidden,
+    state => enhancementBatchProgress(state.queue.entries.find(e => e.actionId === ENHANCE_ACTION_ID)),
   )
   const queueLength = useGameStoreWhenVisible(hidden, state => state.queue?.entries?.length ?? 0)
   const currentSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
@@ -163,13 +167,14 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const unlockedTraits = useGameStoreWhenVisible(hidden, state => state.stats?.unlockedTraits)
   const playerId = useGameStore(state => state.playerId)
 
-  const isEnhancing = activeEnhanceEntryId !== null
+  const isEnhancing = activeEnhanceEntryId !== undefined
 
   const [userSelectedKey, setUserSelectedKey] = useState<string | null>(null)
   const [userTargetLevel, setUserTargetLevel] = useState(1)
   const [userProtectLevel, setUserProtectLevel] = useState(ENHANCE_MIN_PROTECT_LEVEL)
   const [userUseProtection, setUserUseProtection] = useState(false)
   const [userProtectionItemId, setUserProtectionItemId] = useState<string | null>(null)
+  const [batchCount, setBatchCount] = useState(1)
   const [userRepeats, setUserRepeats] = useState(-1)
   const loadout = useActionLoadout('enhance', hidden)
   const selectedPreset = useMemo(
@@ -240,6 +245,8 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const currentLevel = Math.floor(selected?.enhancementLevel ?? 0)
   const nextLevel = Math.min(ENHANCE_MAX_LEVEL, currentLevel + 1)
   const maxedOut = selected !== null && currentLevel >= ENHANCE_MAX_LEVEL
+  const validBatch = batchCount >= 1 && batchCount <= MAX_ACTION_REPEATS
+  const canSubmit = !!selected && !maxedOut && validBatch
 
   // 页面设置只用于新建行动；已有强化行动仍由队列条目独立持有其参数。
   const targetLevel = userTargetLevel
@@ -248,7 +255,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const protectLevel = userProtectLevel
   const repeats = userRepeats
 
-  // 追踪上一次选中的目标，支持强化升降级导致变体 key 变化时平滑迁移到新变体
+  // 单件跟随本件升降级；批量不能把成品自动选作下一批的起始装备。
   const lastSelectedRef = useRef<{ itemId: string; level: number } | null>(null)
   const prevPlayerIdRef = useRef(playerId)
 
@@ -262,6 +269,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     setUserProtectLevel(ENHANCE_MIN_PROTECT_LEVEL)
     setUserUseProtection(false)
     setUserProtectionItemId(null)
+    setBatchCount(1)
     setUserRepeats(-1)
   }, [playerId])
 
@@ -270,7 +278,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     if (userSelected) {
       lastSelectedRef.current = { itemId: userSelected.itemId, level: currentLevel }
     } else if (userSelectedKey) {
-      if (lastSelectedRef.current && !isFabao(lastSelectedRef.current.itemId)) {
+      if (batchCount === 1 && lastSelectedRef.current && !isFabao(lastSelectedRef.current.itemId)) {
         const sameItemCandidates = candidates.filter(c => c.itemId === lastSelectedRef.current!.itemId)
         if (sameItemCandidates.length > 0) {
           const nextCandidate = sameItemCandidates.find(c => (c.enhancementLevel ?? 0) >= lastSelectedRef.current!.level)
@@ -281,7 +289,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
       }
       setUserSelectedKey(null)
     }
-  }, [candidates, currentLevel, hidden, userSelected, userSelectedKey])
+  }, [batchCount, candidates, currentLevel, hidden, userSelected, userSelectedKey])
 
   useEffect(() => {
     if (hidden) return
@@ -425,8 +433,8 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   }, [enhancementStats, selected?.itemId])
 
   const submit = (startImmediately: boolean) => {
-    if (!selected || maxedOut) return
-    // 强化行动入队：targetItemId 携带装备基础 ID，parameters 附带目标等级与起始等级；
+    if (!selected || !canSubmit) return
+    // 整批共用 repeatCount 次尝试，达标件数另由 batchCount 指定。
     // 勾选保护材料有效时经 auxItemId 下发；优先插队经 priority 下发（直接插入队首挂起原行动，不丢弃后续队列）。
     gameClient.sendCommand('action.enqueue', {
       actionId: ENHANCE_ACTION_ID,
@@ -437,6 +445,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
       parameters: {
         targetLevel,
         initialLevel: currentLevel,
+        batchCount,
         protectLevel: useProtection ? protectLevel : 0,
       },
       priority: startImmediately,
@@ -455,7 +464,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
           <span>{t('app.enhancement.targetSlot')}</span>
           {isEnhancing && (
             <span className="enhancement-active-badge">
-              {t('app.enhancement.enhancing')}
+              {batchProgress ? t('app.enhancement.batchProgress', { progress: batchProgress }) : t('app.enhancement.enhancing')}
             </span>
           )}
         </h3>
@@ -491,7 +500,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
           <label className="enhancement-charm-toggle">
             <input
               checked={useProtection}
-              disabled={!selected || protectionOptions.length === 0 || protectionOwned < 1}
+              disabled={!selected || (!useProtection && protectionOwned < 1)}
               onChange={event => setUserUseProtection(event.target.checked)}
               type="checkbox"
             />
@@ -535,6 +544,19 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
           </div>
         )}
         <div className="setting-row">
+          <TermHint term={t('app.enhancement.batch')} hint={t('app.enhancement.batchHint')} />
+          <QuantitySelector
+            ariaLabel={t('app.enhancement.batchAria')}
+            disabled={!selected || maxedOut}
+            max={MAX_ACTION_REPEATS}
+            onChange={setBatchCount}
+            preserveInput
+            presets={[1, 10]}
+            value={batchCount}
+          />
+          {!validBatch && <span className="setting-desc" role="alert">{t('app.enhancement.batchInvalid', { max: MAX_ACTION_REPEATS })}</span>}
+        </div>
+        <div className="setting-row">
           <span className="setting-label">{t('app.enhancement.repeats')}</span>
           <QuantitySelector
             allowInfinity
@@ -551,7 +573,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
           <div className="action-modal-button-group">
             <button
               className="action-modal-submit"
-              disabled={!selected || maxedOut}
+              disabled={!canSubmit}
               onClick={() => submit(false)}
               type="button"
             >
@@ -577,7 +599,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
           <div className="action-modal-button-group">
             <button
               className="action-modal-submit action-modal-submit--secondary"
-              disabled={!selected}
+              disabled={!canSubmit}
               onClick={() => submit(true)}
               type="button"
             >
@@ -585,7 +607,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
             </button>
             <button
               className="action-modal-submit"
-              disabled={!selected}
+              disabled={!canSubmit}
               onClick={() => submit(false)}
               type="button"
             >
@@ -595,7 +617,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
         ) : (
           <button
             className="action-modal-submit"
-            disabled={!selected}
+            disabled={!canSubmit}
             onClick={() => submit(true)}
             type="button"
           >

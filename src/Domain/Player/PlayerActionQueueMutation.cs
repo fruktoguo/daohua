@@ -360,6 +360,8 @@ public static class PlayerActionQueueRules
         if (intent.Parameters is not null && intent.Parameters.Any(pair =>
             string.IsNullOrWhiteSpace(pair.Key) || pair.Key.Length > 64 || !double.IsFinite(pair.Value)))
             throw new DomainException(DomainErrorCode.InvalidArgument, "行动参数无效。");
+        if (intent.ActionId.Value == EnhancementRules.ActionId)
+            EnhancementRules.ValidateBatch(intent);
         // 已收尾会话只补投持久化引用并归档，不执行被新配表删除的行动。
         if (priority && participation is { IsValid: true } && double.IsFinite(participation.EndsAtUnixSeconds))
             return intent;

@@ -239,7 +239,8 @@ public sealed record QueuedActionState(
     ActionParticipationBinding? Participation = null,
     int? EnhancementCurrentLevel = null,
     IReadOnlyDictionary<string, int>? LockedTechniqueTraits = null,
-    PlayerLoadoutPresetConfig? FrozenLoadout = null);
+    PlayerLoadoutPresetConfig? FrozenLoadout = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double EnhancementCompletedItems = 0);
 
 /// <summary>玩家聚合的快照导出与恢复分部。</summary>
 public sealed partial class PlayerAggregate
@@ -322,7 +323,7 @@ public sealed partial class PlayerAggregate
         for (var i = 0; i < _actions.Count; i++)
         {
             var action = _actions[i];
-            actions[i] = new QueuedActionState(action.Id, action.Intent, action.EnqueuedAt, action.Status, action.ProgressSeconds, action.RemainingRepeats, action.CompletedRepeats, action.Expedition, action.Travel, action.Participation, action.EnhancementCurrentLevel, Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits), action.FrozenLoadout);
+            actions[i] = new QueuedActionState(action.Id, action.Intent, action.EnqueuedAt, action.Status, action.ProgressSeconds, action.RemainingRepeats, action.CompletedRepeats, action.Expedition, action.Travel, action.Participation, action.EnhancementCurrentLevel, Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits), action.FrozenLoadout, action.EnhancementCompletedItems);
         }
         return actions;
     }
@@ -782,6 +783,14 @@ public sealed partial class PlayerAggregate
                 || actionState.Expedition is { IsValid: false }
                 || actionState.Travel is { IsValid: false })
                 throw new DomainException(DomainErrorCode.InvalidArgument, "行动状态无效。");
+            if (intent.ActionId.Value == EnhancementRules.ActionId)
+            {
+                EnhancementRules.ValidateBatch(intent);
+                var completed = actionState.EnhancementCompletedItems;
+                if (completed < 0 || completed != Math.Floor(completed) || completed > actionState.CompletedRepeats
+                    || completed >= EnhancementRules.BatchCount(intent))
+                    throw new DomainException(DomainErrorCode.InvalidArgument, "批量强化进度无效。");
+            }
             if (actionState.Participation is { } participation
                 && (!participation.IsValid || actionIndex != 0
                     || actionState.Status != ActionQueueStatus.Running))
@@ -816,6 +825,7 @@ public sealed partial class PlayerAggregate
                 Travel = actionState.Travel,
                 Participation = actionState.Participation,
                 EnhancementCurrentLevel = actionState.EnhancementCurrentLevel,
+                EnhancementCompletedItems = actionState.EnhancementCompletedItems,
                 LockedTechniqueTraits = Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(actionState.LockedTechniqueTraits)
             };
             aggregate._actions.Add(action);
@@ -1300,6 +1310,7 @@ public sealed partial class PlayerAggregate
                         Travel = actionState.Travel,
                         Participation = actionState.Participation,
                         EnhancementCurrentLevel = actionState.EnhancementCurrentLevel,
+                        EnhancementCompletedItems = actionState.EnhancementCompletedItems,
                         LockedTechniqueTraits = Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(actionState.LockedTechniqueTraits)
                     });
                 }

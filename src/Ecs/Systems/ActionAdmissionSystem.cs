@@ -230,6 +230,11 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                             endedAtUnixSeconds: at.ToUnixTimeMilliseconds() / 1000d);
                         return StartResult.QueueChanged;
                     }
+                    if (EnhancementRules.BatchCount(action.Intent) > 1)
+                    {
+                        StopEnhancementBatch(player, action, at, reason, ref events);
+                        return StartResult.QueueChanged;
+                    }
                     availableHere = true;
                     hasInputs = false;
                     blockedReason = reason;

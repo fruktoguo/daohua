@@ -883,6 +883,7 @@ function mapQueue(value: unknown, settingsValue?: JsonObject, base?: QueueState)
       auxItemId,
       targetLevel,
       enhancementCurrentLevel,
+      enhancementCompletedItems: numberValue(row.enhancementCompletedItems),
       participation,
       parameters,
     }

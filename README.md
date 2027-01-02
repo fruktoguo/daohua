@@ -87,7 +87,7 @@ Storage__EnableSchemaBootstrap=true \
 dotnet run --project src/Server/Server.csproj
 ```
 
-默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v113**，八分段载荷标签为 **v77**，客户端最低读者为 **v76**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
+默认监听 `http://127.0.0.1:5128`。当前源码由 `PostgresSchema.Sql` 为全新库直建 **数据库 v114**，八分段载荷标签为 **v78**，客户端最低读者为 **v76**；三个版本含义不同。运行时不执行历史迁移，也不以旧标签继续加载。已有可保留的数据库按 [`migrations/README.md`](migrations/README.md) 在受控停写窗口迁移。相同载荷版本下，配表指纹变化不要求清库。
 
 玩家快照 `stats` 新增 `jindanHasStarted`（是否已开过金丹渡劫）和 `jindanFailureStacks`（金丹各道途共享的累计失败层数）。
 
@@ -124,6 +124,8 @@ Vite 默认监听 `http://127.0.0.1:15172`，把 `/api`、`/ops/api` 和 `/ws` �
 实时通道是固定版本 `DHW1 / protocol.v1` 二进制信封，包含协议版本、消息类型、请求 ID、单调序列号、编码标识和载荷长度。当前浏览器载荷使用 JSON；PostgreSQL section 使用 JSON，载荷超过阈值时使用 Brotli `br-json`。未知版本、编码、长度、序列或文本帧直接拒绝，不尝试解析旧包格式。
 
 讨伐 `action.enqueue` 与本人 `party.ready` 可分别传 `presetId`、`bossPresetId`、`duelPresetId` 固定普通、妖王和斗法预设版本。普通缺省时使用开场装配，特殊场次缺省时沿用普通装配；仅开启斗法时使用第三项。
+
+强化 `action.enqueue` 使用 `parameters.batchCount` 指定成品件数（默认 1），`repeatCount` 限制整批尝试次数。队列行 `enhancementCompletedItems` 返回已达标件数，`enhancementCurrentLevel` 只表示当前在途装备等级。见[批量强化规则](docs/design/总纲/20-技艺体系与符箓阵法强化规约.md#2043-批量强化)。
 
 ## 冷挂机计算节点
 

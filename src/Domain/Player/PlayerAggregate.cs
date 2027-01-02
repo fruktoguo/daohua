@@ -886,6 +886,8 @@ public sealed class QueuedAction : Domain.Simulation.IPlayerActionState
     public ActionParticipationBinding? Participation { get; internal set; }
     /// <summary>强化行动当前强化的物品变体等级（单件锁定追踪）</summary>
     public int? EnhancementCurrentLevel { get; internal set; }
+    /// <summary>批量强化已达标的件数；当前在途装备不计入。</summary>
+    public double EnhancementCompletedItems { get; internal set; }
     /// <summary>本轮开跑锁定的技艺特质与等级快照；null 表示尚未锁定，空字典表示明确锁定为无技艺特质。</summary>
     public IReadOnlyDictionary<string, int>? LockedTechniqueTraits { get; internal set; }
 
@@ -897,6 +899,7 @@ public sealed class QueuedAction : Domain.Simulation.IPlayerActionState
     double Domain.Simulation.IPlayerActionState.RemainingRepeats { get => RemainingRepeats; set => RemainingRepeats = value; }
     double Domain.Simulation.IPlayerActionState.CompletedRepeats { get => CompletedRepeats; set => CompletedRepeats = value; }
     int? Domain.Simulation.IPlayerActionState.EnhancementCurrentLevel { get => EnhancementCurrentLevel; set => EnhancementCurrentLevel = value; }
+    double Domain.Simulation.IPlayerActionState.EnhancementCompletedItems { get => EnhancementCompletedItems; set => EnhancementCompletedItems = value; }
     IReadOnlyDictionary<string, int>? Domain.Simulation.IPlayerActionState.LockedTechniqueTraits { get => LockedTechniqueTraits; set => LockedTechniqueTraits = value; }
 
     /// <summary>深拷贝当前行动状态副本</summary>
@@ -911,6 +914,7 @@ public sealed class QueuedAction : Domain.Simulation.IPlayerActionState
         Travel = Travel,
         Participation = Participation,
         EnhancementCurrentLevel = EnhancementCurrentLevel,
+        EnhancementCompletedItems = EnhancementCompletedItems,
         LockedTechniqueTraits = Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(LockedTechniqueTraits),
     };
 }

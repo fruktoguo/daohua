@@ -930,9 +930,20 @@ internal static partial class ActionExecutionRules
         return roll < fractional ? guaranteed + 1d : guaranteed;
     }
 
+    /// <summary>批次缺料直接结束，不在补货或队列轮转后重新消耗。</summary>
+    internal static void StopEnhancementBatch(IPlayerResourceContext player, IPlayerActionState action,
+        DateTimeOffset at, string reason, ref SimulationEventTail? events)
+    {
+        events ??= new SimulationEventTail();
+        events.Add(new SimulationEvent(at, "action.blocked",
+            $"{reason}批量强化已停止，完成 {action.EnhancementCompletedItems}/{EnhancementRules.BatchCount(action.Intent)} 件。",
+            action.Intent.ActionId));
+        player.RemoveAction(action.Id, incrementVersion: false, endedAtUnixSeconds: at.ToUnixTimeMilliseconds() / 1000d);
+    }
+
     /// <summary>
     /// 强化行动单轮结算（总纲 §20.4.2）：开轮已冻结时长，本轮重新解析当前等级与成本，
-    /// 判定后完成材料/护符扣减与 +N 资产变体迁移，已装备槽位同步等级；
+    /// 判定后完成材料/护符扣减与 +N 资产变体迁移，达标才计入成品；
     /// 不走静态 inputs/yields——收益/消耗全部由强化规则动态结算。
     /// </summary>
     private static void CompleteEnhancementRepeat(
@@ -957,13 +968,13 @@ internal static partial class ActionExecutionRules
         var spiritStoneMultiplier = CombatTraitRules.EnhancementSpiritStoneMultiplier(lockedTraits);
         var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(player.Settings.AutoUseSlots, gameData,
             player.Progression.RealmLevel, player.Loadout.Equipment);
+        var batchCount = EnhancementRules.BatchCount(action.Intent);
         var prep = EnhancementRules.Resolve(player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
             out var check, out var reason, action.EnhancementCurrentLevel, enhancementBonus,
             player.Actions, action.Id, spiritStoneMultiplier, player.PlayerId);
         if (prep is null)
         {
-            // 轮间状态漂移（材料被消耗/装备被移除/目标已达成）：按开轮准入同语义回退为阻塞或提前完成，
-            // 本轮耗时已消耗但不产生强化结算，与材料不足阻塞口径一致。
+            // 轮内材料被消耗或装备被移除时不结算本轮；和开轮准入一样，单件阻塞，批量停止。
             if (check == EnhancementRules.Check.TargetReached)
             {
                 action.ProgressSeconds = 0;
@@ -972,6 +983,11 @@ internal static partial class ActionExecutionRules
                 events.Add(new SimulationEvent(target, "action.completed", definition.Name, definition.Id));
                 player.RemoveAction(action.Id, incrementVersion: false, endedAtUnixSeconds: atUnix);
                 player.MarkDirty(PlayerSectionKind.ActionQueue);
+                return;
+            }
+            if (batchCount > 1)
+            {
+                StopEnhancementBatch(player, action, target, reason, ref events);
                 return;
             }
             action.ProgressSeconds = 0;
@@ -1045,23 +1061,31 @@ internal static partial class ActionExecutionRules
             EnhancementRules.Outcome.FailProtectedNoDrop => $"万机赐福！强化失败，消耗 3 份保护材料保住 {targetMarkup} +{resultLevel} 未掉级。",
             _ => $"强化失败：{targetMarkup} 回落至 +{resultLevel}。"
         };
+        var reached = resultLevel >= EnhancementRules.TargetLevel(action.Intent);
+        if (reached)
+        {
+            action.EnhancementCompletedItems++;
+            if (batchCount > 1)
+                enhancementEventText += $"已完成 {action.EnhancementCompletedItems}/{batchCount} 件。";
+        }
         events.Add(new SimulationEvent(target,
             isSuccess ? "enhance.succeeded" : "enhance.failed",
             enhancementEventText,
             definition.Id));
         action.LockedTechniqueTraits = null;
-        var targetCap = EnhancementRules.MaxLevel;
-        if (action.Intent.Parameters is not null
-            && action.Intent.Parameters.TryGetValue(EnhancementRules.TargetLevelParameter, out var targetParam)
-            && double.IsFinite(targetParam) && targetParam > 0)
-            targetCap = Math.Min(EnhancementRules.MaxLevel, (int)Math.Floor(targetParam));
-        if (resultLevel >= targetCap)
+        if (action.EnhancementCompletedItems >= batchCount)
         {
-            events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.completed", definition.Name, definition.Id));
             player.RemoveAction(action.Id, incrementVersion: false, endedAtUnixSeconds: atUnix);
             return;
         }
+        if (batchCount > 1 && action.RemainingRepeats == 0)
+        {
+            StopEnhancementBatch(player, action, target, "强化次数已用完。", ref events);
+            return;
+        }
+        // 只解除本件锁定，下一轮从原始等级重新准入。保留整批的次数、随机序号和行动账本。
+        if (reached) action.EnhancementCurrentLevel = null;
         player.FinishActionRound(action.Id, definition.ExecutionKind != ActionExecutionKind.Travel, atUnix);
     }
 

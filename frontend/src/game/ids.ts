@@ -613,10 +613,20 @@ export function resolveQueueEntryWorldAnchor(
   return world
 }
 
+/** 件数只看达标进度，不能用尝试次数或背包中的同级存量推算。 */
+export function enhancementBatchProgress(
+  entry?: Pick<QueueEntry, 'actionId' | 'parameters' | 'enhancementCompletedItems'> | null,
+): string {
+  const total = entry?.parameters?.batchCount ?? 1
+  return entry?.actionId === ENHANCE_ACTION_ID && total > 1
+    ? `${entry.enhancementCompletedItems ?? 0}/${total}`
+    : ''
+}
+
 /** 队列名称在渲染期复用实体译名，避免后续快照把已翻译的目录名称覆盖为服务端原文。 */
 export function resolveQueueActionName(
   entry: Pick<QueueEntry, 'actionId' | 'actionName'> &
-    Partial<Pick<QueueEntry, 'executionKind' | 'anchorNodeId'>>,
+    Partial<Pick<QueueEntry, 'executionKind' | 'anchorNodeId' | 'parameters' | 'enhancementCompletedItems'>>,
   actions?: readonly ActionDefinition[],
   world?: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
   maps?: readonly (Pick<WorldMapDefinition, 'mapId' | 'name'> & {
@@ -626,6 +636,8 @@ export function resolveQueueActionName(
   const definition = (actions ? findActionInCatalog(actions, entry.actionId) : undefined)
     ?? resolveActionDefinition(entry.actionId)
   const name = resolveLocalizedEntityName(getT(), 'action', entry.actionId, entry.actionName, definition?.name)
+  const batch = enhancementBatchProgress(entry)
+  if (batch) return `${name} ${batch}`
   const effectiveWorld = resolveQueueEntryWorldAnchor(entry, world, maps)
   return effectiveWorld && maps ? localizeActionDisplayText(name, effectiveWorld, maps) : name
 }

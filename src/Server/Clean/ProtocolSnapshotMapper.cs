@@ -758,6 +758,7 @@ public static class ProtocolSnapshotMapper
                 targetItemId = action.Intent.TargetItemId,
                 auxItemId = action.Intent.AuxItemId,
                 enhancementCurrentLevel = action.EnhancementCurrentLevel,
+                enhancementCompletedItems = action.EnhancementCompletedItems,
                 frozenFabaoKeys = FrozenFabaoKeys(action, state),
                 status = (byte)action.Status,
                 progressSeconds = action.ProgressSeconds,

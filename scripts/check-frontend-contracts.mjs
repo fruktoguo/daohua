@@ -82,7 +82,7 @@ try {
           calculateBaseAttributes,
         } from './src/game/combatConstants.ts'
         export { resolveMarketInstrumentMetadata } from './src/game/marketStore.ts'
-        export { resolveItemMetadata, withItemGrade } from './src/game/ids.ts'
+        export { resolveItemMetadata, withItemGrade, resolveQueueActionName } from './src/game/ids.ts'
         export { notifyServerVersion, triggerVersionReload, isReloadCircuitBroken, _resetVersionStateForTest } from './src/network/versionManager.ts'
         export { describeCombatTrigger, describeCombatTriggerList, resolveTriggerBuffName } from './src/game/format.ts'
       `,
@@ -212,15 +212,24 @@ try {
     actionName: '契约行动', actionType: 'cultivation', status: 1, progressSeconds: 3, durationSeconds: 10,
     remainingRepeats: -1, completedRepeats: 4, executionKind: 'timed',
   }
+  const queueData = [queueRow, {
+    ...queueRow,
+    id: 'aaaaaaaa-0000-0000-0000-000000000002',
+    actionType: 'enhancement', actionName: '装备强化', status: 0,
+    intent: { actionId: 'enhance.equipment', repeatCount: -1, targetItemId: 'equipment.qingfeng-sword',
+      parameters: { batchCount: 10, initialLevel: 0, targetLevel: 7 } },
+    enhancementCompletedItems: 2, completedRepeats: 37, enhancementCurrentLevel: 3,
+  }]
   const queueSection = {
-    section: 'action_queue', schemaVersion: SNAPSHOT_SCHEMA_VERSION, sectionVersion: 1, data: [queueRow],
-    checksum: createHash('sha256').update(JSON.stringify([queueRow]), 'utf8').digest('hex'),
+    section: 'action_queue', schemaVersion: SNAPSHOT_SCHEMA_VERSION, sectionVersion: 1, data: queueData,
+    checksum: createHash('sha256').update(JSON.stringify(queueData), 'utf8').digest('hex'),
     updatedAt: '2026-09-14T00:00:05Z',
   }
   const queueDelta = { playerId: current.playerId, stateVersion: 3, lastSimulatedAt: '2026-09-14T00:00:06Z', changedSections: [queueSection] }
   const queuePatch = await decodePlayerSnapshotDeltaDto(queueDelta, current, Buffer.from(JSON.stringify(queueDelta)))
   assert.equal(queuePatch.queue.entries[0].completedRepeats, 4)
   assert.equal(queuePatch.queue.entries[0].remainingRepeats, -1)
+  assert.match(mod.resolveQueueActionName(queuePatch.queue.entries[1]), /2\/10/, '批量强化进度按达标件数，而非尝试次数或当前等级')
   assert.equal(queuePatch.queueEntriesUpdated, true, '含 action_queue 分段时必须标记 queueEntriesUpdated = true')
 
   // settings 分段复活时机策略：服务端 System.Text.Json 把 CombatRespawnPolicy 序列化为枚举序号，

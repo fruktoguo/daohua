@@ -132,16 +132,16 @@ public sealed class EnhancementContractTests
     }
 
     /// <summary>
-    /// 强化行动缺 targetItemId 载荷无效；携带目标装备与 targetLevel 参数可正常入队。
+    /// 强化行动缺目标或件数非法时拒绝；目标、整批尝试上限和件数独立持有并投影。
     /// 使用真实配表：顺带覆盖 enhance.equipment（type=enhancement）→ ActionKind.Enhancement 解析链。
     /// </summary>
     [Fact]
     public async Task ActionEnqueue_EnhancementKind_RequiresTargetItemId()
     {
         var playerId = Guid.NewGuid();
+        var catalog = LoadCatalogFiles("actions/enhancement.json");
         await using var runtime = EcsRuntimeFactory.Create(
-            new FakeRepository(playerId), new EmptyAssets(), new NoopEconomy(),
-            LoadCatalogFiles("actions/enhancement.json"));
+            new FakeRepository(playerId), new EmptyAssets(), new NoopEconomy(), catalog);
         await runtime.LoadAsync(playerId);
 
         var rejectedRequestId = Guid.NewGuid();
@@ -152,17 +152,39 @@ public sealed class EnhancementContractTests
         Assert.False(rejected.Success);
         Assert.Equal("INVALID_PAYLOAD", rejected.Code);
 
+        foreach (var count in new[] { -1, 0, 1.5, 1_000_001 })
+        {
+            var requestId = Guid.NewGuid();
+            var invalid = await runtime.ExecuteAsync(playerId, "action.enqueue",
+                JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                    requestId.ToString(), "enhance.equipment", -1, Priority: true,
+                    Parameters: new Dictionary<string, double> { ["batchCount"] = count },
+                    TargetItemId: "equipment.qingfeng-sword"), ProtocolJson.Options), 0, requestId);
+            Assert.False(invalid.Success);
+            Assert.Empty(invalid.Snapshot.State.Actions);
+        }
+
         var acceptedRequestId = Guid.NewGuid();
         var accepted = await runtime.ExecuteAsync(playerId, "action.enqueue",
             JsonSerializer.SerializeToElement(new ActionIntentRequest(
-                acceptedRequestId.ToString("D"), "enhance.equipment", 1,
-                Parameters: new Dictionary<string, double> { ["targetLevel"] = 3 },
+                acceptedRequestId.ToString("D"), "enhance.equipment", 100,
+                Parameters: new Dictionary<string, double> { ["targetLevel"] = 3, ["batchCount"] = 10 },
                 TargetItemId: "equipment.qingfeng-sword"), ProtocolJson.Options),
             0, acceptedRequestId);
         Assert.True(accepted.Success, $"{accepted.Code}: {accepted.Message}");
         var queued = Assert.Single(accepted.Snapshot.State.Actions);
         Assert.Equal("equipment.qingfeng-sword", queued.Intent.TargetItemId);
         Assert.Equal(3d, queued.Intent.Parameters?["targetLevel"]);
+        Assert.Equal(100, queued.RemainingRepeats);
+        var state = accepted.Snapshot.State with
+        {
+            Actions = [queued with { EnhancementCompletedItems = 2, CompletedRepeats = 17, RemainingRepeats = 83 }]
+        };
+        var dto = ProtocolSnapshotMapper.ToSnapshot(accepted.Snapshot with { State = state }, catalog.Fingerprint, catalog);
+        var section = Assert.Single(dto.Sections, section => section.Section == PlayerSectionKinds.ActionQueue);
+        var row = Assert.Single(AsElement(section.Data).EnumerateArray());
+        Assert.Equal(10, row.GetProperty("intent").GetProperty("parameters").GetProperty("batchCount").GetDouble());
+        Assert.Equal(2, row.GetProperty("enhancementCompletedItems").GetDouble());
     }
 
     /// <summary>
